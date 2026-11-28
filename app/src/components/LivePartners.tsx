@@ -6,7 +6,8 @@ import Link from "next/link";
  * Raeto, Agent Wormhole, Motion, Killfloor, Autonomo and Blocktronics are drawn inline so they follow the theme:
  * Raeto's ring takes the text colour, the others keep their own grounds.
  * Zedkr's mark and VEYA's wordmark are rendered files, so each ships as a light and a
- * dark PNG and the theme picks one. Oak's medallion is one round PNG that holds on both. Static copies of the first five live in public/brand/partners.
+ * dark PNG and the theme picks one. Oak's medallion is one round PNG that holds on both, and OffRouter's
+ * glass mark is their own dark tile, edged in the text colour. Static copies of the first five live in public/brand/partners.
  */
 
 /** Raeto's mark: an open ring, a centre dot and the green dot in the gap. */
@@ -132,6 +133,20 @@ export function BlocktronicsMark({ size = 40 }: { size?: number }) {
   );
 }
 
+/** OffRouter's mark: their own glass "H" tile from offrouter.org (apple-touch-icon), dark on both grounds, edged in the text colour so the tile holds on dark ones. */
+export function OffRouterMark({ size = 40 }: { size?: number }) {
+  return (
+    <span className="relative block overflow-hidden" style={{ width: size, height: size, borderRadius: size * 0.22 }}>
+      <Image src="/brand/partners/offrouter-mark.png" alt="" width={size} height={size} className="block" />
+      <span
+        aria-hidden
+        className="absolute inset-0"
+        style={{ borderRadius: "inherit", boxShadow: "inset 0 0 0 1.5px color-mix(in srgb, currentColor 40%, transparent)" }}
+      />
+    </span>
+  );
+}
+
 type Partner = {
   name: string;
   href: string;
@@ -154,6 +169,7 @@ export const LIVE_PARTNERS: Partner[] = [
   { name: "Autonomo", href: "https://autonomo.fun", line: "Agents pay for APIs privately", kind: "Agents", Mark: AutonomoMark },
   { name: "Oak", href: "https://oakagentkit.org", line: "Private payments from your AI assistant", kind: "Assistants", Mark: OakMark },
   { name: "Blocktronics", href: "https://blocktronics.xyz", line: "Token checks before a private swap", kind: "Token data", Mark: BlocktronicsMark },
+  { name: "OffRouter", href: "https://offrouter.org", line: "Agents buy AI inference privately", kind: "AI inference", Mark: OffRouterMark },
 ];
 
 /** "raeto.cc" from "https://raeto.cc": the address as people would type it. */
@@ -199,10 +215,21 @@ function PartnerCell({ p }: { p: Partner }) {
 /**
  * Landing page, right under the hero: who already runs on Gloam, as a ruled
  * grid of equal cells (the hairlines are the grid's own gaps). The last cell
- * keeps a seat open for the next team, so the grid always fills: 2 across on
- * phones, 5 across from tablets up.
+ * keeps a seat open for the next team and stretches over whatever the last row
+ * leaves, so the grid always fills: 2 across on phones, 5 across from tablets up.
  */
+const SEAT_SPAN: Record<number, string> = { 1: "col-span-1", 2: "col-span-2" };
+const SEAT_SPAN_SM: Record<number, string> = {
+  1: "sm:col-span-1",
+  2: "sm:col-span-2",
+  3: "sm:col-span-3",
+  4: "sm:col-span-4",
+  5: "sm:col-span-5",
+};
+
 export function LivePartnersStrip() {
+  const n = LIVE_PARTNERS.length;
+  const seat = `${SEAT_SPAN[2 - (n % 2)]} ${SEAT_SPAN_SM[5 - (n % 5)]}`;
   return (
     <section aria-labelledby="partners" className="mx-auto max-w-[1240px] px-4 pt-16 sm:px-7 sm:pt-24">
       <h2 id="partners" className="text-center text-[14px] text-mute">
@@ -214,7 +241,7 @@ export function LivePartnersStrip() {
             <PartnerCell p={p} />
           </li>
         ))}
-        <li className="bg-background">
+        <li className={`bg-background ${seat}`}>
           <Link
             href="/partners"
             className="group flex h-full min-h-[112px] flex-col items-center justify-center gap-2.5 px-4 py-6 text-center text-mute transition-colors duration-200 hover:bg-surface hover:text-foreground focus-visible:bg-surface focus-visible:text-foreground focus-visible:outline-none sm:min-h-[152px]"
@@ -239,7 +266,8 @@ export function LivePartnersSection() {
       <h2 id="already-live" className="t-display-m">
         Already live with Gloam
       </h2>
-      <ul className="mt-8 grid grid-cols-1 gap-3 sm:mt-10 sm:grid-cols-3">
+      {/* ten teams: two across on tablets, five across on wide screens, so every row fills */}
+      <ul className="mt-8 grid grid-cols-1 gap-3 sm:mt-10 sm:grid-cols-2 lg:grid-cols-5">
         {LIVE_PARTNERS.map((p) => (
           <li key={p.name}>
             <a
