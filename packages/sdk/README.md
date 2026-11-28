@@ -602,7 +602,7 @@ New in 0.6.0. Some x402 gateways pay out to a public address (a creator's splitt
 - **The 402** lists `{ scheme: "gloam-cashout", network: "eip155:4663", asset: USDG, payTo, amount: G, quoteId }` in `accepts`. G is gross: `ceil(price * 10000 / (10000 - bps)) + tag`, with `bps` the vault's live `withdrawFeeBps()` and a tag of 1 to 9999. The vault keeps `floor(G * bps / 10000)`; `payTo` gets the rest, at least the price.
 - **The agent** cashes out exactly G to `payTo` and retries with `X-PAYMENT` = base64 JSON `{ scheme, txHash, quoteId }`. `maxAmount` is required.
 - **The gateway** runs `verifyGloamCashout` and keeps its own store of used tx hashes.
-- **G must be unique among your open quotes to a `payTo`.** The chain shows a cash out of G to `payTo`, not the `quoteId`, so a payment matches every open quote with the same `payTo` and G, and the first to present it is served. A unique tag is not enough: at 50 bps, price 10000 with tag 7 and price 5000 with tag 5032 both give G = 10058, and a fee change can collide the same way. Pick tags with `reserveCashoutGross`, which claims `cashoutGrossKey(payTo, G)` in your store and skips any G already held, and hold that key until the quote is served or its window has passed. Pass `openQuoteIds` to `verifyGloamCashout` so a G held by more than one quote is refused (`ambiguous_quote`).
+- **G must be unique among your open quotes to a `payTo`.** The chain shows a cash out of G to `payTo`, not the `quoteId`, so a payment matches every open quote with the same `payTo` and G, and the first to present it is served. A unique tag is not enough: at 50 bps, price 10000 with tag 7 and price 5000 with tag 5032 both give G = 10058, and a fee change can collide the same way. Pick tags with `reserveCashoutGross`, which claims `cashoutGrossKey(payTo, G)` in your store and skips any G already held. Hold that key until the quote is served, or for its window plus a few minutes: a payment can land late, or in the window's last second, and a key freed right at `issuedAt + windowSec` lets the next quote take that G and claim it. Every gateway instance must use the same store (Redis or a database): two instances with their own in-memory map can hand out the same G, and `openQuoteIds` can't catch it because each instance sees one holder. Pass `openQuoteIds` to `verifyGloamCashout` so a G held by more than one quote is refused (`ambiguous_quote`). Without it the check behaves as it did in 0.6.0.
 
 ```ts
 import { findGloamCashoutRequirement, payGloamCashout, reserveCashoutGross, cashoutGrossKey, buildGloamCashoutRequirement, verifyGloamCashout } from "@gloamtrade/sdk";
@@ -613,7 +613,7 @@ const paid = await payGloamCashout({ requirement: req!, maxAmount: 1_010_000n, n
 await fetch(url, { headers: { "X-PAYMENT": paid.header } });
 
 // Gateway: quote with a G that no other open quote to this splitter holds.
-const open = new Map<string, string>(); // cashoutGrossKey(payTo, G) -> quoteId (or Redis SET key quoteId NX)
+const open = new Map<string, string>(); // cashoutGrossKey(payTo, G) -> quoteId; one process only: with more than one instance, a shared store (Redis SET key quoteId NX)
 const q = await reserveCashoutGross({ payTo: splitter, price, reserve: (key) => !open.has(key) && !!open.set(key, quoteId) }); // reads withdrawFeeBps live
 const entry = buildGloamCashoutRequirement({ payTo: splitter, gross: q.gross, quoteId });
 
@@ -624,7 +624,7 @@ const v = await verifyGloamCashout({
   quote: { payTo: splitter, gross: q.gross, price, issuedAt, windowSec: 300, quoteId },
   openQuoteIds: holder ? [holder] : [],
 });
-if (v.ok && markUsed(txHash)) { open.delete(q.key); serve(); } // the txHash store is yours; free keys of expired quotes too
+if (v.ok && markUsed(txHash)) { open.delete(q.key); serve(); } // the txHash store is yours; free an expired quote's key a few minutes after its window
 ```
 
 With both `gloam-private` and `gloam-cashout` offered, `chooseGloamX402Scheme` keeps `gloam-private` unless the caller prefers `gloam-cashout`; with only `gloam-cashout` (alone or next to `exact`), it picks `gloam-cashout`. `gloamCashoutProblem` refuses a wrong network, asset or vault, a `payTo` a cash out cannot reach, a zero or fractional amount, a missing `quoteId`, a missing or exceeded `maxAmount`, and an expired quote.
