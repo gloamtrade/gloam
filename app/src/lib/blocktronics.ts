@@ -48,7 +48,8 @@ export const SWITCH_ENV = "BLOCKTRONICS_ENABLED";
 /** Optional cap on calls a UTC day, across every instance. */
 export const DAILY_ENV = "BLOCKTRONICS_DAILY_CALLS";
 
-const TIMEOUT_MS = 8_000;
+// Blocktronics asked for 30 s (23 Nov): their API can be busy and answer slowly.
+const TIMEOUT_MS = 30_000;
 /** The grade and holders are kept this long. */
 export const FRESH_SEC = 12 * 3_600;
 /** The launch bundles are kept this long. */

@@ -27,7 +27,7 @@ import {
 let checksOff = false;
 
 async function fetchInsight(chain: InsightChain, token: string): Promise<TokenInsight | null> {
-  const res = await fetch(`/api/token-insight?chain=${chain}&token=${token}`, { signal: AbortSignal.timeout(12_000) });
+  const res = await fetch(`/api/token-insight?chain=${chain}&token=${token}`, { signal: AbortSignal.timeout(35_000) });
   if (res.status === 404) {
     const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
     if (body?.error === "disabled") checksOff = true;
