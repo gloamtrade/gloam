@@ -136,10 +136,10 @@ export function PaymentTicketShare({
       alt={isAddress ? "QR code for your Gloam address" : "QR code for this claim link"}
       width={136}
       height={136}
-      className="h-[136px] w-[136px] shrink-0 rounded-[14px] shadow-card"
+      className="gl-sheet-qr h-[136px] w-[136px] shrink-0 rounded-[14px] shadow-card"
     />
   ) : (
-    <div className="grid h-[136px] w-[136px] shrink-0 place-items-center rounded-[14px] bg-panel px-3 text-center text-[11px] leading-snug text-mute">
+    <div className="gl-sheet-qr grid h-[136px] w-[136px] shrink-0 place-items-center rounded-[14px] bg-panel px-3 text-center text-[11px] leading-snug text-mute">
       {qrError ?? "Making QR…"}
     </div>
   );

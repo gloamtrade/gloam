@@ -66,8 +66,8 @@ export function SuccessReceipt({
       <motion.div
         className={
           logo
-            ? `relative mx-auto ${mark}`
-            : `mx-auto grid ${mark} place-items-center rounded-full bg-sealed-soft text-sealed`
+            ? `gl-sheet-mark relative mx-auto ${mark}`
+            : `gl-sheet-mark mx-auto grid ${mark} place-items-center rounded-full bg-sealed-soft text-sealed`
         }
         initial={still ? false : { scale: 0.7, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
@@ -95,7 +95,7 @@ export function SuccessReceipt({
           <h2 id={titleId} className={`${compact ? "mt-4" : "mt-6"} text-[13.5px] font-medium text-sealed`}>
             {title}
           </h2>
-          <p className="tnum mt-2 text-[34px] font-light leading-[1.1] tracking-[-0.022em] text-foreground sm:text-[40px]">
+          <p className="gl-sheet-amount tnum mt-2 text-[34px] font-light leading-[1.1] tracking-[-0.022em] text-foreground sm:text-[40px]">
             {amount}
           </p>
         </>
@@ -221,7 +221,7 @@ export function SuccessModal({
         <SealedField tone="soft" />
         <div
           className={`relative max-h-[min(88dvh,680px)] overflow-y-auto overflow-x-hidden px-6 text-center sm:px-8 sm:pb-8 ${
-            compact ? "pb-5 pt-7" : "pb-6 pt-9"
+            compact ? "gl-sheet-compact pb-5 pt-7" : "pb-6 pt-9"
           }`}
         >
           <SuccessReceipt title={title} body={body} detail={detail} logo={logo} amount={amount} compact={compact} />
