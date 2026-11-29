@@ -5,8 +5,9 @@
  */
 
 import { SOLANA_RINGS_ENABLED } from "./solanaRings/config";
+import { STARKNET_ENABLED } from "./starknetPrivacy/config";
 
-export type PostCoverId = "acp" | "agents" | "build" | "mainnet" | "operator" | "solana" | "tempo";
+export type PostCoverId = "acp" | "agents" | "build" | "mainnet" | "operator" | "solana" | "starknet" | "tempo";
 
 export type Post = {
   slug: string;
@@ -44,7 +45,21 @@ const SOLANA_POST: Post = {
   cover: "solana",
 };
 
+const STARKNET_POST: Post = {
+  slug: "live-on-starknet",
+  title: "Gloam is live on Starknet",
+  short: "Live on Starknet",
+  summary: "Private payments, payroll and claim links on Starknet, built on STRK20.",
+  date: "2026-12-01",
+  dateLabel: "December 1, 2026",
+  kind: "Announcement",
+  minutes: 2,
+  cover: "starknet",
+};
+
 export const POSTS: Post[] = [
+  // Shown once Starknet is on (NEXT_PUBLIC_STARKNET_ENABLED), like the rest of Starknet's copy.
+  ...(STARKNET_ENABLED ? [STARKNET_POST] : []),
   // Shown once Solana is on (NEXT_PUBLIC_SOLANA_RINGS_ENABLED), like the rest of Solana's copy.
   ...(SOLANA_RINGS_ENABLED ? [SOLANA_POST] : []),
   {

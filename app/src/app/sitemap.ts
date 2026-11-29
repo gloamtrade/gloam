@@ -57,7 +57,7 @@ const PAGES: { path: string; priority: number }[] = [
   ...(FRESH_WALLET_ENABLED ? [{ path: "/docs/fresh-wallet", priority: 0.6 }] : []),
   { path: "/docs/chain", priority: 0.6 },
   // the Starknet guide only while Starknet is on (lib/starknetPrivacy/config)
-  ...(STARKNET_ENABLED ? [{ path: "/docs/starknet", priority: 0.6 }] : []),
+  ...(STARKNET_ENABLED ? [{ path: "/docs/starknet", priority: 0.6 }, { path: "/blog/live-on-starknet", priority: 0.6 }] : []),
   // the testnet guide only while people see the testnets (lib/showTestnets)
   ...(SHOW_TESTNETS ? [{ path: "/docs/testnet", priority: 0.6 }] : []),
   { path: "/docs/privacy-model", priority: 0.6 },
