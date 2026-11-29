@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.1 (30 November 2026)
+
+**Solana sends land more often, and say what they cost.** Reported by Oren, who saw 4 of 14 sends dropped.
+
+- **Rebroadcast while waiting.** The relay already sent each transaction again for a few seconds; the SDK now keeps sending the same signed transaction every 2 seconds until it is confirmed or its blockhash expires, as the Gloam app does. Same transaction, same signature: it lands once at most and pays its fee once. `waitForSolanaTx` takes `signedTx` to do the same for a send that came back `pending`, and every send returns its `signedTx`.
+- **Priority fee follows Solana's load.** Registering, paying and cashing out used a flat 10,000 lamports; they now pay Helius's recommended price plus 20%, between 10,000 and the relay's cap of 50,000 lamports (`solanaPriorityFeeFor`, `SOLANA_RELAY_MAX_PRIORITY_FEE`, `solanaRelayStatus().priorityMicroLamports`). Gloam's relay pays it. An add offers the same price per compute unit (at least 20,000 micro-lamports) from the main wallet.
+- **One resend on a drop.** A registration, payment or cash out that is dropped (never seen, blockhash expired, so nothing moved) is built and sent once more by itself. The result says `resent: true`; `resendOnDrop: false` turns it off. Dropped is now said only after three unseen reads past the blockhash's expiry, and the error says why it happens: Solana never picked it up before its blockhash expired, usually because the network was busy.
+- **Fees in every result.** Each send returns `fee`: `{ baseLamports, priorityLamports, totalLamports, paidBy: "relay" | "wallet" }`. `solanaTxFee(wire)` reads the same from any serialized transaction. `registerSolanaAccount` also returns `state`, `blockhash`, `signedTx`, `fee` and `resent`.
+
 ## 0.10.0 (27 November 2026)
 
 **Starknet**, through Starknet's own privacy pool (STRK20), at the new subpath `@gloamtrade/sdk/starknet`. **Not open yet:** Gloam's Starknet routes refuse until Starknet opens on Gloam, and the client says so with `StarknetOffError`. It needs `starknet` (10.5) and `@starkware-libs/starknet-privacy-sdk` (0.14.4-rc.2) installed next to the SDK (optional peer dependencies; EVM and Solana users need neither). StarkWare publishes the privacy SDK on GitHub Packages only; the Gloam repo vendors the build it runs (`app/vendor/starknet-privacy`).
