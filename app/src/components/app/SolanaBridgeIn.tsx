@@ -91,6 +91,7 @@ import { SuccessReceipt } from "./SuccessModal";
 import { ChainLogo, CostWarning, PoweredByRelay, SourceBalance, TokenMark, feeRows, fmtMoney, stableMax } from "./BridgeIn";
 import { WalletConnectSheet } from "./WalletConnectSheet";
 import { displayAmountNumber, typedAmount } from "@/lib/amountShort";
+import { amountChars } from "@/lib/amountText";
 
 type KV = { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void };
 
@@ -1238,7 +1239,7 @@ function BridgeSheet({
                       autoComplete="off"
                       placeholder="0"
                       value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
+                      onChange={(e) => setAmount(amountChars(e.target.value))}
                       className="tnum min-w-0 flex-1 bg-transparent text-[16px] text-foreground outline-none! placeholder:text-faint"
                     />
                     <TokenMark src={token.logo} size={20} />
@@ -1499,7 +1500,7 @@ function ZcashForm({
             autoComplete="off"
             placeholder="0"
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={(e) => setAmount(amountChars(e.target.value))}
             className="tnum min-w-0 flex-1 bg-transparent text-[16px] text-foreground outline-none! placeholder:text-faint"
           />
           <TokenMark src={ZEC_LOGO} size={20} />

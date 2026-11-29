@@ -20,6 +20,7 @@ import { TokenLogo } from "./TokenLogo";
 import { WalletMenu } from "./WalletMenu";
 import { GloamRootOpen, type GloamRootCodes } from "./GloamAccountParts";
 import { parseStarkAmount, plainStarkAmount, shortStark, useStarknet, type StarknetTask, type StarknetTaskKind } from "./StarknetAccount";
+import { amountChars } from "@/lib/amountText";
 
 /** "Starknet", "Starknet Sepolia" or "Starknet devnet". */
 export const STARKNET_NAME = STARKNET_NETWORK === "mainnet" ? "Starknet" : STARKNET_NETWORK === "sepolia" ? "Starknet Sepolia" : "Starknet devnet";
@@ -256,7 +257,7 @@ export function StarknetAmountCard({
           placeholder="0"
           value={amount}
           disabled={disabled}
-          onChange={(e) => onAmount(e.target.value)}
+          onChange={(e) => onAmount(amountChars(e.target.value))}
           className="tnum min-w-0 flex-1 bg-transparent text-[40px] font-light leading-[1.15] tracking-[-0.02em] text-foreground outline-none! placeholder:text-faint sm:text-[46px]"
         />
         <span className="flex h-11 shrink-0 items-center gap-2 rounded-full bg-surface pl-1.5 pr-4 text-[15px] text-foreground">

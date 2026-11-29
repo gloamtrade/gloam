@@ -17,6 +17,7 @@ import { TokenLogo } from "./TokenLogo";
 import { shortSol, formatSolAmount, plainSolAmount, useSolana, type SolanaTask, type SolanaTaskKind } from "./SolanaAccount";
 import { GloamAccountHint, GloamAccountOpen } from "./GloamAccountParts";
 import { isGloamAccount } from "@/lib/turnkeySolana";
+import { amountChars } from "@/lib/amountText";
 
 /** "Solana mainnet" or "Solana devnet". */
 export const SOLANA_NET_LABEL = SOLANA_RINGS_NETWORK === "devnet" ? "devnet" : "mainnet";
@@ -259,7 +260,7 @@ export function SolanaAmountCard({
           placeholder="0"
           value={amount}
           disabled={disabled}
-          onChange={(e) => onAmount(e.target.value)}
+          onChange={(e) => onAmount(amountChars(e.target.value))}
           className="tnum min-w-0 flex-1 bg-transparent text-[40px] font-light leading-[1.15] tracking-[-0.02em] text-foreground outline-none! placeholder:text-faint sm:text-[46px]"
         />
         <SolanaAssetSelect value={asset.id} onChange={onAsset} label={`Asset, ${label.toLowerCase()}`} disabled={disabled} assets={assets} />

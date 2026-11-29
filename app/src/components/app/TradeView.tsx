@@ -40,6 +40,7 @@ import { SuccessModal } from "./SuccessModal";
 import { VaultTradePanel } from "./VaultTradePanel";
 import { TokenLogo } from "./TokenLogo";
 import { walletErrorForPeople } from "@/lib/walletErrors";
+import { amountChars } from "@/lib/amountText";
 
 type Side = "buy" | "sell";
 type InputMode = "token" | "usd";
@@ -905,7 +906,7 @@ export function TradeView() {
                       inputMode="decimal"
                       placeholder="0"
                       value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
+                      onChange={(e) => setAmount(amountChars(e.target.value))}
                       aria-describedby="trade-amt-unit"
                       className="tnum w-full bg-transparent text-[34px] font-light leading-none tracking-[-0.02em] text-foreground outline-none placeholder:text-faint"
                     />

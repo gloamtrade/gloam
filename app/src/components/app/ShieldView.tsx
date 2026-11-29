@@ -24,7 +24,7 @@ import { useNetwork } from "./NetworkProvider";
 import { useAccountScope } from "./AccountScope";
 import { getActiveNetwork } from "@/lib/networks";
 import { safeParseEther, safeParseUnits } from "@/lib/amount";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
 import { erc20Abi } from "@/lib/dex";
 import { useEthPrice, useLiveMarkets } from "@/hooks/useLiveMarkets";
 import { useLocalShieldNotes } from "@/hooks/useLocalShieldNotes";
@@ -1166,7 +1166,7 @@ export function ShieldView() {
                   autoComplete="off"
                   placeholder="0"
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onChange={(e) => setAmount(amountChars(e.target.value))}
                   className="tnum min-w-0 flex-1 bg-transparent text-[40px] font-light leading-[1.15] tracking-[-0.02em] text-foreground outline-none! placeholder:text-faint sm:text-[46px]"
                   aria-label="Amount to add"
                 />

@@ -31,7 +31,7 @@ import {
 } from "@/lib/solanaRings/sentLinks";
 import { ringsAssets, SOLANA_CLAIM_LINKS_ENABLED, SOLANA_RINGS_NETWORK, type RingsAsset } from "@/lib/solanaRings/config";
 import type { LinkState } from "@/lib/solanaRings/claim";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
 import { Spinner } from "@/components/ui/Spinner";
 import { StatusPill } from "./StatusPill";
 import { SuccessModal } from "./SuccessModal";
@@ -625,7 +625,7 @@ export function SolanaRequestCard() {
               autoComplete="off"
               value={amount}
               onChange={(e) => {
-                setAmount(e.target.value);
+                setAmount(amountChars(e.target.value));
                 setError(null);
                 setMade(null);
               }}

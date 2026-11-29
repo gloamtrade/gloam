@@ -13,7 +13,7 @@ import {
   updateLocalNote,
   type LocalNote,
 } from "@/lib/shield";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
 import { AmountProblem } from "../AmountProblem";
 import { shieldTokensFor } from "@/lib/tokens";
 import { isClaimedNote, isSecuredClaim } from "@/lib/claimSweep";
@@ -278,7 +278,7 @@ export function FundsFlow({ notes, empty }: { notes: LocalNote[]; empty: ReactNo
               autoComplete="off"
               value={amountText}
               onChange={(e) => {
-                setAmountText(e.target.value);
+                setAmountText(amountChars(e.target.value));
                 setManual(null);
               }}
               placeholder="0"

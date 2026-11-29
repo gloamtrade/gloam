@@ -72,7 +72,7 @@ import {
   vaultSwapRouter,
   type SwapPlan,
 } from "@/lib/vaultSwap";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
 import { displayAmount, displayAmountNumber } from "@/lib/amountShort";
 import { SWAP_REFUNDED, runVaultSwap } from "@/lib/vaultSwapRun";
 import type { PoseidonMerklePath } from "@/lib/merklePoseidon";
@@ -826,7 +826,7 @@ export function VaultSwapView() {
                   value={amountInput}
                   disabled={busy}
                   onChange={(e) => {
-                    setAmountInput(e.target.value);
+                    setAmountInput(amountChars(e.target.value));
                     setDone(null);
                     setReceipt(null);
                   }}

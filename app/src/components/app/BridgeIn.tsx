@@ -51,6 +51,7 @@ import { BackupStep, useBackupGate } from "./RecoveryPanel";
 import { keepStorage } from "@/lib/backupGate";
 import { SuccessReceipt } from "./SuccessModal";
 import { displayAmount, displayAmountNumber, displayAmountText, typedAmount } from "@/lib/amountShort";
+import { amountChars } from "@/lib/amountText";
 
 const noopSubscribe = () => () => {};
 const noop = () => {};
@@ -1354,7 +1355,7 @@ function BridgeSheet({
                     autoComplete="off"
                     placeholder="0.00"
                     value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
+                    onChange={(e) => setAmount(amountChars(e.target.value))}
                     className="tnum min-w-0 flex-1 bg-transparent text-[16px] text-foreground outline-none! placeholder:text-faint"
                   />
                   <TokenMark src={dest.token.logo} size={20} />
@@ -1409,7 +1410,7 @@ function BridgeSheet({
                   autoComplete="off"
                   placeholder="0"
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onChange={(e) => setAmount(amountChars(e.target.value))}
                   className="tnum min-w-0 flex-1 bg-transparent text-[16px] text-foreground outline-none! placeholder:text-faint"
                 />
                 {swapping && live?.quote?.send.usd != null && (

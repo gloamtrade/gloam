@@ -12,7 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { getNetwork, networkName, type NetworkKey } from "@/lib/networks";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
 import { typedAmount } from "@/lib/amountShort";
 import { shortAddress } from "@/lib/chain";
 import {
@@ -117,7 +117,7 @@ export function RequestPaymentCard({ tag }: { tag: string }) {
               autoComplete="off"
               value={amount}
               onChange={(e) => {
-                setAmount(e.target.value);
+                setAmount(amountChars(e.target.value));
                 setAmountError(null);
                 setCreated(null);
               }}

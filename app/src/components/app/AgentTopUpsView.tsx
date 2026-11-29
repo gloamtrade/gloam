@@ -76,6 +76,7 @@ import { CashOutLinkNote } from "./PrivateCashOut";
 import { RelayGasNotice } from "./RelayGasNotice";
 import { TokenLogo } from "./TokenLogo";
 import { WalletMenu } from "./WalletMenu";
+import { amountChars } from "@/lib/amountText";
 
 /** The older testnet pools carry no cash-out fee; every other network must report its fee first. */
 const NO_FEE_CHAINS = new Set<number>([46630, 42431]);
@@ -525,7 +526,7 @@ export function AgentTopUpsView() {
                 placeholder="0"
                 disabled={busy}
                 value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
+                onChange={(e) => setAmountInput(amountChars(e.target.value))}
                 className="tnum min-w-0 flex-1 bg-transparent text-[34px] font-light leading-[1.15] tracking-[-0.02em] text-foreground outline-none! placeholder:text-faint"
               />
               {token && (

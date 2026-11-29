@@ -6,7 +6,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { formatUnits, type Address } from "viem";
 import { TokenLogo } from "../TokenLogo";
 import { assetDecimals, formatAssetAmount, parseAssetAmount } from "@/lib/shield";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
 import { useModalFocus } from "@/hooks/useModalFocus";
 import { NAME_PENDING, PAYROLL_TEMPLATE, draftTotal, parsePayrollCsv } from "@/lib/payroll";
 import {
@@ -367,7 +367,7 @@ export function ScheduleEditor({
               <div className="relative">
                 <input
                   value={capInput}
-                  onChange={(e) => setCapInput(e.target.value)}
+                  onChange={(e) => setCapInput(amountChars(e.target.value))}
                   inputMode="decimal"
                   placeholder="0"
                   aria-label={`Cap per run, in ${symbol}`}

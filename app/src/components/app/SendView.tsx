@@ -22,7 +22,7 @@ import { NATIVE_CHOICE, hasNativeCoin, maxTokenSend, pickedToken, publicSendTarg
 import { getRhPublicClient } from "@/lib/rhClient";
 import { displayAmount, typedAmount } from "@/lib/amountShort";
 import { isDollarStable } from "@/lib/tokens";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
 import { hasCoingeckoMarks, useCoingeckoMarks } from "@/hooks/useCoingeckoMarks";
 import { useEthPrice, useLiveMarkets } from "@/hooks/useLiveMarkets";
 import { useTradingSettings } from "@/hooks/useTradingSettings";
@@ -295,7 +295,7 @@ export function SendView() {
                 value={amount}
                 onChange={(e) => {
                   maxRun.current++;
-                  setAmount(e.target.value);
+                  setAmount(amountChars(e.target.value));
                 }}
                 className="tnum min-w-0 flex-1 bg-transparent text-[40px] font-light leading-[1.15] tracking-[-0.02em] text-foreground outline-none! placeholder:text-faint sm:text-[46px]"
                 aria-label="Amount to send"

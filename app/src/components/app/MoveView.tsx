@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { formatUnits, isAddress, type Address, type Hex } from "viem";
 import { useConfig, useReadContract, useWriteContract } from "wagmi";
 import { writeContract as writeContractNow } from "wagmi/actions";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
 import { AmountProblem } from "./AmountProblem";
 import { shortAddress } from "@/lib/chain";
 import { useAppAccount, useAppTxReceipt, useAppWriteContract, useDemo } from "@/lib/demo";
@@ -3126,7 +3126,7 @@ export function MoveView() {
                         inputMode="decimal"
                         autoComplete="off"
                         value={sendAmount}
-                        onChange={(e) => setSendAmount(e.target.value)}
+                        onChange={(e) => setSendAmount(amountChars(e.target.value))}
                         placeholder="0"
                         className="tnum min-w-0 flex-1 bg-transparent text-[32px] font-light leading-[1.25] tracking-[-0.02em] text-foreground outline-none! placeholder:text-faint"
                       />
@@ -3307,7 +3307,7 @@ export function MoveView() {
                           // The whole balance is real text here until something else is typed. Cleared,
                           // the field is empty and cashes out nothing: a muted 0, never a value.
                           value={cashOutText}
-                          onChange={(e) => setCashOutInput(e.target.value)}
+                          onChange={(e) => setCashOutInput(amountChars(e.target.value))}
                           placeholder="0"
                           aria-describedby="cashout-amt-help"
                           className="tnum min-w-0 flex-1 bg-transparent text-[32px] font-light leading-[1.25] tracking-[-0.02em] text-foreground outline-none! placeholder:text-faint"
