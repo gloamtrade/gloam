@@ -159,13 +159,14 @@ export function StarknetVaultHome({ missing }: { missing?: string | null }) {
 
 export function StarknetVaultPanel({ id, onReceive }: { id: VaultActionId; onReceive: () => void }) {
   const sn = useStarknet();
-  const claim = useStarknetClaimInHash();
+  // A claim link in the address bar (#sn=...), locked with a phrase or not.
+  const link = useStarknetClaimInHash();
   // A request link (#snreq=...): Pay pays the first listed token, so a request names that one.
   const request = useStarknetRequestInHash(STARKNET_NETWORK, 1);
   if (!sn) return null;
   if (!sn.address || !sn.token) {
     const lead =
-      id === "receive" && claim ? <StarknetClaimLead claim={claim} token={sn.token} /> : id === "pay" && request?.request ? <StarknetRequestLead request={request.request} token={sn.token} /> : undefined;
+      id === "receive" && link ? <StarknetClaimLead claim={link.claim ?? link.locked} token={sn.token} /> : id === "pay" && request?.request ? <StarknetRequestLead request={request.request} token={sn.token} /> : undefined;
     return <StarknetGate lead={lead} />;
   }
   if (id === "shield") return <StarknetAddView token={sn.token} />;
@@ -174,7 +175,7 @@ export function StarknetVaultPanel({ id, onReceive }: { id: VaultActionId; onRec
   if (id === "receive")
     return (
       <div className="space-y-6">
-        {claim && <StarknetClaimCard claim={claim} />}
+        {link && <StarknetClaimCard link={link} />}
         <StarknetReceiveView token={sn.token} />
       </div>
     );

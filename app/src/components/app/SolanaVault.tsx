@@ -43,6 +43,7 @@ import { SolanaArrivals, SolanaBridgeIn } from "./SolanaBridgeIn";
 import { solanaBridgeVisible } from "@/lib/solanaRings/bridgeIn";
 import { claimLinkUrl, decodeClaim, decodeRequest, requestBodyFromHash, type SolanaRequest } from "@/lib/solanaRings/claimLink";
 import { SolanaClaimCard, SolanaLinkShare, SolanaRequestBanner, SolanaRequestCard, SolanaSentLinks, useSolanaClaimFromUrl } from "./SolanaLinks";
+import { LockPhraseField } from "./ClaimPhrase";
 
 /** What a claim link shows on Solana, said where one is made. */
 const LINK_PRIVACY_NOTE =
@@ -200,8 +201,9 @@ export function SolanaVaultPanel({ id, onReceive }: { id: VaultActionId; onRecei
 /** Above the connect card when a claim link opened the app: what waits, and that the account comes first. */
 function ClaimWaiting({ body }: { body: string }) {
   const read = decodeClaim(body);
-  if (!read.ok) return null;
-  const { asset, amount } = read.claim;
+  const shown = read.ok ? read.claim : read.why === "locked" ? read.head : null;
+  if (!shown) return null;
+  const { asset, amount } = shown;
   return (
     <section className="gl-card flex items-center gap-4 p-5 sm:p-6" aria-label="A payment for you">
       <TokenLogo id={asset.id} symbol={asset.symbol} size={40} />
@@ -209,7 +211,9 @@ function ClaimWaiting({ body }: { body: string }) {
         <p className="text-[15px] text-foreground">
           Someone sent you <span className="tnum font-medium">{formatSolAmount(amount, asset.decimals)} {asset.symbol}</span>
         </p>
-        <p className="mt-0.5 text-[13px] leading-relaxed text-mute">Open your private account below, then claim it. It waits in the link until you do.</p>
+        <p className="mt-0.5 text-[13px] leading-relaxed text-mute">
+          Open your private account below, then claim it. It waits in the link until you do.{read.ok ? "" : " It is locked, so you need the phrase too."}
+        </p>
       </div>
     </section>
   );
@@ -437,7 +441,9 @@ function SolanaSpendView({ kind, onReceive }: { kind: "pay" | "cashout"; onRecei
   const [to, setTo] = useState(kind === "cashout" ? own : "");
   // Pay to a private address, or make a claim link anyone can claim (as on the other chains).
   const [style, setStyle] = useState<"direct" | "link">("direct");
-  const [made, setMade] = useState<{ url: string; label: string; asset: RingsAsset; amount: bigint } | null>(null);
+  const [made, setMade] = useState<{ url: string; label: string; asset: RingsAsset; amount: bigint; locked: boolean } | null>(null);
+  // A claim link's phrase (lib/claimLock): used to lock the link, never kept.
+  const [phrase, setPhrase] = useState("");
   const { show, modal } = useSuccess();
   const fromUrl = useSolanaRequestFromUrl(sol.network);
   const [request, setRequest] = useState<SolanaRequest | null>(null);
@@ -537,6 +543,7 @@ function SolanaSpendView({ kind, onReceive }: { kind: "pay" | "cashout"; onRecei
                       onClick={() => {
                         setStyle(s);
                         setMade(null);
+                        setPhrase("");
                         sol.clearError();
                       }}
                       className={`flex min-h-[60px] min-w-0 items-start gap-3 rounded-[14px] border px-3.5 py-3 text-left transition-colors ${
@@ -555,9 +562,14 @@ function SolanaSpendView({ kind, onReceive }: { kind: "pay" | "cashout"; onRecei
                 })}
               </div>
               {byLink && (
-                <p className="mt-3 text-[12.5px] leading-relaxed text-mute">
-                  You get a link to send any way you like. They tap it and claim in Gloam. Anyone with the link can claim it, and you can take it back until they do.
-                </p>
+                <>
+                  <p className="mt-3 text-[12.5px] leading-relaxed text-mute">
+                    You get a link to send any way you like. They tap it and claim in Gloam. Anyone with the link can claim it, so add a phrase to lock it. You can take it back until they do.
+                  </p>
+                  <div className="mt-4">
+                    <LockPhraseField id="sol-link-phrase" value={phrase} onChange={setPhrase} disabled={working} />
+                  </div>
+                </>
               )}
             </div>
           )}
@@ -626,10 +638,11 @@ function SolanaSpendView({ kind, onReceive }: { kind: "pay" | "cashout"; onRecei
               onClick={() => {
                 if (value === null) return;
                 if (byLink) {
-                  void sol.makeLink(asset, value).then((r) => {
+                  void sol.makeLink(asset, value, phrase).then((r) => {
                     if (!r) return;
-                    setMade({ url: claimLinkUrl(r.body, window.location.origin), label: `${formatSolAmount(value, asset.decimals)} ${asset.symbol}`, asset, amount: value });
+                    setMade({ url: claimLinkUrl(r.shared, window.location.origin), label: `${formatSolAmount(value, asset.decimals)} ${asset.symbol}`, asset, amount: value, locked: r.shared !== r.body });
                     setAmount("");
+                    setPhrase("");
                   });
                   return;
                 }
@@ -663,7 +676,7 @@ function SolanaSpendView({ kind, onReceive }: { kind: "pay" | "cashout"; onRecei
         body="It is kept under Sent links in this browser too, so you can copy it again or take it back."
         logo={made ? <TokenLogo id={made.asset.id} symbol={made.asset.symbol} size={56} /> : undefined}
         amount={made?.label}
-        detail={made ? <SolanaLinkShare url={made.url} kind="claim" label={made.label} stacked /> : undefined}
+        detail={made ? <SolanaLinkShare url={made.url} kind="claim" label={made.label} locked={made.locked} stacked /> : undefined}
         secondaryLabel="Done"
         onClose={() => setMade(null)}
       />

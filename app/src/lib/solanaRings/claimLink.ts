@@ -31,6 +31,18 @@
  *   [27..31] check: FNV-1a 32 over [0..27), so a cut or mistyped link is
  *            refused instead of opening an empty account
  *
+ * A link locked with a phrase (lib/claimLock) is version 2, 59 bytes, so its
+ * body is always 80 characters, inside what every reader takes as a link; an
+ * app from before it reads it whole, sees version 2 and says the link is from
+ * a newer Gloam. A version 1 link is never locked and reads as it always did.
+ *   [0]      version, 2
+ *   [1..11]  network, asset and amount, as in version 1 (shown before unlocking)
+ *   [11..27] salt (16 random bytes)
+ *   [27..55] the secret sealed with the phrase (16 bytes and a 12-byte tag)
+ *   [55..59] check: FNV-1a 32 over [0..55)
+ * Unlocking gives back the version 1 body with the same secret: the one-time
+ * account, the claim, Sent links and Take back all run on that, as before.
+ *
  * A payment request asks to be paid an amount at a private address. Nothing
  * about it is posted anywhere: it only fills in Pay for the payer, who checks
  * it and presses Pay. On Solana a payment carries no note, so the note and the
@@ -48,6 +60,7 @@
  *   [4 bytes check over all before]
  */
 import { getAddressDecoder, getAddressEncoder, getBase58Decoder, getBase58Encoder, type Address } from "@solana/kit";
+import { LOCK_SALT_BYTES, LOCK_SEALED_BYTES, newLockSalt, openSecret, sealSecret } from "@/lib/claimLock";
 import { cleanText, PAYMENT_NOTE_MAX } from "@/lib/paymentNote";
 import { ringsAssets, type RingsAsset, type RingsNetwork } from "./config";
 
@@ -61,8 +74,15 @@ export const ASSET_CODES: Readonly<Record<string, number>> = { sol: 0, usdc: 1, 
 const NETWORK_CODES: Readonly<Record<RingsNetwork, number>> = { mainnet: 0, devnet: 1 };
 
 const VERSION = 1;
+/** A link locked with a phrase. */
+const LOCKED_VERSION = 2;
+/** The newest link version this app reads. */
+const NEWEST = LOCKED_VERSION;
 export const SECRET_BYTES = 16;
 const CLAIM_BYTES = 3 + 8 + SECRET_BYTES + 4;
+const LOCKED_BYTES = 3 + 8 + LOCK_SALT_BYTES + LOCK_SEALED_BYTES + 4;
+/** What a lock on a Solana link is bound to (lib/claimLock): never another chain's. */
+const LOCK_CONTEXT = "gloam/solana-claim-lock/v2";
 
 /** The most a note and a name in a request say, as on the other chains (lib/paymentRequest). */
 export const SOLANA_REQUEST_NOTE_MAX = PAYMENT_NOTE_MAX;
@@ -164,30 +184,100 @@ export function encodeClaim(c: SolanaClaim): string {
   return toBase58(out);
 }
 
+/** What a link shows before it is opened: everything but its secret. */
+export type SolanaClaimHead = Omit<SolanaClaim, "secret">;
+
 export type ClaimRead =
   | { ok: true; body: string; claim: SolanaClaim }
+  /** Locked with a phrase: what it shows, and unlockClaim with the phrase gives the claim. */
+  | { ok: false; why: "locked"; body: string; head: SolanaClaimHead }
   /** "damaged": cut short, mistyped or not Gloam's; "unknown": a newer link this app can't read. */
   | { ok: false; why: "damaged" | "unknown" };
 
-/** A link body back to its claim. */
+/** The network, asset and amount at [1..11), or why not. */
+function readHead(head: Uint8Array): SolanaClaimHead | "damaged" | "unknown" {
+  const network = networkFrom(head[1]!);
+  if (!network) return "unknown";
+  const asset = assetForCode(head[2]!, network);
+  if (!asset) return "unknown";
+  const amount = readU64(head, 3);
+  if (amount === 0n) return "damaged";
+  return { network, asset, amount };
+}
+
+/** A link body back to its claim, or (locked) what it shows. */
 export function decodeClaim(body: string): ClaimRead {
-  const bytes = fromBase58(body.trim());
+  const trimmed = body.trim();
+  const bytes = fromBase58(trimmed);
+  const whole = Boolean(bytes && bytes.length > 4 && sameBytes(check(bytes.subarray(0, bytes.length - 4)), bytes.subarray(bytes.length - 4)));
+  if (bytes && bytes.length === LOCKED_BYTES && bytes[0] === LOCKED_VERSION) {
+    if (!whole) return { ok: false, why: "damaged" };
+    const h = readHead(bytes);
+    return typeof h === "string" ? { ok: false, why: h } : { ok: false, why: "locked", body: trimmed, head: h };
+  }
   if (!bytes || bytes.length !== CLAIM_BYTES) {
     // Another length is a newer link only when it is whole (its own check holds) and says a newer version; else it was cut.
-    const whole = bytes && bytes.length > 4 && sameBytes(check(bytes.subarray(0, bytes.length - 4)), bytes.subarray(bytes.length - 4));
-    return { ok: false, why: whole && bytes![0]! > VERSION ? "unknown" : "damaged" };
+    return { ok: false, why: whole && bytes![0]! > NEWEST ? "unknown" : "damaged" };
   }
   const head = bytes.subarray(0, CLAIM_BYTES - 4);
-  if (!sameBytes(check(head), bytes.subarray(CLAIM_BYTES - 4))) return { ok: false, why: "damaged" };
-  if (head[0] !== VERSION) return { ok: false, why: head[0]! > VERSION ? "unknown" : "damaged" };
-  const network = networkFrom(head[1]!);
-  if (!network) return { ok: false, why: "unknown" };
-  const asset = assetForCode(head[2]!, network);
-  if (!asset) return { ok: false, why: "unknown" };
-  const amount = readU64(head, 3);
-  if (amount === 0n) return { ok: false, why: "damaged" };
+  if (!whole) return { ok: false, why: "damaged" };
+  if (head[0] !== VERSION) return { ok: false, why: head[0]! > NEWEST ? "unknown" : "damaged" };
+  const h = readHead(head);
+  if (typeof h === "string") return { ok: false, why: h };
   const secret = head.slice(11, 11 + SECRET_BYTES);
-  return { ok: true, body: body.trim(), claim: { network, asset, amount, secret } };
+  return { ok: true, body: trimmed, claim: { ...h, secret } };
+}
+
+/** Whether a body is a whole claim link, locked or not (what the address bar and this tab may keep). */
+export function isClaimBody(body: string): boolean {
+  const r = decodeClaim(body);
+  return r.ok || r.why === "locked";
+}
+
+/**
+ * The claim locked with `phrase` (lib/claimLock): a version 2 body, base58.
+ * The phrase is used here only; the sender keeps the version 1 body (Sent
+ * links) so taking it back never needs the phrase.
+ */
+export async function lockClaim(c: SolanaClaim, phrase: string, random?: (n: number) => Uint8Array): Promise<string> {
+  encodeClaim(c); // the same checks as an unlocked link (secret, amount, a listed token)
+  const head = new Uint8Array(11 + LOCK_SALT_BYTES);
+  head[0] = LOCKED_VERSION;
+  head[1] = NETWORK_CODES[c.network];
+  head[2] = codeForAsset(c.asset.id, c.network);
+  head.set(u64le(c.amount), 3);
+  head.set(newLockSalt(random), 11);
+  const sealed = await sealSecret({ context: LOCK_CONTEXT, head, salt: head.subarray(11), phrase, secret: c.secret });
+  const body = new Uint8Array(LOCKED_BYTES - 4);
+  body.set(head);
+  body.set(sealed, head.length);
+  const out = new Uint8Array(LOCKED_BYTES);
+  out.set(body);
+  out.set(check(body), body.length);
+  return toBase58(out);
+}
+
+export type UnlockRead =
+  | { ok: true; body: string; claim: SolanaClaim }
+  /** "wrong-phrase": the phrase doesn't open it (said as WRONG_PHRASE); the rest as decodeClaim says. */
+  | { ok: false; why: "wrong-phrase" | "damaged" | "unknown" };
+
+/**
+ * A locked link opened with its phrase: the version 1 body (the same secret)
+ * and its claim, never stored. An unlocked link comes back as it is.
+ */
+export async function unlockClaim(body: string, phrase: string): Promise<UnlockRead> {
+  const read = decodeClaim(body);
+  if (read.ok) return read;
+  if (read.why !== "locked") return read;
+  const bytes = fromBase58(read.body)!;
+  const head = bytes.subarray(0, 11 + LOCK_SALT_BYTES);
+  const secret = await openSecret({ context: LOCK_CONTEXT, head, salt: head.subarray(11), phrase, sealed: bytes.subarray(head.length, LOCKED_BYTES - 4) });
+  if (!secret) return { ok: false, why: "wrong-phrase" };
+  const open = encodeClaim({ ...read.head, secret });
+  secret.fill(0);
+  const back = decodeClaim(open);
+  return back.ok ? back : { ok: false, why: "damaged" };
 }
 
 const CLAIM_IN_TEXT = new RegExp(`(?:^|[^A-Za-z0-9])${CLAIM_KEY}=([1-9A-HJ-NP-Za-km-z]{20,80})`);

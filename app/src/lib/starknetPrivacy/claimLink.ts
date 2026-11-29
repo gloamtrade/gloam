@@ -28,15 +28,32 @@
  *   [11..27] the secret (16 bytes)
  *   [27..31] check: FNV-1a 32 over [0..27), so a cut or mistyped link is
  *            refused instead of opening an empty account
+ *
+ * A link locked with a phrase (lib/claimLock) is version 2, 59 bytes (80
+ * characters). An app from before it reads nothing from it (it reads version 1
+ * only) and says the link is cut short or mistyped. Version 1 is never locked.
+ *   [0]      version, 2
+ *   [1..11]  network, token and amount, as in version 1 (shown before unlocking)
+ *   [11..27] salt (16 random bytes)
+ *   [27..55] the secret sealed with the phrase (16 bytes and a 12-byte tag)
+ *   [55..59] check: FNV-1a 32 over [0..55)
+ * Unlocking gives back the claim with the same secret, so the one-time
+ * account, the claim, Sent links and Take back all run as before.
  */
+import { LOCK_SALT_BYTES, LOCK_SEALED_BYTES, newLockSalt, openSecret, sealSecret } from "@/lib/claimLock";
 import type { StarknetNetwork } from "./config";
 
 /** The fragment key. Never an EVM or Solana fragment's. */
 export const CLAIM_KEY = "sn";
 
 const VERSION = 1;
+/** A link locked with a phrase. */
+const LOCKED_VERSION = 2;
 export const SECRET_BYTES = 16;
 const BODY_BYTES = 3 + 8 + SECRET_BYTES + 4;
+const LOCKED_BYTES = 3 + 8 + LOCK_SALT_BYTES + LOCK_SEALED_BYTES + 4;
+/** What a lock on a Starknet link is bound to (lib/claimLock): never another chain's. */
+const LOCK_CONTEXT = "gloam/starknet-claim-lock/v2";
 const NETWORK_CODES: Readonly<Record<StarknetNetwork, number>> = { mainnet: 0, sepolia: 1, devnet: 2 };
 const U64_MAX = (1n << 64n) - 1n;
 
@@ -127,6 +144,71 @@ export function readClaimBody(body: string): StarknetClaim | null {
 export function claimFromHash(hash: string): StarknetClaim | null {
   const m = hash.match(/#sn=([1-9A-HJ-NP-Za-km-z]+)/);
   return m ? readClaimBody(m[1]!) : null;
+}
+
+// ------------------------------------------------------------------ links locked with a phrase
+
+/** A locked link: what it shows before its phrase opens it, and its body. */
+export type StarknetLockedClaim = Omit<StarknetClaim, "secret"> & { body: string };
+
+/** A locked body (version 2) back to what it shows, or null when it isn't one (cut, mistyped, unlocked). */
+export function readLockedBody(body: string): StarknetLockedClaim | null {
+  const t = body.trim();
+  const b = unbase58(t);
+  if (!b || b.length !== LOCKED_BYTES || b[0] !== LOCKED_VERSION) return null;
+  const sum = check(b.subarray(0, LOCKED_BYTES - 4));
+  if (!sum.every((x, i) => x === b[LOCKED_BYTES - 4 + i])) return null;
+  const network = (Object.keys(NETWORK_CODES) as StarknetNetwork[]).find((k) => NETWORK_CODES[k] === b[1]);
+  if (!network) return null;
+  return { network, token: b[2]!, amount: new DataView(b.buffer, b.byteOffset).getBigUint64(3, true), body: t };
+}
+
+/** What a "#sn=" fragment (or a pasted link) carries: a claim, a locked claim, or nothing. */
+export type StarknetLinkRead = { claim: StarknetClaim; locked?: undefined } | { claim?: undefined; locked: StarknetLockedClaim };
+
+export function linkFromHash(hash: string): StarknetLinkRead | null {
+  const m = hash.match(/#sn=([1-9A-HJ-NP-Za-km-z]+)/);
+  if (!m) return null;
+  const claim = readClaimBody(m[1]!);
+  if (claim) return { claim };
+  const locked = readLockedBody(m[1]!);
+  return locked ? { locked } : null;
+}
+
+/**
+ * The claim locked with `phrase` (lib/claimLock): a version 2 body. The phrase
+ * is used here only; the sender keeps the secret (Sent links), so taking it
+ * back never needs the phrase.
+ */
+export async function lockClaimBody(c: StarknetClaim, phrase: string, random?: (n: number) => Uint8Array): Promise<string> {
+  claimBody(c); // the same checks as an unlocked link
+  const head = new Uint8Array(11 + LOCK_SALT_BYTES);
+  head[0] = LOCKED_VERSION;
+  head[1] = NETWORK_CODES[c.network];
+  head[2] = c.token;
+  new DataView(head.buffer).setBigUint64(3, c.amount, true);
+  head.set(newLockSalt(random), 11);
+  const sealed = await sealSecret({ context: LOCK_CONTEXT, head, salt: head.subarray(11), phrase, secret: c.secret });
+  const b = new Uint8Array(LOCKED_BYTES);
+  b.set(head);
+  b.set(sealed, head.length);
+  b.set(check(b.subarray(0, LOCKED_BYTES - 4)), LOCKED_BYTES - 4);
+  return base58(b);
+}
+
+/** A locked body opened with its phrase, or null when the phrase is wrong (or it isn't a locked body). Never stored. */
+export async function unlockClaimBody(body: string, phrase: string): Promise<StarknetClaim | null> {
+  const locked = readLockedBody(body);
+  if (!locked) return null;
+  const b = unbase58(locked.body)!;
+  const head = b.subarray(0, 11 + LOCK_SALT_BYTES);
+  const secret = await openSecret({ context: LOCK_CONTEXT, head, salt: head.subarray(11), phrase, sealed: b.subarray(head.length, LOCKED_BYTES - 4) });
+  return secret ? { network: locked.network, token: locked.token, amount: locked.amount, secret } : null;
+}
+
+/** The locked link itself: gloam.trade/c#sn=<locked body>. */
+export function lockedLinkUrl(body: string, origin = "https://www.gloam.trade"): string {
+  return `${origin}/c#${CLAIM_KEY}=${body}`;
 }
 
 /** Whether a fragment is a Starknet claim link's (read before anything else claims it). */

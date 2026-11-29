@@ -5,26 +5,32 @@
  * one button into the app to claim it, and what to expect. The link stays in
  * the fragment, which never reaches a server; this page only reads it. The
  * claim itself happens in the app (Vault, Receive), where the claimer opens
- * their private account on Starknet first.
+ * their private account on Starknet first. A link locked with a phrase shows
+ * the same and says the app asks for the phrase (lib/claimLock); this page
+ * never asks for it.
  */
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { SealedField } from "@/components/ui/SealedField";
 import { TokenLogo } from "@/components/app/TokenLogo";
-import { appClaimPathFor, claimBody, claimFromHash, type StarknetClaim } from "@/lib/starknetPrivacy/claimLink";
+import { appClaimPathFor, claimBody, linkFromHash, type StarknetLinkRead } from "@/lib/starknetPrivacy/claimLink";
+import { LOCKED_LINE } from "./ClaimPhrase";
 import { STARKNET_ENABLED, STARKNET_NETWORK, starknetConfig } from "@/lib/starknetPrivacy/config";
 import { displayAmount } from "@/lib/amountShort";
 
 const NAMES = { mainnet: "Starknet", sepolia: "Starknet Sepolia", devnet: "Starknet devnet" } as const;
 
 export function StarknetClaimLanding() {
-  const [claim, setClaim] = useState<StarknetClaim | null | undefined>(undefined);
+  const [link, setLink] = useState<StarknetLinkRead | null | undefined>(undefined);
   useEffect(() => {
-    const read = () => setClaim(claimFromHash(window.location.hash));
+    const read = () => setLink(linkFromHash(window.location.hash));
     read();
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, []);
+  // What it shows (a locked link shows the same, before its phrase), and the body the app claims from.
+  const claim = link === undefined ? undefined : link ? (link.claim ?? link.locked) : null;
+  const body = link ? (link.claim ? claimBody(link.claim) : link.locked.body) : "";
 
   const token = claim ? (starknetConfig(claim.network).tokens[claim.token] ?? null) : null;
   const here = Boolean(claim && STARKNET_ENABLED && claim.network === STARKNET_NETWORK);
@@ -81,8 +87,9 @@ export function StarknetClaimLanding() {
                   <TokenLogo id="starknet" symbol="Starknet" size={22} network />
                   On {NAMES[claim.network]}
                 </p>
+                {link?.locked && <p className="mt-4 text-[14px] leading-relaxed text-soft">{LOCKED_LINE}</p>}
                 {here ? (
-                  <a href={appClaimPathFor(claimBody(claim))} className="btn btn-ink btn-lg btn-block mt-7">
+                  <a href={appClaimPathFor(body)} className="btn btn-ink btn-lg btn-block mt-7">
                     Claim it
                   </a>
                 ) : (

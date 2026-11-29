@@ -17,7 +17,7 @@
  * one-time account among them.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { claimBodyFromHash, claimBodyIn, claimLinkUrl, decodeClaim, encodeRequest, requestLinkUrl, SOLANA_REQUEST_NAME_MAX, SOLANA_REQUEST_NOTE_MAX, type SolanaRequest } from "@/lib/solanaRings/claimLink";
+import { claimBodyFromHash, claimBodyIn, claimLinkUrl, decodeClaim, encodeRequest, isClaimBody, requestLinkUrl, unlockClaim, SOLANA_REQUEST_NAME_MAX, SOLANA_REQUEST_NOTE_MAX, type SolanaRequest } from "@/lib/solanaRings/claimLink";
 import { CLAIMED_ALREADY, NOTHING_YET } from "@/lib/solanaRings/claim";
 import { dropSolanaClaim, keepSolanaClaim, keptSolanaClaim } from "@/lib/solanaRings/claimKeep";
 import {
@@ -25,6 +25,7 @@ import {
   canRemove,
   canTakeBack,
   needsCheck,
+  sharedBody,
   solanaSentLinkStatus,
   type SolanaSentLink,
   type SolanaSentLinkStatus,
@@ -38,6 +39,7 @@ import { SuccessModal } from "./SuccessModal";
 import { TokenLogo } from "./TokenLogo";
 import { formatSolAmount, parseSolAmount, shortSol, useSolana, type SolanaLinkRead } from "./SolanaAccount";
 import { SolanaActionButton, SolanaAssetSelect, SolanaError, SolanaSteps, LockGlyph, useShownAssets } from "./SolanaParts";
+import { LOCKED_LINE, LOCKED_SHARE_LINE, UnlockPhraseField } from "./ClaimPhrase";
 
 const assetById = (id: string) => ringsAssets().find((a) => a.id === id) ?? null;
 const amountLabel = (amount: bigint, a: RingsAsset | null) => (a ? `${formatSolAmount(amount, a.decimals)} ${a.symbol}` : "");
@@ -48,12 +50,15 @@ export function SolanaLinkShare({
   url,
   kind,
   label,
+  locked = false,
   stacked = false,
 }: {
   url: string;
   kind: "claim" | "request";
   /** The amount as shown ("12.50 USDC"), or "any amount of USDC". */
   label: string;
+  /** A claim link locked with a phrase (lib/claimLock). */
+  locked?: boolean;
   /** QR above the text, for the success dialog. */
   stacked?: boolean;
 }) {
@@ -90,7 +95,9 @@ export function SolanaLinkShare({
         title: kind === "claim" ? "Gloam payment" : "Gloam payment request",
         text:
           kind === "claim"
-            ? `I sent you a private payment on Gloam (${label}). Tap to claim it on Solana:`
+            ? locked
+              ? `I sent you a private payment on Gloam (${label}). It is locked with a phrase I'll send you separately. Tap to claim it on Solana:`
+              : `I sent you a private payment on Gloam (${label}). Tap to claim it on Solana:`
             : `Pay me ${label} privately on Gloam, on Solana. The link fills in my private address.`,
         url,
       });
@@ -119,7 +126,9 @@ export function SolanaLinkShare({
           </p>
           <p className="mt-1 text-[13px] leading-relaxed text-mute">
             {kind === "claim"
-              ? "Send it any way you like. They tap it and claim in Gloam. Anyone with this link can claim it, so treat it like cash."
+              ? locked
+                ? `Send it any way you like. They tap it and claim in Gloam. ${LOCKED_SHARE_LINE}`
+                : "Send it any way you like. They tap it and claim in Gloam. Anyone with this link can claim it, so treat it like cash."
               : "Send it any way you like. Gloam fills in your private address and the amount. They check it and press Pay."}
           </p>
           <div className="tnum mt-3 max-h-24 overflow-y-auto break-all rounded-xl bg-panel px-3 py-2.5 text-[12px] leading-relaxed text-mute">{url}</div>
@@ -234,7 +243,7 @@ export function SolanaSentLinks() {
 
   async function copyLink(rec: SolanaSentLink) {
     try {
-      await navigator.clipboard.writeText(claimLinkUrl(rec.body, window.location.origin));
+      await navigator.clipboard.writeText(claimLinkUrl(sharedBody(rec), window.location.origin));
       setCopied(rec.id);
       window.setTimeout(() => setCopied((c) => (c === rec.id ? null : c)), 2000);
     } catch {
@@ -318,7 +327,10 @@ export function SolanaSentLinks() {
                         <p className="tnum truncate text-[15px] text-foreground">
                           {a ? formatSolAmount(BigInt(rec.amount), a.decimals) : rec.amount} <span className="text-mute">{a?.symbol ?? ""}</span>
                         </p>
-                        <p className="mt-0.5 text-[12px] text-mute">{new Date(rec.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</p>
+                        <p className="mt-0.5 text-[12px] text-mute">
+                          {new Date(rec.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                          {rec.locked ? ", locked with a phrase" : ""}
+                        </p>
                       </div>
                       <StatusPill tone={tone(status)}>{status === "checking" ? "Checking..." : SOLANA_SENT_LINK_LABEL[status]}</StatusPill>
                     </div>
@@ -371,13 +383,13 @@ export function SolanaSentLinks() {
 
 // ---------------------------------------------------------------- Receive: Claim a payment
 
-/** A claim link opened in the address bar (#sol=...): kept for the tab and cleared from the bar, since it is bearer. */
+/** A claim link opened in the address bar (#sol=...), locked or not: kept for the tab as it came and cleared from the bar, since it is bearer. */
 export function useSolanaClaimFromUrl(): string | null {
   const [body, setBody] = useState<string | null>(null);
   useEffect(() => {
     const read = () => {
       const fromHash = claimBodyFromHash(window.location.hash);
-      if (fromHash && decodeClaim(fromHash).ok) {
+      if (fromHash && isClaimBody(fromHash)) {
         keepSolanaClaim(fromHash);
         window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
         setBody(fromHash);
@@ -396,6 +408,8 @@ type Preview =
   | { kind: "idle" }
   | { kind: "reading" }
   | { kind: "bad"; text: string }
+  /** Locked with a phrase, not opened yet: what the link says it holds. */
+  | { kind: "locked"; asset: RingsAsset; amount: bigint }
   | { kind: "read"; read: SolanaLinkRead; asset: RingsAsset; amount: bigint };
 
 /** What the last read of a link came back with, by its body. */
@@ -406,6 +420,11 @@ export function SolanaClaimCard({ initial }: { initial: string | null }) {
   const [text, setText] = useState(() => (initial ? claimLinkUrl(initial, typeof window === "undefined" ? undefined : window.location.origin) : ""));
   const [last, setLast] = useState<Read | null>(null);
   const [done, setDone] = useState<{ asset: RingsAsset; amount: bigint; sig: string } | null>(null);
+  // A locked link opened with its phrase: the unlocked body, in this page only (never kept, never sent).
+  const [opened, setOpened] = useState<{ from: string; body: string } | null>(null);
+  const [phrase, setPhrase] = useState("");
+  const [unlocking, setUnlocking] = useState(false);
+  const [wrong, setWrong] = useState(false);
   const reads = useRef(0);
   const readLink = sol.readLink;
 
@@ -417,7 +436,24 @@ export function SolanaClaimCard({ initial }: { initial: string | null }) {
 
   const body = claimBodyIn(text);
   const decoded = body ? decodeClaim(body) : null;
-  const whole = body && decoded?.ok ? body : null;
+  const lockedHead = decoded && !decoded.ok && decoded.why === "locked" ? decoded.head : null;
+  // The body every read and claim runs on: the link itself, or a locked one once its phrase opened it.
+  const whole = body && decoded?.ok ? body : body && lockedHead && opened?.from === body ? opened.body : null;
+
+  async function unlock() {
+    if (!body || !lockedHead) return;
+    setUnlocking(true);
+    setWrong(false);
+    try {
+      const r = await unlockClaim(body, phrase);
+      if (r.ok) {
+        setOpened({ from: body, body: r.body });
+        setPhrase("");
+      } else setWrong(true);
+    } finally {
+      setUnlocking(false);
+    }
+  }
 
   const check = useCallback(
     async (b: string) => {
@@ -448,37 +484,41 @@ export function SolanaClaimCard({ initial }: { initial: string | null }) {
 
   const preview: Preview = !text.trim()
     ? { kind: "idle" }
-    : !whole
-      ? {
-          kind: "bad",
-          text:
-            decoded && !decoded.ok && decoded.why === "unknown"
-              ? "This link is from a newer Gloam. Reload the page and try again."
-              : body
-                ? "This link is cut off or damaged. Paste the whole message it came in, or ask the sender to send it again."
-                : "That isn't a Solana claim link. Paste the whole link you were sent.",
-        }
-      : last && last.body === whole
-        ? last
-        : { kind: "reading" };
+    : !whole && lockedHead
+      ? { kind: "locked", asset: lockedHead.asset, amount: lockedHead.amount }
+      : !whole
+        ? {
+            kind: "bad",
+            text:
+              decoded && !decoded.ok && decoded.why === "unknown"
+                ? "This link is from a newer Gloam. Reload the page and try again."
+                : body
+                  ? "This link is cut off or damaged. Paste the whole message it came in, or ask the sender to send it again."
+                  : "That isn't a Solana claim link. Paste the whole link you were sent.",
+          }
+        : last && last.body === whole
+          ? last
+          : { kind: "reading" };
 
   const working = sol.task?.kind === "claim";
   const ready = preview.kind === "read" && preview.read.state === "unused";
   const stop = !text.trim()
     ? "Paste a claim link"
-    : preview.kind === "reading"
-      ? "Reading the link"
-      : preview.kind === "bad"
-        ? "Check the link"
-        : preview.kind === "read" && preview.read.state === "used"
-          ? "Already claimed"
-          : preview.kind === "read" && preview.read.state === "empty"
-            ? "Nothing in it yet"
-            : sol.relay?.funded === false
-              ? "Paused for a moment"
-              : !ready
-                ? "Paste a claim link"
-                : null;
+    : preview.kind === "locked"
+      ? "Enter the phrase"
+      : preview.kind === "reading"
+        ? "Reading the link"
+        : preview.kind === "bad"
+          ? "Check the link"
+          : preview.kind === "read" && preview.read.state === "used"
+            ? "Already claimed"
+            : preview.kind === "read" && preview.read.state === "empty"
+              ? "Nothing in it yet"
+              : sol.relay?.funded === false
+                ? "Paused for a moment"
+                : !ready
+                  ? "Paste a claim link"
+                  : null;
 
   return (
     <section id="claim-payment" className="scroll-mt-24 max-lg:border-t max-lg:border-line max-lg:pt-6">
@@ -493,6 +533,7 @@ export function SolanaClaimCard({ initial }: { initial: string | null }) {
         onChange={(e) => {
           setText(e.target.value);
           setDone(null);
+          setWrong(false);
           sol.clearError();
           dropSolanaClaim();
         }}
@@ -508,6 +549,16 @@ export function SolanaClaimCard({ initial }: { initial: string | null }) {
             <Spinner />
             Reading the link on Solana
           </p>
+        )}
+        {preview.kind === "locked" && (
+          <div className="mt-2 rounded-xl bg-surface px-3.5 py-2.5 text-[13px] leading-relaxed text-soft">
+            <p className="flex items-center gap-3">
+              <TokenLogo id={preview.asset.id} symbol={preview.asset.symbol} size={28} />
+              <span className="min-w-0">
+                <span className="tnum font-medium text-foreground">{amountLabel(preview.amount, preview.asset)}</span>. {LOCKED_LINE}
+              </span>
+            </p>
+          </div>
         )}
         {preview.kind === "bad" && text.trim() && (
           <p role="alert" className="mt-2 rounded-xl bg-warn-soft px-3.5 py-2.5 text-[13px] leading-relaxed text-warn">
@@ -531,29 +582,45 @@ export function SolanaClaimCard({ initial }: { initial: string | null }) {
           </div>
         )}
       </div>
+      {preview.kind === "locked" && (
+        <UnlockPhraseField
+          id="sol-claim-phrase"
+          value={phrase}
+          onChange={(v) => {
+            setPhrase(v);
+            setWrong(false);
+          }}
+          onUnlock={() => void unlock()}
+          unlocking={unlocking}
+          wrong={wrong}
+          disabled={working}
+        />
+      )}
       <div className="mt-4">
         <SolanaActionButton
           kind="claim"
           label="Claim it"
           stop={stop}
           onClick={() => {
-            if (!body || preview.kind !== "read") return;
+            if (!whole || preview.kind !== "read") return;
             const asset = preview.asset;
-            void sol.claimLink(body).then((r) => {
+            const claimed = whole;
+            void sol.claimLink(claimed).then((r) => {
               if (!r) return;
               if (r.state === "claimed") {
                 dropSolanaClaim();
                 const moved = r.moved.find((m) => m.assetId === asset.id) ?? r.moved[0]!;
                 setDone({ asset: assetById(moved.assetId) ?? asset, amount: moved.amount, sig: moved.signature });
                 setText("");
+                setOpened(null);
               } else {
-                void check(body);
+                void check(claimed);
               }
             });
           }}
         />
-        {preview.kind === "read" && preview.read.state === "empty" && body && (
-          <button type="button" onClick={() => void check(body)} className="btn btn-ghost btn-sm mt-2">
+        {preview.kind === "read" && preview.read.state === "empty" && whole && (
+          <button type="button" onClick={() => void check(whole)} className="btn btn-ghost btn-sm mt-2">
             Check again
           </button>
         )}

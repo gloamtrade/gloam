@@ -11,7 +11,7 @@
  * and never logged. Read back for SOLANA_CLAIM_KEEP_MS, and dropped once the
  * link is claimed, turns out used, or the person clears the box or signs out.
  */
-import { decodeClaim } from "./claimLink";
+import { isClaimBody } from "./claimLink";
 import { SOLANA_CLAIM_KEY } from "./config";
 
 export { SOLANA_CLAIM_KEY };
@@ -27,9 +27,9 @@ function session(): Store | null {
   }
 }
 
-/** Keep a link's body for this tab. Anything that isn't a whole claim link is not kept. */
+/** Keep a link's body for this tab, as it came (a locked one stays locked). Anything that isn't a whole claim link is not kept. */
 export function keepSolanaClaim(body: string, storage: Store | null = session(), now = Date.now()): void {
-  if (!storage || !decodeClaim(body).ok) return;
+  if (!storage || !isClaimBody(body)) return;
   try {
     storage.setItem(SOLANA_CLAIM_KEY, JSON.stringify({ body, at: now }));
   } catch {
@@ -50,7 +50,7 @@ export function keptSolanaClaim(storage: Store | null = session(), now = Date.no
       k = null;
     }
     const fresh = typeof k?.at === "number" && now - k.at >= 0 && now - k.at < SOLANA_CLAIM_KEEP_MS;
-    if (!fresh || typeof k?.body !== "string" || !decodeClaim(k.body).ok) {
+    if (!fresh || typeof k?.body !== "string" || !isClaimBody(k.body)) {
       storage.removeItem(SOLANA_CLAIM_KEY);
       return null;
     }
