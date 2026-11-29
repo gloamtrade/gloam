@@ -4,6 +4,7 @@ import {
   encodeShortClaim,
   shortClaimLink,
 } from "@gloamtrade/sdk";
+import { isClaimLink } from "./funnel";
 import { getNetwork, isNetworkKey } from "./networks";
 
 /**
@@ -94,6 +95,18 @@ export function codeFromLinkText(s: string): string {
 /** The in-app claim screen for a code, which the /claim page sends people to. */
 export function appClaimPath(code: string, networkKey: string): string {
   return `/app/vault?tab=move&mode=receive&net=${encodeURIComponent(networkKey)}#claim=${linkSafe(code)}`;
+}
+
+/**
+ * What a claim link sheet (PaymentTicketShare) offers for a payment: `link`
+ * for Copy link, Share and the QR, and `code` for the line on screen, which
+ * Copy code copies exactly as shown. Both open the same payment.
+ */
+export function claimShareTexts(code: string, networkKey: string, origin = "https://www.gloam.trade"): { link: string; code: string } {
+  return {
+    link: isClaimLink(code) ? claimLinkFor(code, networkKey, origin) : `${origin}${appClaimPath(code, networkKey)}`,
+    code: shortCodeFor(code, networkKey),
+  };
 }
 
 /**

@@ -4119,7 +4119,10 @@ export function MoveView() {
       <SuccessModal
         open={showSuccess && Boolean(txHash)}
         title={successTitle}
-        hold={mustSaveCode && savedCode !== shareBlob ? "Save the code to finish" : null}
+        // A claim link to save: one screen, the amount, the link, nothing else.
+        compact={mustSaveCode}
+        amount={mustSaveCode ? shareAmountLabel?.shown : undefined}
+        hold={mustSaveCode && savedCode !== shareBlob ? "Copy or share to finish" : null}
         detail={
           mustSaveCode && shareBlob ? (
             <PaymentTicketShare
@@ -4133,7 +4136,13 @@ export function MoveView() {
           ) : undefined
         }
         body={
-          busyAction === "send" ||
+          mustSaveCode ? (
+            sentNote ? (
+              <p className="break-words">
+                Note: <span className="text-foreground">{sentNote}</span>
+              </p>
+            ) : null
+          ) : busyAction === "send" ||
           busyAction === "memo" ||
           shareBlob ? (
             <>
@@ -4146,7 +4155,6 @@ export function MoveView() {
                   <span className="text-foreground">{sentTo.amount}</span> to <span className="text-foreground">{sentTo.to}</span>
                 </p>
               )}
-              {!memoPosted && <p className="mt-3">This code is the money. Save or share it now.</p>}
               {sentNote && (
                 <p className="mt-3 break-words">
                   Note: <span className="text-foreground">{sentNote}</span>

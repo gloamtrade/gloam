@@ -660,7 +660,9 @@ function SolanaSpendView({ kind, onReceive }: { kind: "pay" | "cashout"; onRecei
       <SuccessModal
         open={Boolean(made)}
         title="Claim link ready"
-        body="It is kept under Sent links in this browser too, so you can copy it again or take it back."
+        // One screen: the amount and the link. Sent links, under the form, keeps a copy.
+        compact
+        body={null}
         logo={made ? <TokenLogo id={made.asset.id} symbol={made.asset.symbol} size={56} /> : undefined}
         amount={made?.label}
         detail={made ? <SolanaLinkShare url={made.url} kind="claim" label={made.label} stacked /> : undefined}

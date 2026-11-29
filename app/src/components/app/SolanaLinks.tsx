@@ -32,6 +32,7 @@ import {
 import { ringsAssets, SOLANA_CLAIM_LINKS_ENABLED, SOLANA_RINGS_NETWORK, type RingsAsset } from "@/lib/solanaRings/config";
 import type { LinkState } from "@/lib/solanaRings/claim";
 import { amountTextError, amountChars } from "@/lib/amountText";
+import { copyText } from "@/lib/copyText";
 import { Spinner } from "@/components/ui/Spinner";
 import { StatusPill } from "./StatusPill";
 import { SuccessModal } from "./SuccessModal";
@@ -54,7 +55,7 @@ export function SolanaLinkShare({
   kind: "claim" | "request";
   /** The amount as shown ("12.50 USDC"), or "any amount of USDC". */
   label: string;
-  /** QR above the text, for the success dialog. */
+  /** The success dialog's form: no tile, the QR above, no heading (the dialog has one). */
   stacked?: boolean;
 }) {
   const [qr, setQr] = useState<{ url: string; data: string | null } | null>(null);
@@ -75,13 +76,10 @@ export function SolanaLinkShare({
   }, [url]);
 
   async function onCopy() {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopy("copied");
-    } catch {
-      setCopy("failed");
-    }
-    window.setTimeout(() => setCopy("idle"), 2000);
+    // What is on screen is what is copied; Copied shows only once the clipboard holds it.
+    const ok = await copyText(url);
+    setCopy(ok ? "copied" : "failed");
+    if (ok) window.setTimeout(() => setCopy((c) => (c === "copied" ? "idle" : c)), 2000);
   }
 
   async function onShare() {
@@ -101,43 +99,67 @@ export function SolanaLinkShare({
     }
   }
 
+  const qrBlock = data ? (
+    // eslint-disable-next-line @next/next/no-img-element -- made here, never by a third party
+    <img src={data} alt={kind === "claim" ? "QR code for this claim link" : "QR code for this payment request"} width={136} height={136} className="h-[136px] w-[136px] shrink-0 rounded-[14px] shadow-card" />
+  ) : (
+    <div className="grid h-[136px] w-[136px] shrink-0 place-items-center rounded-[14px] bg-panel px-3 text-center text-[11px] leading-snug text-mute">
+      {data === null ? "QR code not available. Copy the link instead." : "Making QR..."}
+    </div>
+  );
+  const linkLine = (
+    <p className={`tnum select-all break-all rounded-xl px-3 py-2 text-left text-[12.5px] leading-[1.5] text-soft ${stacked ? "bg-surface" : "bg-panel"}`} aria-label="Link">
+      {url}
+    </p>
+  );
+  const actions = (
+    <div className={stacked ? `grid gap-2 ${canShare ? "grid-cols-2" : ""}` : "flex flex-wrap gap-2"}>
+      <button type="button" onClick={() => void onCopy()} className="btn btn-ink btn-sm" aria-live="polite">
+        {copy === "copied" ? "Copied" : "Copy link"}
+      </button>
+      {canShare && (
+        <button type="button" onClick={() => void onShare()} className="btn btn-ghost btn-sm">
+          {shared ? "Shared" : "Share"}
+        </button>
+      )}
+    </div>
+  );
+  const line =
+    copy === "failed" ? (
+      <p role="alert" className="text-[12.5px] leading-snug text-danger">
+        Could not copy. Select the link and copy it.
+      </p>
+    ) : (
+      <p className="text-[12.5px] leading-snug text-mute">
+        {kind === "claim" ? "Anyone with the link can claim it, like cash." : "Gloam fills in your private address and the amount."}
+      </p>
+    );
+
+  if (stacked) {
+    return (
+      <div className="flex flex-col items-center gap-3">
+        {qrBlock}
+        <div className="w-full min-w-0 space-y-3 text-center">
+          {linkLine}
+          {actions}
+          {line}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="gl-tile p-[16px] text-left sm:p-5">
-      <div className={stacked ? "flex flex-col items-center gap-4" : "flex gap-5 max-sm:flex-col max-sm:items-center"}>
-        {data ? (
-          // eslint-disable-next-line @next/next/no-img-element -- made here, never by a third party
-          <img src={data} alt={kind === "claim" ? "QR code for this claim link" : "QR code for this payment request"} width={136} height={136} className="h-[136px] w-[136px] shrink-0 rounded-[14px] shadow-card" />
-        ) : (
-          <div className="grid h-[136px] w-[136px] shrink-0 place-items-center rounded-[14px] bg-panel px-3 text-center text-[11px] leading-snug text-mute">
-            {data === null ? "QR code not available. Copy the link instead." : "Making QR..."}
-          </div>
-        )}
-        <div className={stacked ? "w-full min-w-0" : "min-w-0 flex-1 max-sm:w-full"}>
+      <div className="flex gap-5 max-sm:flex-col max-sm:items-center">
+        {qrBlock}
+        <div className="min-w-0 flex-1 space-y-3 max-sm:w-full">
           <p className="text-[15px] font-medium text-foreground">
             {kind === "claim" ? "Claim link ready" : "Request ready"}
             <span className="tnum font-normal text-mute">, {label}</span>
           </p>
-          <p className="mt-1 text-[13px] leading-relaxed text-mute">
-            {kind === "claim"
-              ? "Send it any way you like. They tap it and claim in Gloam. Anyone with this link can claim it, so treat it like cash."
-              : "Send it any way you like. Gloam fills in your private address and the amount. They check it and press Pay."}
-          </p>
-          <div className="tnum mt-3 max-h-24 overflow-y-auto break-all rounded-xl bg-panel px-3 py-2.5 text-[12px] leading-relaxed text-mute">{url}</div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" onClick={() => void onCopy()} className="btn btn-ink btn-sm" aria-live="polite">
-              {copy === "copied" ? "Copied" : "Copy link"}
-            </button>
-            {canShare && (
-              <button type="button" onClick={() => void onShare()} className="btn btn-ghost btn-sm">
-                {shared ? "Shared" : "Share..."}
-              </button>
-            )}
-          </div>
-          {copy === "failed" && (
-            <p role="alert" className="mt-2 text-[12.5px] text-danger">
-              Could not copy. Select the link above and copy it by hand.
-            </p>
-          )}
+          {linkLine}
+          {actions}
+          {line}
         </div>
       </div>
     </div>
@@ -233,11 +255,10 @@ export function SolanaSentLinks() {
   }
 
   async function copyLink(rec: SolanaSentLink) {
-    try {
-      await navigator.clipboard.writeText(claimLinkUrl(rec.body, window.location.origin));
+    if (await copyText(claimLinkUrl(rec.body, window.location.origin))) {
       setCopied(rec.id);
       window.setTimeout(() => setCopied((c) => (c === rec.id ? null : c)), 2000);
-    } catch {
+    } else {
       setMessage({ id: rec.id, text: "Could not copy in this browser.", tone: "error" });
     }
   }
