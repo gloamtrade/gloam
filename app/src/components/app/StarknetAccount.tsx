@@ -102,6 +102,11 @@ export type StarknetProveEngine = {
   make(ref: import("@/lib/proofs/starknetChannelRead").ChannelRef, verifier: string, expiresAt: number): Promise<import("@/lib/proofs/starknetChannel").StarknetChannelProof>;
 };
 
+/** The Starknet Quest link (components/app/StarknetQuest): signed by the open account's key, which stays in the session. */
+export type StarknetQuestEngine = {
+  sign(wallet: string): Promise<import("@/lib/starknetPrivacy/quest").QuestLink>;
+};
+
 type StarknetCtx = {
   /** Starknet is the network picked (and on). */
   on: boolean;
@@ -137,6 +142,8 @@ type StarknetCtx = {
   links: StarknetLinksEngine | null;
   /** Payment disclosures over the open account, or null until it is open. */
   prove: StarknetProveEngine | null;
+  /** The Starknet Quest link over the open account, or null until it is open. */
+  quest: StarknetQuestEngine | null;
   /** Bringing USDC in with Circle's CCTP: on or off, Gloam's fee on the receive, Circle's fee per source. Null while unread. */
   cctp: CctpInfo | null;
   /** Burns sent from another network that haven't arrived yet (kept on this device). */
@@ -515,6 +522,14 @@ export function StarknetAccountProvider({ children }: { children: ReactNode }) {
     };
   }, [session]);
 
+  const quest = useMemo<StarknetQuestEngine | null>(() => {
+    const s = session;
+    if (!s) return null;
+    return {
+      sign: async (wallet) => (await import("@/lib/starknetPrivacy/quest")).signLink(s.keys.accountKey, s.keys.publicKey, wallet, s.address),
+    };
+  }, [session]);
+
   const bringIn = useCallback(
     async (plan: StarknetBringInPlan): Promise<string | null> => {
       const s = session;
@@ -613,6 +628,7 @@ export function StarknetAccountProvider({ children }: { children: ReactNode }) {
       payroll,
       links,
       prove,
+      quest,
       cctp,
       pendingBringIns,
       bringIn,
@@ -627,7 +643,7 @@ export function StarknetAccountProvider({ children }: { children: ReactNode }) {
       },
       clearError: () => setError(null),
     }),
-    [on, token, relay, mainAddress, gloam, session, privateBalance, publicBalance, restoring, task, error, setUp, refresh, move, payroll, links, prove, cctp, pendingBringIns, bringIn, cashOutTo]
+    [on, token, relay, mainAddress, gloam, session, privateBalance, publicBalance, restoring, task, error, setUp, refresh, move, payroll, links, prove, quest, cctp, pendingBringIns, bringIn, cashOutTo]
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
