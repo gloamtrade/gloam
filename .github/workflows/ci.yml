@@ -114,7 +114,10 @@ jobs:
       # signature or a Gloam root, keys, claim links, the calls the relay sends). The public
       # site's Starknet copy (docs, llms.txt, the hosted MCP, Glim), off and on. Prove:
       # the payments in one channel, read and signed on the in-memory pool, every
-      # tamper and wrong chain refused.
+      # tamper and wrong chain refused. Starknet Quest: the link hash, the account's own
+      # signature (every wrong key, account and wallet refused), open and deposit read from
+      # the pool's events counting only the relay's transactions, first link wins, the
+      # check's answer and its caches.
       # No network. The devnet end to ends (scripts/e2e-starknet-devnet.mts,
       # scripts/e2e-starknet-sdk-devnet.mts for the SDK, scripts/e2e-starknet-prove-devnet.mts
       # for Prove) run locally.
@@ -129,6 +132,7 @@ jobs:
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-sdk.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-site.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-prove-starknet.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-quest.mts
 
       # Every token amount the app shows: two places, cut down and never rounded up,
       # "<0.01" for dust, "0.00" for zero, thousands separators, 6- and 18-decimal

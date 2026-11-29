@@ -28,6 +28,7 @@ import { StarknetRequestBanner, StarknetRequestCard, StarknetRequestLead, useSta
 import { requestAmountText, type StarknetRequest, type StarknetRequestOnPay } from "@/lib/starknetPrivacy/requestLink";
 import { StarknetCashOutNetPicker, StarknetCashOutTo, cashOutDestinations, type StarknetCashOutNet } from "./StarknetCashOutTo";
 import { StarknetBringInSolana } from "./StarknetBringInSolana";
+import { STARKNET_QUEST_ON, StarknetQuestCard } from "./StarknetQuest";
 import { StarknetAddFromPicker, StarknetBringIn, StarknetBringInPending, StarknetBringInRelay, bringInRelaySources, bringInSources, type StarknetAddFrom } from "./StarknetBringIn";
 import {
   STARKNET_NAME,
@@ -176,6 +177,7 @@ export function StarknetVaultPanel({ id, onReceive }: { id: VaultActionId; onRec
       <div className="space-y-6">
         {claim && <StarknetClaimCard claim={claim} />}
         <StarknetReceiveView token={sn.token} />
+        {STARKNET_QUEST_ON && <StarknetQuestCard />}
       </div>
     );
   return null;
