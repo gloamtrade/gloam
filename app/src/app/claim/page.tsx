@@ -17,7 +17,7 @@ import { assetLabel, formatAssetAmount } from "@/lib/shield";
 import { TokenLogo } from "@/components/app/TokenLogo";
 import { chainLogoSrc } from "@/lib/chainLogo";
 import { SHORT_CLAIM_PREFIX, readShortClaim } from "@gloamtrade/sdk";
-import { claimBodyFromHash, claimBodyIn, decodeClaim, type SolanaClaim } from "@/lib/solanaRings/claimLink";
+import { claimBodyFromHash, claimBodyIn, decodeClaim, type ClaimRead, type SolanaClaimHead } from "@/lib/solanaRings/claimLink";
 import { SolanaClaimLanding } from "@/components/app/SolanaClaimLanding";
 
 /**
@@ -33,7 +33,15 @@ type View =
   | { kind: "loading" }
   | { kind: "missing" }
   | { kind: "ready"; code: string; net: NetworkKey; amount: string | null; symbol: string | null; locked: boolean; note?: string }
-  | { kind: "solana"; body: string; claim: SolanaClaim };
+  /** A Solana claim link; `locked`: it needs its phrase, asked for in the app. */
+  | { kind: "solana"; body: string; claim: SolanaClaimHead; locked: boolean };
+
+/** A Solana link's view, locked or not, or null when it can't be claimed (cut, mistyped, newer). */
+function solanaView(read: ClaimRead): View | null {
+  if (read.ok) return { kind: "solana", body: read.body, claim: read.claim, locked: false };
+  if (read.why === "locked") return { kind: "solana", body: read.body, claim: read.head, locked: true };
+  return null;
+}
 
 /**
  * A claim view for a code, with its amount and note when the code is not locked.
@@ -120,7 +128,7 @@ export default function ClaimPage() {
         if (current()) {
           setWalletBrowser(inWalletBrowser());
           setLinkNet(null);
-          setView(read.ok ? { kind: "solana", body: read.body, claim: read.claim } : { kind: "missing" });
+          setView(solanaView(read) ?? { kind: "missing" });
         }
         return;
       }
@@ -165,11 +173,11 @@ export default function ClaimPage() {
   async function openPasted() {
     const sol = claimBodyIn(pasted);
     if (sol && !paymentCodeIn(pasted).startsWith("gloam")) {
-      const read = decodeClaim(sol);
-      if (read.ok) {
+      const view = solanaView(decodeClaim(sol));
+      if (view) {
         setPasteError(null);
         ++reads.current;
-        setView({ kind: "solana", body: read.body, claim: read.claim });
+        setView(view);
         return;
       }
       if (/sol=/.test(pasted)) {
@@ -296,7 +304,7 @@ export default function ClaimPage() {
           </div>
         )}
 
-        {view.kind === "solana" && <SolanaClaimLanding body={view.body} claim={view.claim} />}
+        {view.kind === "solana" && <SolanaClaimLanding body={view.body} claim={view.claim} locked={view.locked} />}
 
         {view.kind === "ready" && (
           <>

@@ -6,15 +6,17 @@
  * the page shows an EVM link. It reads the link in the browser only (the
  * fragment never reaches a server) and loads nothing of Solana: the amount is
  * what the link carries, and the app reads what the link really holds before
- * anyone claims.
+ * anyone claims. A link locked with a phrase shows the same, and says the app
+ * asks for the phrase (lib/claimLock); this page never asks for it.
  */
 import { SealedField } from "@/components/ui/SealedField";
-import { appClaimPath, type SolanaClaim } from "@/lib/solanaRings/claimLink";
+import { appClaimPath, type SolanaClaimHead } from "@/lib/solanaRings/claimLink";
+import { LOCKED_LINE } from "./ClaimPhrase";
 import { SOLANA_RINGS_ENABLED, SOLANA_RINGS_NETWORK } from "@/lib/solanaRings/config";
 import { ringsAmount } from "@/lib/solanaRings/amount";
 import { TokenLogo } from "./TokenLogo";
 
-export function SolanaClaimLanding({ body, claim }: { body: string; claim: SolanaClaim }) {
+export function SolanaClaimLanding({ body, claim, locked = false }: { body: string; claim: SolanaClaimHead; locked?: boolean }) {
   const here = SOLANA_RINGS_ENABLED && claim.network === SOLANA_RINGS_NETWORK;
   const where = claim.network === "devnet" ? "Solana devnet" : "Solana";
   return (
@@ -37,6 +39,7 @@ export function SolanaClaimLanding({ body, claim }: { body: string; claim: Solan
             <img src="/brand/networks/solana.svg" alt="" width={22} height={22} className="h-[22px] w-[22px] rounded-full object-cover" />
             On {where}
           </p>
+          {locked && <p className="mt-4 text-[14px] leading-relaxed text-soft">{LOCKED_LINE}</p>}
           {here ? (
             <>
               <a href={appClaimPath(body)} className="btn btn-ink btn-lg btn-block mt-7">

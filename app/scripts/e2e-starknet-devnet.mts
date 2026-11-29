@@ -498,7 +498,7 @@ async function sessionThroughRoutes(input: { pool: string; relayer: { address: s
       eq(await dave.privateBalance(tok), was.dave - 36n * c - 2n * fee, "payroll: dave paid both runs and two fees");
     });
 
-    await scenario("claim links: make one, claim it, take one back, a payroll pays one", async () => {
+    await scenario("claim links: make one, claim it, take one back, a payroll pays one, one locked with a phrase", async () => {
       ip = "10.0.0.5";
       const P = await import("../src/lib/starknetPrivacy/payroll");
       const S = await import("../src/lib/starknetPrivacy/payrollStore");
@@ -520,10 +520,10 @@ async function sessionThroughRoutes(input: { pool: string; relayer: { address: s
       const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
       const sent = SL.sentLinksStore({ key: SL.sentLinksKey("devnet", dave.address), cipher: await S.runCipher(dave.keys.viewingKey, dave.address, SL.SENT_LINKS_DOMAIN), storage });
       const runs = S.payrollStore({ key: "links-runs", cipher: await S.runCipher(dave.keys.viewingKey, dave.address), storage });
-      const engine = (run: import("../src/lib/starknetPrivacy/payroll").PayrollRun) =>
+      const engine = (run: import("../src/lib/starknetPrivacy/payroll").PayrollRun, phrase?: string) =>
         P.runPayroll(run, {
           ...starknetPayrollDeps(dave, tok),
-          ...starknetLinkDeps(dave, tok, sent, origin, POLL),
+          ...starknetLinkDeps(dave, tok, sent, origin, POLL, { phrase }),
           save: (x) => runs.save(x),
           message: (e) => (e instanceof Error ? e.message : String(e)),
           sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 2_000))),
@@ -609,6 +609,40 @@ async function sessionThroughRoutes(input: { pool: string; relayer: { address: s
       ok(hr.state === "claimed", "links: Hal's link claimed (by whoever holds it)");
       eq(await gina.privateBalance(tok), ginaWas + 2n * c, "links: 0.02 arrived whole");
       log(`session: links: ${proofs.length - from} proofs for three links (two made alone, one in a payroll), two claims and a take back`);
+
+      // 6. A link locked with a phrase: the shared link opens only with it; the sender takes another back with no phrase.
+      ip = "10.0.0.12";
+      const PHRASE = "Coffee Tuesday";
+      const from6 = proofs.length;
+      const made3 = await engine(oneLink("link-locked", "Ida", 2n * c), PHRASE);
+      eq([made3.state, made3.rows[0]!.status], ["done", "paid"], "locked: the link is paid");
+      const link3 = (await sent.load()).find((l) => l.id === made3.rows[0]!.link!.id)!;
+      ok(SL.isLockedLink(link3), "locked: kept under Sent links locked, with its secret");
+      const lockedUrl = SL.sentLinkUrl(link3, "https://www.gloam.trade");
+      const hash3 = new globalThis.URL(lockedUrl).hash;
+      ok(/^#sn=[1-9A-HJ-NP-Za-km-z]{80}$/.test(hash3), "locked: the shared link is #sn= and 80 letters and digits");
+      eq(L.claimFromHash(hash3), null, "locked: the reader from before (version 1) takes nothing from it");
+      const read3 = L.linkFromHash(hash3)!;
+      eq([read3.locked?.network, read3.locked?.amount], ["devnet", 2n * c], "locked: it shows the network and the amount before its phrase");
+      eq(await L.unlockClaimBody(read3.locked!.body, "coffee wednesday"), null, "locked: a wrong phrase opens nothing");
+      const claim3 = (await L.unlockClaimBody(read3.locked!.body, " coffee  TUESDAY "))!;
+      eq(L.hexOf(claim3.secret), link3.secret, "locked: the phrase opens the very secret dave kept");
+      ip = "10.0.0.13";
+      const ginaWas3 = await gina.privateBalance(tok);
+      const r3 = await claimInto(await linkSession(cfg, info, origin, claim3.secret, POLL), gina.address, tok, () => {});
+      ok(r3.state === "claimed" && r3.amount === 2n * c, "locked: claimed with its phrase");
+      eq(await gina.privateBalance(tok), ginaWas3 + 2n * c, "locked: 0.02 arrived whole");
+      ip = "10.0.0.14";
+      const made4 = await engine(oneLink("link-locked-2", "Nobody", c), PHRASE);
+      const link4 = (await sent.load()).find((l) => l.id === made4.rows[0]!.link!.id)!;
+      ok(SL.isLockedLink(link4), "locked: a second locked link kept");
+      const daveBefore4 = await dave.privateBalance(tok);
+      ip = "10.0.0.15";
+      const back4 = await claimInto(await linkSession(cfg, info, origin, L.bytesOf(link4.secret), POLL), dave.address, tok, () => {});
+      ok(back4.state === "claimed" && back4.amount === c, "locked: taken back from Sent links, no phrase needed");
+      eq(await dave.privateBalance(tok), daveBefore4 + c, "locked: dave has the 0.01 back");
+      ok(!mem.get(SL.sentLinksKey("devnet", dave.address))!.includes(link3.locked!) && ![...mem.values()].some((v) => /coffee/i.test(v)), "locked: Sent links sealed, and the phrase stored nowhere");
+      log(`session: locked links: ${proofs.length - from6} proofs for two locked links, a claim with the phrase and a take back without it`);
     });
 
     await scenario("a node hiccup is not 'not deployed'", async () => {

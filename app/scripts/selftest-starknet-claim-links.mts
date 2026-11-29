@@ -5,6 +5,13 @@
  *  - the link: its body round-trips, a cut, mistyped or other-version link is
  *    refused, the fragment is letters, digits and "=" only, and no EVM or
  *    Solana reader takes it (or it theirs);
+ *  - locked with a phrase (lib/claimLock, version 2): round trips to the same
+ *    claim, with or without the phrase's capitals and spaces; a wrong phrase
+ *    fails cleanly; a changed character, a cut, or a changed head or seal (its
+ *    check redone) never opens another account; 80 characters of letters and
+ *    digits that the reader from before (version 1 only) refuses; the link
+ *    step locks it before it is kept, and Sent links keep the secret (Take
+ *    back needs no phrase) and share the locked link;
  *  - the one-time account: the same secret always gives the same account,
  *    and another secret another;
  *  - claiming: nothing in it (claimed, taken back, not paid yet), less than the
@@ -95,6 +102,90 @@ const secret = Uint8Array.from({ length: 16 }, (_, i) => (i * 37 + 11) % 256);
   eq(L.unbase58(L.base58(Uint8Array.of(0, 0, 7))), Uint8Array.of(0, 0, 7), "leading zero bytes survive base58");
   eq(L.bytesOf(L.hexOf(secret)), secret, "hex round trip");
   ok(L.newClaimSecret().length === 16 && L.hexOf(L.newClaimSecret()) !== L.hexOf(L.newClaimSecret()), "new secrets are 16 random bytes");
+}
+
+// ------------------------------------------------------------------ locked with a phrase
+
+{
+  const { LOCK_SCRYPT, lockPhrase } = await import("../src/lib/claimLock");
+  const PHRASE = "Coffee Tuesday";
+  const claim = { network: "mainnet" as const, token: 0, amount: 250n * ONE, secret };
+  const open = L.claimBody(claim);
+  const locked = await L.lockClaimBody(claim, PHRASE);
+  const fnv = (bytes: Uint8Array) => {
+    let h = 0x811c9dc5;
+    for (const x of bytes) {
+      h ^= x;
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return Uint8Array.of(h & 255, (h >>> 8) & 255, (h >>> 16) & 255, h >>> 24);
+  };
+  const reseal = (b: Uint8Array) => L.base58(Uint8Array.from([...b.slice(0, -4), ...fnv(b.slice(0, -4))]));
+
+  // its shape
+  eq(locked.length, 80, "a locked body is 80 characters");
+  let lengthsOk = true;
+  for (const network of ["mainnet", "sepolia", "devnet"] as const)
+    for (const amount of [0n, 1n, (1n << 64n) - 1n]) if ((await L.lockClaimBody({ ...claim, network, amount }, "x")).length !== 80) lengthsOk = false;
+  ok(lengthsOk, "80 characters for any network and amount");
+  const url = L.lockedLinkUrl(locked, "https://www.gloam.trade");
+  eq(url, `https://www.gloam.trade/c#sn=${locked}`, "the link is /c#sn=<body>");
+  ok(/^#[A-Za-z0-9=]+$/.test(new URL(url).hash), "its fragment is letters, digits and = only");
+  ok(L.isStarknetClaimHash(`#sn=${locked}`), "the claim page opens it as a Starknet link");
+  const lb = L.unbase58(locked)!;
+  eq([lb.length, lb[0]], [59, 2], "59 bytes, version 2");
+  eq([...fnv(lb.subarray(0, 55))], [...lb.subarray(55)], "its last four bytes are FNV-1a over the rest");
+  ok(!Buffer.from(lb).includes(Buffer.from(secret)), "the secret is not in it in the clear");
+
+  // the reader from before (version 1 only) reads nothing from it; this one reads what it shows
+  eq([L.readClaimBody(locked), L.claimFromHash(`#sn=${locked}`)], [null, null], "the version 1 reader, as apps from before run it, refuses it (\"cut short or mistyped\")");
+  const r = L.readLockedBody(locked)!;
+  eq([r.network, r.token, r.amount, r.body, "secret" in r], ["mainnet", 0, 250n * ONE, locked, false], "it shows network, token and amount, and no secret");
+  eq(L.linkFromHash(`#sn=${locked}`), { locked: r }, "a fragment: a locked link");
+  eq(L.linkFromHash(`Here: ${url} (phrase to follow)`), { locked: r }, "and in a pasted message");
+  eq(L.linkFromHash(`#sn=${open}`), { claim }, "an unlocked one reads as before");
+  eq([L.linkFromHash(`#sol=${locked}`), L.readLockedBody(open)], [null, null], "a Solana fragment is not one, and an unlocked body is not locked");
+  eq([codeFromHash(`#sn=${locked}`), shortCodeFromHash(`#sn=${locked}`), Sol.solanaLinkKind(`#sn=${locked}`)], [null, null, null], "no EVM or Solana reader takes it");
+
+  // the round trip
+  eq(await L.unlockClaimBody(locked, PHRASE), claim, "the phrase opens it: the same claim and secret");
+  const a1 = await keysFromSeed(await L.claimSeed((await L.unlockClaimBody(locked, PHRASE))!.secret), 0);
+  eq(a1.address, (await keysFromSeed(await L.claimSeed(secret), 0)).address, "so the same one-time account");
+  for (const p of ["coffee tuesday", " COFFEE  TUESDAY ", "Coffee\u00a0Tuesday"]) eq((await L.unlockClaimBody(locked, p))?.amount, claim.amount, `matched as the EVM lock matches: ${JSON.stringify(p)}`);
+  for (const p of ["coffee wednesday", "", "  ", "Coffee Tuesday."]) eq(await L.unlockClaimBody(locked, p), null, `a wrong phrase fails cleanly: ${JSON.stringify(p)}`);
+  eq(await L.unlockClaimBody(open, PHRASE), null, "an unlocked body is not opened with a phrase");
+  const again = await L.lockClaimBody(claim, PHRASE);
+  ok(again !== locked, "locking again: a fresh salt, another link");
+  await assert.rejects(() => L.lockClaimBody(claim, " "), /Enter the phrase/);
+  await assert.rejects(() => L.lockClaimBody({ ...claim, secret: new Uint8Array(15) }, PHRASE));
+  checks += 2;
+
+  // one character changed anywhere, or cut: refused; changed on purpose with its check redone: the seal fails
+  let typoOk = true;
+  for (let i = 0; i < locked.length; i++)
+    for (const ch of ["1", "z", "A"]) {
+      if (locked[i] === ch) continue;
+      const bad = locked.slice(0, i) + ch + locked.slice(i + 1);
+      if (L.readLockedBody(bad) || L.readClaimBody(bad)) typoOk = false;
+    }
+  ok(typoOk, "a locked link with any one character changed is refused (its check)");
+  let cutOk = true;
+  for (let i = 1; i < locked.length; i++) if (L.readLockedBody(locked.slice(0, i)) || L.readClaimBody(locked.slice(0, i))) cutOk = false;
+  ok(cutOk, "a locked link cut at any length is refused");
+  for (const [what, at] of [["network", 1], ["amount", 6], ["salt", 15], ["sealed secret", 30], ["tag", 50]] as const) {
+    const b = lb.slice();
+    b[at] ^= what === "network" ? 2 : 1; // mainnet to devnet: a network this app reads
+    const body = reseal(b);
+    eq(await L.unlockClaimBody(body, PHRASE), null, `a changed ${what} with its check redone opens nothing: never another secret`);
+  }
+
+  // never another chain's lock
+  const solClaim = Sol.newClaim("mainnet", (await import("../src/lib/solanaRings/config")).ringsAssets("mainnet")[0]!, 250n * ONE, () => Uint8Array.from(secret));
+  const solLocked = await Sol.lockClaim(solClaim, PHRASE);
+  eq(await L.unlockClaimBody(solLocked, PHRASE), null, "a Solana lock with the same secret and phrase never opens as a Starknet link");
+
+  eq(lockPhrase(" A\u00a0B "), "a b", "the phrase matched: spaces made one, lower case");
+  eq(LOCK_SCRYPT, { N: 131072, r: 8, p: 1 }, "scrypt at OWASP's floor, fixed for version 2");
 }
 
 // ------------------------------------------------------------------ the one-time account
@@ -265,6 +356,14 @@ function linkHarness(opts: { saveFailsAt?: number; openFails?: boolean } = {}) {
   eq([off.state, off.error, h5.ledger.size], ["paused", P.LINKS_OFF, 0], "no link step: paused before anything is sent");
 
   ok(P.isRun(JSON.parse(JSON.stringify(out))), "a run with links reads back");
+
+  // a link to be locked: the run says so (never the phrase), and the link step works as before
+  const lockRun = mk();
+  lockRun.rows[1] = { ...lockRun.rows[1]!, link: { lock: true } };
+  ok(P.isRun(JSON.parse(JSON.stringify(lockRun))) && !JSON.stringify(lockRun).includes("Coffee"), "a run whose link is to be locked reads back, with no phrase in it");
+  const h6 = linkHarness();
+  const lockedOut = await P.runPayroll(lockRun, h6.deps);
+  eq([lockedOut.state, h6.kept.length], ["done", 2], "and runs as any link run");
   ok(!P.isRun({ ...out, rows: [{ ...out.rows[1]!, link: { id: 5 } }] }), "a bad link id doesn't");
 }
 
@@ -312,9 +411,57 @@ function linkHarness(opts: { saveFailsAt?: number; openFails?: boolean } = {}) {
   await store.update("l0", (l) => ({ ...l, state: "used" }));
   ok(!(await store.load()).some((l) => l.id === "l0"), "once used, the oldest makes room");
   ok(!SL.isSentLink({ ...l0, secret: "nothex" }) && !SL.isSentLink({ ...l0, state: "lost" }), "a bad record doesn't read");
+
+  // a link locked with a phrase: the secret kept (Take back), the locked link shared
+  const lockedBody = await L.lockClaimBody({ network: "devnet", token: 0, amount: 5_000_000n, secret }, "Coffee Tuesday");
+  await store.save({ ...link(70, "paid"), locked: lockedBody });
+  const l70 = (await store.load()).find((l) => l.id === "l70")!;
+  eq([l70.locked, l70.secret, SL.isLockedLink(l70)], [lockedBody, L.hexOf(secret), true], "kept with its secret and its locked link");
+  eq(SL.sentLinkUrl(l70, "https://www.gloam.trade"), `https://www.gloam.trade/c#sn=${lockedBody}`, "Copy gives the locked link");
+  ok(!mem.get(key)!.includes(lockedBody), "sealed, the locked link too");
+  const otherLock = await L.lockClaimBody({ network: "devnet", token: 0, amount: 1n, secret }, "Coffee Tuesday");
+  const mismatched = { ...l70, locked: otherLock };
+  ok(SL.isSentLink(mismatched) && !SL.isLockedLink(mismatched), "a locked copy that isn't this link is ignored, and the record (the money) still reads");
+  eq(SL.sentLinkUrl(mismatched, "https://www.gloam.trade"), L.claimLinkUrl({ network: "devnet", token: 0, amount: 5_000_000n, secret }, "https://www.gloam.trade"), "so Copy never shares another link");
+  ok(!SL.isSentLink({ ...l70, locked: 5 }), "a locked copy that isn't text doesn't read");
   const runsKey = await S.runCipher(77n, OWNER);
   await assert.rejects(runsKey.open(mem.get(key)!));
   checks++;
+}
+
+// ------------------------------------------------------------------ the link step locks before it keeps
+
+{
+  const { starknetLinkDeps } = await import("../src/lib/starknetPrivacy/claimSession");
+  const { STARKNET_ACCOUNT_CLASS_HASH } = await import("../src/lib/starknetPrivacy/config");
+  const mem = new Map<string, string>();
+  const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
+  const store = SL.sentLinksStore({ key: "k", cipher: await S.runCipher(78n, OWNER, SL.SENT_LINKS_DOMAIN), storage });
+  // newLink reads only these from the session: its network, account class, address and relay fee
+  const session = { cfg: { network: "devnet", accountClassHash: STARKNET_ACCOUNT_CLASS_HASH }, address: OWNER, relayInfo: { fee: {}, relayer: "" } } as unknown as import("../src/lib/starknetPrivacy/session").StarknetSession;
+  const token = { symbol: "USDC", name: "USD Coin", address: "0x1", decimals: 6 };
+  const lockedDeps = starknetLinkDeps(session, token, store, "https://www.gloam.trade", 1, { phrase: "Coffee Tuesday" });
+  const made = await lockedDeps.newLink({ name: "Ada", amount: 3n * ONE, runId: "r" });
+  const kept = (await store.load()).find((l) => l.id === made.id)!;
+  ok(kept.locked && SL.isLockedLink(kept), "a link made with a phrase is kept locked from the start");
+  const opened = (await L.unlockClaimBody(kept.locked!, "coffee tuesday"))!;
+  eq([L.hexOf(opened.secret), opened.amount, opened.network], [kept.secret, 3n * ONE, "devnet"], "its phrase opens the very secret kept for Take back");
+  eq(`0x${BigInt((await keysFromSeed(await L.claimSeed(opened.secret), 0, STARKNET_ACCOUNT_CLASS_HASH)).address).toString(16)}`, made.address, "so the same one-time account the run pays");
+  const plain = await starknetLinkDeps(session, token, store, "https://www.gloam.trade", 1, { phrase: "   " }).newLink({ name: "Bo", amount: ONE, runId: "r" });
+  ok(!(await store.load()).find((l) => l.id === plain.id)!.locked, "an empty phrase leaves the link unlocked, as before");
+  const none = await starknetLinkDeps(session, token, store, "https://www.gloam.trade", 1).newLink({ name: "Cy", amount: ONE, runId: "r" });
+  ok(!(await store.load()).find((l) => l.id === none.id)!.locked, "payroll's link step (no phrase) is unchanged");
+  ok(!mem.get("k")!.includes("Coffee") && !mem.get("k")!.includes("coffee"), "the phrase is never kept");
+
+  // the screen: a link meant to be locked never finishes without its phrase
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/components/app/StarknetLinks.tsx", import.meta.url), "utf8");
+  ok(/if \(needsPhrase\(fresh\) && !hasPhrase\(linkPhrase\)\) \{\s*setError\(PHRASE_AGAIN\);\s*return;/.test(src), "a resumed link that was to be locked asks for the phrase again, never makes it unlocked");
+  ok(/links\.linkDeps\(needsPhrase\(fresh\) \? \{ phrase: linkPhrase \} : \{\}\)/.test(src), "and the phrase goes to the link step only for that link");
+  for (const f of ["src/components/app/StarknetLinks.tsx", "src/components/app/StarknetClaimLanding.tsx", "src/components/app/ClaimPhrase.tsx", "src/lib/claimLock.ts"]) {
+    const code = readFileSync(new URL(`../${f}`, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    ok(!code.includes("\u2014") && !/happy to/i.test(code), `${f}: no em dash, never "happy to"`);
+  }
 }
 
 console.log(`selftest-starknet-claim-links: ${checks} checks passed`);
