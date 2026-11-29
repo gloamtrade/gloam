@@ -197,8 +197,8 @@ ok(Object.keys(body).join() === "tx" && Buffer.from(body.tx, "base64").equals(Bu
 
 const policyFile = join(dirname(fileURLToPath(import.meta.url)), "../../../app/src/lib/solanaRings/relayPolicy.ts");
 let policyChecked = false;
+let policy = null;
 if (existsSync(policyFile)) {
-  let policy = null;
   try {
     // The app's own source imports its siblings without an extension (its bundler
     // resolves them); let Node find "./config" as "./config.ts" for this check.
@@ -260,6 +260,111 @@ ok(st.state === "dropped" && clock < 120_000, "a wait ends as soon as the blockh
 clock = 0;
 st = await sol.waitForSolanaTx({ signature: sigOf(6), blockhash: BLOCKHASH, timeoutMs: 10_000 }, { ...fast, fetch: async () => { throw new Error("rpc down"); } });
 ok(st.state === "pending" && clock <= 10_000, "an RPC that never answers still ends the wait by the deadline");
+
+// ---------------------------------------------------------------- fees
+ok(relay.priorityMicroLamports === null, "no price from the relay reads null");
+{
+  const priced = await sol.solanaRelayStatus({ fetch: async () => new Response(JSON.stringify({ ok: true, on: true, funded: true, relayer: RELAYER, network: "mainnet", priorityMicroLamports: 1234.5 })) });
+  ok(priced.priorityMicroLamports === 1234.5, "the relay status carries Helius's recommended price");
+}
+ok(sol.solanaPriorityFeeFor(null, 200_000) === sol.SOLANA_RELAYED_PRIORITY_FEE, "no price: the floor");
+ok(sol.solanaPriorityFeeFor(1, 200_000) === sol.SOLANA_RELAYED_PRIORITY_FEE, "never under the floor");
+ok(sol.solanaPriorityFeeFor(100_000, 200_000) === 24_000n, "Helius's price plus 20%, in lamports");
+ok(sol.solanaPriorityFeeFor(10_000_000, 1_400_000) === sol.SOLANA_RELAY_MAX_PRIORITY_FEE, "never over the relay's cap");
+const regFee = sol.solanaTxFee(wire);
+ok(regFee && regFee.baseLamports === 10_000n && regFee.priorityLamports === sol.SOLANA_RELAYED_PRIORITY_FEE && regFee.totalLamports === 20_000n, "a registration's fee: two signatures and its priority fee");
+{
+  const pricey = await sol.buildSolanaRegistration(account, RELAYER, 33_333n);
+  ok(sol.solanaTxFee(pricey).priorityLamports === 33_333n, "a registration carries the priority fee it was built with");
+  if (policy) ok(policy.checkSponsoredTransaction(pricey, RELAYER).ok === true, "and the relay policy still takes it");
+  if (policy) ok(policy.RELAY_LIMITS.maxPriorityFeeLamports === sol.SOLANA_RELAY_MAX_PRIORITY_FEE, "the SDK's cap is the relay policy's");
+}
+ok(sol.solanaTxFee(new Uint8Array([1, 2, 3])) === null, "bytes that aren't a transaction: no fee");
+const landingFile = join(dirname(fileURLToPath(import.meta.url)), "../../../app/src/lib/solanaRings/landing.ts");
+if (policy && existsSync(landingFile)) {
+  const landing = await import(pathToFileURL(landingFile).href);
+  let same = true;
+  for (const price of [null, 0, 1, 999.9, 50_000, 123_456, 9_999_999]) for (const units of [1, 200_000, 600_000, 1_400_000]) same &&= landing.priorityFeeFor(price, units) === sol.solanaPriorityFeeFor(price, units);
+  ok(same, "the SDK prices a relayed transaction as the app does");
+  ok(landing.feeLamportsOfWire(new Uint8Array(0)) === null, "the app's fee reader loads");
+}
+
+// ---------------------------------------------------------------- rebroadcast while waiting
+{
+  let sends = 0;
+  let reads = 0;
+  const counting = {
+    ...fast,
+    fetch: async (u, i = {}) => {
+      if (String(u).endsWith("/api/solana/rpc") && typeof i.body === "string") {
+        const m = JSON.parse(i.body).method;
+        if (m === "sendTransaction") return sends++, reply(1, "ok");
+        if (m === "getSignatureStatuses") reads++;
+      }
+      return fakeFetch(u, i);
+    },
+  };
+  chain.validBlockhash = true;
+  clock = 0;
+  st = await sol.waitForSolanaTx({ signature: sigOf(7), blockhash: BLOCKHASH, signedTx: "AAAA", timeoutMs: 20_000 }, counting);
+  ok(st.state === "pending" && sends >= 5, `an unconfirmed send goes out again every couple of seconds (${sends} sends)`);
+  sends = 0;
+  clock = 0;
+  st = await sol.waitForSolanaTx({ signature: sigOf(7), blockhash: BLOCKHASH, timeoutMs: 20_000 }, counting);
+  ok(sends === 0, "without the signed transaction nothing is sent");
+  chain.validBlockhash = false;
+  sends = 0;
+  reads = 0;
+  clock = 0;
+  st = await sol.waitForSolanaTx({ signature: sigOf(8), blockhash: BLOCKHASH, signedTx: "AAAA", timeoutMs: 60_000 }, counting);
+  ok(st.state === "dropped" && sends === 0 && reads >= 3, "an expired blockhash stops the resends, and dropped takes three unseen reads");
+  // seen (processed) after expiry: never called dropped while it may still confirm
+  chain.statuses.set(sigOf(9), { slot: 50, err: null, confirmationStatus: "processed" });
+  clock = 0;
+  st = await sol.waitForSolanaTx({ signature: sigOf(9), blockhash: BLOCKHASH, timeoutMs: 20_000 }, counting);
+  ok(st.state === "pending", "processed after expiry stays pending, not dropped");
+  chain.validBlockhash = true;
+}
+
+// ---------------------------------------------------------------- a dropped registration is built and sent once more
+{
+  const posts = [];
+  const dropFirst = async (u, i = {}) => {
+    if (String(u).endsWith("/api/solana/relay") && (i.method ?? "GET") === "POST") {
+      posts.push(JSON.parse(i.body));
+      const sig = sigOf(posts.length === 1 ? 20 : 21);
+      if (posts.length > 1) chain.statuses.set(sig, { slot: 99, err: null, confirmationStatus: "confirmed" });
+      return new Response(JSON.stringify({ ok: true, signature: sig, tx: posts[posts.length - 1].tx }));
+    }
+    return fakeFetch(u, i);
+  };
+  const acct = await sol.openSolanaAccount({ wallet: walletA, index: 2, fetch: dropFirst });
+  chain.validBlockhash = false; // Solana never saw the first one, and its blockhash is gone
+  const r = await sol.registerSolanaAccount(acct);
+  ok(posts.length === 2 && r.signature === sigOf(21) && r.resent === true && r.state === "landed", "dropped once, built and sent again, landed");
+  ok(r.fee && r.fee.paidBy === "relay" && r.fee.baseLamports === 10_000n && typeof r.signedTx === "string", "it says its fee, who paid it, and hands back the signed transaction");
+  posts.length = 0;
+  chain.statuses.delete(sigOf(21));
+  const neverSeen = async (u, i = {}) => {
+    if (String(u).endsWith("/api/solana/relay") && (i.method ?? "GET") === "POST") {
+      posts.push(1);
+      return new Response(JSON.stringify({ ok: true, signature: sigOf(30 + posts.length), tx: "AAAA" }));
+    }
+    return fakeFetch(u, i);
+  };
+  const acct2 = await sol.openSolanaAccount({ wallet: walletA, index: 3, fetch: neverSeen });
+  await assert.rejects(
+    () => sol.registerSolanaAccount(acct2),
+    (e) => e instanceof sol.SolanaTxError && e.state === "dropped" && /never picked up/.test(e.message) && /second try/.test(e.message) && posts.length === 2
+  );
+  checks++;
+  posts.length = 0;
+  await assert.rejects(() => sol.registerSolanaAccount(acct2, { resendOnDrop: false }), (e) => e instanceof sol.SolanaTxError && posts.length === 1 && !/second try/.test(e.message));
+  checks++;
+  chain.validBlockhash = true;
+  sol.closeSolanaAccount(acct);
+  sol.closeSolanaAccount(acct2);
+}
 
 // ---------------------------------------------------------------- input checks
 await assert.rejects(() => sol.paySolanaPrivately(account, { to: "0xabc", asset: "usdc", amount: 1n }), /not a Solana address/);

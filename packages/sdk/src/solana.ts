@@ -34,10 +34,14 @@ import {
   createKeyPairSignerFromBytes,
   createKeyPairSignerFromPrivateKeyBytes,
   createTransactionMessage,
+  decompileTransactionConfig,
   decompileTransactionMessage,
   getBase64Decoder,
   getBase64Encoder,
   getCompiledTransactionMessageDecoder,
+  getCompiledTransactionMessageEncoder,
+  getTransactionConfigMask,
+  getTransactionConfigValues,
   getTransactionDecoder,
   getTransactionEncoder,
   partiallySignTransaction,
@@ -74,13 +78,28 @@ export * from "./solanaInfo.js";
 // Public Solana program ids (Compute Budget, SPL Token, Token-2022), not secrets.
 const COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111" as Address;
 const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" as Address; // ggignore
-/** What the relay pays as priority fee on each transaction it sponsors (its cap is 25,000 lamports). */
+/** The least priority fee the relay pays on a transaction it sponsors, in lamports. */
 export const SOLANA_RELAYED_PRIORITY_FEE = 10_000n;
-/** Compute unit price on an add, which the main wallet pays for, in micro-lamports. */
+/** The most priority fee the relay pays on one transaction, in lamports (its policy refuses more). */
+export const SOLANA_RELAY_MAX_PRIORITY_FEE = 50_000n;
+/** The least compute unit price on an add, which the main wallet pays for, in micro-lamports. */
 const ADD_CU_PRICE = 20_000n;
+/** The most compute unit price an add offers, in micro-lamports (at 200,000 units: 0.0002 SOL). */
+const ADD_CU_PRICE_MAX = 1_000_000n;
+/** Headroom over Helius's recommended price, as its own sendSmartTransaction adds. */
+const FEE_HEADROOM_PERCENT = 120n;
+const LAMPORTS_PER_SIGNATURE = 5_000n;
 /** How long a send waits for Solana by default. A blockhash lasts about 60 to 90 seconds, so this nearly always ends landed or dropped. */
 export const SOLANA_DEFAULT_TIMEOUT_MS = 120_000;
 const POLL_MS = 2_000;
+/** How often the same signed transaction goes out again while it is unconfirmed (Helius: about every 2 seconds). */
+const REBROADCAST_MS = 2_000;
+/** How often the blockhash is checked while waiting. */
+const BLOCKHASH_CHECK_MS = 4_000;
+/** Unseen reads after the blockhash expired before a send counts as dropped. */
+const DROP_CHECKS = 3;
+/** Longest one read may take in a wait before it counts as no answer. */
+const CALL_TIMEOUT_MS = 10_000;
 
 // ------------------------------------------------------------------ the main wallet
 
@@ -169,6 +188,12 @@ export interface SolanaRelayStatus {
   /** Its address: the fee payer on every transaction it sponsors. */
   relayer: string | null;
   network: SolanaNetworkKey;
+  /**
+   * Helius's recommended priority fee price right now, micro-lamports per
+   * compute unit (null on devnet, or when it can't be read). Every send here
+   * sets its fee from it: solanaPriorityFeeFor.
+   */
+  priorityMicroLamports: number | null;
 }
 
 /** The relay refused, or its answer was lost. `maybeSent`: check the chain (solanaTxStatus) before sending those funds again. */
@@ -196,10 +221,117 @@ export async function solanaRelayStatus(opts: SolanaOptions = {}): Promise<Solan
   try {
     const res = await f(solanaEndpoints(opts.baseUrl).relay, { method: "GET", cache: "no-store" } as RequestInit);
     const json = (await res.json()) as Partial<SolanaRelayStatus>;
-    return { on: Boolean(json.on && json.relayer), funded: Boolean(json.funded), relayer: json.relayer ?? null, network: json.network ?? network };
+    const price = json.priorityMicroLamports;
+    return {
+      on: Boolean(json.on && json.relayer),
+      funded: Boolean(json.funded),
+      relayer: json.relayer ?? null,
+      network: json.network ?? network,
+      priorityMicroLamports: typeof price === "number" && Number.isFinite(price) && price >= 0 ? price : null,
+    };
   } catch {
-    return { on: false, funded: false, relayer: null, network };
+    return { on: false, funded: false, relayer: null, network, priorityMicroLamports: null };
   }
+}
+
+// ------------------------------------------------------------------ fees
+
+/** A transaction's Solana fee, in lamports (1 SOL = 1,000,000,000). */
+export interface SolanaFee {
+  /** 5,000 lamports for each signature. */
+  baseLamports: bigint;
+  /** The priority fee: what gets it picked up when Solana is busy. */
+  priorityLamports: bigint;
+  totalLamports: bigint;
+}
+
+/** A send's fee and who paid it: Gloam's relay (register, pay, cash out) or the main wallet (an add). */
+export interface SolanaPaidFee extends SolanaFee {
+  paidBy: "relay" | "wallet";
+}
+
+/**
+ * The priority fee the relay sets on a transaction of `computeUnits`, in
+ * lamports: Helius's recommended price (solanaRelayStatus().priorityMicroLamports)
+ * plus 20%, never below SOLANA_RELAYED_PRIORITY_FEE, never over the relay's
+ * cap (SOLANA_RELAY_MAX_PRIORITY_FEE).
+ */
+export function solanaPriorityFeeFor(microLamportsPerCu: number | null | undefined, computeUnits: number, cap: bigint = SOLANA_RELAY_MAX_PRIORITY_FEE): bigint {
+  let fee = SOLANA_RELAYED_PRIORITY_FEE;
+  if (typeof microLamportsPerCu === "number" && Number.isFinite(microLamportsPerCu) && microLamportsPerCu > 0 && computeUnits > 0) {
+    const micro = (BigInt(Math.ceil(microLamportsPerCu)) * BigInt(Math.floor(computeUnits)) * FEE_HEADROOM_PERCENT) / 100n;
+    const lamports = (micro + 999_999n) / 1_000_000n;
+    if (lamports > fee) fee = lamports;
+  }
+  return fee > cap ? cap : fee;
+}
+
+/** The compute unit price an add offers (micro-lamports): Helius's price plus 20%, within the add's floor and cap. */
+function addUnitPrice(microLamportsPerCu: number | null | undefined): bigint {
+  if (typeof microLamportsPerCu !== "number" || !Number.isFinite(microLamportsPerCu) || microLamportsPerCu <= 0) return ADD_CU_PRICE;
+  const price = (BigInt(Math.ceil(microLamportsPerCu)) * FEE_HEADROOM_PERCENT) / 100n;
+  return price < ADD_CU_PRICE ? ADD_CU_PRICE : price > ADD_CU_PRICE_MAX ? ADD_CU_PRICE_MAX : price;
+}
+
+/**
+ * The fee a serialized transaction (signed or not) pays: 5,000 lamports a
+ * signature plus its priority fee. Version 1 carries its priority fee in its
+ * header; version 0 and legacy as a ComputeBudget unit price times its unit
+ * limit (priced at 1,400,000 units when it sets none). Null when the bytes
+ * aren't a transaction.
+ */
+export function solanaTxFee(wire: Uint8Array): SolanaFee | null {
+  try {
+    const compiled = getCompiledTransactionMessageDecoder().decode(getTransactionDecoder().decode(wire).messageBytes) as unknown as {
+      version: unknown;
+      header: { numSignerAccounts: number };
+      configMask?: number;
+      configValues?: never;
+      staticAccounts: readonly string[];
+      instructions: readonly { programAddressIndex: number; data?: Uint8Array }[];
+    };
+    const baseLamports = BigInt(compiled.header.numSignerAccounts) * LAMPORTS_PER_SIGNATURE;
+    let priorityLamports: bigint;
+    if (compiled.version === 1) {
+      const config = compiled.configMask === undefined ? {} : decompileTransactionConfig(compiled.configMask, compiled.configValues!);
+      priorityLamports = BigInt((config as { priorityFeeLamports?: bigint | number }).priorityFeeLamports ?? 0n);
+    } else {
+      let units: bigint | null = null;
+      let price = 0n;
+      for (const ix of compiled.instructions) {
+        const d = ix.data;
+        if (compiled.staticAccounts[ix.programAddressIndex] !== COMPUTE_BUDGET || !d) continue;
+        const value = (bytes: Uint8Array) => bytes.reduceRight((v, b) => (v << 8n) | BigInt(b), 0n);
+        if (d[0] === 2 && d.length === 5) units = value(d.subarray(1));
+        if (d[0] === 3 && d.length === 9) price = value(d.subarray(1));
+      }
+      priorityLamports = (price * (units ?? 1_400_000n) + 999_999n) / 1_000_000n;
+    }
+    return { baseLamports, priorityLamports, totalLamports: baseLamports + priorityLamports };
+  } catch {
+    return null;
+  }
+}
+
+/** A version 1 transaction's compute unit limit (its header config), or null. */
+function computeUnitsOf(messageBytes: Transaction["messageBytes"]): number | null {
+  const compiled = getCompiledTransactionMessageDecoder().decode(messageBytes) as unknown as { version: unknown; configMask?: number; configValues?: never };
+  if (compiled.version !== 1 || compiled.configMask === undefined) return null;
+  return decompileTransactionConfig(compiled.configMask, compiled.configValues!).computeUnitLimit ?? null;
+}
+
+/** `tx` (version 1, nobody signed yet) with its priority fee set to `fee`. Only the header's config changes. */
+function withPriorityFee(tx: Transaction, fee: bigint): Transaction {
+  if (Object.values(tx.signatures).some((sig) => sig && (sig as Uint8Array).some((b) => b !== 0))) throw new Error("The priority fee is set before anyone signs.");
+  const compiled = getCompiledTransactionMessageDecoder().decode(tx.messageBytes) as unknown as { version: unknown; configMask: number; configValues: never };
+  if (compiled.version !== 1) return tx;
+  const config = { ...decompileTransactionConfig(compiled.configMask, compiled.configValues), priorityFeeLamports: fee };
+  const messageBytes = getCompiledTransactionMessageEncoder().encode({
+    ...(compiled as object),
+    configMask: getTransactionConfigMask(config as never),
+    configValues: getTransactionConfigValues(config as never),
+  } as never);
+  return { ...tx, messageBytes } as Transaction;
 }
 
 /** The body Gloam's relay takes: the transaction the private account signed, base64, relay's signature slot empty. */
@@ -207,7 +339,8 @@ export function solanaRelayRequest(wire: Uint8Array): { tx: string } {
   return { tx: getBase64Decoder().decode(wire) };
 }
 
-async function relaySend(opts: SolanaOptions, wire: Uint8Array, blockhash: string): Promise<string> {
+/** Hand a signed transaction to Gloam's relay: its signature, and the transaction as the relay signed it (base64), to rebroadcast while waiting. */
+async function relaySend(opts: SolanaOptions, wire: Uint8Array, blockhash: string): Promise<{ signature: string; signedTx: string | null }> {
   const f = opts.fetch ?? fetch;
   let res: Response;
   try {
@@ -219,14 +352,14 @@ async function relaySend(opts: SolanaOptions, wire: Uint8Array, blockhash: strin
   } catch {
     throw new SolanaRelayError("Gloam's relay didn't answer. Check the transaction's status before sending again.", 0, "network", true, { blockhash });
   }
-  const json = (await res.json().catch(() => null)) as { ok?: boolean; signature?: string; error?: { code?: string; message?: string } } | null;
+  const json = (await res.json().catch(() => null)) as { ok?: boolean; signature?: string; tx?: unknown; error?: { code?: string; message?: string } } | null;
   if (!json?.ok || !json.signature) {
     const code = json?.error?.code ?? "unknown";
     // 4xx and the 5xx codes above come before the send; any other 5xx (or a reply that isn't the relay's) may come after it.
     const maybeSent = res.ok || (res.status >= 500 && !RELAY_NOT_SENT.has(code));
     throw new SolanaRelayError(json?.error?.message ?? `Gloam's relay didn't take it (${res.status}).`, res.status, code, maybeSent, maybeSent ? { blockhash } : undefined);
   }
-  return json.signature;
+  return { signature: json.signature, signedTx: typeof json.tx === "string" && json.tx.length > 0 ? json.tx : null };
 }
 
 /** A Solana RPC call that came back without a result: its JSON-RPC error code (null when there was none) and HTTP status. */
@@ -242,12 +375,13 @@ export class SolanaRpcError extends Error {
   }
 }
 
-async function rpc<T>(opts: SolanaOptions, method: string, params: unknown[]): Promise<T> {
+async function rpc<T>(opts: SolanaOptions, method: string, params: unknown[], timeoutMs?: number): Promise<T> {
   const f = opts.fetch ?? fetch;
   const res = await f(solanaEndpoints(opts.baseUrl).rpc, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    ...(timeoutMs && typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
   });
   const json = (await res.json().catch(() => null)) as { result?: T; error?: { code?: unknown; message?: string } } | null;
   if (!json || json.error || json.result === undefined) {
@@ -311,22 +445,62 @@ export async function solanaTxStatus(input: { signature: string; blockhash?: str
 /**
  * Wait for a sent transaction until it lands, fails or is dropped, or until
  * `timeoutMs` (default 120 s): never longer. Returns "pending" at the deadline.
+ *
+ * With `signedTx` (the base64 transaction every send here returns), the same
+ * signed transaction goes out again every 2 seconds until it is confirmed or
+ * its blockhash expires, as Helius recommends: an RPC can take a send that
+ * never reaches a leader, and Solana says nothing about it. It is the same
+ * transaction with the same signature, so it lands once at most and pays its
+ * fee once. "dropped" is said only once its blockhash has expired and it is
+ * still unseen on 3 reads after that: from then on it can never land.
  */
 export async function waitForSolanaTx(
-  input: { signature: string; blockhash?: string; timeoutMs?: number },
+  input: { signature: string; blockhash?: string; timeoutMs?: number; signedTx?: string | null },
   opts: SolanaOptions & { sleep?: (ms: number) => Promise<void>; now?: () => number } = {}
 ): Promise<SolanaTxState> {
   const now = opts.now ?? Date.now;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
-  const deadline = now() + (input.timeoutMs ?? SOLANA_DEFAULT_TIMEOUT_MS);
+  const start = now();
+  const deadline = start + (input.timeoutMs ?? SOLANA_DEFAULT_TIMEOUT_MS);
+  let expired = false;
+  let lastCheck = -Infinity;
+  let lastSend = start;
+  let unseenAfterExpiry = 0;
   for (;;) {
-    let st: SolanaTxState;
-    try {
-      st = await solanaTxStatus(input, opts);
-    } catch {
-      st = { state: "pending", signature: input.signature }; // the RPC hiccuped: keep asking until the deadline
+    // the blockhash first, so a status read after it counts as read after expiry
+    if (!expired && input.blockhash && now() - lastCheck >= BLOCKHASH_CHECK_MS) {
+      lastCheck = now();
+      try {
+        const valid = await rpc<{ value: boolean }>(opts, "isBlockhashValid", [input.blockhash, { commitment: "confirmed" }], CALL_TIMEOUT_MS);
+        if (valid.value === false) expired = true;
+      } catch {
+        // no answer: it stays pending, never dropped on a guess
+      }
     }
-    if (st.state !== "pending" || now() + POLL_MS > deadline) return st;
+    try {
+      const st = await rpc<{ value: ({ err: unknown; confirmationStatus?: string | null; slot: number } | null)[] }>(
+        opts,
+        "getSignatureStatuses",
+        [[input.signature], { searchTransactionHistory: true }],
+        CALL_TIMEOUT_MS
+      );
+      const v = st.value?.[0] ?? null;
+      if (v) {
+        if (v.err) return { state: "failed", signature: input.signature, error: v.err };
+        if (v.confirmationStatus === "confirmed" || v.confirmationStatus === "finalized") return { state: "landed", signature: input.signature, slot: BigInt(v.slot) };
+        unseenAfterExpiry = 0; // processed: it may still confirm
+      } else if (expired) {
+        unseenAfterExpiry++;
+      }
+    } catch {
+      // the RPC hiccuped: keep asking until the deadline
+    }
+    if (expired && unseenAfterExpiry >= DROP_CHECKS) return { state: "dropped", signature: input.signature };
+    if (now() + POLL_MS > deadline) return { state: "pending", signature: input.signature };
+    if (input.signedTx && !expired && now() - lastSend >= REBROADCAST_MS) {
+      lastSend = now();
+      await rpc<string>(opts, "sendTransaction", [input.signedTx, { encoding: "base64", skipPreflight: true, maxRetries: 0 }], CALL_TIMEOUT_MS).catch(() => undefined);
+    }
     await sleep(POLL_MS);
   }
 }
@@ -343,14 +517,23 @@ export class SolanaTxError extends Error {
   }
 }
 
-/** What a send returns. "pending": it may still land; check solanaTxStatus({ signature, blockhash }) before sending again. */
+/**
+ * What a send returns. "pending": it may still land; keep waiting with
+ * waitForSolanaTx({ signature, blockhash, signedTx }) before sending again.
+ */
 export interface SolanaSendResult {
   signature: string;
   state: "landed" | "pending";
-  /** Its blockhash, for solanaTxStatus. */
+  /** Its blockhash, for solanaTxStatus and waitForSolanaTx. */
   blockhash: string;
   slot?: bigint;
   explorer: string;
+  /** Its Solana fee and who paid it. Null when it couldn't be read from the transaction. */
+  fee: SolanaPaidFee | null;
+  /** The signed transaction (base64), so waitForSolanaTx can keep rebroadcasting a pending one. Null when the relay didn't hand it back. */
+  signedTx: string | null;
+  /** It was dropped once (Solana never picked it up) and built and sent again; this is the second send. */
+  resent: boolean;
 }
 
 // ------------------------------------------------------------------ the private account
@@ -552,11 +735,14 @@ export function solanaTxBlockhash(wire: Uint8Array): string {
   return compiled.lifetimeToken;
 }
 
-async function relayer(opts: SolanaOptions): Promise<Address> {
+/** Compute units a registration asks for. */
+const REGISTER_COMPUTE_UNITS = 200_000;
+
+async function relayer(opts: SolanaOptions): Promise<{ address: Address; price: number | null }> {
   const st = await solanaRelayStatus(opts);
   if (!st.on || !st.relayer) throw new Error("Gloam's Solana relay isn't on right now.");
   if (!st.funded) throw new Error("Gloam's Solana relay is out of SOL for fees right now. Try again later.");
-  return st.relayer as Address;
+  return { address: st.relayer as Address, price: st.priorityMicroLamports };
 }
 
 /**
@@ -565,10 +751,10 @@ async function relayer(opts: SolanaOptions): Promise<Address> {
  * registerSolanaAccount hands the relay. Null when it is already registered
  * with these keys; rejects when it is registered with other keys.
  */
-export async function buildSolanaRegistration(account: GloamSolanaAccount, payer?: string): Promise<Uint8Array | null> {
+export async function buildSolanaRegistration(account: GloamSolanaAccount, payer?: string, priorityFeeLamports: bigint = SOLANA_RELAYED_PRIORITY_FEE): Promise<Uint8Array | null> {
   const [w, ix, spr] = await Promise.all([import("@heliuslabs/spr/wallet"), import("@heliuslabs/spr/instructions"), import("@heliuslabs/spr")]);
   const s = account._;
-  const feePayer = (payer ?? (await relayer(s.opts))) as Address;
+  const feePayer = (payer ?? (await relayer(s.opts)).address) as Address;
   const existing = await w.fetchUserRecord({ rpc: s.client, owner: account.address as Address });
   if (existing) {
     await w.validateRegisteredKeypair({ rpc: s.client, owner: account.address as Address, keypair: s.keypair });
@@ -591,7 +777,7 @@ export async function buildSolanaRegistration(account: GloamSolanaAccount, payer
     (m) => setTransactionMessageFeePayer(feePayer, m),
     (m) => setTransactionMessageLifetimeUsingBlockhash(lifetime as never, m),
     // as the SDK compiles: version 1 counts loaded account data against this, and the default is too small
-    (m) => setTransactionMessageConfig({ computeUnitLimit: 200_000, priorityFeeLamports: SOLANA_RELAYED_PRIORITY_FEE, loadedAccountsDataSizeLimit: 64 * 1024 * 1024 }, m),
+    (m) => setTransactionMessageConfig({ computeUnitLimit: REGISTER_COMPUTE_UNITS, priorityFeeLamports, loadedAccountsDataSizeLimit: 64 * 1024 * 1024 }, m),
     (m) => appendTransactionMessageInstructions(instructions as Instruction[], m)
   );
   return encodeTx((await partiallySignTransactionMessageWithSigners(message as never)) as Transaction);
@@ -602,15 +788,37 @@ export async function buildSolanaRegistration(account: GloamSolanaAccount, payer
  * privately by its address. Gloam's relay pays the record's rent (about
  * 0.0016 SOL). Nothing to do (signature null) when it is already registered.
  */
-export async function registerSolanaAccount(account: GloamSolanaAccount, opts: { timeoutMs?: number } = {}): Promise<{ signature: string | null; alreadyRegistered: boolean }> {
-  const wire = await buildSolanaRegistration(account);
-  if (!wire) return { signature: null, alreadyRegistered: true };
-  const blockhash = solanaTxBlockhash(wire);
-  const signature = await relaySend(account._.opts, wire, blockhash);
-  const st = await waitForSolanaTx({ signature, blockhash, timeoutMs: opts.timeoutMs ?? SOLANA_DEFAULT_TIMEOUT_MS }, account._.opts);
-  if (st.state === "failed" || st.state === "dropped") throw new SolanaTxError(`The registration was ${st.state}. Nothing was registered; try again.`, st.state, signature);
-  return { signature, alreadyRegistered: false };
+export async function registerSolanaAccount(
+  account: GloamSolanaAccount,
+  opts: { timeoutMs?: number; resendOnDrop?: boolean } = {}
+): Promise<{ signature: string | null; alreadyRegistered: boolean; state?: "landed" | "pending"; blockhash?: string; signedTx?: string | null; fee?: SolanaPaidFee | null; resent?: boolean }> {
+  for (let attempt = 0; ; attempt++) {
+    const relay = await relayer(account._.opts);
+    const wire = await buildSolanaRegistration(account, relay.address, solanaPriorityFeeFor(relay.price, REGISTER_COMPUTE_UNITS));
+    // a first send that landed late is already there: nothing more to do
+    if (!wire) return { signature: null, alreadyRegistered: true };
+    const blockhash = solanaTxBlockhash(wire);
+    const sent = await relaySend(account._.opts, wire, blockhash);
+    const st = await waitForSolanaTx({ signature: sent.signature, blockhash, signedTx: sent.signedTx, timeoutMs: opts.timeoutMs ?? SOLANA_DEFAULT_TIMEOUT_MS }, account._.opts);
+    if (st.state === "dropped" && attempt === 0 && opts.resendOnDrop !== false) continue;
+    if (st.state === "failed") throw new SolanaTxError("The registration failed on Solana. Nothing was registered; try again.", "failed", sent.signature);
+    if (st.state === "dropped") throw new SolanaTxError(DROPPED_MESSAGE("registration", attempt > 0), "dropped", sent.signature);
+    const fee = solanaTxFee(wire);
+    return {
+      signature: sent.signature,
+      alreadyRegistered: false,
+      state: st.state === "landed" ? "landed" : "pending",
+      blockhash,
+      signedTx: sent.signedTx,
+      fee: fee ? { ...fee, paidBy: "relay" } : null,
+      resent: attempt > 0,
+    };
+  }
 }
+
+/** Why a send was dropped, in plain words: Solana never picked it up before its blockhash expired. */
+const DROPPED_MESSAGE = (what: string, resent: boolean) =>
+  `Solana never picked up the ${what} before its blockhash expired (about a minute), which happens when the network is busy${resent ? ", and the second try was dropped too" : ""}. Nothing moved; it is safe to send it again.`;
 
 function assetOf(account: GloamSolanaAccount, asset: string | SolanaAsset): SolanaAsset {
   const a = typeof asset === "string" ? solanaAsset(asset, account.network) : asset;
@@ -647,8 +855,11 @@ export async function addToSolanaPrivate(
         createSplInterface: false,
       }
     : {};
-  const built = await buildDepositTransaction({ client: s.client, feePayer: main, depositor: main, recipient: s.keypair.shieldedAddress(), amount, ...spl });
-  const wire = await asVersion0(account, built, main);
+  const [built, status] = await Promise.all([
+    buildDepositTransaction({ client: s.client, feePayer: main, depositor: main, recipient: s.keypair.shieldedAddress(), amount, ...spl }),
+    solanaRelayStatus(s.opts), // only for Helius's fee price; an add never goes through the relay
+  ]);
+  const wire = await asVersion0(account, built, main, addUnitPrice(status.priorityMicroLamports));
   const signed = await s.wallet.signTransaction(wire);
   return sendWalletSignedSolanaTx(account, signed, input.timeoutMs);
 }
@@ -666,13 +877,16 @@ export async function sendWalletSignedSolanaTx(account: GloamSolanaAccount, sign
   if (!own || own.every((b) => b === 0)) throw new Error("The main wallet did not sign this transaction.");
   const signature = base58Encode(own);
   const blockhash = solanaTxBlockhash(signed);
+  const signedTx = getBase64Decoder().decode(signed);
   try {
-    await rpc<string>(account._.opts, "sendTransaction", [getBase64Decoder().decode(signed), { encoding: "base64" }]);
+    await rpc<string>(account._.opts, "sendTransaction", [signedTx, { encoding: "base64", skipPreflight: false, maxRetries: 0 }]);
   } catch (e) {
     if (e instanceof SolanaRpcError && e.code !== null && SEND_REFUSED_CODES.has(e.code)) throw e;
     // no clear answer: Solana may have it, so its signature decides
   }
-  return settle(account, signature, blockhash, timeoutMs, async () => {});
+  const fee = solanaTxFee(signed);
+  const st = await land(account, { signature, blockhash, signedTx, timeoutMs });
+  return finish(account, st, { signature, blockhash, signedTx, fee: fee ? { ...fee, paidBy: "wallet" } : null, resent: false, what: "add" });
 }
 
 function u32le(n: number): Uint8Array {
@@ -687,14 +901,14 @@ function u64le(n: bigint): Uint8Array {
 }
 
 /** The Rings SDK's version 1 transaction rebuilt as version 0, its compute limit as an instruction, the main wallet paying. */
-async function asVersion0(account: GloamSolanaAccount, built: Transaction, feePayer: Address): Promise<Uint8Array> {
+async function asVersion0(account: GloamSolanaAccount, built: Transaction, feePayer: Address, unitPrice: bigint = ADD_CU_PRICE): Promise<Uint8Array> {
   const compiled = getCompiledTransactionMessageDecoder().decode(built.messageBytes);
   const message = decompileTransactionMessage(compiled as never) as unknown as { instructions: readonly Instruction[]; config?: { computeUnitLimit?: number } };
   const units = message.config?.computeUnitLimit ?? 200_000;
   const lifetime = await account._.client.getLatestBlockhash();
   const budget: Instruction[] = [
     { programAddress: COMPUTE_BUDGET, data: Uint8Array.of(2, ...u32le(units)) },
-    { programAddress: COMPUTE_BUDGET, data: Uint8Array.of(3, ...u64le(ADD_CU_PRICE)) },
+    { programAddress: COMPUTE_BUDGET, data: Uint8Array.of(3, ...u64le(unitPrice)) },
   ];
   const v0 = pipe(
     createTransactionMessage({ version: 0 }),
@@ -705,20 +919,28 @@ async function asVersion0(account: GloamSolanaAccount, built: Transaction, feePa
   return encodeTx(compileTransaction(v0 as never) as Transaction);
 }
 
-/** Wait for a send to settle; a landed one is read back into the balance, a failed or dropped one frees its funds and throws. */
-async function settle(account: GloamSolanaAccount, signature: string, blockhash: string, timeoutMs: number | undefined, release: () => Promise<void>): Promise<SolanaSendResult> {
-  const explorer = `https://solscan.io/tx/${signature}${account.network === "devnet" ? "?cluster=devnet" : ""}`;
-  const st = await waitForSolanaTx({ signature, blockhash, timeoutMs: timeoutMs ?? SOLANA_DEFAULT_TIMEOUT_MS }, account._.opts);
+/** Wait for a send (rebroadcasting it while it is unconfirmed) until it lands, fails, is dropped, or the wait ends. */
+function land(account: GloamSolanaAccount, t: { signature: string; blockhash: string; signedTx: string | null; timeoutMs: number | undefined }): Promise<SolanaTxState> {
+  return waitForSolanaTx({ signature: t.signature, blockhash: t.blockhash, signedTx: t.signedTx, timeoutMs: t.timeoutMs ?? SOLANA_DEFAULT_TIMEOUT_MS }, account._.opts);
+}
+
+/** A settled send as the result: a landed one is read back into the balance; a failed or dropped one throws. */
+async function finish(
+  account: GloamSolanaAccount,
+  st: SolanaTxState,
+  t: { signature: string; blockhash: string; signedTx: string | null; fee: SolanaPaidFee | null; resent: boolean; what: string }
+): Promise<SolanaSendResult> {
+  const explorer = `https://solscan.io/tx/${t.signature}${account.network === "devnet" ? "?cluster=devnet" : ""}`;
+  const base = { signature: t.signature, blockhash: t.blockhash, explorer, fee: t.fee, signedTx: t.signedTx, resent: t.resent };
   if (st.state === "landed") {
     await syncSolanaAccount(account, st.slot).catch(() => undefined); // paid either way; the next read catches up
-    return { signature, state: "landed", blockhash, slot: st.slot, explorer };
+    return { ...base, state: "landed", slot: st.slot };
   }
-  if (st.state === "pending") return { signature, state: "pending", blockhash, explorer };
-  await release();
+  if (st.state === "pending") return { ...base, state: "pending" };
   throw new SolanaTxError(
-    st.state === "failed" ? "It failed on Solana, so nothing moved. You can send it again." : "Solana dropped it (its blockhash expired unseen), so nothing moved. You can send it again.",
+    st.state === "failed" ? `The ${t.what} failed on Solana, so nothing moved. You can send it again.` : DROPPED_MESSAGE(t.what, t.resent),
     st.state,
-    signature
+    t.signature
   );
 }
 
@@ -735,24 +957,41 @@ async function reloadWallet(account: GloamSolanaAccount): Promise<void> {
   await knowAssets(account);
 }
 
-/** Build with the relay as fee payer, sign as the private account, hand to the relay, then wait. */
-async function relayed(account: GloamSolanaAccount, timeoutMs: number | undefined, build: (feePayer: Address) => Promise<Transaction>): Promise<SolanaSendResult> {
+/**
+ * Build with the relay as fee payer and Helius's priority fee, sign as the
+ * private account, hand to the relay, then wait while rebroadcasting. Dropped
+ * (Solana never picked it up, so nothing moved): its notes are freed and it is
+ * built and sent once more, unless `resendOnDrop` is false.
+ */
+async function relayed(
+  account: GloamSolanaAccount,
+  input: { timeoutMs?: number; resendOnDrop?: boolean },
+  what: string,
+  build: (feePayer: Address) => Promise<Transaction>
+): Promise<SolanaSendResult> {
   const s = account._;
-  const feePayer = await relayer(s.opts);
-  await syncSolanaAccount(account);
-  const tx = await build(feePayer);
-  const [sigs] = await s.keypair.toSolanaSigner().signTransactions([tx as never]);
-  const wire = encodeTx({ ...tx, signatures: { ...tx.signatures, ...sigs } } as Transaction);
-  const blockhash = solanaTxBlockhash(wire);
-  let signature: string;
-  try {
-    signature = await relaySend(s.opts, wire, blockhash);
-  } catch (e) {
-    // Refused before the send: free the notes. Maybe sent: keep them set aside, the caller checks the chain first.
-    if (e instanceof SolanaRelayError && !e.maybeSent) await reloadWallet(account);
-    throw e;
+  for (let attempt = 0; ; attempt++) {
+    const relay = await relayer(s.opts);
+    await syncSolanaAccount(account);
+    const built = await build(relay.address);
+    const tx = withPriorityFee(built, solanaPriorityFeeFor(relay.price, computeUnitsOf(built.messageBytes) ?? 200_000));
+    const [sigs] = await s.keypair.toSolanaSigner().signTransactions([tx as never]);
+    const wire = encodeTx({ ...tx, signatures: { ...tx.signatures, ...sigs } } as Transaction);
+    const blockhash = solanaTxBlockhash(wire);
+    let sent: { signature: string; signedTx: string | null };
+    try {
+      sent = await relaySend(s.opts, wire, blockhash);
+    } catch (e) {
+      // Refused before the send: free the notes. Maybe sent: keep them set aside, the caller checks the chain first.
+      if (e instanceof SolanaRelayError && !e.maybeSent) await reloadWallet(account);
+      throw e;
+    }
+    const st = await land(account, { signature: sent.signature, blockhash, signedTx: sent.signedTx, timeoutMs: input.timeoutMs });
+    if (st.state === "failed" || st.state === "dropped") await reloadWallet(account);
+    if (st.state === "dropped" && attempt === 0 && input.resendOnDrop !== false) continue;
+    const fee = solanaTxFee(wire);
+    return finish(account, st, { ...sent, blockhash, fee: fee ? { ...fee, paidBy: "relay" } : null, resent: attempt > 0, what });
   }
-  return settle(account, signature, blockhash, timeoutMs, () => reloadWallet(account));
 }
 
 /**
@@ -763,14 +1002,14 @@ async function relayed(account: GloamSolanaAccount, timeoutMs: number | undefine
  */
 export async function paySolanaPrivately(
   account: GloamSolanaAccount,
-  input: { to: string; asset: string | SolanaAsset; amount: bigint; timeoutMs?: number }
+  input: { to: string; asset: string | SolanaAsset; amount: bigint; timeoutMs?: number; resendOnDrop?: boolean }
 ): Promise<SolanaSendResult> {
   if (!isSolanaAddress(input.to)) throw new Error("`to` is not a Solana address.");
   if (input.to === account.address) throw new Error("That is this private account itself.");
   const asset = assetOf(account, input.asset);
   const amount = positive(input.amount);
   const { buildTransferTransaction } = await import("@heliuslabs/spr/wallet");
-  return relayed(account, input.timeoutMs, (feePayer) =>
+  return relayed(account, input, "payment", (feePayer) =>
     buildTransferTransaction({
       client: account._.client,
       wallet: account._.rings,
@@ -791,13 +1030,13 @@ export async function paySolanaPrivately(
  */
 export async function cashOutSolana(
   account: GloamSolanaAccount,
-  input: { to: string; asset: string | SolanaAsset; amount: bigint; timeoutMs?: number }
+  input: { to: string; asset: string | SolanaAsset; amount: bigint; timeoutMs?: number; resendOnDrop?: boolean }
 ): Promise<SolanaSendResult> {
   if (!isSolanaAddress(input.to)) throw new Error("`to` is not a Solana address.");
   const asset = assetOf(account, input.asset);
   const amount = positive(input.amount);
   const { buildWithdrawalTransaction } = await import("@heliuslabs/spr/wallet");
-  return relayed(account, input.timeoutMs, (feePayer) =>
+  return relayed(account, input, "cash out", (feePayer) =>
     buildWithdrawalTransaction({
       client: account._.client,
       wallet: account._.rings,

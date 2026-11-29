@@ -188,8 +188,10 @@ const paid = await paySolanaPrivately(account, { to: "<gloam private address>", 
 await cashOutSolana(account, { to: wallet.address, asset: "USDC", amount: 1_000_000n });
 
 // A send returns "landed", or "pending" after timeoutMs (default 120 s), never waiting forever.
-if (paid.state === "pending") await solanaTxStatus({ signature: paid.signature, blockhash: paid.blockhash });
+if (paid.state === "pending") await waitForSolanaTx({ signature: paid.signature, blockhash: paid.blockhash, signedTx: paid.signedTx });
 // -> landed | failed (nothing moved) | dropped (its blockhash expired unseen: safe to send again) | pending
+
+paid.fee; // { baseLamports, priorityLamports, totalLamports, paidBy: "relay" }
 ```
 
 | Call | What it does | Public on chain |
@@ -200,13 +202,16 @@ if (paid.state === "pending") await solanaTxStatus({ signature: paid.signature, 
 | `addToSolanaPrivate(account, { asset, amount })` | Deposit from the main wallet, which pays Solana's fee | The main wallet, the asset and the amount |
 | `paySolanaPrivately(account, { to, asset, amount })` | Pay another registered Gloam private account. The relay pays the fee | Both private accounts. Hidden: the asset and the amount |
 | `cashOutSolana(account, { to, asset, amount })` | Cash out to any Solana address. The relay pays the fee | The private account, the destination, the asset and the amount |
-| `solanaTxStatus` / `waitForSolanaTx` | Where a send stands, with a deadline | |
+| `solanaTxStatus` / `waitForSolanaTx` | Where a send stands, with a deadline. Pass `signedTx` and the wait rebroadcasts it | |
+| `solanaTxFee(wire)`, `solanaPriorityFeeFor(price, units)` | A transaction's fee in lamports; the priority fee the relay sets | |
 | `solanaRelayStatus()`, `isSolanaAccountRegistered()`, `buildSolanaRegistration()`, `closeSolanaAccount()` | The relay's state, registration, the signed registration (for checks), wiping keys | |
 
 - **Assets:** SOL, USDC, USDT and ZEC on mainnet (`SOLANA_ASSETS`), amounts in base units (9 decimals for SOL, 6 for the stablecoins, 8 for ZEC).
 - **ZEC** is Zcash bridged to Solana by NEAR's Omni Bridge (mint `A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS`, `SOLANA_ZEC_MINT`), a public SPL token there. Once it is private on Gloam, the token and the amount stay hidden like any Solana asset. The bridge itself and adding from a wallet are public.
 - **Endpoints:** every call goes to Gloam's endpoints at `https://www.gloam.trade/api/solana/*` (a Solana RPC and the Rings indexer and prover behind Gloam's Helius key, and Gloam's relay). `baseUrl` points elsewhere. They answer servers and gloam.trade's own pages; a page on another site gets a refusal, so in a browser app put your own server in between and pass its `baseUrl`.
 - **Fees:** the relay pays the fees of registering, paying and cashing out (and a new token account's rent on a cash out), so the private account never holds SOL. Adding money is the one transaction the main wallet pays for.
+- **Landing:** while a send is unconfirmed, the same signed transaction goes out again every 2 seconds until it is confirmed or its blockhash expires (Helius's advice: an RPC can take a send that never reaches a leader). It is the same transaction with the same signature, so it lands once at most and pays its fee once. The priority fee follows Helius's recommended price plus 20% (`solanaRelayStatus().priorityMicroLamports`), never under 10,000 lamports (`SOLANA_RELAYED_PRIORITY_FEE`) and never over the relay's cap of 50,000 (`SOLANA_RELAY_MAX_PRIORITY_FEE`); an add pays the same price per compute unit from the main wallet. A send is called dropped only once its blockhash has expired and it is still unseen on three reads after that, and then a registration, payment or cash out is built and sent once more by itself (`resent: true`; `resendOnDrop: false` turns that off). If the second try is dropped too, `SolanaTxError` says so.
+- **What each send cost:** every send returns `fee`: `{ baseLamports, priorityLamports, totalLamports, paidBy }`, read from the transaction itself. `paidBy` is `"relay"` for registering, paying and cashing out (Gloam pays) and `"wallet"` for an add. `solanaTxFee(wire)` reads the same from any serialized transaction.
 - **Never sent twice:** a relay refusal is a `SolanaRelayError`; `maybeSent: false` means nothing went out, `maybeSent: true` means check `solanaTxStatus` (or the balance) before sending again. A send that failed or was dropped throws `SolanaTxError` and frees its funds.
 - **Balance snapshot:** pass `store` (`load()` / `save(text)`) to keep the account's sealed snapshot between runs, so a sync starts where the last one stopped. It is sealed with the account's viewing key.
 - **No dependencies at the root:** `@gloamtrade/sdk` itself exports only the facts (`solanaNetworkInfo()`, `SOLANA_PRIVACY_NOTE`, `SOLANA_PRIVACY`, `SOLANA_ASSETS`, `isSolanaAddress`, the derivation). `@heliuslabs/spr` and `@solana/kit` are optional peer dependencies, needed only for `@gloamtrade/sdk/solana`.
