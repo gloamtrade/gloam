@@ -46,7 +46,7 @@ function OutGlyph() {
 /** The key, set large, with the payments it counted hanging from it like receipts. */
 function KeyAndLedger() {
   return (
-    <figure aria-label="Example: a live API key and the payments counted to it" className="relative w-full min-w-0">
+    <figure aria-label="Example: a live API key and the payments counted to it" className="@container relative w-full min-w-0">
       <div className="gl-key px-5 py-4 sm:px-7 sm:py-5">
         <div className="flex items-center justify-between gap-3 text-[13px]">
           <span className="flex items-center gap-2.5">
@@ -65,11 +65,12 @@ function KeyAndLedger() {
         </p>
       </div>
 
-      {/* what the key brought in: each one hangs from the key on a short thread */}
-      <ul aria-label="Payments counted to this key, newest first" className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
+      {/* what the key brought in: each one hangs from the key on a short thread; three across only
+          when the key is wide enough for each to read in full (a tablet or a narrow laptop stacks them) */}
+      <ul aria-label="Payments counted to this key, newest first" className="mt-3 grid grid-cols-1 gap-2 @2xl:grid-cols-3 @2xl:gap-3">
         {ENTRIES.map((e, i) => (
           <li key={i} className="relative rounded-[14px] border border-line bg-panel/85 px-3.5 py-3 backdrop-blur-sm">
-            <span aria-hidden className="absolute -top-3 left-6 h-3 w-px bg-line-strong max-sm:hidden" />
+            <span aria-hidden className="absolute -top-3 left-6 hidden h-3 w-px bg-line-strong @2xl:block" />
             <span className="flex items-center gap-2.5">
               <span
                 aria-hidden
