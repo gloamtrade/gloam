@@ -2128,3 +2128,81 @@ html.gl-lite .gl-drift-b {
   animation: none;
 }
 
+
+/* ---------- /brand ---------- */
+/* The hero mark (components/brand/HeroMark): the window sits recessed in the
+   tile, lit from the top edge, and holds the live field. No glow on the mark. */
+.brand-window-lip {
+  box-shadow:
+    inset 0 10px 22px -14px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 1px color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+/* By night the mark is reversed and its window goes dark; lift the field a
+   step there so the window still reads as lit from inside. */
+html[data-theme="dark"] .brand-window {
+  --f-a: #15171a;
+  --f-hi: #3a3f46;
+  --f-mid: #101113;
+  --f-deep: #060607;
+  --f-g1: #2c5c42;
+}
+/* Print-plate crop marks around the hero mark. */
+.brand-crop {
+  position: absolute;
+  width: 7%;
+  height: 7%;
+  border-color: color-mix(in srgb, var(--foreground) 32%, transparent);
+  pointer-events: none;
+}
+.brand-index {
+  scrollbar-width: none;
+  background: color-mix(in srgb, var(--panel) 84%, transparent);
+  border: 1px solid var(--line);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--foreground) 5%, transparent),
+    0 12px 32px -18px rgba(11, 12, 14, 0.35);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: blur(18px) saturate(1.2);
+}
+html.gl-lite .brand-index {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--panel);
+}
+.brand-index::-webkit-scrollbar {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .brand-rise {
+    animation: brand-rise 1s var(--ease-out) both;
+  }
+  @keyframes brand-rise {
+    from {
+      transform: translateY(18px) scale(0.985);
+    }
+  }
+}
+/* The X profile preview's safe zones (components/brand/XProfilePreview). */
+.x-zone-band {
+  background:
+    repeating-linear-gradient(135deg, color-mix(in srgb, var(--foreground) 24%, transparent) 0 1px, transparent 1px 7px),
+    color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+.x-zone-safe {
+  border: 1px dashed color-mix(in srgb, var(--foreground) 55%, transparent);
+  border-radius: 8px;
+}
+.x-zone-avatar {
+  border: 1.5px dashed color-mix(in srgb, var(--foreground) 60%, transparent);
+}
+.x-zone-tag {
+  font-size: 11px;
+  line-height: 1;
+  padding: 5px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
