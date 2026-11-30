@@ -7,6 +7,7 @@ import type { Activity, FeeSetting, Stats } from "./client";
 import { ago, ArrowIcon, Card, fmtInt, fmtTokenText, fmtUnits, fmtUsd, fullDate, LockIcon } from "./ui";
 import { ArrowUpRight } from "@/components/ui/ArrowUpRight";
 import { PartnerBreakdown, SOURCE_LABEL } from "@/components/partners/PartnerBreakdown";
+import { Figures } from "@/components/partners/Figures";
 
 const KIND_LABEL: Record<Activity["kind"], string> = {
   private_payment: "Private payment",
@@ -187,24 +188,6 @@ export function TierSwitch({ tier, onTier }: { tier: "mainnet" | "testnet"; onTi
   );
 }
 
-/** One figure in the strip: a quiet label, the number, one line of context. */
-function Figure({ label, value, sub, lead = false }: { label: string; value: string; sub?: string; lead?: boolean }) {
-  return (
-    <div className={`flex h-full min-w-0 flex-col bg-panel px-5 sm:px-6 ${lead ? "py-6 sm:py-8 lg:px-7" : "py-5 sm:py-7"}`}>
-      <p className="truncate text-[13px] text-mute">{label}</p>
-      <p
-        title={value}
-        className={`tnum truncate font-light leading-none text-foreground ${
-          lead ? "mt-5 text-[44px] tracking-[-0.035em] sm:text-[64px]" : "mt-4 text-[30px] tracking-[-0.025em] sm:text-[36px] lg:text-[29px] xl:text-[32px]"
-        }`}
-      >
-        {value}
-      </p>
-      {sub && <p className="mt-auto line-clamp-2 pt-3 text-[12.5px] leading-snug text-mute">{sub}</p>}
-    </div>
-  );
-}
-
 function Check({ done }: { done: boolean }) {
   return done ? (
     <span aria-hidden className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-sealed-soft text-sealed">
@@ -311,25 +294,22 @@ export function Overview({
         <GettingStarted hasKey={activeKeys > 0} feesSet={feesSet} counted={counted} onKeys={onKeys} onFees={onFees} onQuickstart={onQuickstart} />
       )}
 
-      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[22px] border border-line bg-line shadow-card lg:grid-cols-[1.45fr_1fr_1fr_1fr]">
-        <div className="col-span-2 lg:col-span-1">
-          <Figure
-            lead
-            label="Would-be fees"
-            value={testnet ? "Not priced" : fmtUsd(t.commissionUsd)}
-            sub={testnet ? "Testnet: counted, never valued" : "What your setting would have earned. Nothing charged yet."}
-          />
-        </div>
-        <Figure label="Private payments" value={fmtInt(t.privatePayments)} sub="Amounts hidden, counted per day (UTC)" />
-        <Figure
-          label="Public volume"
-          value={testnet ? "Not priced" : fmtUsd(t.publicVolumeUsd)}
-          sub={`${fmtInt(publicCount)} cash outs and deposits${!testnet && t.unpriced ? `, ${t.unpriced} unpriced` : ""}`}
-        />
-        <div className="col-span-2 lg:col-span-1">
-          <Figure label="Active keys" value={fmtInt(activeKeys)} sub={stats.lastActivity ? `Last cash out, deposit or swap ${ago(stats.lastActivity)}` : "Nothing public yet"} />
-        </div>
-      </div>
+      <Figures
+        items={[
+          {
+            label: "Would-be fees",
+            value: testnet ? "Not priced" : fmtUsd(t.commissionUsd),
+            sub: testnet ? "Testnet: counted, never valued" : "What your setting would have earned. Nothing charged yet.",
+          },
+          { label: "Private payments", value: fmtInt(t.privatePayments), sub: "Amounts hidden, counted per day (UTC)" },
+          {
+            label: "Public volume",
+            value: testnet ? "Not priced" : fmtUsd(t.publicVolumeUsd),
+            sub: `${fmtInt(publicCount)} cash outs and deposits${!testnet && t.unpriced ? `, ${t.unpriced} unpriced` : ""}`,
+          },
+          { label: "Active keys", value: fmtInt(activeKeys), sub: stats.lastActivity ? `Last cash out, deposit or swap ${ago(stats.lastActivity)}` : "Nothing public yet" },
+        ]}
+      />
 
       <div className={`grid grid-cols-1 gap-4 ${counted ? "lg:grid-cols-[1.4fr_1fr]" : ""}`}>
         {counted && (
