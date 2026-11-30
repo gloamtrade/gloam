@@ -259,32 +259,36 @@ export function LivePartnersStrip() {
   );
 }
 
-/** /partners: a card for each team, with what kind of team it is, what it does with Gloam and where to find it. */
+/**
+ * /partners: who already runs on Gloam, as one ruled grid (the hairlines are
+ * the grid's own gaps): each team's mark, name, what it does with Gloam and
+ * where to find it. Two across on phones and tablets, five across on wide screens, so
+ * every row of ten fills.
+ */
 export function LivePartnersSection() {
   return (
-    <section aria-labelledby="already-live" className="mx-auto max-w-[1240px] px-6 pt-20 sm:pt-28">
-      <h2 id="already-live" className="t-display-m">
-        Already live with Gloam
-      </h2>
-      {/* ten teams: two across on tablets, five across on wide screens, so every row fills */}
-      <ul className="mt-8 grid grid-cols-1 gap-3 sm:mt-10 sm:grid-cols-2 lg:grid-cols-5">
+    <section aria-labelledby="already-live" className="mx-auto max-w-[1180px] px-6 pt-20 sm:pt-28">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h2 id="already-live" className="text-[15px] text-foreground">
+          Already live with Gloam
+        </h2>
+        <p className="tnum text-[13px] text-mute">{LIVE_PARTNERS.length} teams</p>
+      </div>
+      <ul className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-[18px] border border-line bg-line lg:grid-cols-5">
         {LIVE_PARTNERS.map((p) => (
-          <li key={p.name}>
+          <li key={p.name} className="bg-panel">
             <a
               href={p.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="group flex h-full flex-col rounded-[22px] border border-line p-5 text-foreground transition-colors duration-200 hover:border-line-strong hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 sm:p-6"
+              className="group flex h-full flex-col p-4 text-foreground transition-colors duration-200 hover:bg-surface focus-visible:bg-surface focus-visible:outline-none sm:p-6"
             >
-              <span className="flex items-start justify-between gap-4">
-                <span className="flex h-10 items-center">
-                  <p.Mark size={40} />
-                </span>
-                <span className="rounded-full border border-line px-2.5 py-1 text-[12px] leading-none text-mute">{p.kind}</span>
+              <span className="flex h-9 items-center">
+                <p.Mark size={36} />
               </span>
-              <span className="mt-4 text-[18px] leading-tight sm:mt-6 tracking-[-0.01em]">{p.name}</span>
-              <span className="mt-1.5 text-[14px] leading-relaxed text-mute">{p.line}</span>
-              <span className="mt-auto inline-flex items-center gap-1.5 pt-4 text-[13px] sm:pt-6 text-mute transition-colors group-hover:text-foreground">
+              <span className="mt-5 text-[16px] leading-tight tracking-[-0.01em]">{p.name}</span>
+              <span className="mt-1.5 text-[13.5px] leading-relaxed text-mute">{p.line}</span>
+              <span className="mt-auto inline-flex items-center gap-1.5 pt-5 text-[12.5px] text-mute transition-colors group-hover:text-foreground">
                 {hostOf(p.href)}
                 <span aria-hidden>↗</span>
                 <span className="sr-only">(opens in a new tab)</span>

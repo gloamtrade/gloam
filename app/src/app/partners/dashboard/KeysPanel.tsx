@@ -8,7 +8,7 @@ type Reveal = { name: string; secret: string; rotated: boolean };
 
 function SecretReveal({ reveal, onDone }: { reveal: Reveal; onDone: () => void }) {
   return (
-    <div className="gl-card border-foreground/20 p-5 sm:p-6" role="status">
+    <div className="gl-card border-sealed/40 p-5 sm:p-6" role="status">
       <p className="text-[15px] text-foreground">
         {reveal.rotated ? `New secret for "${reveal.name}"` : `Your new key, "${reveal.name}"`}
       </p>
@@ -50,7 +50,7 @@ function KeyRow({ k, onChanged, onReveal }: { k: KeyView; onChanged: () => void;
   }
 
   return (
-    <li className={`px-5 py-4 sm:px-6 ${revoked ? "opacity-60" : ""}`}>
+    <li className={`px-5 py-5 sm:px-6 ${revoked ? "opacity-60" : ""}`}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <div className="min-w-0 flex-1">
           {editing ? (
@@ -89,23 +89,19 @@ function KeyRow({ k, onChanged, onReveal }: { k: KeyView; onChanged: () => void;
               {revoked && <span className="shrink-0 rounded-full bg-danger-soft px-2 py-0.5 text-[11.5px] text-danger">Revoked</span>}
             </p>
           )}
-          <p className="tnum mt-1 truncate text-[13px] text-mute">{k.display}</p>
+          <p className="mt-2 inline-flex max-w-full rounded-lg bg-surface px-2.5 py-1">
+            <span className="tnum truncate text-[13px] text-soft">{k.display}</span>
+          </p>
+          <p className="mt-2 text-[12.5px] text-mute">
+            <span title={fullDate(k.createdAt)}>
+              {k.rotatedAt ? "Rotated" : "Made"} {ago(k.rotatedAt ?? k.createdAt)}
+            </span>
+            <span aria-hidden> · </span>
+            {revoked ? `Revoked ${ago(k.revokedAt)}` : k.lastUsedAt ? `Last used ${ago(k.lastUsedAt)}` : "Not used yet"}
+          </p>
         </div>
-        <dl className="grid shrink-0 grid-cols-2 gap-x-6 text-[12.5px] max-sm:w-full sm:w-[240px]">
-          <div>
-            <dt className="text-faint">Made</dt>
-            <dd className="text-soft" title={fullDate(k.createdAt)}>
-              {ago(k.rotatedAt ?? k.createdAt)}
-              {k.rotatedAt ? ", rotated" : ""}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-faint">Last used</dt>
-            <dd className="text-soft">{revoked ? `revoked ${ago(k.revokedAt)}` : ago(k.lastUsedAt)}</dd>
-          </div>
-        </dl>
         {!revoked && !editing && (
-          <div className="flex shrink-0 items-center gap-1 max-sm:-ml-3 max-sm:w-full sm:w-[252px] sm:justify-end">
+          <div className="flex shrink-0 items-center gap-1 max-sm:-ml-3 max-sm:w-full sm:justify-end">
             <button type="button" className="btn btn-quiet btn-sm" onClick={() => setEditing(true)}>
               Rename
             </button>
@@ -201,16 +197,16 @@ export function KeysPanel({
     <div className="space-y-4">
       {reveal && <SecretReveal reveal={reveal} onDone={() => setReveal(null)} />}
 
-      <Card title="Make a key" action={<span className="tnum text-[12.5px] text-mute">{active} of {maxActive} active</span>}>
-        <form onSubmit={create} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+      <Card title="New key" action={<span className="tnum text-[12.5px] text-mute">{active} of {maxActive} active</span>}>
+        <form onSubmit={create} className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="min-w-0 flex-1">
-            <label htmlFor="key-name" className="block text-[13px] text-mute">
-              Name it for where it will live
+            <label htmlFor="key-name" className="sr-only">
+              Key name
             </label>
             <input
               id="key-name"
-              className="gl-input mt-2"
-              placeholder="Production server"
+              className="gl-input"
+              placeholder="Name it for where it lives, like Production server"
               value={name}
               maxLength={40}
               onChange={(e) => setName(e.target.value)}
@@ -233,9 +229,9 @@ export function KeysPanel({
         </form>
         <p className="mt-3 text-[12.5px] leading-relaxed text-mute">
           {liveKeys
-            ? "Live keys (gloam_live_) work on mainnet. Test keys (gloam_test_) work on the testnets."
+            ? "Live keys (gloam_live_) work on mainnet, test keys (gloam_test_) on the testnets."
             : "Test keys (gloam_test_) work on the testnets. Live keys (gloam_live_) open when Gloam launches on mainnet."}{" "}
-          Keep keys on your server; the API does not answer browsers on other sites.
+          The API does not answer browsers on other sites.
         </p>
         {err && (
           <div className="mt-3">
@@ -248,7 +244,10 @@ export function KeysPanel({
         {keys === null ? (
           <div className="h-[120px] motion-safe:animate-pulse" aria-busy="true" />
         ) : keys.length === 0 ? (
-          <p className="px-5 py-10 text-center text-[14px] text-mute sm:px-6">No keys yet. Make one above.</p>
+          <div className="px-5 py-12 text-center sm:px-6">
+            <p className="text-[15px] text-foreground">No keys yet</p>
+            <p className="mt-1.5 text-[13.5px] text-mute">Name one above and make it. It is shown once, so have your server ready.</p>
+          </div>
         ) : (
           <ul className="divide-y divide-line">
             {keys.map((k) => (

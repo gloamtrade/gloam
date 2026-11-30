@@ -4,7 +4,7 @@ import { useState } from "react";
 import { SealDots } from "@/components/ui/SealDots";
 import { partnerNet } from "@/lib/partnerNetworks";
 import type { Activity, FeeSetting, Stats } from "./client";
-import { ago, ArrowIcon, Card, fmtInt, fmtTokenText, fmtUnits, fmtUsd, fullDate, Kpi, LockIcon } from "./ui";
+import { ago, ArrowIcon, Card, fmtInt, fmtTokenText, fmtUnits, fmtUsd, fullDate, LockIcon } from "./ui";
 import { ArrowUpRight } from "@/components/ui/ArrowUpRight";
 import { PartnerBreakdown, SOURCE_LABEL } from "@/components/partners/PartnerBreakdown";
 
@@ -47,7 +47,7 @@ function DailyBars({ daily }: { daily: Stats["daily"] }) {
   return (
     <div>
       <div className="flex items-baseline justify-between gap-3 text-[12.5px] text-mute">
-        <span className="tnum">{fmtInt(max)} a day at most</span>
+        <span className="tnum">{totals.some((x) => x > 0) ? `${fmtInt(max)} a day at most` : "Nothing counted yet"}</span>
         <span className="tnum">{fmtInt(totals.reduce((a, b) => a + b, 0))} in 14 days</span>
       </div>
       <div className="relative mt-3 h-[148px] border-b border-line" onMouseLeave={() => setHover(null)}>
@@ -168,7 +168,7 @@ function ActivityList({ items }: { items: Activity[] }) {
 }
 
 /** Mainnet or testnet: the two are never added together. */
-function TierSwitch({ tier, onTier }: { tier: "mainnet" | "testnet"; onTier: (t: "mainnet" | "testnet") => void }) {
+export function TierSwitch({ tier, onTier }: { tier: "mainnet" | "testnet"; onTier: (t: "mainnet" | "testnet") => void }) {
   return (
     <div role="radiogroup" aria-label="Network" className="inline-flex rounded-full bg-surface-2 p-1 text-[13px]">
       {(["mainnet", "testnet"] as const).map((t) => (
@@ -187,35 +187,114 @@ function TierSwitch({ tier, onTier }: { tier: "mainnet" | "testnet"; onTier: (t:
   );
 }
 
+/** One figure in the strip: a quiet label, the number, one line of context. */
+function Figure({ label, value, sub, lead = false }: { label: string; value: string; sub?: string; lead?: boolean }) {
+  return (
+    <div className="h-full min-w-0 bg-panel px-5 py-5 sm:px-6 sm:py-6">
+      <p className="truncate text-[13px] text-mute">{label}</p>
+      <p
+        className={`tnum mt-3 truncate font-light leading-none tracking-[-0.02em] text-foreground ${
+          lead ? "text-[32px] sm:text-[40px]" : "text-[24px] sm:text-[28px]"
+        }`}
+      >
+        {value}
+      </p>
+      {sub && <p className="mt-2.5 line-clamp-2 text-[12.5px] leading-snug text-mute">{sub}</p>}
+    </div>
+  );
+}
+
+function Check({ done }: { done: boolean }) {
+  return done ? (
+    <span aria-hidden className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-sealed-soft text-sealed">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
+        <path d="M5 12.5l4.2 4.2L19 7" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </span>
+  ) : (
+    <span aria-hidden className="h-6 w-6 shrink-0 rounded-full border border-dashed border-line-strong" />
+  );
+}
+
+/** Until the first payment is counted: what is done, and the one thing to do next. */
+function GettingStarted({
+  hasKey,
+  feesSet,
+  counted,
+  onKeys,
+  onFees,
+  onQuickstart,
+}: {
+  hasKey: boolean;
+  feesSet: boolean;
+  counted: boolean;
+  onKeys: () => void;
+  onFees: () => void;
+  onQuickstart: () => void;
+}) {
+  const steps = [
+    { label: "Make an API key", done: hasKey, action: "Make a key", go: onKeys },
+    { label: "Set your fee", done: feesSet, action: "Set fees", go: onFees },
+    { label: "Relay your first payment", done: counted, action: "See how", go: onQuickstart },
+  ];
+  const next = steps.findIndex((x) => !x.done);
+  if (next === -1) return null;
+  return (
+    <section aria-labelledby="getting-started" className="gl-card overflow-hidden">
+      <div className="flex items-baseline justify-between gap-3 px-5 pt-5 sm:px-6">
+        <h2 id="getting-started" className="text-[15px] font-medium text-foreground">
+          Get started
+        </h2>
+        <p className="tnum text-[12.5px] text-mute">
+          {steps.filter((x) => x.done).length} of {steps.length} done
+        </p>
+      </div>
+      <ol className="mt-3 divide-y divide-line border-t border-line">
+        {steps.map((x, i) => (
+          <li key={x.label} className="flex min-h-[60px] items-center gap-3 px-5 py-2.5 sm:px-6">
+            <Check done={x.done} />
+            <span className={`min-w-0 flex-1 text-[14.5px] ${x.done ? "text-mute line-through decoration-line-strong" : "text-foreground"}`}>
+              {x.label}
+            </span>
+            {i === next && (
+              <button type="button" onClick={x.go} className="btn btn-ink btn-sm shrink-0">
+                {x.action}
+              </button>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 export function Overview({
   stats,
   fees,
   activeKeys,
+  keysLoaded,
+  feesSet,
   loading,
   onQuickstart,
-  tier,
-  onTier,
+  onKeys,
+  onFees,
 }: {
   stats: Stats | null;
   fees: FeeSetting;
   activeKeys: number;
+  /** The key list has loaded, so "no key yet" is known, not assumed. */
+  keysLoaded: boolean;
+  /** The fee setting was saved at least once (or is above zero). */
+  feesSet: boolean;
   loading: boolean;
   onQuickstart: () => void;
-  tier: "mainnet" | "testnet";
-  onTier: (t: "mainnet" | "testnet") => void;
+  onKeys: () => void;
+  onFees: () => void;
 }) {
   if (!stats) {
     return (
-      <div aria-busy={loading} className="space-y-3">
-        {/* the switch stays, so a tier that fails to load can be switched back */}
-        <div className="flex">
-          <TierSwitch tier={tier} onTier={onTier} />
-        </div>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="gl-card h-[118px] motion-safe:animate-pulse" />
-          ))}
-        </div>
+      <div aria-busy={loading} className="space-y-4">
+        <div className="gl-card h-[132px] motion-safe:animate-pulse" />
         <div className="gl-card h-[280px] motion-safe:animate-pulse" />
         {!loading && <p className="text-[13px] text-mute">Could not load your figures.</p>}
       </div>
@@ -224,31 +303,39 @@ export function Overview({
   const t = stats.totals;
   const publicCount = t.cashOuts + t.deposits;
   const testnet = stats.tier === "testnet";
+  const counted = t.privatePayments + t.cashOuts + t.deposits + t.privateSwaps > 0 || stats.recent.length > 0;
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <TierSwitch tier={tier} onTier={onTier} />
-        <p className="text-[12.5px] text-mute">{testnet ? "Testnet figures: counted, never valued in dollars." : "Mainnet figures. Testnet is counted apart."}</p>
-      </div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi label="Private payments" value={fmtInt(t.privatePayments)} sub="days that have ended (UTC), amounts hidden" />
-        <Kpi
+      {keysLoaded && (
+        <GettingStarted hasKey={activeKeys > 0} feesSet={feesSet} counted={counted} onKeys={onKeys} onFees={onFees} onQuickstart={onQuickstart} />
+      )}
+
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[18px] border border-line bg-line lg:grid-cols-[1.35fr_1fr_1fr_1fr]">
+        <div className="col-span-2 lg:col-span-1">
+          <Figure
+            lead
+            label="Would-be fees"
+            value={testnet ? "Not priced" : fmtUsd(t.commissionUsd)}
+            sub={testnet ? "Testnet: counted, never valued" : "What your setting would have earned. Nothing charged yet."}
+          />
+        </div>
+        <Figure label="Private payments" value={fmtInt(t.privatePayments)} sub="Amounts hidden, counted per day (UTC)" />
+        <Figure
           label="Public volume"
           value={testnet ? "Not priced" : fmtUsd(t.publicVolumeUsd)}
           sub={`${fmtInt(publicCount)} cash outs and deposits${!testnet && t.unpriced ? `, ${t.unpriced} unpriced` : ""}`}
         />
-        <Kpi
-          label="Would-be fees"
-          value={testnet ? "Not priced" : fmtUsd(t.commissionUsd)}
-          sub={testnet ? "testnet, nothing charged" : "nothing charged yet"}
-        />
-        <Kpi label="Active keys" value={fmtInt(activeKeys)} sub={stats.lastActivity ? `last cash out, deposit or swap ${ago(stats.lastActivity)}` : "nothing public yet"} />
+        <div className="col-span-2 lg:col-span-1">
+          <Figure label="Active keys" value={fmtInt(activeKeys)} sub={stats.lastActivity ? `Last cash out, deposit or swap ${ago(stats.lastActivity)}` : "Nothing public yet"} />
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.4fr_1fr]">
-        <Card title="Payments per day" action={<span className="text-[12.5px] text-mute">Last 14 days, UTC</span>}>
-          <DailyBars daily={stats.daily} />
-        </Card>
+      <div className={`grid grid-cols-1 gap-4 ${counted ? "lg:grid-cols-[1.4fr_1fr]" : ""}`}>
+        {counted && (
+          <Card title="Payments per day" action={<span className="text-[12.5px] text-mute">Last 14 days, UTC</span>}>
+            <DailyBars daily={stats.daily} />
+          </Card>
+        )}
         <Card
           title="Your fee, right now"
           flush
@@ -285,10 +372,10 @@ export function Overview({
       </div>
 
       <Card
-        title="Recent cash outs, deposits and swaps"
+        title="Recent public activity"
         flush
         action={<span className="text-[12.5px] text-mute">{loading ? "Checking…" : "Updates every 20 seconds"}</span>}
-        foot="Cash outs, deposits and swaps are public on chain, so they are listed with their transaction. Private payments are never listed one by one, and are counted only once their day (UTC) has ended, so no hidden payment can be tied to an invoice, a link or a moment. Fees on cash outs and deposits would be paid in the same token."
+        foot="Only what the chain already shows is listed one by one. Private payments are counted per day, once the day (UTC) ends, so none can be tied to an invoice, a link or a moment."
       >
         {stats.recent.length === 0 ? (
           <div className="px-5 py-12 text-center sm:px-6">
@@ -305,12 +392,14 @@ export function Overview({
         )}
       </Card>
 
+      {counted && (
       <PartnerBreakdown
         stats={stats}
         days={stats.days ?? 14}
         notMatched={stats.notMatched}
         csv={{ daily: `/api/partners/export?type=daily&tier=${stats.tier}`, transactions: `/api/partners/export?type=transactions&tier=${stats.tier}` }}
       />
+      )}
 
       {stats.byAsset.length > 0 && (
         <Card title="Would-be fees by token" flush foot="Whole tokens. Fees would be paid in the token the user moved, to your payout address on that network.">

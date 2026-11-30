@@ -22,7 +22,7 @@ import {
 } from "./client";
 import { KeysPanel } from "./KeysPanel";
 import { LinksPanel } from "./LinksPanel";
-import { Overview } from "./Overview";
+import { Overview, TierSwitch } from "./Overview";
 import { QuickstartPanel } from "./QuickstartPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { Field, Notice, shortAddr } from "./ui";
@@ -34,14 +34,32 @@ const PartnerEmailSignIn = dynamic(() => import("./PartnerEmailSignIn"), { ssr: 
 type Session = { wallet: string; partner: PartnerAccount | null; removed?: { name: string; removedAt: number } | null };
 type Tab = "overview" | "links" | "keys" | "settings" | "quickstart";
 
-/** id, label, shorter label for phones */
-const TABS: [Tab, string, string][] = [
-  ["overview", "Overview", "Overview"],
-  ["links", "Link codes", "Links"],
-  ["keys", "API keys", "Keys"],
-  ["settings", "Fees and payouts", "Fees"],
-  ["quickstart", "Quickstart", "Quickstart"],
+/** id, label, shorter label for phones, the page's one-line lead */
+const TABS: [Tab, string, string, string][] = [
+  ["overview", "Overview", "Overview", "What your key and links brought in. Nothing is charged yet; fees show what your setting would earn."],
+  ["keys", "API keys", "Keys", "A key is how a payment becomes yours. Keep it on your server."],
+  ["links", "Link codes", "Links", "Put a code in a pay or swap link, and what people do from it counts to you."],
+  ["settings", "Fees and payouts", "Fees", "Set what each payment would earn you, and where it would be paid."],
+  ["quickstart", "Quickstart", "Quickstart", "From a key to your first counted payment."],
 ];
+
+function TabIcon({ tab }: { tab: Tab }) {
+  const p = { stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden className="shrink-0">
+      {tab === "overview" && <path d="M4 19.5h16M7 16v-4m5 4V8m5 8v-6" {...p} />}
+      {tab === "keys" && (
+        <>
+          <circle cx="8.5" cy="14.5" r="3.5" {...p} />
+          <path d="M11 12l8-8m-3 3l2 2m-4.5.5l2 2" {...p} />
+        </>
+      )}
+      {tab === "links" && <path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" {...p} />}
+      {tab === "settings" && <path d="M5 7h9m4 0h1M5 17h3m4 0h7M14 4.5v5M8 14.5v5" {...p} />}
+      {tab === "quickstart" && <path d="M8 8l-4 4 4 4m8-8l4 4-4 4m-2.5-10l-3 12" {...p} />}
+    </svg>
+  );
+}
 
 /* ---------------------------------------------------------------- shells */
 
@@ -50,8 +68,11 @@ function Centered({ children }: { children: React.ReactNode }) {
     <div className="flex min-h-dvh flex-col bg-background p-3 sm:p-4">
       <div className="gl-panel flex flex-1 flex-col">
         <SealedField />
-        <header className="flex h-16 items-center justify-between px-4 sm:px-8">
-          <Logo />
+        <header className="relative flex h-16 items-center justify-between px-4 sm:px-8">
+          <span className="flex items-center gap-3">
+            <Logo />
+            <span className="text-[13px] text-mute">Partners</span>
+          </span>
           <div className="flex items-center gap-1">
             <ThemeToggle />
             <Link href="/partners" className="btn btn-quiet btn-sm">
@@ -59,8 +80,8 @@ function Centered({ children }: { children: React.ReactNode }) {
             </Link>
           </div>
         </header>
-        <main className="flex flex-1 flex-col items-center justify-center px-1 py-10 sm:px-5">
-          <div className="w-full max-w-[440px]">{children}</div>
+        <main className="relative flex flex-1 flex-col items-center justify-center px-1 py-10 sm:px-5">
+          <div className="w-full max-w-[420px]">{children}</div>
         </main>
       </div>
     </div>
@@ -118,12 +139,12 @@ function SignIn({ onSignedIn, initialError }: { onSignedIn: () => void; initialE
     <Centered>
       <div className="gl-glass p-2 shadow-pop">
         <div className="rounded-[12px] bg-panel p-6 sm:p-7">
-          <p className="t-label">Partner portal</p>
-          <h1 className="t-display-m mt-3 text-foreground">{EMBEDDED_WALLETS ? "Sign in" : "Sign in with your wallet"}</h1>
+          <p className="t-eyebrow">Partner portal</p>
+          <h1 className="t-display-m mt-2 text-foreground">Sign in</h1>
           <p className="mt-2 text-[14px] leading-relaxed text-mute">
             {EMBEDDED_WALLETS
-              ? "Use a wallet or your email. Either way you sign a short message. It costs nothing and moves no money."
-              : "Use the wallet that will own your partner account. You sign a short message to prove it is yours. It costs nothing and moves no money."}
+              ? "With a wallet or your email. You sign a short message; it costs nothing and moves no money."
+              : "With the wallet that will own your account. You sign a short message; it costs nothing and moves no money."}
           </p>
           <div className="mt-7 space-y-2">
             {wallets === null ? (
@@ -234,11 +255,9 @@ function Onboard({
     <Centered>
       <div className="gl-glass p-2 shadow-pop">
         <form onSubmit={submit} className="rounded-[12px] bg-panel p-6 sm:p-7">
-          <p className="t-label">Signed in as {shortAddr(wallet)}</p>
-          <h1 className="t-display-m mt-3 text-foreground">Tell us about your app</h1>
-          <p className="mt-2 text-[14px] leading-relaxed text-mute">
-            This names your account. You set your fee and make keys next.
-          </p>
+          <p className="t-eyebrow tnum">Signed in as {shortAddr(wallet)}</p>
+          <h1 className="t-display-m mt-2 text-foreground">Name your app</h1>
+          <p className="mt-2 text-[14px] leading-relaxed text-mute">It names your account. Keys and fees come next.</p>
           {removed && (
             <div className="mt-4">
               <Notice tone="warn">
@@ -383,103 +402,157 @@ function Dashboard({
   }
 
   const activeKeys = (keys ?? []).filter((k) => k.revokedAt === null).length;
+  const current = TABS.find(([id]) => id === tab) ?? TABS[0]!;
+
+  const nav = (size: "side" | "row") =>
+    TABS.map(([id, label, short]) => {
+      const on = tab === id;
+      return size === "side" ? (
+        <button
+          key={id}
+          type="button"
+          aria-current={on ? "page" : undefined}
+          onClick={() => choose(id)}
+          className={`flex h-10 w-full items-center gap-3 rounded-xl px-3 text-left text-[14px] transition-colors ${
+            on ? "bg-surface font-medium text-foreground" : "text-mute hover:bg-surface/70 hover:text-foreground"
+          }`}
+        >
+          <TabIcon tab={id} />
+          {label}
+        </button>
+      ) : (
+        <button
+          key={id}
+          type="button"
+          aria-current={on ? "page" : undefined}
+          onClick={() => choose(id)}
+          className={`relative h-11 shrink-0 whitespace-nowrap px-3 text-[13.5px] transition-colors ${
+            on ? "font-medium text-foreground after:absolute after:inset-x-3 after:bottom-0 after:h-[2px] after:rounded-full after:bg-foreground" : "text-mute hover:text-foreground"
+          }`}
+        >
+          {short}
+        </button>
+      );
+    });
 
   return (
-    <div className="gloam-app min-h-dvh bg-background text-foreground">
-      <header className="sticky top-0 z-20 border-b border-line bg-background/85 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-3 px-4 sm:px-8">
-          <div className="flex min-w-0 items-center gap-3">
-            <Logo />
-            <span className="rounded-full border border-line bg-panel px-2.5 py-1 text-[12px] text-mute">Partners</span>
+    <div className="gloam-app flex min-h-dvh flex-col bg-background text-foreground">
+      {/* desktop: the app's own floating sidebar, so the portal reads as part of Gloam */}
+      <aside className="gl-sidebar fixed bottom-3 left-3 top-3 z-40 w-[248px] flex-col rounded-[20px] border border-line bg-panel p-3 shadow-card" aria-label="Partner portal">
+        <div className="flex items-center gap-2.5 px-2 pb-5 pt-2">
+          <Logo size={24} />
+          <span className="text-[13px] text-mute">Partners</span>
+        </div>
+        <div className="mx-1 rounded-[14px] bg-surface px-3 py-3">
+          <p className="truncate text-[14px] font-medium text-foreground" title={partner.name}>
+            {partner.name}
+          </p>
+          <p className="tnum mt-0.5 truncate text-[12.5px] text-mute" title={session.wallet}>
+            {shortAddr(session.wallet)}
+          </p>
+        </div>
+        <nav className="mt-4 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto" aria-label="Portal sections">
+          {nav("side")}
+        </nav>
+        <div className="flex flex-col gap-0.5 border-t border-line pt-3">
+          <Link href="/docs/partners" className="flex h-10 items-center rounded-xl px-3 text-[14px] text-mute transition-colors hover:bg-surface/70 hover:text-foreground">
+            API docs
+          </Link>
+          <div className="flex items-center justify-between px-1">
+            <button type="button" onClick={onSignOut} className="btn btn-quiet btn-sm">
+              Sign out
+            </button>
+            <ThemeToggle />
           </div>
-          <div className="flex items-center gap-1">
-            <span className="tnum mr-1 hidden rounded-full bg-panel px-3 py-1.5 text-[12.5px] text-soft sm:inline" title={session.wallet}>
-              {shortAddr(session.wallet)}
-            </span>
+        </div>
+      </aside>
+
+      {/* phones and tablets: a top bar and the sections as a row under it */}
+      <header className="gl-mobilebar sticky top-0 z-40 border-b border-line bg-background/90 backdrop-blur-xl">
+        <div className="flex h-14 items-center justify-between gap-2 px-4">
+          <span className="flex min-w-0 items-center gap-2.5">
+            <Logo size={22} />
+            <span className="truncate text-[13px] text-mute">{partner.name}</span>
+          </span>
+          <span className="flex shrink-0 items-center gap-1">
             <ThemeToggle />
             <button type="button" onClick={onSignOut} className="btn btn-quiet btn-sm">
               Sign out
             </button>
-          </div>
+          </span>
         </div>
+        <nav className="-mb-px flex overflow-x-auto px-1" aria-label="Portal sections">
+          {nav("row")}
+        </nav>
       </header>
 
-      <main className="mx-auto max-w-[1200px] space-y-7 px-4 py-8 sm:px-8 sm:py-12">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+      <div className="flex flex-1 flex-col lg:pl-[272px]">
+        <main className="mx-auto w-full max-w-[1080px] flex-1 px-4 pb-16 pt-6 sm:px-8 sm:pt-9">
+          <div className="gl-pagehead mb-7 gap-4 sm:mb-9">
+            <div className="min-w-0">
+              <h1 className="t-display-m text-foreground">{current[1]}</h1>
+              <p className="mt-2 max-w-[60ch] text-[15px] leading-relaxed text-mute">{current[3]}</p>
+            </div>
+            {tab === "overview" && (
+              <div className="flex shrink-0 items-center gap-2">
+                <TierSwitch
+                  tier={tier}
+                  onTier={(t) => {
+                    // the other tier's figures are hidden until they load: show the skeleton, not an error
+                    if (t !== tier) setStatsLoading(true);
+                    setTier(t);
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
+          {err && (
+            <div className="mb-5">
+              <Notice tone="danger">{err}</Notice>
+            </div>
+          )}
+
           <div className="min-w-0">
-            <h1 className="t-display-m truncate">{partner.name}</h1>
-            <p className="mt-2 text-[14px] text-mute">
-              Nothing is charged yet, on mainnet or testnet. Fees show what your setting would have earned.
-            </p>
+            {tab === "overview" && (
+              <Overview
+                stats={stats && stats.tier === tier ? stats : null}
+                fees={partner.fees}
+                activeKeys={activeKeys}
+                keysLoaded={keys !== null}
+                feesSet={partner.updatedAt !== partner.createdAt || partner.fees.privatePaymentCents + partner.fees.cashoutBps + partner.fees.depositBps > 0}
+                loading={statsLoading}
+                onQuickstart={() => choose("quickstart")}
+                onKeys={() => choose("keys")}
+                onFees={() => choose("settings")}
+              />
+            )}
+            {tab === "links" && (
+              <LinksPanel
+                codes={codes}
+                maxLive={maxLiveCodes}
+                origin={origin}
+                onChanged={() => void loadCodes()}
+                approvedName={partner.approvedName ?? null}
+                name={partner.name}
+              />
+            )}
+            {tab === "keys" && <KeysPanel keys={keys} maxActive={keyMeta.maxActive} liveKeys={keyMeta.liveKeys} onChanged={() => void loadKeys()} />}
+            {tab === "settings" && (
+              <SettingsPanel
+                partner={partner}
+                onSaved={(p) => {
+                  onPartner(p);
+                  void loadStats();
+                }}
+              />
+            )}
+            {tab === "quickstart" && (
+              <QuickstartPanel origin={origin} hasKey={activeKeys > 0} liveKeys={keyMeta.liveKeys} onKeys={() => choose("keys")} />
+            )}
           </div>
-          <div
-            role="tablist"
-            aria-label="Partner portal sections"
-            className="flex max-w-full self-start overflow-x-auto rounded-full bg-surface-2 p-1 text-[13px] lg:self-auto"
-          >
-            {TABS.map(([id, label, short]) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                id={`tab-${id}`}
-                aria-selected={tab === id}
-                aria-controls="partner-panel"
-                onClick={() => choose(id)}
-                className={`h-9 shrink-0 whitespace-nowrap rounded-full px-3.5 transition-colors sm:px-4 ${
-                  tab === id ? "bg-panel font-medium text-foreground shadow-card" : "text-mute hover:text-foreground"
-                }`}
-              >
-                <span className="sm:hidden">{short}</span>
-                <span className="max-sm:hidden">{label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {err && <Notice tone="danger">{err}</Notice>}
-
-        <div id="partner-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="min-w-0">
-          {tab === "overview" && (
-            <Overview
-              stats={stats && stats.tier === tier ? stats : null}
-              fees={partner.fees}
-              activeKeys={activeKeys}
-              loading={statsLoading}
-              onQuickstart={() => choose("quickstart")}
-              tier={tier}
-              onTier={(t) => {
-                // the other tier's figures are hidden until they load: show the skeleton, not an error
-                if (t !== tier) setStatsLoading(true);
-                setTier(t);
-              }}
-            />
-          )}
-          {tab === "links" && (
-            <LinksPanel
-              codes={codes}
-              maxLive={maxLiveCodes}
-              origin={origin}
-              onChanged={() => void loadCodes()}
-              approvedName={partner.approvedName ?? null}
-              name={partner.name}
-            />
-          )}
-          {tab === "keys" && <KeysPanel keys={keys} maxActive={keyMeta.maxActive} liveKeys={keyMeta.liveKeys} onChanged={() => void loadKeys()} />}
-          {tab === "settings" && (
-            <SettingsPanel
-              partner={partner}
-              onSaved={(p) => {
-                onPartner(p);
-                void loadStats();
-              }}
-            />
-          )}
-          {tab === "quickstart" && (
-            <QuickstartPanel origin={origin} hasKey={activeKeys > 0} liveKeys={keyMeta.liveKeys} onKeys={() => choose("keys")} />
-          )}
-        </div>
-      </main>
+        </main>
+      </div>
     </div>
   );
 }
