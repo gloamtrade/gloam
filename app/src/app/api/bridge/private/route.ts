@@ -38,7 +38,7 @@ import { originChain } from "@/lib/originChains";
 import { noteRelayQuote } from "@/lib/relayLedger";
 import { serverTransport } from "@/lib/serverRpc";
 import { buildSolanaTx, type RelaySolanaInstruction } from "@/lib/solanaTx";
-import { screenAddresses } from "@/lib/screeningServer";
+import { screenAddresses, screenOtherChainAddresses } from "@/lib/screeningServer";
 import { SCREEN_BLOCKED_MESSAGE } from "@/lib/screening";
 
 export const runtime = "nodejs";
@@ -154,8 +154,13 @@ export async function POST(req: Request) {
     return fail(400, "The private deposit wasn't prepared right. Try again.");
   }
 
-  const screen = await screenAddresses([recipient], { chainId: network.chainId, asset, flow: "deposit" });
+  // The wallet it lands for, and a Solana payer too (screenAddresses reads 0x addresses only).
+  const [screen, payerOk] = await Promise.all([
+    screenAddresses([recipient], { chainId: network.chainId, asset, flow: "deposit" }),
+    chain.kind === "svm" ? screenOtherChainAddresses([sender]) : Promise.resolve(true),
+  ]);
   if (!screen.allowed) return fail(403, screen.message ?? SCREEN_BLOCKED_MESSAGE);
+  if (!payerOk) return fail(403, SCREEN_BLOCKED_MESSAGE);
 
   // The vault's own checks, read before anyone pays: room under the deposit
   // limits, a commitment it hasn't seen, and a proof its verifier accepts.

@@ -12,7 +12,7 @@ import {
   type CrossChainAsk,
 } from "@/lib/cashOutCrossChain";
 import { noteRelayQuote } from "@/lib/relayLedger";
-import { screenAddresses } from "@/lib/screeningServer";
+import { screenAddresses, screenOtherChainAddresses } from "@/lib/screeningServer";
 import { SCREEN_BLOCKED_MESSAGE } from "@/lib/screening";
 
 export const runtime = "nodejs";
@@ -74,8 +74,13 @@ export async function POST(req: Request) {
   if (amountProblem) return fail(400, amountProblem);
 
   // The wallet that receives on the other chain, and the one a refund goes to.
-  const screen = await screenAddresses([recipient, refundTo], { chainId: network.chainId, asset, flow: "cashout" });
+  // A Solana recipient is screened as one (screenAddresses reads 0x addresses only).
+  const [screen, solOk] = await Promise.all([
+    screenAddresses([recipient, refundTo], { chainId: network.chainId, asset, flow: "cashout" }),
+    destination.kind === "svm" ? screenOtherChainAddresses([recipient]) : Promise.resolve(true),
+  ]);
   if (!screen.allowed) return fail(403, screen.message ?? SCREEN_BLOCKED_MESSAGE);
+  if (!solOk) return fail(403, SCREEN_BLOCKED_MESSAGE);
 
   const ask: CrossChainAsk = { sourceChainId: network.chainId, asset, amount, destination, recipient, refundTo };
   const apiKey = process.env.RELAY_API_KEY;

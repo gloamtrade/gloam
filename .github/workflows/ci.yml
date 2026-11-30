@@ -58,6 +58,15 @@ jobs:
           NEXT_PUBLIC_ELYSIUM_ENABLED=0 ../mcp/node_modules/.bin/tsx scripts/selftest-claim-csp.mts
           NEXT_PUBLIC_BNB_ENABLED=1 NEXT_PUBLIC_BNB_POOL=0x89d3042390204f57b8b4F8949D3c2203E4002164 NEXT_PUBLIC_BNB_DEPLOY_BLOCK=134300000 NEXT_PUBLIC_BNB_LIVE_SINCE="21 November 2026" ../mcp/node_modules/.bin/tsx scripts/selftest-claim-csp.mts
 
+      # The relay's revert limits (one sender's share, one note's two tries an hour on
+      # every network) and screening on the bridge and cross-chain cash-out routes (a
+      # Solana recipient or payer screened too), against fake chains. No network.
+      - name: App relay and screening self-tests
+        working-directory: app
+        run: |
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-relay-review.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-screening-routes.mts
+
       # Solana (off by default): account derivation, the proxy allowlist and the relay
       # policy; money from another chain made private (the relay's deposit rule, the
       # flow and its retries against a fake chain); a wallet with no SOL adding a token,

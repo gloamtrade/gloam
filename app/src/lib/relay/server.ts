@@ -1286,8 +1286,11 @@ async function submitSpend(
     lockOn?: Hex;
   } = {}
 ): Promise<Hex> {
-  const { precheck, lockOn, afterDryRun, returning, onEnd, sender, screened, watchUntil, beforeBroadcast } = opts;
+  const { precheck, lockOn, afterDryRun, returning, sender, screened, watchUntil, beforeBroadcast } = opts;
   const isSwap = call.kind === "swap" || call.kind === "swapV3";
+  // A send or cash out whose note keeps reverting on chain waits, alone, on every network,
+  // so one proof can't be relayed into reverts at the relay's cost (sweep 30 November).
+  const plainSpend = call.kind === "transfer" || call.kind === "unshield";
   const nullifier =
     call.kind === "swapExit"
       ? call.args[1].nullifier
@@ -1309,6 +1312,7 @@ async function submitSpend(
   try {
     // an earlier send of this spend that may still land is never sent again, however old the lock
     await assertEarlierSendSettled(net, key);
+    if (plainSpend) await assertSpendMayRetry(nullifier);
     if (precheck) await precheck();
     else if (call.kind === "transfer" || call.kind === "unshield") await precheckSpend(net, call.args[1], nullifier);
     const hash = await submit(net, call, {
@@ -1317,7 +1321,12 @@ async function submitSpend(
       },
       afterDryRun,
       returning,
-      onEnd,
+      onEnd: plainSpend
+        ? async (status) => {
+            await spendEnded(nullifier, status).catch(() => {});
+            await opts.onEnd?.(status);
+          }
+        : opts.onEnd,
       sender,
       screened,
       watchUntil,
@@ -1815,6 +1824,20 @@ async function assertNoteMayRetry(net: GloamNetwork, key: string): Promise<void>
 
 async function noteEnded(net: GloamNetwork, key: string, status: SendEnd["status"]): Promise<void> {
   if (status === "reverted" && hasSwapFloor(net.chainId)) await relayCount(key, "relay-note-reverts", NOTE_REVERTS_HOURLY, Date.now(), 3600);
+}
+
+/**
+ * A relayed send or cash out, on every network: a note whose sends reverted on chain
+ * NOTE_REVERTS_HOURLY times this hour waits, on its own. A revert leaves the note unspent,
+ * so without this one proof (a cash out to a contract that reverts only on chain) could be
+ * sent again and again, burning the relay's gas and the hour's cap for everyone.
+ */
+async function assertSpendMayRetry(nullifier: Hex): Promise<void> {
+  if ((await sharedCount(nullifier, "relay-note-reverts")) >= NOTE_REVERTS_HOURLY) throw new RelayError(NOTE_WAIT_MESSAGE, 429, "note_wait");
+}
+
+async function spendEnded(nullifier: Hex, status: SendEnd["status"]): Promise<void> {
+  if (status === "reverted") await relayCount(nullifier, "relay-note-reverts", NOTE_REVERTS_HOURLY, Date.now(), 3600);
 }
 
 async function sharedCount(owner: string, bucket: string): Promise<number> {
