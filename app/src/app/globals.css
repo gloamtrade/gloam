@@ -1891,3 +1891,34 @@ html[data-theme="dark"],
 }
 .gl-route-dot { animation: gl-route 1.6s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
 @media (prefers-reduced-motion: reduce) { .gl-route-dot { animation: none; } }
+
+/* The claim link sheet (SuccessModal compact): no scrollbar, and on a short
+   window (a laptop with the browser's bars, a phone on its side) it tightens so
+   it fits without scrolling. Unlayered, so it beats the utilities it adjusts. */
+.gl-sheet-compact {
+  scrollbar-width: none;
+}
+.gl-sheet-compact::-webkit-scrollbar {
+  display: none;
+}
+@media (max-height: 760px) {
+  .gl-sheet-compact {
+    padding-top: 1.25rem;
+    padding-bottom: 1.25rem;
+  }
+  .gl-sheet-compact .gl-sheet-qr {
+    width: 112px;
+    height: 112px;
+  }
+  .gl-sheet-compact .gl-sheet-amount {
+    font-size: 30px;
+  }
+}
+@media (max-height: 640px) {
+  .gl-sheet-compact .gl-sheet-mark {
+    display: none;
+  }
+  .gl-sheet-compact .gl-sheet-mark + * {
+    margin-top: 0;
+  }
+}
