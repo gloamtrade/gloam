@@ -271,6 +271,28 @@ console.log("An add reported to the API");
   ok(!none.recorded && none.reason === "not_found", "a signature Solana doesn't know: not found");
 }
 
+// ---------------------------------------------------------------- a sponsored add (Oren, 30 Nov)
+
+console.log("An add whose fee someone else paid");
+{
+  // Oren's real add: their sponsor 4tm6TU... pays the fee and signs first; the
+  // depositing wallet 3eX9QP... signs second and its 1 USDC goes in.
+  const fx = JSON.parse(readFileSync(new URL("./fixtures/solana-sponsored-add-2026-11-30.json", import.meta.url), "utf8")) as Record<string, RpcTx>;
+  const [s, tx] = Object.entries(fx)[0]!;
+  const nowSec = (tx.blockTime ?? 0) + 60;
+  const v = parse.parseAddTx(s, tx, { relays: [RELAY], nowSec, maxAgeSec: 86_400 });
+  ok(v.ok && v.event.w?.startsWith("3eX9QP") && v.event.v === "1000000" && v.event.m === USDC, "the depositor is the deposit's own signer, not the sponsor who paid the fee");
+  const chain = fakeSolana(new Map([[s, tx]]), { landed: true });
+  const r = await attr.attributeSolanaAdd({ partner, keyId: "key_x", signature: s, relays: [RELAY], maxAgeSec: 86_400 }, { rpc: chain.rpc, sleep: fast.sleep, nowSec: () => nowSec });
+  ok(r.recorded && r.kind === "deposit" && r.record.amount === "1000000" && r.record.symbol === "USDC", "Oren's sponsored add counts as a 1 USDC deposit");
+  // the same transaction with the deposit naming an account that never signed: refused
+  const forged = JSON.parse(JSON.stringify(tx)) as RpcTx;
+  const ix = forged.transaction.message.instructions.find((i) => (i.accounts?.length ?? 0) > 1)!;
+  ix.accounts![1] = forged.transaction.message.accountKeys.length - 1;
+  const f = parse.parseAddTx(s, forged, { relays: [RELAY], nowSec, maxAgeSec: 86_400 });
+  ok(!f.ok && f.reason === "no depositor", "a deposit whose depositor never signed is not anyone's add");
+}
+
 // ---------------------------------------------------------------- the relay route's key
 
 console.log("The relay route and a key");
