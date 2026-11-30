@@ -157,6 +157,9 @@ const ok = (over = {}) => parseGloamCashoutRequirement({ ...entry, ...over });
   assert(raw.scheme === "gloam-cashout" && raw.txHash === txHash && raw.quoteId === "q_9f8e7d6c", "plain base64 JSON");
   const back = decodeGloamCashoutHeader(h);
   assert(back.txHash === txHash && back.quoteId === "q_9f8e7d6c", "round trip");
+  // one transaction, one replay key: a hash written in capitals decodes lowercase (30 November review)
+  const upper = encodeGloamCashoutHeader({ txHash: `0x${"AB".repeat(32)}`, quoteId: "q_9f8e7d6c" });
+  assert(decodeGloamCashoutHeader(upper).txHash === txHash, "a hash in another letter case decodes to the same key");
   const odd = encodeGloamCashoutHeader({ txHash, quoteId: "ключ ✓" });
   assert(decodeGloamCashoutHeader(odd).quoteId === "ключ ✓", "non-ASCII quoteId survives");
   await throwsCode(() => decodeGloamCashoutHeader("not base64 json"), "base64", "garbage refused");

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { guardedFetch, isPrivateAddress, publicUrlProblem } from "../src/safeFetch.ts";
+import { readTextCapped } from "../src/guardCall.ts";
 
 const PRIVATE = [
   "127.0.0.1",
@@ -124,4 +125,22 @@ test("a redirect to another origin never carries the payment, a cookie or a POST
     paid.close();
     other.close();
   }
+});
+
+test("a paid endpoint's answer is read only up to its cap, so a body that inflates can't fill memory (30 November review)", async () => {
+  const chunk = new Uint8Array(64 * 1024).fill(65);
+  let pulled = 0;
+  const endless = new ReadableStream<Uint8Array>({
+    pull(c) {
+      pulled++;
+      c.enqueue(chunk);
+    },
+  });
+  const r = await readTextCapped(new Response(endless), 256 * 1024);
+  assert.equal(r.cut, true);
+  assert.equal(r.text.length, 256 * 1024);
+  assert.ok(pulled <= 6, `stopped reading near the cap (${pulled} chunks)`);
+  const small = await readTextCapped(new Response("hello"), 256 * 1024);
+  assert.deepEqual(small, { text: "hello", cut: false });
+  assert.deepEqual(await readTextCapped(new Response(null), 10), { text: "", cut: false });
 });

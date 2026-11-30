@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.1 (30 November 2026)
+
+- **`gloam_fetch_paid` reads at most 256 KB of an answer.** The body is streamed and cut there, after decoding, so an endpoint the agent is pointed at can't send a small compressed body that inflates into gigabytes and runs the server out of memory (it used to read the whole answer before cutting it to 20,000 characters for the agent). The agent still sees up to 20,000 characters, with a note when the rest was cut.
+- Built with `@gloamtrade/sdk` 0.11.1.
+
 ## 0.12.0 (27 November 2026)
 
 **Starknet**, through Starknet's own privacy pool (STRK20). **Not open yet:** until Starknet opens on Gloam, its routes refuse, and the Starknet tools answer `"status": "not_open"` without sending, reserving or logging anything.

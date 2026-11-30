@@ -125,6 +125,7 @@ import {
   type StoredNote,
 } from "./noteStore.js";
 import { guardedFetch } from "./safeFetch.js";
+import { readTextCapped } from "./guardCall.js";
 import { keptPoolTrees, poolTreeParams, type PoolTree } from "./poolTree.js";
 import { WalletSendUnclear, walletSend } from "./walletSend.js";
 import { checkBeforePay } from "./wormholeGuard.js";
@@ -1966,12 +1967,23 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
   }
 
   const BODY_LIMIT = 20_000;
+  /**
+   * The most of a paid endpoint's answer that is read into memory, streamed and stopped there:
+   * an answer of any size (a compressed body that inflates to gigabytes) is never held whole
+   * (30 November sweep). What the agent sees is cut further, to BODY_LIMIT characters.
+   */
+  const FETCH_BODY_BYTES = 256 * 1024;
   async function readBody(res: Response) {
-    const raw = await res.text();
+    const { text: raw, cut } = await readTextCapped(res, FETCH_BODY_BYTES);
     return {
       httpStatus: res.status,
       contentType: res.headers.get("content-type"),
-      body: raw.length > BODY_LIMIT ? `${raw.slice(0, BODY_LIMIT)}… (${raw.length - BODY_LIMIT} more characters)` : raw,
+      body:
+        raw.length > BODY_LIMIT
+          ? `${raw.slice(0, BODY_LIMIT)}… (${cut ? "more than " : ""}${raw.length - BODY_LIMIT} more characters)`
+          : cut
+            ? `${raw}… (cut at ${FETCH_BODY_BYTES} bytes)`
+            : raw,
     };
   }
 
@@ -2087,7 +2099,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
         }
         return text({ status: first.ok ? "ok" : "http_error", paid: false, ...(await readBody(first)), ...(receipt ? { paymentReceipt: receipt } : {}) });
       }
-      const firstBody = await first.text();
+      const firstBody = (await readTextCapped(first, FETCH_BODY_BYTES)).text;
       if (paymentHeader) {
         return text({
           status: "payment_not_accepted",
