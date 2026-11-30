@@ -97,7 +97,15 @@ export type SolanaAttribution =
  */
 export async function attributeRelayedSolana(
   args: { partner: Partner; keyId: string; signature: string; signedTx: string; relay: string; network?: RingsNetwork },
-  deps: { rpc: SolRpcCall; record?: typeof recordActivity; sleep?: (ms: number) => Promise<void>; now?: () => number; maxMs?: number }
+  deps: {
+    rpc: SolRpcCall;
+    /** Where the repeat sends go (a public RPC, lib/solanaRings/server rebroadcastRpcUrl); `rpc` when left out. */
+    rebroadcastRpc?: SolRpcCall;
+    record?: typeof recordActivity;
+    sleep?: (ms: number) => Promise<void>;
+    now?: () => number;
+    maxMs?: number;
+  }
 ): Promise<SolanaAttribution> {
   const wait = deps.sleep ?? sleep;
   try {
@@ -112,7 +120,7 @@ export async function attributeRelayedSolana(
       blockhashValid: blockhash
         ? async () => (await deps.rpc<{ value: boolean }>("isBlockhashValid", [blockhash, { commitment: "confirmed" }])).value
         : null,
-      rebroadcast: () => deps.rpc<string>("sendTransaction", [args.signedTx, { encoding: "base64", skipPreflight: true, maxRetries: 0 }]),
+      rebroadcast: () => (deps.rebroadcastRpc ?? deps.rpc)<string>("sendTransaction", [args.signedTx, { encoding: "base64", skipPreflight: true, maxRetries: 0 }]),
       ...(deps.maxMs ? { maxMs: deps.maxMs } : {}),
     });
     if (landing.state !== "landed") return { recorded: false, reason: "not_landed", state: landing.state };

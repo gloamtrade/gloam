@@ -92,6 +92,7 @@ jobs:
           ../mcp/node_modules/.bin/tsx scripts/selftest-solana-zcash-in.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-solana-metrics.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-solana-partner-attribution.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-solana-rebroadcast.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-solana-claim-links.mts
           NEXT_PUBLIC_SOLANA_CLAIM_LINKS=1 ../mcp/node_modules/.bin/tsx scripts/selftest-solana-claim-links.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-prove-solana.mts

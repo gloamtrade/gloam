@@ -746,12 +746,15 @@ ok(await screening.screenOtherChainAddresses([cashOutTo, owner.address]), "other
   {
     env.GLOAM_SOLANA_RELAYER_SECRET = getBase58Decoder().decode(new Uint8Array([...seed, ...pub]));
     const realFetch = globalThis.fetch;
-    const calls: { method: string; params: unknown[] }[] = [];
+    const calls: { method: string; params: unknown[]; where: "helius" | "public" }[] = [];
     let statusReads = 0;
     globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
-      assert.ok(String(url).startsWith("https://mainnet.helius-rpc.com/"), "the relay only calls Helius");
+      const u = String(url);
+      const where = u.startsWith("https://mainnet.helius-rpc.com/") ? "helius" : u === "https://api.mainnet-beta.solana.com" ? "public" : null;
+      assert.ok(where, `the relay calls Helius, and the public RPC for repeats only (${u.slice(0, 40)})`);
       const c = JSON.parse(String(init?.body)) as { id: unknown; method: string; params: unknown[] };
-      calls.push({ method: c.method, params: c.params });
+      assert.ok(where === "helius" || c.method === "sendTransaction", "only repeat sends go to the public RPC");
+      calls.push({ method: c.method, params: c.params, where });
       const result =
         c.method === "getBalance"
           ? { value: 1_000_000_000 }
@@ -793,6 +796,7 @@ ok(await screening.screenOtherChainAddresses([cashOutTo, owner.address]), "other
     ok(res.status === 200 && body.ok === true, "relay POST: sent");
     ok(sends.length >= 2 && sends.every((c) => (c.params[1] as { maxRetries?: number; skipPreflight?: boolean }).maxRetries === 0), `relay POST: sent again until Solana saw it, retries its own (${sends.length} sends)`);
     ok(new Set(sends.map((c) => c.params[0])).size === 1 && sends[0]!.params[0] === body.tx, "relay POST: the same signed transaction every time, handed back to the page");
+    ok(sends[0]!.where === "helius" && sends.slice(1).every((c) => c.where === "public"), "relay POST: the first send through Helius, the repeats through the public RPC");
     ok(body.signature === L.signatureOfWire(signedBack) && body.signature !== "relayed-signature", "relay POST: its signature is the relay's own, read from what it signed");
     ok(Date.now() - t0 < L.RELAY_WINDOW_MS + 2_000, "relay POST: answered once Solana saw it, inside its window");
     globalThis.fetch = realFetch;

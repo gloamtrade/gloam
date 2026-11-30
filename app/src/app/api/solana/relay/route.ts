@@ -3,7 +3,7 @@ import { getBase64Decoder, getBase64Encoder, getTransactionDecoder, getTransacti
 import { RINGS_RELAY_LOW_LAMPORTS, SOLANA_RINGS_ENABLED, SOLANA_RINGS_NETWORK } from "@/lib/solanaRings/config";
 import { RELAY_CALL_TIMEOUT_MS, RINGS_TREE, relayBroadcast, signatureOfWire, sigStatusFrom } from "@/lib/solanaRings/landing";
 import { SHIELDED_POOL_PROGRAM, USER_REGISTRY_PROGRAM, checkSponsoredTransaction } from "@/lib/solanaRings/relayPolicy";
-import { heliusRpcUrl, relayerSigner, ringsDepositorRate, ringsRelayAttempt, ringsRelayRate } from "@/lib/solanaRings/server";
+import { heliusRpcUrl, rebroadcastRpcUrl, relayerSigner, ringsDepositorRate, ringsRelayAttempt, ringsRelayRate } from "@/lib/solanaRings/server";
 import { screenOtherChainAddresses } from "@/lib/screeningServer";
 import { ApiError, authApiKey, requireKeyEnv } from "@/lib/partnersApi";
 import type { Partner } from "@/lib/partners";
@@ -208,10 +208,15 @@ export async function POST(req: Request) {
   }
 
   // Sent, then sent again until Solana has seen it (Helius: retries are ours, not the RPC's).
+  // The first send goes through Helius; the repeats through a public RPC
+  // (rebroadcastRpcUrl), so they never use up Helius's sendTransaction allowance.
   const sig = signature;
+  const again = rebroadcastRpcUrl();
+  let sends = 0;
   const out = await relayBroadcast({
     send: async () => {
-      const r = await rpc<string>(url, "sendTransaction", [signedBase64, { encoding: "base64", skipPreflight: true, maxRetries: 0 }], RELAY_CALL_TIMEOUT_MS);
+      const to = sends++ === 0 ? url : again;
+      const r = await rpc<string>(to, "sendTransaction", [signedBase64, { encoding: "base64", skipPreflight: true, maxRetries: 0 }], RELAY_CALL_TIMEOUT_MS);
       if (typeof r.result !== "string") throw new Error("not taken");
     },
     status: async () => {
@@ -227,7 +232,7 @@ export async function POST(req: Request) {
     const counted = { ...partner, signature: sig, signedTx: signedBase64, relay: signer.address };
     // after the answer: wait for it to land, then count what the chain shows
     after(async () => {
-      const r = await attributeRelayedSolana(counted, { rpc: solanaRpc(url) });
+      const r = await attributeRelayedSolana(counted, { rpc: solanaRpc(url), rebroadcastRpc: solanaRpc(again) });
       if (!r.recorded && r.reason === "storage_error") console.error("gloam_solana_attribution_failed", sig.slice(0, 12));
     });
   }
