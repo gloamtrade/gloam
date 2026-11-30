@@ -2,7 +2,7 @@
 
 import { HowItWorks } from "@/components/ui/HowItWorks";
 import type { ReactNode } from "react";
-import { getNetwork, networkName, type NetworkKey } from "@/lib/networks";
+import { partnerNet } from "@/lib/partnerNetworks";
 import type { ActivityKind, ActivitySource, PartnerStats } from "@/lib/partners";
 import { displayAmountText } from "@/lib/amountShort";
 
@@ -209,7 +209,7 @@ export function PartnerBreakdown({
           headers={["Token", "Network", "Cash outs", "Deposits", "Swap inputs", "Vault fee"]}
           rows={stats.byAsset.map((a) => [
             a.symbol,
-            networkName(getNetwork(a.network as NetworkKey)),
+            partnerNet(a.network).name,
             fmtTokens(a.byKind.cash_out),
             fmtTokens(a.byKind.deposit),
             fmtTokens(a.byKind.private_swap),

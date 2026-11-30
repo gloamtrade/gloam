@@ -314,8 +314,13 @@ export class GloamApiClient {
     };
   }
 
-  /** Attribute a deposit your app made (at most 24 hours old), by its transaction hash. */
-  attributeDeposit(args: { chainId: number; txHash: Hex }) {
+  /**
+   * Attribute a deposit your app made (at most 24 hours old), by its transaction
+   * hash. On Solana pass chainId SOLANA_MAINNET_CHAIN_ID (792703809) and the
+   * add's signature as txHash; @gloamtrade/sdk/solana does this by itself for an
+   * add made with an apiKey.
+   */
+  attributeDeposit(args: { chainId: number; txHash: Hex | string }) {
     return this.request<{ activity: PartnerActivity; charged: boolean }>("POST", "/deposits", args);
   }
 

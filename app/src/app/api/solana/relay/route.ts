@@ -1,15 +1,19 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { getBase64Decoder, getBase64Encoder, getTransactionDecoder, getTransactionEncoder, partiallySignTransaction } from "@solana/kit";
 import { RINGS_RELAY_LOW_LAMPORTS, SOLANA_RINGS_ENABLED, SOLANA_RINGS_NETWORK } from "@/lib/solanaRings/config";
 import { RELAY_CALL_TIMEOUT_MS, RINGS_TREE, relayBroadcast, signatureOfWire, sigStatusFrom } from "@/lib/solanaRings/landing";
 import { SHIELDED_POOL_PROGRAM, USER_REGISTRY_PROGRAM, checkSponsoredTransaction } from "@/lib/solanaRings/relayPolicy";
 import { heliusRpcUrl, relayerSigner, ringsDepositorRate, ringsRelayAttempt, ringsRelayRate } from "@/lib/solanaRings/server";
 import { screenOtherChainAddresses } from "@/lib/screeningServer";
+import { ApiError, authApiKey, requireKeyEnv } from "@/lib/partnersApi";
+import type { Partner } from "@/lib/partners";
+import { attributeRelayedSolana, solanaKeyEnv, solanaRpc } from "@/lib/solanaRings/partnerAttribution";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-// the check run, the first send and a few seconds of rebroadcasting (lib/solanaRings/landing relayBroadcast)
-export const maxDuration = 45;
+// the check run, the first send and a few seconds of rebroadcasting (lib/solanaRings/landing relayBroadcast);
+// with a partner's key, after() then waits for it to land (at most LANDING_MAX_MS) to count it
+export const maxDuration = 200;
 
 const NO_STORE = { "Cache-Control": "no-store" };
 const MAX_TX_BYTES = 8 * 1024;
@@ -34,6 +38,13 @@ const refuse = (status: number, code: string, message: string) =>
  * GET also gives Helius's recommended priority fee price (micro-lamports per
  * compute unit, what its staked connections ask for): the page sets each
  * transaction's fee from it, within the policy's cap, before anyone signs.
+ *
+ * A partner's app may send its Gloam API key (Authorization: Bearer
+ * gloam_live_..., a test key on devnet). A bad key is refused before anything
+ * is checked or sent. With a good one, the send goes exactly as without, and
+ * once it has landed it is counted to that partner from what the chain shows
+ * (lib/solanaRings/partnerAttribution); the answer says
+ * attribution: "on_landing".
  */
 export async function GET() {
   // The address is public (it is the fee payer on every transaction it sponsors), so
@@ -108,6 +119,19 @@ export async function POST(req: Request) {
   const url = heliusRpcUrl();
   const signer = await relayerSigner();
   if (!url || !signer) return refuse(503, "relay_off", "Gloam's Solana relay isn't set up yet.");
+
+  // A partner's key is optional; one that was sent must be good, so a typo never sends uncounted.
+  let partner: { partner: Partner; keyId: string } | null = null;
+  if (req.headers.get("authorization")) {
+    try {
+      const auth = await authApiKey(req);
+      requireKeyEnv(auth.key, solanaKeyEnv(), SOLANA_RINGS_NETWORK === "devnet" ? "Solana devnet" : "Solana");
+      partner = { partner: auth.partner, keyId: auth.key.id };
+    } catch (e) {
+      if (e instanceof ApiError) return refuse(e.status, e.code, e.message);
+      return refuse(503, "relay_unavailable", "Gloam's Solana relay is paused for a moment. Try again shortly.");
+    }
+  }
 
   let wire: Uint8Array;
   try {
@@ -199,5 +223,13 @@ export async function POST(req: Request) {
     now: () => Date.now(),
   });
   if (!out.accepted) return refuse(502, "send_failed", "Solana didn't take it. Try again.");
-  return NextResponse.json({ ok: true, signature: sig, tx: signedBase64 }, { headers: NO_STORE });
+  if (partner) {
+    const counted = { ...partner, signature: sig, signedTx: signedBase64, relay: signer.address };
+    // after the answer: wait for it to land, then count what the chain shows
+    after(async () => {
+      const r = await attributeRelayedSolana(counted, { rpc: solanaRpc(url) });
+      if (!r.recorded && r.reason === "storage_error") console.error("gloam_solana_attribution_failed", sig.slice(0, 12));
+    });
+  }
+  return NextResponse.json({ ok: true, signature: sig, tx: signedBase64, ...(partner ? { attribution: "on_landing" } : {}) }, { headers: NO_STORE });
 }

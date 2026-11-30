@@ -366,6 +366,57 @@ if (policy && existsSync(landingFile)) {
   sol.closeSolanaAccount(acct2);
 }
 
+// ---------------------------------------------------------------- a partner's API key
+{
+  await assert.rejects(() => sol.openSolanaAccount({ wallet: walletA, apiKey: "sk_live_nope", fetch: fakeFetch }), /must be a Gloam API key/);
+  checks++;
+  const seen = [];
+  const keyed = async (u, i = {}) => {
+    const url = String(u);
+    if (url.endsWith("/api/solana/relay") && (i.method ?? "GET") === "POST") {
+      seen.push({ url, auth: i.headers?.authorization ?? null });
+      const s = sigOf(40 + seen.length);
+      chain.statuses.set(s, { slot: 7, err: null, confirmationStatus: "confirmed" });
+      return new Response(JSON.stringify({ ok: true, signature: s, tx: JSON.parse(i.body).tx, ...(i.headers?.authorization ? { attribution: "on_landing" } : {}) }));
+    }
+    if (url.endsWith("/api/v1/deposits")) {
+      seen.push({ url, auth: i.headers?.authorization ?? null, body: JSON.parse(i.body) });
+      return new Response(JSON.stringify({ v: 1, ok: true, data: { charged: false } }), { status: 201 });
+    }
+    return fakeFetch(u, i);
+  };
+  const KEY = "gloam_live_abc123DEF";
+  const acct = await sol.openSolanaAccount({ wallet: walletA, index: 4, fetch: keyed, apiKey: KEY });
+  const reg = await sol.registerSolanaAccount(acct);
+  ok(seen[0]?.auth === `Bearer ${KEY}`, "with an apiKey the relay gets it as a bearer key");
+  ok(reg.state === "landed", "and the send goes as before");
+  const plain = await sol.openSolanaAccount({ wallet: walletA, index: 5, fetch: keyed });
+  await sol.registerSolanaAccount(plain);
+  ok(seen[1]?.auth === null, "without one, no key is sent");
+  // an add the main wallet sent: reported to the partner API once it landed
+  const kit = await import("@solana/kit");
+  const msg = kit.pipe(
+    kit.createTransactionMessage({ version: 0 }),
+    (m) => kit.setTransactionMessageFeePayer(walletA.address, m),
+    (m) => kit.setTransactionMessageLifetimeUsingBlockhash({ blockhash: BLOCKHASH, lastValidBlockHeight: 1000n }, m),
+    (m) => kit.appendTransactionMessageInstructions([{ programAddress: "ComputeBudget111111111111111111111111111111", data: Uint8Array.of(2, 9, 9, 0, 0) }], m)
+  );
+  const signed = await walletA.signTransaction(new Uint8Array(kit.getTransactionEncoder().encode(kit.compileTransaction(msg))));
+  const addSig = sol.base58Encode(kit.getTransactionDecoder().decode(signed).signatures[walletA.address]);
+  chain.statuses.set(addSig, { slot: 8, err: null, confirmationStatus: "confirmed" });
+  const sendOk = async (u, i = {}) =>
+    String(u).endsWith("/api/solana/rpc") && typeof i.body === "string" && JSON.parse(i.body).method === "sendTransaction" ? reply(1, addSig) : keyed(u, i);
+  const acctAdd = await sol.openSolanaAccount({ wallet: walletA, index: 6, fetch: sendOk, apiKey: KEY });
+  const added = await sol.sendWalletSignedSolanaTx(acctAdd, signed, 10_000);
+  const report = seen.find((x) => x.url.endsWith("/api/v1/deposits"));
+  ok(added.state === "landed" && added.attribution === "counted", "a landed add is reported and counted");
+  ok(report && report.auth === `Bearer ${KEY}` && report.body.chainId === sol.SOLANA_MAINNET_CHAIN_ID && report.body.txHash === addSig, "as { chainId: Solana, txHash: its signature }, with the key");
+  ok(report.url.startsWith("https://www.gloam.trade/"), "to the www host, so the key survives");
+  sol.closeSolanaAccount(acct);
+  sol.closeSolanaAccount(plain);
+  sol.closeSolanaAccount(acctAdd);
+}
+
 // ---------------------------------------------------------------- input checks
 await assert.rejects(() => sol.paySolanaPrivately(account, { to: "0xabc", asset: "usdc", amount: 1n }), /not a Solana address/);
 await assert.rejects(() => sol.paySolanaPrivately(account, { to: account.address, asset: "usdc", amount: 1n }), /itself/);
