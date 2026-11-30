@@ -8,7 +8,6 @@ import {
   BRIDGE_MAX_USD,
   BRIDGE_MIN_USD,
   RELAY_REFERRER,
-  SWAP_SOURCES,
   bridgeChain,
   bridgeFeeSetting,
   bridgeToken,
@@ -32,7 +31,6 @@ const RATE_LIMIT = 12;
  * the amount is typed. Its own bucket: the MCP's private swap quotes count apart.
  */
 const SWAP_RATE_LIMIT = 60;
-const SWAP_CHAIN_IDS = new Set(Object.values(SWAP_SOURCES).map((c) => c!.id));
 
 const ADDRESS_NAME: Record<string, string> = { svm: "Solana", tvm: "Tron", bvm: "Bitcoin" };
 
@@ -63,7 +61,9 @@ export async function POST(req: Request) {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return fail(400, "Send the details as JSON.");
   const body = parsed as Record<string, unknown>;
 
-  const swapAsk = SWAP_CHAIN_IDS.has(Number(body.chainId));
+  // A swap price only when the chain asked is this network's own swap source (as resolved
+  // below); anything else is a deposit-address quote, under its own tighter bucket.
+  const swapAsk = typeof body.network === "string" && isNetworkKey(body.network) && swapSource(getNetwork(body.network))?.id === Number(body.chainId);
   const rate = await hitRateLimit(
     clientIp(req),
     swapAsk ? "bridge-swap-quote" : "bridge-quote",

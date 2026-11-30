@@ -11,7 +11,9 @@
  *    its escrow, and a fee that can't be read sends nothing
  *  - R3: one sender's sends that revert stop at its own share of the hourly cap, while
  *    its sends that land are never held back by it and other senders go on; scheduled
- *    cash outs hold as one sender against that share; the share is set by chain
+ *    cash outs hold as one sender against that share; the share is set by chain. One
+ *    note's send or cash out that keeps reverting waits after two, from any IP, on every
+ *    network (30 November sweep), while other notes go on
  *  - R4: a spend's lock lives longer on Ethereum, and once it has expired a spend whose
  *    last send may still land is refused: one the node still holds, or something at its
  *    nonce in the node's pool, with or without a hash. One that landed, was dropped or
@@ -48,6 +50,7 @@ const {
 type PoolKey = import("../src/lib/vaultSwap").PoolKey;
 const {
   CASH_OUT_TO_ESCROW_MESSAGE,
+  NOTE_WAIT_MESSAGE,
   REVERT_SHARE_MESSAGE,
   RelayError,
   checkUnshieldForLater,
@@ -489,6 +492,18 @@ await test("R3: scheduled cash outs hold as one sender, so reverting jobs can't 
   await assert.rejects(sendUnshieldNow(rh, cashOut()), isCode("spend_cap"));
   assert.equal(typeof (await relayUnshield(rh, cashOut(), "198.51.100.34")), "string", "a cash out sent now still goes");
   assert.equal(SCHEDULED_SENDER.includes(":"), false, "no colon: rate limit keys read one as IPv6");
+});
+
+await test("R3: one note's cash out that keeps reverting waits after two, from any IP; other notes go on", async () => {
+  revertSetup();
+  chain.next = "reverted";
+  const same = cashOut();
+  let ip = 40;
+  const r = await until(() => relayUnshield(rh, same, `198.51.100.${ip++}`), 20);
+  assert.deepEqual(r, { sent: 2, refused: NOTE_WAIT_MESSAGE }, "the same proof, from a new IP each time, stops after two reverts");
+  await assert.rejects(sendUnshieldNow(rh, same), isCode("note_wait"), "a scheduled run of it waits too");
+  chain.next = "success";
+  assert.equal(typeof (await relayUnshield(rh, cashOut(), "198.51.100.90")), "string", "another note still goes");
 });
 
 await test("R3: the share is set by chain, or off", async () => {
