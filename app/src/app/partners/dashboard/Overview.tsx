@@ -190,16 +190,17 @@ export function TierSwitch({ tier, onTier }: { tier: "mainnet" | "testnet"; onTi
 /** One figure in the strip: a quiet label, the number, one line of context. */
 function Figure({ label, value, sub, lead = false }: { label: string; value: string; sub?: string; lead?: boolean }) {
   return (
-    <div className="h-full min-w-0 bg-panel px-5 py-5 sm:px-6 sm:py-6">
+    <div className={`flex h-full min-w-0 flex-col bg-panel px-5 sm:px-6 ${lead ? "py-6 sm:py-8 lg:px-7" : "py-5 sm:py-7"}`}>
       <p className="truncate text-[13px] text-mute">{label}</p>
       <p
-        className={`tnum mt-3 truncate font-light leading-none tracking-[-0.02em] text-foreground ${
-          lead ? "text-[32px] sm:text-[40px]" : "text-[24px] sm:text-[28px]"
+        title={value}
+        className={`tnum truncate font-light leading-none text-foreground ${
+          lead ? "mt-5 text-[44px] tracking-[-0.035em] sm:text-[64px]" : "mt-4 text-[30px] tracking-[-0.025em] sm:text-[36px] lg:text-[29px] xl:text-[32px]"
         }`}
       >
         {value}
       </p>
-      {sub && <p className="mt-2.5 line-clamp-2 text-[12.5px] leading-snug text-mute">{sub}</p>}
+      {sub && <p className="mt-auto line-clamp-2 pt-3 text-[12.5px] leading-snug text-mute">{sub}</p>}
     </div>
   );
 }
@@ -310,7 +311,7 @@ export function Overview({
         <GettingStarted hasKey={activeKeys > 0} feesSet={feesSet} counted={counted} onKeys={onKeys} onFees={onFees} onQuickstart={onQuickstart} />
       )}
 
-      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[18px] border border-line bg-line lg:grid-cols-[1.35fr_1fr_1fr_1fr]">
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[22px] border border-line bg-line shadow-card lg:grid-cols-[1.45fr_1fr_1fr_1fr]">
         <div className="col-span-2 lg:col-span-1">
           <Figure
             lead

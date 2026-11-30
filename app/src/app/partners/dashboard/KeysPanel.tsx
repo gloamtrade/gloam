@@ -2,13 +2,14 @@
 
 import { useState, type FormEvent } from "react";
 import { portal, PortalError, type KeyView } from "./client";
+import { KeyText } from "@/components/partners/KeyText";
 import { ago, Card, CopyButton, fullDate, Notice } from "./ui";
 
 type Reveal = { name: string; secret: string; rotated: boolean };
 
 function SecretReveal({ reveal, onDone }: { reveal: Reveal; onDone: () => void }) {
   return (
-    <div className="gl-card border-sealed/40 p-5 sm:p-6" role="status">
+    <div className="gl-key p-5 sm:p-7" role="status">
       <p className="text-[15px] text-foreground">
         {reveal.rotated ? `New secret for "${reveal.name}"` : `Your new key, "${reveal.name}"`}
       </p>
@@ -50,7 +51,7 @@ function KeyRow({ k, onChanged, onReveal }: { k: KeyView; onChanged: () => void;
   }
 
   return (
-    <li className={`px-5 py-5 sm:px-6 ${revoked ? "opacity-60" : ""}`}>
+    <li data-live={k.env === "live" && !revoked} className={`gl-key-row px-5 py-5 sm:px-6 ${revoked ? "opacity-60" : ""}`}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <div className="min-w-0 flex-1">
           {editing ? (
@@ -83,16 +84,20 @@ function KeyRow({ k, onChanged, onReveal }: { k: KeyView; onChanged: () => void;
           ) : (
             <p className="flex min-w-0 items-center gap-2 text-[15px] text-foreground">
               <span className="truncate">{k.name}</span>
-              <span className="shrink-0 rounded-full bg-surface px-2 py-0.5 text-[11.5px] text-mute">
-                {k.env === "test" ? "Testnet" : "Mainnet"}
+              <span
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[11.5px] ${
+                  k.env === "live" && !revoked ? "bg-sealed-soft text-sealed" : "bg-panel text-mute"
+                }`}
+              >
+                {k.env === "test" ? "Test" : "Live"}
               </span>
               {revoked && <span className="shrink-0 rounded-full bg-danger-soft px-2 py-0.5 text-[11.5px] text-danger">Revoked</span>}
             </p>
           )}
-          <p className="mt-2 inline-flex max-w-full rounded-lg bg-surface px-2.5 py-1">
-            <span className="tnum truncate text-[13px] text-soft">{k.display}</span>
+          <p className="mt-3 overflow-hidden text-[17px] font-light leading-none tracking-[-0.01em] sm:text-[21px]">
+            <KeyText display={k.display} dots={8} />
           </p>
-          <p className="mt-2 text-[12.5px] text-mute">
+          <p className="mt-3 text-[12.5px] text-mute">
             <span title={fullDate(k.createdAt)}>
               {k.rotatedAt ? "Rotated" : "Made"} {ago(k.rotatedAt ?? k.createdAt)}
             </span>
@@ -116,7 +121,7 @@ function KeyRow({ k, onChanged, onReveal }: { k: KeyView; onChanged: () => void;
       </div>
 
       {confirm && (
-        <div className="mt-4 flex flex-col gap-3 rounded-xl bg-surface px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-4 flex flex-col gap-3 rounded-xl bg-panel px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-[13.5px] leading-relaxed text-soft">
             {confirm === "rotate"
               ? "Rotate makes a new secret for this key. The current secret stops working at once, so update your server first."
@@ -240,22 +245,25 @@ export function KeysPanel({
         )}
       </Card>
 
-      <Card title="Your keys" flush>
+      <section aria-labelledby="your-keys">
+        <h2 id="your-keys" className="mb-3 mt-8 text-[15px] font-medium text-foreground">
+          Your keys
+        </h2>
         {keys === null ? (
-          <div className="h-[120px] motion-safe:animate-pulse" aria-busy="true" />
+          <div className="gl-key-row h-[132px] motion-safe:animate-pulse" aria-busy="true" />
         ) : keys.length === 0 ? (
-          <div className="px-5 py-12 text-center sm:px-6">
+          <div className="gl-key-row px-5 py-12 text-center sm:px-6">
             <p className="text-[15px] text-foreground">No keys yet</p>
             <p className="mt-1.5 text-[13.5px] text-mute">Name one above and make it. It is shown once, so have your server ready.</p>
           </div>
         ) : (
-          <ul className="divide-y divide-line">
+          <ul className="space-y-3">
             {keys.map((k) => (
               <KeyRow key={k.id} k={k} onChanged={onChanged} onReveal={setReveal} />
             ))}
           </ul>
         )}
-      </Card>
+      </section>
     </div>
   );
 }
