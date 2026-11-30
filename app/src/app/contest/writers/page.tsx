@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { FlowField } from "@/components/ui/FlowField";
@@ -121,9 +122,15 @@ export default function WritingContestPage() {
                 Write a thread or an article about Gloam, private money on public chains.
               </p>
               <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
-                <a href="#enter" className="btn btn-ink btn-lg">
-                  {closed ? "Entries are closed" : "Enter the contest"}
-                </a>
+                {closed ? (
+                  <Link href={`${C.path}/entries`} className="btn btn-ink btn-lg">
+                    Read all the entries
+                  </Link>
+                ) : (
+                  <a href="#enter" className="btn btn-ink btn-lg">
+                    Enter the contest
+                  </a>
+                )}
                 <a href="#rules" className="gl-arrowlink">
                   Read the rules <span aria-hidden>→</span>
                 </a>

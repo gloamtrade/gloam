@@ -7,7 +7,7 @@
  * Change prizes and dates in WRITING_CONTEST only. The page, the form, the API
  * route, the link preview and Glim all read them from here.
  */
-import { CONTEST_LIMITS, HANDLE_RE, bareXHandle, clean, normalizeXArticle, normalizeXPost } from "./contest";
+import { CONTEST_LIMITS, HANDLE_RE, bareXHandle, clean, normalizeXArticle, normalizeXPost, type ContestPlace } from "./contest";
 import { normalizeEmail } from "./updatesEmail";
 
 export const WRITING_CONTEST = {
@@ -30,6 +30,18 @@ export const WRITING_CONTEST = {
   /** The Creators topic in the Telegram community, for questions and drafts. */
   telegramUrl: "https://t.me/gloamhq/28002",
 } as const;
+
+/**
+ * The results. Null until they are announced on @gloamtrade: honourable mentions
+ * are a surprise for that day, so nothing about them is written here before
+ * then (the repository is public). Once set, the entries page
+ * (/contest/writers/entries) marks the winners and leads with them.
+ */
+export const WRITING_RESULTS: {
+  announcedAt: string;
+  winners: ContestPlace[];
+  honourable: ContestPlace[];
+} | null = null;
 
 /** The prize pool: every place added up. */
 export const WRITING_POOL = WRITING_CONTEST.prizes.reduce((a, b) => a + b, 0);
