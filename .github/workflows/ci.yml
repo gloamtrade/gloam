@@ -134,6 +134,10 @@ jobs:
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-sdk.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-site.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-prove-starknet.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-cctp.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-cctp-relay.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-cctp-solana.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-cctp-out.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-quest.mts
 
       # Every token amount the app shows: two places, cut down and never rounded up,

@@ -2,19 +2,22 @@
 
 /**
  * Cash out on Starknet, to another network: the person's private balance pays
- * an address on Base, Ethereum or another CCTP chain, in one Starknet
+ * an address on Base, Ethereum, Solana or another CCTP chain, in one Starknet
  * transaction (lib/starknetPrivacy/cctpOut says how, who pays what and what is
  * public), and Circle delivers it there. Nothing is needed on that chain.
  *
  * What it costs is shown before anything is proven: what arrives, Circle's fee
- * (its fast transfer and its delivery, all of which it takes) and Gloam's.
+ * (its fast transfer and its delivery, all of which it takes) and Gloam's. To
+ * Solana the address is checked first (a wallet, and whether it has a USDC
+ * account yet: Circle opens one when it doesn't, for a higher fee).
  */
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { isAddress } from "viem";
 import { chainLogoSrc } from "@/lib/chainLogo";
-import type { StarknetToken } from "@/lib/starknetPrivacy/config";
+import { STARKNET_CASHOUT_SOLANA, type StarknetToken } from "@/lib/starknetPrivacy/config";
 import { CCTP_DESTINATIONS, cashOutToChainCosts, type ForwardFee } from "@/lib/starknetPrivacy/cctpOut";
 import type { CctpSource } from "@/lib/starknetPrivacy/cctp";
+import { solanaAddress, type SolanaRecipientState } from "@/lib/starknetPrivacy/cctpOutSolana";
 import { Select, type SelectOption } from "@/components/ui/Select";
 import { parseStarkAmount, useStarknet } from "./StarknetAccount";
 import { STARKNET_NAME, StarknetActionButton, StarknetAmountCard, StarknetError, StarknetSteps, starkAmount, starkAmountProblem } from "./StarknetParts";
@@ -33,12 +36,15 @@ function ChainMark({ id, size = 22 }: { id: number; size?: number }) {
   );
 }
 
-type DestInfo = { domain: number; fastBps: number | null; forward: { low: string; med: string; high: string } | null };
+type FeeRow = { low: string; med: string; high: string };
+type DestInfo = { domain: number; fastBps: number | null; forward: FeeRow | null; forwardSetup?: FeeRow | null };
 
 /** The networks a cash out can go to: CCTP destinations Circle priced (fast fee and delivery) when Gloam's relay does it. */
 export function cashOutDestinations(info: { on: boolean; destinations?: DestInfo[] } | null): CctpSource[] {
   if (!info?.on || !info.destinations) return [];
-  return CCTP_DESTINATIONS.filter((d) => info.destinations!.some((x) => x.domain === d.domain && x.fastBps !== null && x.forward));
+  return CCTP_DESTINATIONS.filter(
+    (d) => (d.kind !== "svm" || STARKNET_CASHOUT_SOLANA) && info.destinations!.some((x) => x.domain === d.domain && x.fastBps !== null && x.forward && (d.kind !== "svm" || x.forwardSetup))
+  );
 }
 
 /** The "To network" picker on Cash out. */
@@ -74,27 +80,59 @@ export function StarknetCashOutTo({
   const [amount, setAmount] = useState("");
   const value = parseStarkAmount(amount, token.decimals);
   const info = sn.cctp?.destinations?.find((d) => d.domain === dest.domain) ?? null;
-  const forward: ForwardFee | null = info?.forward ? { low: BigInt(info.forward.low), med: BigInt(info.forward.med), high: BigInt(info.forward.high) } : null;
+  const svm = dest.kind === "svm";
+  const toText = to.trim();
+  const validTo = svm ? solanaAddress(toText) !== null : isAddress(toText);
+  // To Solana: Gloam's look at the address (a wallet? a USDC account yet?), for the fee and what can't be sent.
+  const [sol, setSol] = useState<{ to: string; state: SolanaRecipientState } | null>(null);
+  useEffect(() => {
+    if (!svm || !validTo) return;
+    let live = true;
+    const t = window.setTimeout(async () => {
+      const res = await fetch(`/api/starknet/cctp/solana-recipient?to=${encodeURIComponent(toText)}`, { cache: "no-store" }).catch(() => null);
+      const body = (res ? await res.json().catch(() => null) : null) as (SolanaRecipientState & { error?: { code?: string; message?: string } }) | null;
+      if (!live) return;
+      setSol({
+        to: toText,
+        state: body?.ok
+          ? body
+          : { ok: false, code: body?.error?.code === "not_a_wallet" ? "not_a_wallet" : "unavailable", message: body?.error?.message ?? "Solana is slow to answer. Try again." },
+      });
+    }, 350);
+    return () => {
+      live = false;
+      window.clearTimeout(t);
+    };
+  }, [svm, validTo, toText]);
+  const solNow = svm && sol?.to === toText ? sol.state : null;
+  const opensAccount = solNow?.ok === true && !solNow.hasAccount;
+  const row = opensAccount ? info?.forwardSetup : info?.forward;
+  const forward: ForwardFee | null = row ? { low: BigInt(row.low), med: BigInt(row.med), high: BigInt(row.high) } : null;
   const burnFee = BigInt(sn.cctp?.fee ?? "0");
   const gloamFee = sn.fee + burnFee;
   const costs = value !== null && info?.fastBps != null && forward ? cashOutToChainCosts(value, info.fastBps, forward, sn.fee, burnFee) : null;
   const working = sn.task?.kind === "cashout";
   const problem = starkAmountProblem(amount, token, sn.privateBalance, gloamFee);
-  const badTo = to.trim() !== "" && !isAddress(to.trim());
+  const badTo = toText !== "" && !validTo;
+  const notWallet = solNow?.ok === false && solNow.code === "not_a_wallet" ? solNow.message : null;
   const stop =
     !sn.relay?.funded || sn.relay.moves === "off"
       ? "Paused for a moment"
       : info?.fastBps == null || !forward
         ? "Circle's fee isn't available right now"
-        : !isAddress(to.trim())
+        : !validTo
           ? `Enter an address on ${dest.name}`
-          : !amount.trim() || !value
-            ? "Enter an amount"
-            : (problem ?? (!costs ? "That is less than Circle's fee" : null));
+          : svm && !solNow
+            ? "Checking the address"
+            : solNow?.ok === false
+              ? solNow.message
+              : !amount.trim() || !value
+                ? "Enter an amount"
+                : (problem ?? (!costs ? "That is less than Circle's fee" : null));
 
   return (
     <>
-      <div className="gl-inputcard p-5 sm:p-6" data-invalid={badTo || undefined}>
+      <div className="gl-inputcard p-5 sm:p-6" data-invalid={badTo || Boolean(notWallet) || undefined}>
         <label htmlFor={id} className="text-[13px] text-mute">
           To (an address on {dest.name})
         </label>
@@ -105,11 +143,11 @@ export function StarknetCashOutTo({
           autoComplete="off"
           spellCheck={false}
           onChange={(e) => setTo(e.target.value.trim())}
-          placeholder="0x..."
+          placeholder={svm ? "Solana address" : "0x..."}
           className="tnum mt-2 w-full min-w-0 bg-transparent text-[16px] text-foreground outline-none! placeholder:text-faint"
         />
-        <p className={`mt-1 min-h-5 text-[13px] ${badTo ? "text-danger" : "text-mute"}`} role={badTo ? "alert" : undefined}>
-          {badTo ? `That isn't an address on ${dest.name}` : " "}
+        <p className={`mt-1 min-h-5 text-[13px] ${badTo || notWallet ? "text-danger" : "text-mute"}`} role={badTo || notWallet ? "alert" : undefined}>
+          {badTo ? `That isn't an address on ${dest.name}` : (notWallet ?? " ")}
         </p>
       </div>
       <div className="mt-3">
@@ -134,7 +172,7 @@ export function StarknetCashOutTo({
           <dt className="text-mute">Circle&apos;s fee</dt>
           <dd className="tnum text-right text-foreground">
             {costs
-              ? `${starkAmount(costs.circle, token)} ${token.symbol}, with delivery on ${dest.name}`
+              ? `${starkAmount(costs.circle, token)} ${token.symbol}, with delivery on ${dest.name}${opensAccount ? " and a new USDC account there" : ""}`
               : forward
                 ? `About ${starkAmount(forward.high, token)} ${token.symbol} to deliver, plus ${Number(((info?.fastBps ?? 0) / 100).toFixed(4))}%`
                 : "Not available right now"}

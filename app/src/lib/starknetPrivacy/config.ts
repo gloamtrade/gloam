@@ -29,6 +29,16 @@
 export type StarknetNetwork = "devnet" | "sepolia" | "mainnet";
 
 export const STARKNET_ENABLED = process.env.NEXT_PUBLIC_STARKNET_ENABLED === "1";
+/**
+ * Cash out from Starknet to a Solana wallet (Circle's forwarding to Solana,
+ * lib/starknetPrivacy/cctpOutSolana). Off until a live cash out has landed:
+ * NEXT_PUBLIC_STARKNET_CASHOUT_SOLANA=1. The page reads the build's value;
+ * the server reads it at each request (starknetCashOutSolana).
+ */
+export const STARKNET_CASHOUT_SOLANA = process.env.NEXT_PUBLIC_STARKNET_CASHOUT_SOLANA === "1";
+export function starknetCashOutSolana(env: Record<string, string | undefined> = process.env): boolean {
+  return env.NEXT_PUBLIC_STARKNET_CASHOUT_SOLANA === "1";
+}
 
 function readNetwork(v: string | undefined): StarknetNetwork {
   return v === "sepolia" || v === "devnet" ? v : "mainnet";

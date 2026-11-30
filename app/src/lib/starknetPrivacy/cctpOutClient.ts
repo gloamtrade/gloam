@@ -10,19 +10,46 @@
  * together or not at all, and Circle delivers on its own once it has signed.
  */
 import { Account, OutsideExecutionVersion, num, outsideExecution, stark, type Call } from "starknet";
-import { starknetCctp, type CctpSource } from "./cctp";
+import { hexToBytes, starknetCctp, type CctpSource } from "./cctp";
 import type { CctpInfo } from "./cctpClient";
-import { cashOutToChainCosts, oneTimeCalls, oneTimeKeys, type ForwardFee, type OneTimeKeys } from "./cctpOut";
+import { cashOutToChainCosts, forwardHook, oneTimeCalls, oneTimeKeys, type ForwardFee, type OneTimeKeys } from "./cctpOut";
+import type { SolanaRecipientState } from "./cctpOutSolana";
 import type { StarknetToken } from "./config";
 import { StarknetRelayError, type StarknetSession, type StepReporter } from "./session";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Circle's fees for a destination as GET /api/starknet/cctp gives them, or null when it didn't price it. */
-export function destinationFees(info: Pick<CctpInfo, "destinations">, domain: number): { fastBps: number; forward: ForwardFee } | null {
+/**
+ * Circle's fees for a destination as GET /api/starknet/cctp gives them, or null
+ * when it didn't price it. `setup`: to Solana, the fee when Circle also opens
+ * the recipient's USDC account.
+ */
+export function destinationFees(info: Pick<CctpInfo, "destinations">, domain: number, setup = false): { fastBps: number; forward: ForwardFee } | null {
   const d = info.destinations?.find((x) => x.domain === domain);
-  if (!d || d.fastBps === null || !d.forward) return null;
-  return { fastBps: d.fastBps, forward: { low: BigInt(d.forward.low), med: BigInt(d.forward.med), high: BigInt(d.forward.high) } };
+  const f = setup ? d?.forwardSetup : d?.forward;
+  if (!d || d.fastBps === null || !f) return null;
+  return { fastBps: d.fastBps, forward: { low: BigInt(f.low), med: BigInt(f.med), high: BigInt(f.high) } };
+}
+
+/**
+ * A Solana recipient as the burn names it: the wallet's USDC token account,
+ * derived here (never taken from a server), and the hook that asks Circle to
+ * open it when Gloam's look at Solana says it doesn't exist yet.
+ */
+export async function solanaBurnRecipient(text: string, origin = ""): Promise<{ recipient: string; hook: Uint8Array | undefined; setup: boolean }> {
+  const sol = await import("./cctpOutSolana");
+  const owner = sol.solanaAddress(text);
+  if (!owner) throw new Error("That isn't an address on Solana.");
+  const ata = await sol.solanaUsdcAta(owner);
+  const res = await fetch(`${origin}/api/starknet/cctp/solana-recipient?to=${encodeURIComponent(owner)}`, { cache: "no-store" }).catch(() => null);
+  const body = (res ? await res.json().catch(() => null) : null) as SolanaRecipientState | { ok: false; error?: { code?: string; message?: string } } | null;
+  if (!body || !body.ok) {
+    const err = (body as { error?: { code?: string; message?: string } } | null)?.error;
+    throw new StarknetRelayError(err?.code ?? "solana_unavailable", err?.message ?? "Solana is slow to answer. Try again.");
+  }
+  if (body.ata !== ata) throw new StarknetRelayError("solana_recipient", "Gloam's answer about that Solana address didn't match. Nothing was sent.");
+  const setup = !body.hasAccount;
+  return { recipient: sol.solanaToBytes32(ata), hook: setup ? forwardHook(hexToBytes(sol.solanaToBytes32(owner))) : undefined, setup };
 }
 
 /** The node's "contract not found" (starknet.js RpcError code 20). */
@@ -71,14 +98,22 @@ export async function cashOutToChain(input: {
   const origin = input.origin ?? "";
   const cctp = starknetCctp(session.cfg.network);
   if (!cctp || !session.cfg.pool) throw new StarknetRelayError("cctp_off", "Cashing out to other networks isn't on here.");
-  if (!/^0x[0-9a-fA-F]{40}$/.test(input.recipient) || BigInt(input.recipient) === 0n) throw new Error("That isn't an address on " + dest.name + ".");
-  const fees = destinationFees(info, dest.domain);
+  // On Solana the burn names the wallet's USDC account (opened by Circle when it has none); elsewhere the address itself.
+  let recipient = input.recipient;
+  let hook: Uint8Array | undefined;
+  let setup = false;
+  if (dest.kind === "svm") {
+    ({ recipient, hook, setup } = await solanaBurnRecipient(input.recipient, origin));
+  } else if (!/^0x[0-9a-fA-F]{40}$/.test(input.recipient) || BigInt(input.recipient) === 0n) {
+    throw new Error("That isn't an address on " + dest.name + ".");
+  }
+  const fees = destinationFees(info, dest.domain, setup);
   if (!fees) throw new StarknetRelayError("circle_fee", "Circle's fee for that network isn't available right now. Try again in a minute.");
   const burnFee = BigInt(info.fee);
   const costs = cashOutToChainCosts(input.amount, fees.fastBps, fees.forward, session.feeFor(token)?.amount ?? 0n, burnFee);
   if (!costs) throw new StarknetRelayError("too_small", "That is less than Circle's fee to deliver it.");
   const oneTime = await nextOneTime(session);
-  const calls = oneTimeCalls(cctp, { amount: input.amount, domain: dest.domain, recipient: input.recipient, maxFee: costs.maxFee, relay: session.relayer!, fee: burnFee });
+  const calls = oneTimeCalls(cctp, { amount: input.amount, domain: dest.domain, recipient, maxFee: costs.maxFee, relay: session.relayer!, fee: burnFee, hook });
 
   // The burn is signed once the proof is made, so its window starts when it is sent.
   const send = async (proven: { call: Call; proof: { proofFacts: readonly string[]; data: string } }): Promise<string> => {
