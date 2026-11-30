@@ -15,15 +15,26 @@ export const metadata: Metadata = {
   alternates: { canonical: "/partners" },
 };
 
-/* ---------- the hero's one object: a key, and what it counts ---------- */
+/* ---------- the hero's stage: the key, sealed, and what it counts ---------- */
 
-type Entry = { kind: "private" | "public"; title: string; detail: string | null; where: string; fee: string; live?: boolean };
+type Float = {
+  kind: "private" | "public";
+  title: string;
+  /** What the chain shows; null when the amount is sealed. */
+  detail: string | null;
+  where: string;
+  fee: string;
+  live?: boolean;
+  /** Where it drifts on the stage (lg and up) and its tilt, as whole lg: classes so Tailwind sees them. */
+  at: string;
+};
 
-/** An example: what arrives under a live key. */
-const ENTRIES: Entry[] = [
-  { kind: "private", title: "Private payment", detail: null, where: "Base, just now", fee: "$0.05", live: true },
-  { kind: "public", title: "Cash out", detail: "400 OUSD", where: "Tempo, 9 min ago", fee: "1.00 OUSD" },
-  { kind: "private", title: "Private payment", detail: null, where: "Tempo, 14 min ago", fee: "$0.05" },
+/** Examples of what arrives under a live key, placed around the seal. */
+const FLOATS: Float[] = [
+  { kind: "private", title: "Private payment", detail: null, where: "Base, just now", fee: "+$0.05", live: true, at: "lg:left-[2%] lg:top-[4%] lg:-rotate-[4deg]" },
+  { kind: "public", title: "Deposit", detail: "1,000 USDG", where: "Robinhood Chain", fee: "Counted", at: "lg:left-[8%] lg:bottom-[4%] lg:rotate-[3deg]" },
+  { kind: "public", title: "Cash out", detail: "400 OUSD", where: "Tempo, 9 min ago", fee: "+1.00 OUSD", at: "lg:right-[2%] lg:top-[10%] lg:rotate-[4deg]" },
+  { kind: "private", title: "Private payment", detail: null, where: "Solana, 2 min ago", fee: "+$0.05", at: "lg:right-[7%] lg:bottom-[2%] lg:-rotate-[3deg]" },
 ];
 
 function LockGlyph({ size = 12 }: { size?: number }) {
@@ -43,51 +54,70 @@ function OutGlyph() {
   );
 }
 
-/** The key, set large, with the payments it counted hanging from it like receipts. */
-function KeyAndLedger() {
+function FloatCard({ f, className = "" }: { f: Float; className?: string }) {
   return (
-    <figure aria-label="Example: a live API key and the payments counted to it" className="@container relative w-full min-w-0">
-      <div className="gl-key px-5 py-4 sm:px-7 sm:py-5">
-        <div className="flex items-center justify-between gap-3 text-[13px]">
-          <span className="flex items-center gap-2.5">
-            <span className="text-mute">API key</span>
-            <span className="rounded-full bg-sealed-soft px-2 py-0.5 text-[11.5px] text-sealed">Live</span>
-          </span>
-          <span className="truncate text-mute">Production server</span>
-        </div>
-        <p className="mt-3 overflow-hidden text-[17px] font-light leading-none tracking-[-0.01em] sm:text-[26px] xl:text-[32px] 2xl:text-[36px]">
-          <span className="sm:hidden">
-            <KeyText display="gloam_live_7f3a…c21e" dots={8} />
-          </span>
-          <span className="max-sm:hidden">
-            <KeyText display="gloam_live_7f3a…c21e" dots={12} />
-          </span>
-        </p>
+    <div className={`gl-float w-[236px] rounded-[16px] px-3.5 py-3 text-left ${className}`}>
+      <span className="flex items-center gap-2.5">
+        <span
+          aria-hidden
+          className={`grid h-6 w-6 shrink-0 place-items-center rounded-full ${f.kind === "private" ? "bg-sealed-soft text-sealed" : "bg-surface text-soft"}`}
+        >
+          {f.kind === "private" ? <LockGlyph size={10} /> : <OutGlyph />}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[13.5px] text-foreground">{f.title}</span>
+        <span className="tnum shrink-0 text-[13px] text-sealed">{f.fee}</span>
+      </span>
+      <span className="mt-1.5 flex items-center gap-2 pl-[34px] text-[12px] text-mute">
+        {f.detail ? <span className="tnum text-soft">{f.detail}</span> : <SealDots n={4} className="text-sealed" label="Amount hidden" />}
+        <span className="min-w-0 truncate">{f.where}</span>
+        {f.live && <span className="livedot ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-sealed" aria-hidden />}
+      </span>
+    </div>
+  );
+}
+
+/** The key, glass over a turning green seal, with the payments it counted drifting round it. */
+function SealStage() {
+  return (
+    <figure aria-label="Example: a live API key and the payments counted to it" className="relative mx-auto w-full max-w-[1180px] lg:min-h-[430px]">
+      {/* the seal: two rings of green glass turning slowly, and their glow */}
+      <div aria-hidden className="gl-seal">
+        <span className="gl-seal-glow" />
+        <span className="gl-seal-ring gl-seal-ring-a">
+          <i />
+        </span>
+        <span className="gl-seal-ring gl-seal-ring-b">
+          <i />
+        </span>
+        <span className="gl-seal-core" />
       </div>
 
-      {/* what the key brought in: each one hangs from the key on a short thread; three across only
-          when the key is wide enough for each to read in full (a tablet or a narrow laptop stacks them) */}
-      <ul aria-label="Payments counted to this key, newest first" className="mt-3 grid grid-cols-1 gap-2 @2xl:grid-cols-3 @2xl:gap-3">
-        {ENTRIES.map((e, i) => (
-          <li key={i} className="relative rounded-[14px] border border-line bg-panel/85 px-3.5 py-3 backdrop-blur-sm">
-            <span aria-hidden className="absolute -top-3 left-6 hidden h-3 w-px bg-line-strong @2xl:block" />
+      {/* the key, in front of the seal */}
+      <div className="relative z-[2] mx-auto w-full max-w-[520px] pt-[118px] sm:pt-[150px] lg:pt-[132px]">
+        <div className="gl-key gl-key-glass px-5 py-4 text-left sm:px-6 sm:py-5">
+          <div className="flex items-center justify-between gap-3 text-[13px]">
             <span className="flex items-center gap-2.5">
-              <span
-                aria-hidden
-                className={`grid h-6 w-6 shrink-0 place-items-center rounded-full ${
-                  e.kind === "private" ? "bg-sealed-soft text-sealed" : "bg-surface text-soft"
-                }`}
-              >
-                {e.kind === "private" ? <LockGlyph size={10} /> : <OutGlyph />}
-              </span>
-              <span className="min-w-0 flex-1 truncate text-[13.5px] text-foreground">{e.title}</span>
-              <span className="tnum shrink-0 text-[13.5px] text-foreground">{e.fee}</span>
+              <span className="text-mute">API key</span>
+              <span className="rounded-full bg-sealed-soft px-2 py-0.5 text-[11.5px] text-sealed">Live</span>
             </span>
-            <span className="mt-1.5 flex items-center gap-2 pl-[34px] text-[12px] text-mute">
-              {e.detail ? <span className="tnum text-soft">{e.detail}</span> : <SealDots n={4} className="text-sealed" label="Amount hidden" />}
-              <span className="min-w-0 truncate">{e.where}</span>
-              {e.live && <span className="livedot ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-sealed" aria-hidden />}
+            <span className="truncate text-mute">Counted to Acme Pay</span>
+          </div>
+          <p className="mt-3 overflow-hidden text-[18px] font-light leading-none tracking-[-0.01em] sm:text-[26px]">
+            <span className="sm:hidden">
+              <KeyText display="gloam_live_7f3a…c21e" dots={8} />
             </span>
+            <span className="max-sm:hidden">
+              <KeyText display="gloam_live_7f3a…c21e" dots={12} />
+            </span>
+          </p>
+        </div>
+      </div>
+
+      {/* what it counted: drifting round the seal on wide screens, a short list under the key on small ones */}
+      <ul aria-label="Payments counted to this key" className="relative z-[3] mx-auto mt-4 grid max-w-[520px] grid-cols-1 gap-2 sm:grid-cols-2 lg:contents">
+        {FLOATS.map((f, i) => (
+          <li key={i} className={`${i > 1 ? "max-sm:hidden" : ""} lg:absolute lg:z-[3] lg:block ${f.at}`}>
+            <FloatCard f={f} className={`max-lg:w-full gl-drift-${i % 2 ? "b" : "a"}`} />
           </li>
         ))}
       </ul>
@@ -145,34 +175,33 @@ export default function PartnersPage() {
       <Header />
 
       <main>
-        {/* hero: the promise across the full width, then the key it runs on */}
+        {/* hero: the promise, centred, then the key over its seal */}
         <section className="mx-auto max-w-[1400px] px-4 pt-3 sm:px-7 sm:pt-6">
-          <div className="gl-panel px-5 pb-6 pt-10 sm:px-12 sm:pb-9 sm:pt-11">
+          <div className="gl-panel gl-hero-stage px-5 pb-10 pt-12 text-center sm:px-12 sm:pb-12 sm:pt-16">
             <FlowField />
-            <div className="relative">
-              <p className="text-[15px] text-mute">Partner program</p>
-              <h1 className="t-display-hero mt-3">
+            <div className="relative z-[2] mx-auto max-w-[1100px]">
+              <p className="inline-flex items-center gap-2 rounded-full border border-line bg-panel/70 px-3 py-1 text-[13px] text-soft backdrop-blur-sm">
+                <span aria-hidden className="livedot h-1.5 w-1.5 rounded-full bg-sealed" />
+                Partner program
+              </p>
+              <h1 className="t-display-hero mx-auto mt-6">
                 <span className="block">Add privacy to your app.</span>
-                <span className="block text-mute">Earn on every payment.</span>
+                <span className="gl-fade-text block">Earn on every payment.</span>
               </h1>
+              <p className="mx-auto mt-6 max-w-[46ch] text-[16px] leading-relaxed text-soft sm:text-[17px]">
+                Give your users private payments with one API key. Every payment your app brings in counts to you.
+              </p>
+              <div className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-3">
+                <Link href="/partners/dashboard" className="btn btn-ink btn-lg">
+                  Get an API key
+                </Link>
+                <Link href="/docs/partners" className="gl-arrowlink">
+                  Read the docs <span aria-hidden>→</span>
+                </Link>
+              </div>
             </div>
-            <div className="relative mt-7 grid grid-cols-1 gap-8 sm:mt-9 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-14">
-              <div className="order-2 min-w-0 max-w-[840px] lg:order-1">
-                <KeyAndLedger />
-              </div>
-              <div className="order-1 lg:order-2 lg:pt-2">
-                <p className="max-w-[34ch] text-[16px] leading-relaxed text-soft">
-                  Give your users private payments with one API key. Every payment your app brings in counts to you.
-                </p>
-                <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
-                  <Link href="/partners/dashboard" className="btn btn-ink btn-lg">
-                    Get an API key
-                  </Link>
-                  <Link href="/docs/partners" className="gl-arrowlink">
-                    Read the docs <span aria-hidden>→</span>
-                  </Link>
-                </div>
-              </div>
+            <div className="relative mt-4 sm:mt-6">
+              <SealStage />
             </div>
           </div>
         </section>
