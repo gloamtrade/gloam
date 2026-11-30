@@ -1,16 +1,17 @@
 /**
- * Every entry to Gloam's video contest, as the entry pages show them
- * (/contest/entries). The data is a snapshot of
+ * Every entry to Gloam's contests, as the entry pages show them
+ * (/contest/entries and /contest/writers/entries). The data is a snapshot of
  * the posts on X made by scripts/contest-snapshot.mts (app/src/data/contest);
  * entrants agreed Gloam may use their entries for marketing, with credit.
  *
  * Winners and honourable mentions come from the results in lib/contest
- * (CONTEST_RESULTS): an entry is marked only once the results are set.
- * The writing contest's pages follow on branch feat/contest-writing-entries,
- * once its results are announced.
+ * (CONTEST_RESULTS) and lib/writingContest (WRITING_RESULTS): an entry is
+ * marked only once its contest's results are set, so nothing is shown early.
  */
 import videoData from "@/data/contest/videos.json";
+import writingData from "@/data/contest/writing.json";
 import { CONTEST_RESULTS, placeLabel, type ContestPlace } from "./contest";
+import { WRITING_RESULTS } from "./writingContest";
 
 export type Media = { src: string; w?: number; h?: number };
 export type Video = { src: string; poster: string | null; seconds: number | null; w?: number; h?: number };
@@ -34,6 +35,20 @@ export type VideoEntry = {
   post: Post | null;
 };
 
+export type WritingEntry = {
+  n: number;
+  name: string;
+  handle: string;
+  url: string;
+  kind: "thread" | "article";
+  title: string;
+  submittedAt: string;
+  author: Author;
+  postedAt: string | null;
+  found: boolean;
+  posts: Post[];
+  article: { title: string; cover: string | null; blocks: ArticleBlock[] } | null;
+};
 
 /** Where an entry finished, once its contest's results are out. */
 export type Standing = { kind: "winner"; place: string; usd: number } | { kind: "honourable"; usd: number } | null;
@@ -47,8 +62,10 @@ export function badgeOf(s: Standing): Badge {
 }
 
 export const VIDEO_ENTRIES = (videoData as { entries: VideoEntry[] }).entries.slice().sort((a, b) => a.n - b.n);
+export const WRITING_ENTRIES = (writingData as { entries: WritingEntry[] }).entries.slice().sort((a, b) => a.n - b.n);
 /** When the posts were read from X. */
 export const VIDEO_SNAPSHOT_AT = (videoData as { at: string }).at;
+export const WRITING_SNAPSHOT_AT = (writingData as { at: string }).at;
 
 const statusId = (url: string) => /\/status\/(\d+)/.exec(url)?.[1] ?? null;
 
@@ -67,6 +84,7 @@ function standingIn(
 }
 
 export const videoStanding = (e: VideoEntry) => standingIn(CONTEST_RESULTS, e);
+export const writingStanding = (e: WritingEntry) => standingIn(WRITING_RESULTS, e);
 
 /** The winners first, in place order, then the honourable mentions: the entries a results section leads with. */
 export function placed<E extends { url: string; handle: string }>(entries: E[], results: { winners: ContestPlace[]; honourable: ContestPlace[] } | null) {
@@ -88,4 +106,34 @@ export function excerpt(text: string, max = 180): string {
   if (flat.length <= max) return flat;
   const cut = flat.slice(0, max);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), max - 20)).trim()}…`;
+}
+
+/** What a writing entry opens with: the article's first paragraph, or the thread's first post. */
+export function writingLead(e: WritingEntry): string {
+  if (e.article) {
+    const p = e.article.blocks.find((b) => b.t === "p");
+    return p && "s" in p ? p.s : "";
+  }
+  return e.posts[0]?.text ?? "";
+}
+
+/**
+ * What a writing entry is called: its title, or, for a thread sent without one
+ * (titles were optional), its opening line. `rest` is what the card shows under it.
+ */
+export function writingHeading(e: WritingEntry): { title: string; rest: string } {
+  const lead = writingLead(e).trim();
+  if (e.title.trim()) return { title: e.title.trim(), rest: lead };
+  const lines = lead.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  const first = lines[0] ?? "";
+  return { title: excerpt(first, 110) || `Entry #${e.n}`, rest: lines.slice(1).join(" ") };
+}
+
+/** How long a writing entry is: posts in a thread, words in an article. */
+export function writingSize(e: WritingEntry): string {
+  if (e.article) {
+    const words = e.article.blocks.reduce((n, b) => n + ("s" in b ? b.s.split(/\s+/).filter(Boolean).length : 0), 0);
+    return `${words.toLocaleString("en-US")} words`;
+  }
+  return `${e.posts.length} ${e.posts.length === 1 ? "post" : "posts"}`;
 }

@@ -1,16 +1,10 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { FlowField } from "@/components/ui/FlowField";
 import { contestDay, contestTime, placeLabel } from "@/lib/contest";
-import {
-  WRITING_CONTEST,
-  WRITING_ENGAGEMENT_WEIGHT,
-  WRITING_EQUAL_PRIZES,
-  WRITING_JUDGING,
-  WRITING_POOL,
-  writingClosed,
-} from "@/lib/writingContest";
+import { WRITING_CONTEST, WRITING_ENGAGEMENT_WEIGHT, WRITING_EQUAL_PRIZES, WRITING_JUDGING, WRITING_POOL, writingClosed, WRITING_RESULTS } from "@/lib/writingContest";
 import { BulletList, CriteriaList, DateCard, Faq, SECTION, SectionHead, Step, TEXT_LINK } from "../parts";
 import { WritingForm } from "./WritingForm";
 
@@ -121,9 +115,15 @@ export default function WritingContestPage() {
                 Write a thread or an article about Gloam, private money on public chains.
               </p>
               <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
-                <a href="#enter" className="btn btn-ink btn-lg">
-                  {closed ? "Entries are closed" : "Enter the contest"}
-                </a>
+                {closed ? (
+                  <Link href={`${C.path}/entries`} className="btn btn-ink btn-lg">
+                    {WRITING_RESULTS ? "See the winners" : "Read all the entries"}
+                  </Link>
+                ) : (
+                  <a href="#enter" className="btn btn-ink btn-lg">
+                    Enter the contest
+                  </a>
+                )}
                 <a href="#rules" className="gl-arrowlink">
                   Read the rules <span aria-hidden>→</span>
                 </a>
