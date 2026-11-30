@@ -2130,30 +2130,6 @@ html.gl-lite .gl-drift-b {
 
 
 /* ---------- /brand ---------- */
-/* The hero mark (components/brand/HeroMark): the window sits recessed in the
-   tile, lit from the top edge, and holds the live field. No glow on the mark. */
-.brand-window-lip {
-  box-shadow:
-    inset 0 10px 22px -14px rgba(0, 0, 0, 0.55),
-    inset 0 0 0 1px color-mix(in srgb, var(--foreground) 10%, transparent);
-}
-/* By night the mark is reversed and its window goes dark; lift the field a
-   step there so the window still reads as lit from inside. */
-html[data-theme="dark"] .brand-window {
-  --f-a: #15171a;
-  --f-hi: #3a3f46;
-  --f-mid: #101113;
-  --f-deep: #060607;
-  --f-g1: #2c5c42;
-}
-/* Print-plate crop marks around the hero mark. */
-.brand-crop {
-  position: absolute;
-  width: 7%;
-  height: 7%;
-  border-color: color-mix(in srgb, var(--foreground) 32%, transparent);
-  pointer-events: none;
-}
 .brand-index {
   scrollbar-width: none;
   background: color-mix(in srgb, var(--panel) 84%, transparent);
@@ -2172,15 +2148,76 @@ html.gl-lite .brand-index {
 .brand-index::-webkit-scrollbar {
   display: none;
 }
+/* The /brand hero (components/brand/BrandHero): an ink panel with the mark's
+   window moving over it. Through the window: the daylight layer. The window's
+   place is --wx / --wy, set by the hero on the panel; --px / --py lean the kit
+   cards toward the pointer, each by its own depth (--d). */
+.brand-hero {
+  background: #0b0c0e;
+  --ws: clamp(170px, 21vw, 330px);
+  --wx: 70%;
+  --wy: 34%;
+}
+.brand-world {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect width='12' height='12' rx='3.5'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect width='12' height='12' rx='3.5'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: var(--ws) var(--ws);
+  mask-size: var(--ws) var(--ws);
+  -webkit-mask-position: calc(var(--wx) - var(--ws) / 2) calc(var(--wy) - var(--ws) / 2);
+  mask-position: calc(var(--wx) - var(--ws) / 2) calc(var(--wy) - var(--ws) / 2);
+}
+.brand-frame {
+  width: var(--ws);
+  height: var(--ws);
+  border-radius: 29.2%;
+  translate: calc(var(--wx) - var(--ws) / 2) calc(var(--wy) - var(--ws) / 2);
+  box-shadow:
+    inset 0 18px 34px -20px rgba(0, 0, 0, 0.7),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.2),
+    0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+.brand-grain {
+  opacity: 0.06;
+  background-size: 180px 180px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+/* The words turn to ink where the window passes under them. */
+.brand-blend {
+  mix-blend-mode: difference;
+}
+.brand-card {
+  rotate: var(--r);
+  translate: calc(var(--px, 0) * var(--d) * 1px) calc(var(--py, 0) * var(--d) * 0.7px);
+}
+.brand-shot {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 2px 6px rgba(0, 0, 0, 0.35),
+    0 40px 80px -28px rgba(0, 0, 0, 0.85);
+}
 @media (prefers-reduced-motion: no-preference) {
-  .brand-rise {
-    animation: brand-rise 1s var(--ease-out) both;
+  .brand-card-in {
+    animation: brand-card-in 1.3s var(--ease-out) var(--delay) both;
   }
-  @keyframes brand-rise {
+  @keyframes brand-card-in {
     from {
-      transform: translateY(18px) scale(0.985);
+      transform: translateY(110px) rotate(calc(var(--r) * -0.8));
     }
   }
+  .brand-card-float {
+    animation: brand-card-float 7.5s ease-in-out infinite alternate;
+    animation-delay: calc(var(--delay) * -4);
+  }
+  @keyframes brand-card-float {
+    to {
+      transform: translateY(-12px);
+    }
+  }
+}
+html.gl-lite .brand-card-float {
+  animation: none;
 }
 /* The X profile preview's safe zones (components/brand/XProfilePreview). */
 .x-zone-band {

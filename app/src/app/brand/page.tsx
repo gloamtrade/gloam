@@ -9,7 +9,7 @@ import { ArrowUpRight } from "@/components/ui/ArrowUpRight";
 import { CopyValue } from "@/components/brand/CopyValue";
 import { AssetFigure, KIT, KitPill, ThemedImage, type KitFile } from "@/components/brand/KitAsset";
 import { LockupDiagram } from "@/components/brand/LockupDiagram";
-import { HeroMark } from "@/components/brand/HeroMark";
+import { BrandHero } from "@/components/brand/BrandHero";
 import { BrandIndex } from "@/components/brand/BrandIndex";
 import { MarkConstruction } from "@/components/brand/MarkConstruction";
 import { XProfilePreview } from "@/components/brand/XProfilePreview";
@@ -333,28 +333,7 @@ export default function BrandPage() {
       <Header />
 
       <main>
-        {/* hero: the mark at page scale, its window holding the live field */}
-        <section className="relative overflow-hidden">
-          <div className="mx-auto grid max-w-[1400px] items-center gap-12 px-6 pb-16 pt-10 sm:px-7 lg:min-h-[calc(100svh-64px)] lg:grid-cols-[1fr_minmax(0,0.92fr)] lg:gap-10 lg:pb-20 lg:pt-6">
-            <div className="order-2 lg:order-1 lg:pl-5">
-              <h1 className="text-[clamp(36px,5vw,72px)] font-light leading-[1] tracking-[-0.032em] [text-wrap:balance]">
-                Ink, paper and one sealed window.
-              </h1>
-              <p className="mt-7 max-w-[40ch] text-[17px] leading-relaxed text-soft">
-                How Gloam looks, sounds and shows up. For anything with our name on it.
-              </p>
-              <div className="mt-9 flex flex-wrap items-center gap-x-5 gap-y-3">
-                <a href={`${KIT}/gloam-brand-kit.zip`} download className="btn btn-ink btn-lg">
-                  Download the brand kit
-                </a>
-                <span className="tnum text-[13px] text-mute">57 files, about 10 MB</span>
-              </div>
-            </div>
-            <div className="order-1 flex justify-center lg:order-2 lg:justify-end">
-              <HeroMark className="w-[min(78vw,420px)] sm:w-[min(62vw,480px)] lg:w-[min(40vw,600px,calc(100svh-200px))]" />
-            </div>
-          </div>
-        </section>
+        <BrandHero />
 
         <BrandIndex sections={SECTIONS} />
 
