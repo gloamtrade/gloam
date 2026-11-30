@@ -28,7 +28,7 @@ import "server-only";
  *  - STARKNET_CCTP_MAX_STRK: the most STRK one receive may cost the relay
  *    (default 10; one cost about 3 STRK on mainnet on 2026-11-27).
  */
-import { Account, RpcProvider, num, type Call } from "starknet";
+import { RpcProvider, num, type Call } from "starknet";
 import { SharedCountUnavailable, addRateCount, clientIp } from "@/lib/mcpRemote/rateLimit";
 import { kv1 } from "@/lib/partnersKv";
 import { sameStarknetAddress, type StarknetNetwork, type StarknetNetworkConfig } from "./config";
@@ -164,7 +164,6 @@ export const starknetCctpChains = {
 export function cctpChain(upstream: string, keys: { address: string; secret: string }): CctpChain {
   const base = relayChain(upstream, keys);
   const provider = new RpcProvider({ nodeUrl: upstream, batch: 0 });
-  const account = new Account({ provider, address: keys.address, signer: keys.secret, cairoVersion: "1" });
   return {
     classHashAt: base.classHashAt,
     poolFeeAmount: base.poolFeeAmount,
@@ -174,10 +173,7 @@ export function cctpChain(upstream: string, keys: { address: string; secret: str
       return BigInt(r[0] ?? "0x0") !== 0n;
     },
     blockNumber: () => provider.getBlockNumber(),
-    async estimate(calls, proof) {
-      const fee = await account.estimateInvokeFee(calls, { blockIdentifier: "pre_confirmed", ...(proof ? { proofFacts: proof.proofFacts as string[], proof: proof.proof } : {}) });
-      return BigInt(fee.overall_fee);
-    },
+    estimate: (calls, proof) => base.estimate(calls, proof),
   };
 }
 

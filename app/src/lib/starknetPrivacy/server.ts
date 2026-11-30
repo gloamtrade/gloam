@@ -269,8 +269,12 @@ export function starkscanProofsPerIp(env: Env = process.env): number {
   return Math.min(per, starkscanDailyProofs(env));
 }
 
-/** What /api/starknet/prove asks before each Starkscan submit (lib/starknetPrivacy/starkscanProver). */
-export function starkscanAdmit(req: Request, now = () => starknetRelayClock.now(), network: StarknetNetwork = STARKNET_NETWORK, env: Env = process.env): StarkscanAdmit {
+/**
+ * What /api/starknet/prove asks before each Starkscan submit (lib/starknetPrivacy/starkscanProver).
+ * `account` is the private account that signed the request (proveRequester): its new jobs are
+ * counted like an IP's, so one account can't spend everyone's day.
+ */
+export function starkscanAdmit(req: Request, now = () => starknetRelayClock.now(), network: StarknetNetwork = STARKNET_NETWORK, env: Env = process.env, account?: string): StarkscanAdmit {
   const ip = clientIp(req);
   const strict = { failClosed: network === "mainnet" };
   return async (key) => {
@@ -279,6 +283,7 @@ export function starkscanAdmit(req: Request, now = () => starknetRelayClock.now(
       // A key already sent is the same job (Starkscan answers it again for free).
       if ((await addRateCount(key, "sn-prove-key", 0, t, DAY, strict)) > 0) return "ok";
       if ((await addRateCount(ip, "sn-prove-job", 1, t, DAY, strict)) > starkscanProofsPerIp(env)) return "limited";
+      if (account && (await addRateCount(num.toHex(BigInt(account)), "sn-prove-job-acct", 1, t, DAY, strict)) > starkscanProofsPerIp(env)) return "limited";
       if ((await addRateCount("all", "sn-prove-job-all", 1, t, DAY, strict)) > starkscanDailyProofs(env)) return "quota";
       await addRateCount(key, "sn-prove-key", 1, t, DAY, strict);
       return "ok";
@@ -307,6 +312,8 @@ export type RelayChain = {
   classHashAt(address: string): Promise<string | null>;
   poolFeeAmount(pool: string): Promise<bigint>;
   send(calls: Call[], proof?: RelayProof): Promise<string>;
+  /** The whole transaction's cost in STRK (FRI), with its proof when it carries one; throws when it wouldn't run. */
+  estimate(calls: Call[], proof?: RelayProof): Promise<bigint>;
 };
 
 /**
@@ -358,6 +365,10 @@ export function relayChain(upstream: string, keys: { address: string; secret: st
         await new Promise((res) => setTimeout(res, 250));
       }
       return r.transaction_hash;
+    },
+    async estimate(calls, proof) {
+      const fee = await account.estimateInvokeFee(calls, { blockIdentifier: "pre_confirmed", ...(proof ? { proofFacts: proof.proofFacts as string[], proof: proof.proof } : {}) });
+      return BigInt(fee.overall_fee);
     },
   };
 }
@@ -547,6 +558,14 @@ export async function relaySend(input: {
     // Already deployed: nothing to pay for.
     const cls = await chain.classHashAt(accountAddress(decision.publicKey, cfg.accountClassHash));
     if (cls) return { ok: false, status: 409, code: "already_deployed", message: "That account is already set up." };
+  }
+  // Run it on the node first, its proof and signatures included: a call that wouldn't run (a fake
+  // proof, an approve with a forged signature) is refused here, before it counts against the day's
+  // caps it would otherwise use up for everyone at no cost (30 November sweep).
+  try {
+    await chain.estimate(send, input.proof);
+  } catch (e) {
+    return { ok: false, status: 422, code: "would_fail", message: `Starknet wouldn't run it: ${sendFailure(e)}` };
   }
   const kind: RelayRateKind =
     decision.kind === "deploy" ? "deploy" : decision.kind === "approve" ? "approve" : decision.setup ? "open" : sponsored ? "sponsored" : "move";
