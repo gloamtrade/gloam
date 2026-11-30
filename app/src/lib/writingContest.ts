@@ -7,7 +7,7 @@
  * Change prizes and dates in WRITING_CONTEST only. The page, the form, the API
  * route, the link preview and Glim all read them from here.
  */
-import { CONTEST_LIMITS, HANDLE_RE, bareXHandle, clean, normalizeXArticle, normalizeXPost } from "./contest";
+import { CONTEST_LIMITS, HANDLE_RE, bareXHandle, clean, normalizeXArticle, normalizeXPost, type ContestPlace } from "./contest";
 import { normalizeEmail } from "./updatesEmail";
 
 export const WRITING_CONTEST = {
@@ -30,6 +30,30 @@ export const WRITING_CONTEST = {
   /** The Creators topic in the Telegram community, for questions and drafts. */
   telegramUrl: "https://t.me/gloamhq/28002",
 } as const;
+
+/**
+ * The results. Null until they are announced on @gloamtrade: honourable mentions
+ * are a surprise for that day, so nothing about them is written here before
+ * then (the repository is public). Once set, the entries page
+ * (/contest/writers/entries) marks the winners and leads with them.
+ */
+export const WRITING_RESULTS: {
+  announcedAt: string;
+  winners: ContestPlace[];
+  honourable: ContestPlace[];
+} | null = {
+  announcedAt: "2026-11-30T00:00:00Z",
+  winners: [
+    { name: "Pretoria", handle: "Pretoria01", postUrl: "https://x.com/pretoria01/status/2125463463556231339", usd: 150 },
+    { name: "villain", handle: "chainstellar", postUrl: "https://x.com/chainstellar/status/2125998091538977203", usd: 150 },
+    { name: "Deelish", handle: "cryptotian25", postUrl: "https://x.com/cryptotian25/status/2125832891460419976", usd: 100 },
+    { name: "Marvin", handle: "MarvinSunday4", postUrl: "https://x.com/MarvinSunday4/status/2126449655181459834", usd: 100 },
+  ],
+  honourable: [
+    { name: "0xJedi", handle: "mel_sol1", postUrl: "https://x.com/mel_sol1/status/2125118896575271050", usd: 50 },
+    { name: "chidera.skr", handle: "ChideraSolana", postUrl: "https://x.com/ChideraSolana/status/2125944473070735762", usd: 50 },
+  ],
+};
 
 /** The prize pool: every place added up. */
 export const WRITING_POOL = WRITING_CONTEST.prizes.reduce((a, b) => a + b, 0);
