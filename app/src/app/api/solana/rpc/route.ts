@@ -58,19 +58,46 @@ export async function POST(req: Request) {
   const allowed = items.filter((c) => c && typeof c === "object" && ringsRpcCallAllowed(c, SOLANA_RINGS_NETWORK));
   let answered: Reply[] = [];
   if (allowed.length) {
+    const started = Date.now();
+    // why Helius didn't answer, said once per failure: never the URL (it carries the key) or any params
+    const note = (why: string, status: number | null) =>
+      console.warn(
+        "solana_rpc_upstream",
+        JSON.stringify({ why, status, ms: Date.now() - started, calls: allowed.length, methods: [...new Set(allowed.map((c) => String(c.method)))].slice(0, 6) })
+      );
+    const unavailable = () => {
+      const replies = items.map((c) => fail(c?.id, -32603, "Upstream RPC unavailable"));
+      return NextResponse.json(batch ? replies : replies[0], { status: 502, headers: NO_STORE });
+    };
+    let res: Response;
     try {
-      const res = await fetch(upstream, {
+      res = await fetch(upstream, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(allowed.map((c) => ({ jsonrpc: "2.0", id: c.id ?? null, method: c.method, params: c.params ?? [] }))),
         signal: AbortSignal.timeout(20_000),
         cache: "no-store",
       });
+    } catch (e) {
+      note(e instanceof Error && e.name === "TimeoutError" ? "timeout" : "unreachable", null);
+      return unavailable();
+    }
+    if (res.status === 429) {
+      // Helius is limiting this burst: nothing was taken, so say so (the SDK reads -32005 as not sent) instead of a 502
+      note("rate_limited", 429);
+      const replies = items.map((c) => fail(c?.id, -32005, "Solana's RPC is busy right now. Try again in a moment."));
+      const after = Number(res.headers.get("retry-after"));
+      return NextResponse.json(batch ? replies : replies[0], {
+        status: 429,
+        headers: { ...NO_STORE, "Retry-After": String(Number.isFinite(after) && after > 0 ? Math.min(Math.ceil(after), 60) : 2) },
+      });
+    }
+    try {
       const json = (await res.json()) as unknown;
       answered = Array.isArray(json) ? (json as Reply[]) : [json as Reply];
     } catch {
-      const replies = items.map((c) => fail(c?.id, -32603, "Upstream RPC unavailable"));
-      return NextResponse.json(batch ? replies : replies[0], { status: 502, headers: NO_STORE });
+      note("bad_reply", res.status);
+      return unavailable();
     }
   }
   const byId = new Map(answered.map((r) => [JSON.stringify(r.id), r]));
