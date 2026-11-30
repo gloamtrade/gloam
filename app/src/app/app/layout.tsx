@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { preconnect } from "react-dom";
 import { Web3Provider } from "@/components/app/Web3Provider";
 import { AppThemeScope } from "@/components/app/AppThemeScope";
+import { StrictPolicyEntry } from "@/components/StrictPolicyEntry";
 import { liveMainnetNames } from "@/lib/mainnet";
 import { SHOW_TESTNETS } from "@/lib/showTestnets";
 
@@ -28,6 +29,7 @@ export default function ProductLayout({
   // asking to sign in (TurnkeyKitGate), and the pages never wait for it.
   return (
     <>
+      <StrictPolicyEntry />
       <AppThemeScope />
       <Web3Provider>{children}</Web3Provider>
     </>

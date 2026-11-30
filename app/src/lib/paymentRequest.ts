@@ -34,7 +34,7 @@
 
 import { zeroAddress, type Address } from "viem";
 import { NETWORK_KEYS, getNetwork, isNetworkKey, networkName, type NetworkKey } from "./networks";
-import { PAYMENT_NOTE_MAX, cleanText } from "./paymentNote";
+import { PAYMENT_NOTE_MAX, cleanText, looksLikeGloam } from "./paymentNote";
 import { isValidReceiveTag } from "./receiveTag";
 import { readAmountText } from "./amountText";
 import { classifyPayRecipient } from "./payRecipient";
@@ -378,6 +378,12 @@ export function readPaymentRequest(
     else problems.push("The amount in this link is not a valid number, so it was left blank.");
   }
 
+  // A name that reads as Gloam's own ("Gloam Support", "GIoam") is left out: Gloam never asks to be paid by link.
+  let requestName = cleanRequestText(params.get("name"), REQUEST_NAME_MAX) || null;
+  if (requestName && looksLikeGloam(requestName)) {
+    requestName = null;
+    problems.push("This link says it comes from Gloam, so its name was left out. Gloam never asks to be paid by link.");
+  }
   return {
     to,
     toKind,
@@ -385,7 +391,7 @@ export function readPaymentRequest(
     asset,
     amount,
     note: cleanRequestText(params.get("note"), REQUEST_NOTE_MAX) || null,
-    name: cleanRequestText(params.get("name"), REQUEST_NAME_MAX) || null,
+    name: requestName,
     partnerCode: readLinkCode(params),
     problems,
   };

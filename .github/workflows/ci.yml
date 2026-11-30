@@ -66,6 +66,7 @@ jobs:
         run: |
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-relay-review.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-screening-routes.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-sweep-web.mts
 
       # Solana (off by default): account derivation, the proxy allowlist and the relay
       # policy; money from another chain made private (the relay's deposit rule, the

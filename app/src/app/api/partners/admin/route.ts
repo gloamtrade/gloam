@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
       return { data: { partner: partnerView(partner) } };
     }
     if (typeof body.approveName === "boolean") {
-      const partner = await setApprovedName(body.id, body.approveName);
+      const partner = await setApprovedName(body.id, body.approveName, typeof body.name === "string" ? body.name : undefined);
       if (!partner) throw new ApiError(404, "not_found", "No partner with that id.");
       return { data: { partner: partnerView(partner) } };
     }

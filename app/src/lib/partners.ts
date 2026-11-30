@@ -55,7 +55,7 @@
 import { getAddress, isAddress, zeroAddress, type Address } from "viem";
 import { loadEthUsd, loadSolUsd, loadZecUsd } from "./live-quotes";
 import { getNetwork, isNetworkKey, type GloamNetwork, type NetworkKey } from "./networks";
-import { cleanText } from "./paymentNote";
+import { cleanText, looksLikeGloam } from "./paymentNote";
 import { readSwapRef } from "./swapLink";
 import { hashNumbers, jsonOf, k, kv, kv1, type KvCommand } from "./partnersKv";
 import { randomId } from "./apiKeys";
@@ -277,6 +277,7 @@ export const PARTNER_NAME_MAX = 60;
  */
 export function partnerNameProblem(name: string): string | null {
   if (name.length < 2) return "Add your app's name (at least two characters).";
+  if (looksLikeGloam(name)) return "A partner name can't include Gloam.";
   // plain ASCII only, so a look-alike letter (a Cyrillic "о" in "Glоam") can't pass
   if (/[^\x20-\x7e]/.test(name)) return "Use plain letters and digits (A to Z, 0 to 9) and spaces.";
   const { ref, problem } = readSwapRef(name);
@@ -455,10 +456,14 @@ export async function setRelayApproved(id: string, approved: boolean): Promise<P
  * that back. The name must follow the plain-name rules. Null when there is no
  * such account.
  */
-export async function setApprovedName(id: string, approve: boolean): Promise<Partner | null> {
+export async function setApprovedName(id: string, approve: boolean, expectedName?: string): Promise<Partner | null> {
   const p = await getPartner(id);
   if (!p) return null;
   if (approve) {
+    // the name the admin read: a rename between loading the list and approving is not approved with it
+    if (expectedName !== undefined && expectedName !== p.name) {
+      throw new PartnerError("This partner's name changed since the list loaded. Check the new name, then approve it.", 409, "name_changed");
+    }
     const problem = partnerNameProblem(p.name);
     if (problem) throw new PartnerError(`This name can't be shown in links: ${problem}`, 400, "bad_name");
     await kv1(["SET", k("name-ok", id), p.name]);
