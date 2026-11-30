@@ -5,7 +5,7 @@ import { STARKNET_PRIVACY } from "@gloamtrade/sdk";
 import { AppLink } from "@/components/AppLink";
 import { DocsLayout } from "@/components/DocsLayout";
 import { BNB_ENABLED } from "@/lib/bnb";
-import { STARKNET_ENABLED, starknetConfig } from "@/lib/starknetPrivacy/config";
+import { STARKNET_CASHOUT_SOLANA, STARKNET_ENABLED, starknetConfig } from "@/lib/starknetPrivacy/config";
 import { PAYROLL_MAX_ROWS, PAYROLL_PROOF_MAX } from "@/lib/starknetPrivacy/payroll";
 import { STARKNET_DOCS_NAME } from "./starknetDocs";
 
@@ -226,9 +226,12 @@ export default function DocsStarknetPage() {
       <p>
         Bringing money in is public, like funding the account from any wallet:
         the send on the other network, the arrival on Starknet and the add can
-        all be seen. Cash out can send to any of the CCTP networks above. The
-        money leaves through a one-time account, so the cash out never names
-        your private account, and Circle delivers it on the other network.
+        all be seen. Cash out can send to any of the CCTP networks above
+        {STARKNET_CASHOUT_SOLANA ? ", or to a Solana wallet" : ""}. The money
+        leaves through a one-time account, so the cash out never names your
+        private account, and Circle delivers it on the other network.
+        {STARKNET_CASHOUT_SOLANA &&
+          " On Solana it lands in the wallet's USDC account; when the wallet has none yet, Circle opens it, for a slightly higher fee shown before you cash out."}
       </p>
 
       <h2 id="not-yet">Not on Starknet</h2>

@@ -25,7 +25,7 @@ import { ELYSIUM, ELYSIUM_FLAG, ELYSIUM_RPC_DISPLAY, ELYSIUM_TESTNET } from "@/l
 import { BNB, BNB_LIVE_SINCE } from "@/lib/bnb";
 import { RINGS_PAYROLL_NOTE, RINGS_PRIVACY_NOTE, SOLANA_CLAIM_LINKS_ENABLED, SOLANA_NAME, SOLANA_RINGS_ENABLED, ringsAssets } from "@/lib/solanaRings/config";
 import { STARKNET_PRIVACY, STARKNET_PRIVACY_NOTE } from "@gloamtrade/sdk";
-import { STARKNET_ENABLED, STARKNET_NETWORK, starknetConfig } from "@/lib/starknetPrivacy/config";
+import { STARKNET_CASHOUT_SOLANA, STARKNET_ENABLED, STARKNET_NETWORK, starknetConfig } from "@/lib/starknetPrivacy/config";
 import { VAULT_SWAP_V2_ROUTER, swapV3Live } from "@/lib/vaultSwap";
 import { voteFacts } from "@/lib/vote/glim";
 import {
@@ -499,7 +499,7 @@ export function starknetFacts(): string | null {
     "- Proofs come from a few a day for now. When they are used, the app says Starknet is busy and nothing is sent: try again later. Each move waits about 10 blocks before its proof.",
     "- A Starknet payment request is a link that fills in Pay with the private account and the amount. It never goes on chain. Starknet payments carry no note, so its note is only shown to the payer. Paying it is like any payment there: a first payment shows the payee's private account.",
     "- A Starknet claim link (gloam.trade/c#sn=...) is a one-time private account whose key rides in the link. Paying it shows that one-time account. Claiming it moves the money into the claimer's own private account, which shows that account. Whoever made it can take back one nobody claimed. A payroll row with no account gets one.",
-    "- Not on Starknet: proof of funds or of a single payment, and private swaps. Prove on Starknet shares every payment between two accounts, and that can't be taken back. Money comes in through Add from another network (Circle's CCTP networks such as Base, Ethereum and Arbitrum, plus Robinhood Chain, Tempo, BNB Chain, Elysium or a Solana wallet), or by sending USDC on Starknet to the account's address, then Add. Cash out can go to any of the CCTP networks.",
+    "- Not on Starknet: proof of funds or of a single payment, and private swaps. Prove on Starknet shares every payment between two accounts, and that can't be taken back. Money comes in through Add from another network (Circle's CCTP networks such as Base, Ethereum and Arbitrum, plus Robinhood Chain, Tempo, BNB Chain, Elysium or a Solana wallet), or by sending USDC on Starknet to the account's address, then Add. Cash out can go to any of the CCTP networks" + (STARKNET_CASHOUT_SOLANA ? " or to a Solana wallet (Circle opens the wallet's USDC account when it has none, for a slightly higher fee)." : ", not to Solana yet."),
     "- The SDK (@gloamtrade/sdk/starknet) and the local MCP server (gloam_starknet_* tools) open the same private account for servers and agents. Never say or suggest a partnership with StarkWare, Starknet or Starkscan.",
   ].join("\n");
 }

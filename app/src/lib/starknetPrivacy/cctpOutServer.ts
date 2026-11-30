@@ -23,31 +23,44 @@ import { SharedCountUnavailable, addRateCount, clientIp } from "@/lib/mcpRemote/
 import { kv1 } from "@/lib/partnersKv";
 import { deployAccountCall } from "./account";
 import { CCTP_STARKNET_DOMAIN, type StarknetCctp } from "./cctp";
-import { CCTP_DESTINATIONS, checkCctpBurn, forwardFeeFrom, type CctpBurnDecision, type ForwardFee } from "./cctpOut";
+import { CCTP_DESTINATIONS, cctpDestinationByDomain, checkCctpBurn, forwardFeeFrom, type CctpBurnDecision, type ForwardFee } from "./cctpOut";
+import { checkSolanaBurn, type SolanaBurnCheck } from "./cctpOutSolanaServer";
 import { cctpSettings, irisGet, type CctpChain, type CctpRate } from "./cctpServer";
-import { sameStarknetAddress, type StarknetNetwork, type StarknetNetworkConfig } from "./config";
+import { sameStarknetAddress, starknetCashOutSolana, type StarknetNetwork, type StarknetNetworkConfig } from "./config";
 import { checkRelayCall, type RelayProof } from "./relayPolicy";
 import { maxPoolFee, relayContext, relayMoves, withPoolFee, withRelayLock, type StarknetRate } from "./server";
 
 type Env = Record<string, string | undefined>;
 
-/** Circle's fast fee and forwarding fee from Starknet to each destination; null where Circle didn't answer. Held 5 minutes. */
-let outCache: { at: number; iris: string; fees: Record<number, { fastBps: number | null; forward: ForwardFee | null }> } | null = null;
-export async function cctpOutFees(cctp: Pick<StarknetCctp, "iris">, fetcher: typeof fetch = fetch, now = Date.now()): Promise<Record<number, { fastBps: number | null; forward: ForwardFee | null }>> {
+/**
+ * Circle's fast fee and forwarding fee from Starknet to each destination; null
+ * where Circle didn't answer. To Solana also its fee when Circle opens the
+ * recipient's USDC account (includeRecipientSetup, rent included). Held 5 minutes.
+ */
+export type CctpOutFee = { fastBps: number | null; forward: ForwardFee | null; forwardSetup?: ForwardFee | null };
+let outCache: { at: number; iris: string; fees: Record<number, CctpOutFee> } | null = null;
+export async function cctpOutFees(cctp: Pick<StarknetCctp, "iris">, fetcher: typeof fetch = fetch, now = Date.now()): Promise<Record<number, CctpOutFee>> {
   if (outCache && outCache.iris === cctp.iris && now - outCache.at < 5 * 60_000) return outCache.fees;
+  const row = async (path: string) => {
+    const r = await irisGet(cctp, path, fetcher);
+    return r.status === 200 && Array.isArray(r.json) ? r.json : null;
+  };
   const entries = await Promise.all(
-    CCTP_DESTINATIONS.map(async (d) => {
+    CCTP_DESTINATIONS.map(async (d): Promise<readonly [number, CctpOutFee]> => {
       try {
-        const r = await irisGet(cctp, `/v2/burn/USDC/fees/${CCTP_STARKNET_DOMAIN}/${d.domain}?forward=true`, fetcher);
-        const rows = r.status === 200 && Array.isArray(r.json) ? (r.json as { finalityThreshold?: unknown; minimumFee?: unknown }[]) : [];
+        const base = `/v2/burn/USDC/fees/${CCTP_STARKNET_DOMAIN}/${d.domain}?forward=true`;
+        const [json, setup] = await Promise.all([row(base), d.kind === "svm" ? row(`${base}&includeRecipientSetup=true`).catch(() => null) : Promise.resolve(null)]);
+        const rows = (json ?? []) as { finalityThreshold?: unknown; minimumFee?: unknown }[];
         const fast = Number(rows.find((x) => x.finalityThreshold === 1000)?.minimumFee);
-        return [d.domain, { fastBps: Number.isFinite(fast) && fast >= 0 && fast <= 100 ? fast : null, forward: forwardFeeFrom(r.json) }] as const;
+        const out: CctpOutFee = { fastBps: Number.isFinite(fast) && fast >= 0 && fast <= 100 ? fast : null, forward: forwardFeeFrom(json) };
+        if (d.kind === "svm") out.forwardSetup = forwardFeeFrom(setup);
+        return [d.domain, out] as const;
       } catch {
         return [d.domain, { fastBps: null, forward: null }] as const;
       }
     })
   );
-  const fees = Object.fromEntries(entries) as Record<number, { fastBps: number | null; forward: ForwardFee | null }>;
+  const fees = Object.fromEntries(entries) as Record<number, CctpOutFee>;
   outCache = { at: now, iris: cctp.iris, fees };
   return fees;
 }
@@ -97,6 +110,8 @@ export async function cctpBurnSend(input: {
   rate: () => Promise<StarknetRate>;
   /** This IP's cash outs to other chains today (cctpOutRate). */
   outRate: () => Promise<CctpRate>;
+  /** A burn to Solana against Solana (cctpOutSolanaServer checkSolanaBurn); faked in tests. */
+  solana?: (d: { recipient: string; setupOwner: string | null }) => Promise<SolanaBurnCheck>;
   lockWaitMs?: number;
 }): Promise<CctpBurnResult> {
   const { cfg, cctp, chain } = input;
@@ -111,6 +126,14 @@ export async function cctpBurnSend(input: {
   if (pool.kind !== "apply" || pool.setup || pool.deposits > 0 || pool.attestedAt !== null) return { ok: false, status: 422, code: "not_relayable", message: "Gloam's relay doesn't send this: not_a_cash_out." };
   const burn = checkCctpBurn({ apply: input.apply, deploy: input.deploy, outside: input.outside }, { cctp, relay: input.relay, now: Math.floor(now / 1000), minFee: settings.fee, accountClassHash: cfg.accountClassHash });
   if (!burn.ok) return { ok: false, status: 422, code: "not_relayable", message: `Gloam's relay doesn't send this: ${burn.reason}.` };
+  // To Solana: Circle mints into a USDC token account, so the recipient is checked against Solana itself.
+  if (cctpDestinationByDomain(burn.domain)?.kind === "svm") {
+    if (!starknetCashOutSolana(input.env)) return { ok: false, status: 503, code: "solana_off", message: "Cashing out to Solana isn't on yet." };
+    if (cfg.network !== "mainnet") return { ok: false, status: 422, code: "not_relayable", message: "Gloam's relay doesn't send this: solana_mainnet_only." };
+    const sol = await (input.solana ?? checkSolanaBurn)({ recipient: burn.recipient, setupOwner: burn.setupOwner });
+    if (sol === "unavailable") return { ok: false, status: 502, code: "upstream_unavailable", message: "Solana is slow to answer. Try again." };
+    if (sol !== "ok") return { ok: false, status: 422, code: "not_relayable", message: `Gloam's relay doesn't send this: ${sol.refused}.` };
+  }
 
   const unavailable: CctpBurnResult = { ok: false, status: 502, code: "upstream_unavailable", message: "Starknet is slow to answer. Try again." };
   const paused = (code: string): CctpBurnResult => ({ ok: false, status: 503, code, message: "Cashing out to other networks is paused for a moment." });

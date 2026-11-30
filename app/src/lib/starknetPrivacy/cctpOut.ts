@@ -35,19 +35,69 @@
  */
 import { ec, hash, num, type Call } from "starknet";
 import { accountAddress } from "./account";
-import { CCTP_SOURCES, CCTP_FAST, CCTP_STANDARD, OUTSIDE_V2, byteArrayCalldata, circleFee, evmToBytes32, hexToBytes, sameBytes32, type CctpSource, type StarknetCctp } from "./cctp";
+import { CCTP_SOURCES, CCTP_FAST, CCTP_STANDARD, OUTSIDE_V2, byteArrayCalldata, bytesToHex, circleFee, evmToBytes32, hexToBytes, sameBytes32, type CctpSource, type StarknetCctp } from "./cctp";
 import { decodeApply } from "./relayPolicy";
 
 /** Circle's Forwarding Service hook, version 0 with no extra data: "cctp-forward", version 0, length 0. */
 export const FORWARD_HOOK = "0x636374702d666f72776172640000000000000000000000000000000000000000";
 
 /**
- * Where a cash out can go: the EVM chains Gloam brings money in from, each one
- * a Forwarding Service destination (Circle's supported chains page). Solana
- * needs its recipient's USDC token account and, when it has none, Circle to
- * create it: a follow-up.
+ * Where a cash out can go: every chain Gloam brings money in from, each one a
+ * Forwarding Service destination (Circle's supported chains page; its fee API
+ * answered for each from Starknet, Solana on 2026-11-30). On Solana the
+ * recipient is the wallet's USDC token account, opened by Circle when it has
+ * none (cctpOutSolana).
  */
-export const CCTP_DESTINATIONS: readonly CctpSource[] = CCTP_SOURCES.filter((s) => s.kind === "evm");
+export const CCTP_DESTINATIONS: readonly CctpSource[] = CCTP_SOURCES;
+
+/**
+ * Circle's forwarding hook: "cctp-forward" in 24 bytes, version 0, then the
+ * length of Circle's own data. With a Solana owner it is the 65-byte form that
+ * asks Circle to open the owner's USDC token account first (flag 1, then the
+ * owner's 32 bytes); without, the static 32 bytes (FORWARD_HOOK).
+ */
+export function forwardHook(setupOwner?: Uint8Array | null): Uint8Array {
+  if (!setupOwner) return hexToBytes(FORWARD_HOOK);
+  if (setupOwner.length !== 32) throw new Error("A Solana owner is 32 bytes.");
+  const out = new Uint8Array(65);
+  out.set(hexToBytes(FORWARD_HOOK).subarray(0, 28), 0);
+  out[31] = 33;
+  out[32] = 1;
+  out.set(setupOwner, 33);
+  return out;
+}
+
+/** A hook as forwardHook writes it: which form, and the owner when it asks Circle to open an account. Null for anything else. */
+export function readForwardHook(b: Uint8Array): { setupOwner: Uint8Array | null } | null {
+  const head = hexToBytes(FORWARD_HOOK);
+  if (b.length === 32) return b.every((x, i) => x === head[i]) ? { setupOwner: null } : null;
+  if (b.length !== 65) return null;
+  for (let i = 0; i < 28; i++) if (b[i] !== head[i]) return null;
+  if (b[28] !== 0 || b[29] !== 0 || b[30] !== 0 || b[31] !== 33 || b[32] !== 1) return null;
+  const owner = b.slice(33, 65);
+  return owner.some((x) => x !== 0) ? { setupOwner: owner } : null;
+}
+
+/** A Cairo ByteArray read back from calldata felts (byteArrayCalldata's inverse); null when malformed. */
+export function bytesFromByteArray(f: readonly bigint[]): Uint8Array | null {
+  if (f.length < 3) return null;
+  const full = Number(f[0]);
+  if (!Number.isSafeInteger(full) || full < 0 || full > 8 || f.length !== full + 3) return null;
+  const pendingLen = Number(f[full + 2]);
+  if (!Number.isSafeInteger(pendingLen) || pendingLen < 0 || pendingLen > 30) return null;
+  const out = new Uint8Array(full * 31 + pendingLen);
+  const put = (v: bigint, len: number, at: number) => {
+    if (v >= 1n << BigInt(8 * len)) return false;
+    for (let i = len - 1; i >= 0; i--) {
+      out[at + i] = Number(v & 0xffn);
+      v >>= 8n;
+    }
+    return true;
+  };
+  for (let i = 0; i < full; i++) if (!put(f[1 + i]!, 31, i * 31)) return null;
+  if (!put(f[full + 1]!, pendingLen, full * 31)) return null;
+  return out;
+}
 
 export function cctpDestinationByDomain(domain: number): CctpSource | null {
   return CCTP_DESTINATIONS.find((s) => s.domain === domain) ?? null;
@@ -82,8 +132,16 @@ export function outMaxFee(amount: bigint, fastBps: number, forward: ForwardFee):
   return circleFee(amount, fastBps) + forward.high;
 }
 
-/** deposit_for_burn_with_hook on Starknet's TokenMessengerMinterV2, with the forwarding hook. */
-export function burnWithForwardCall(cctp: Pick<StarknetCctp, "tokenMessengerMinter" | "usdc">, input: { amount: bigint; domain: number; recipient: string; maxFee: bigint; finality?: number }): Call {
+/** The recipient as CCTP writes it: an EVM address padded to 32 bytes, or 32 bytes already (a Solana token account). */
+export function recipientBytes32(recipient: string): string {
+  return /^0x[0-9a-fA-F]{64}$/.test(recipient) ? recipient.toLowerCase() : evmToBytes32(recipient);
+}
+
+/**
+ * deposit_for_burn_with_hook on Starknet's TokenMessengerMinterV2, with the
+ * forwarding hook (`hook`, forwardHook's bytes; the static one when absent).
+ */
+export function burnWithForwardCall(cctp: Pick<StarknetCctp, "tokenMessengerMinter" | "usdc">, input: { amount: bigint; domain: number; recipient: string; maxFee: bigint; finality?: number; hook?: Uint8Array }): Call {
   const u256 = (v: bigint) => [num.toHex(v & ((1n << 128n) - 1n)), num.toHex(v >> 128n)];
   return {
     contractAddress: cctp.tokenMessengerMinter,
@@ -91,19 +149,19 @@ export function burnWithForwardCall(cctp: Pick<StarknetCctp, "tokenMessengerMint
     calldata: [
       ...u256(input.amount),
       num.toHex(input.domain),
-      ...u256(BigInt(evmToBytes32(input.recipient))),
+      ...u256(BigInt(recipientBytes32(input.recipient))),
       cctp.usdc,
       "0x0",
       "0x0",
       ...u256(input.maxFee),
       num.toHex(input.finality ?? CCTP_FAST),
-      ...byteArrayCalldata(hexToBytes(FORWARD_HOOK)),
+      ...byteArrayCalldata(input.hook ?? hexToBytes(FORWARD_HOOK)),
     ],
   };
 }
 
 /** The three calls the one-time account signs: approve the minter, burn with forwarding, pay the relay. */
-export function oneTimeCalls(cctp: Pick<StarknetCctp, "tokenMessengerMinter" | "usdc">, input: { amount: bigint; domain: number; recipient: string; maxFee: bigint; relay: string; fee: bigint; finality?: number }): Call[] {
+export function oneTimeCalls(cctp: Pick<StarknetCctp, "tokenMessengerMinter" | "usdc">, input: { amount: bigint; domain: number; recipient: string; maxFee: bigint; relay: string; fee: bigint; finality?: number; hook?: Uint8Array }): Call[] {
   const u256 = (v: bigint) => [num.toHex(v & ((1n << 128n) - 1n)), num.toHex(v >> 128n)];
   return [
     { contractAddress: cctp.usdc, entrypoint: "approve", calldata: [cctp.tokenMessengerMinter, ...u256(input.amount)] },
@@ -152,7 +210,6 @@ const SEL = {
   transfer: BigInt(hash.getSelectorFromName("transfer")),
   burn: BigInt(hash.getSelectorFromName("deposit_for_burn_with_hook")),
 };
-const HOOK_FELTS = byteArrayCalldata(hexToBytes(FORWARD_HOOK)).map((x) => BigInt(x));
 /** An outside execution may run for at most this long after the relay gets it. */
 export const OUT_WINDOW_S = 3_600;
 
@@ -166,7 +223,20 @@ export type CctpBurnContext = {
 };
 
 export type CctpBurnDecision =
-  | { ok: true; oneTime: string; amount: bigint; fee: bigint; withdrawn: bigint; domain: number; recipient: string; maxFee: bigint; finality: number }
+  | {
+      ok: true;
+      oneTime: string;
+      amount: bigint;
+      fee: bigint;
+      withdrawn: bigint;
+      domain: number;
+      /** An EVM address (0x + 40), or on Solana the USDC token account's 32 bytes (0x + 64). */
+      recipient: string;
+      maxFee: bigint;
+      finality: number;
+      /** On Solana, the wallet whose USDC account the hook asks Circle to open (0x + 64); null when it asks for none. */
+      setupOwner: string | null;
+    }
   | { ok: false; reason: string };
 
 const no = (reason: string): CctpBurnDecision => ({ ok: false, reason });
@@ -193,9 +263,11 @@ function felts(call: Call | undefined): bigint[] | null {
  * the relay's fee, adds nothing; `deploy`, when given, deploys exactly that
  * account; and that account's outside execution (caller the relay, a short
  * window) holds exactly [USDC.approve(minter, amount),
- * deposit_for_burn_with_hook(amount, a listed destination, an EVM address,
- * USDC, 0, 0 < maxFee < amount, fast or standard, Circle's forwarding hook),
- * USDC.transfer(relay, fee)] with fee at least the relay's.
+ * deposit_for_burn_with_hook(amount, a listed destination, an EVM address
+ * (or on Solana 32 bytes), USDC, 0, 0 < maxFee < amount, fast or standard,
+ * Circle's forwarding hook, its account-opening form only to Solana),
+ * USDC.transfer(relay, fee)] with fee at least the relay's. On Solana the
+ * relay then checks the recipient against the chain (cctpOutSolanaServer).
  */
 export function checkCctpBurn(input: { apply: Call; deploy?: string | null; outside: Call }, ctx: CctpBurnContext): CctpBurnDecision {
   const usdc = BigInt(ctx.cctp.usdc);
@@ -241,19 +313,23 @@ export function checkCctpBurn(input: { apply: Call; deploy?: string | null; outs
   if (fee < ctx.minFee || fee >= U128) return no("fee_too_low");
   // deposit_for_burn_with_hook: amount, domain, mint_recipient, burn_token, destination_caller, max_fee, min_finality, hook.
   const b = burn.args;
-  if (burn.to !== tmm || burn.sel !== SEL.burn || b.length !== 11 + HOOK_FELTS.length) return no("burn_shape");
+  if (burn.to !== tmm || burn.sel !== SEL.burn || b.length < 14) return no("burn_shape");
   if (b[0] !== amount || b[1] !== 0n || amount <= 0n || amount >= U128) return no("burn_amount");
   const dest = cctpDestinationByDomain(Number(b[2]));
   if (!dest || b[2]! > 0xffffffffn) return no("destination_not_listed");
+  if (b[3]! >= U128 || b[4]! >= U128) return no("recipient");
   const recipient = b[3]! + (b[4]! << 128n);
-  if (recipient === 0n || recipient >= 1n << 160n) return no("recipient");
+  if (recipient === 0n || (dest.kind === "evm" && recipient >= 1n << 160n)) return no("recipient");
   if (b[5] !== usdc) return no("not_usdc");
   if (b[6] !== 0n || b[7] !== 0n) return no("destination_caller");
   const maxFee = b[8]! + (b[9]! << 128n);
   if (maxFee === 0n || maxFee >= amount) return no("max_fee");
   const finality = Number(b[10]);
   if (finality !== CCTP_FAST && finality !== CCTP_STANDARD) return no("finality");
-  if (b.slice(11).some((x, i) => x !== HOOK_FELTS[i])) return no("not_forwarding");
+  const hookBytes = bytesFromByteArray(b.slice(11));
+  const hook = hookBytes ? readForwardHook(hookBytes) : null;
+  if (!hook) return no("not_forwarding");
+  if (hook.setupOwner && dest.kind !== "svm") return no("not_forwarding");
   // The deploy, when sent, is of this one-time account.
   if (input.deploy !== undefined && input.deploy !== null) {
     let pub: bigint;
@@ -280,7 +356,18 @@ export function checkCctpBurn(input: { apply: Call; deploy?: string | null; outs
     else if (!sameBytes32(x.to_addr, ctx.relay)) return no("apply_elsewhere");
   }
   if (withdrawn !== amount + fee) return no("withdrawn_not_burned");
-  return { ok: true, oneTime: num.toHex(oneTime), amount, fee, withdrawn, domain: dest.domain, recipient: "0x" + recipient.toString(16).padStart(40, "0"), maxFee, finality };
+  return {
+    ok: true,
+    oneTime: num.toHex(oneTime),
+    amount,
+    fee,
+    withdrawn,
+    domain: dest.domain,
+    recipient: "0x" + recipient.toString(16).padStart(dest.kind === "evm" ? 40 : 64, "0"),
+    maxFee,
+    finality,
+    setupOwner: hook.setupOwner ? bytesToHex(hook.setupOwner) : null,
+  };
 }
 
 // ------------------------------------------------------------------ what it costs
@@ -318,6 +405,10 @@ export function irisOutboundFrom(json: unknown): IrisOutbound | null {
   if (src !== undefined && src !== null && Number(src) !== 25) return null;
   if (m.status !== "complete") return { status: "pending" };
   const dst = Number(m.decodedMessage?.destinationDomain);
-  const hash = typeof m.destinationMintTxHash === "string" && /^0x[0-9a-fA-F]+$/.test(m.destinationMintTxHash) ? m.destinationMintTxHash : null;
+  // An EVM transaction hash, or a Solana signature (base58).
+  const hash =
+    typeof m.destinationMintTxHash === "string" && (/^0x[0-9a-fA-F]+$/.test(m.destinationMintTxHash) || /^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(m.destinationMintTxHash))
+      ? m.destinationMintTxHash
+      : null;
   return { status: "complete", forwardState: typeof m.forwardState === "string" ? m.forwardState : null, destinationMintTxHash: hash, destinationDomain: Number.isSafeInteger(dst) ? dst : -1 };
 }
