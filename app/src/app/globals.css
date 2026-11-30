@@ -501,6 +501,37 @@ main:focus {
   border-radius: 18px;
   box-shadow: var(--shadow-card);
 }
+/* A Gloam API key as an object (components/partners/KeyText): the /partners
+   hero and the portal's keys. Its one green glint is the edge and the glow
+   under it; everything inside stays monochrome. */
+.gl-key {
+  position: relative;
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--sealed) 30%, var(--line));
+  border-radius: 22px;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--foreground) 7%, transparent),
+    0 1px 2px rgba(11, 12, 14, 0.05),
+    0 0 0 6px color-mix(in srgb, var(--sealed) 6%, transparent),
+    0 40px 100px -40px color-mix(in srgb, var(--sealed) 85%, transparent);
+}
+.gl-key-row {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.gl-key-row[data-live="true"] {
+  border-color: color-mix(in srgb, var(--sealed) 32%, var(--line));
+  background: color-mix(in srgb, var(--sealed) 5%, var(--surface));
+}
+/* The /partners headline: bigger than any other on the site, on purpose. */
+.t-display-hero {
+  font-weight: 300;
+  font-size: clamp(44px, 6.4vw, 112px);
+  line-height: 0.98;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
 .gl-tile {
   background: var(--surface);
   border-radius: 18px;

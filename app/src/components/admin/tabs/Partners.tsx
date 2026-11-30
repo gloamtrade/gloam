@@ -8,7 +8,8 @@ import { MAINNET_ENABLED } from "@/lib/networks";
 import { AdminBackfill, AdminPartnerDetail } from "../AdminPartnerDetail";
 import { useAdminResource, type Env } from "../data";
 import { fmtUsd, n } from "../format";
-import { CsvLink, Empty, Note, Notice, Panel, PanelSkeleton, StatStrip } from "../ui";
+import { Figures } from "@/components/partners/Figures";
+import { CsvLink, Empty, Note, Notice, Panel, PanelSkeleton } from "../ui";
 
 export type AdminPartner = {
   id: string;
@@ -77,12 +78,14 @@ function Fig({ k, v, title }: { k: string; v: ReactNode; title?: string }) {
   return (
     <div className="min-w-0" title={title}>
       <dt className="truncate text-[12px] text-mute">{k}</dt>
-      <dd className="tnum mt-0.5 truncate text-[15px] text-foreground">{v}</dd>
+      <dd className="tnum mt-1.5 truncate text-[20px] font-light leading-none tracking-[-0.015em] text-foreground">{v}</dd>
     </div>
   );
 }
 
 const chip = "inline-flex h-8 items-center rounded-full border px-3 text-[12.5px] transition-colors disabled:opacity-50";
+/** A state, not a control: what is approved or waiting. */
+const badge = "inline-flex h-6 items-center rounded-full px-2.5 text-[11.5px]";
 
 /**
  * The partner program: every partner, their keys, link codes and receiving
@@ -184,10 +187,19 @@ export function PartnersTab({ tier }: { tier: Env }) {
   return (
     <>
       {res.err && <Notice tone="danger">{res.err}. Showing the last answer.</Notice>}
-      <StatStrip
+      <Figures
         items={[
-          { label: "Partners", value: n(data.partners.length), sub: `${n(data.partners.reduce((s, p) => s + p.activeKeys, 0))} active keys` },
-          { label: "Private payments", value: n(t?.privatePayments), sub: `through partner keys and links, and ${n(t?.privateSwaps ?? 0)} private swaps`, tone: "sealed" },
+          {
+            label: "Partners",
+            value: n(data.partners.length),
+            sub: `${n(data.partners.reduce((s, p) => s + p.activeKeys, 0))} active keys`,
+          },
+          {
+            label: "Private payments",
+            value: n(t?.privatePayments),
+            sub: `Through partner keys and links, and ${n(t?.privateSwaps ?? 0)} private swaps`,
+            tone: "sealed",
+          },
           {
             label: "Public volume",
             value: test ? "Not priced" : fmtUsd(t?.publicVolumeUsd ?? 0),
@@ -200,38 +212,53 @@ export function PartnersTab({ tier }: { tier: Env }) {
           },
         ]}
       />
-      <Panel
-        title="Partners"
-        sub={`${n(data.partners.length)} ${data.partners.length === 1 ? "account" : "accounts"}, ${tier}`}
-        action={
-          <>
+
+      <section aria-labelledby="partner-list" className="min-w-0">
+        <div className="mb-3 mt-2 flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0">
+            <h2 id="partner-list" className="text-[15px] font-medium text-foreground">
+              Partners
+            </h2>
+            <p className="tnum mt-0.5 text-[13px] text-mute">
+              {n(data.partners.length)} {data.partners.length === 1 ? "account" : "accounts"}, {tier}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
             <CsvLink href={`/api/partners/admin/export?id=all&type=daily&tier=${tier}`}>Daily CSV</CsvLink>
             <CsvLink href={`/api/partners/admin/export?id=all&type=transactions&tier=${tier}`}>Transactions CSV</CsvLink>
-          </>
-        }
-      >
+          </div>
+        </div>
+
         {data.partners.length === 0 ? (
-          <Empty>{data.backend === "none" ? "Partner storage is not configured (set Upstash Redis)." : "No partners yet"}</Empty>
+          <div className="gl-key-row">
+            <Empty>{data.backend === "none" ? "Partner storage is not configured (set Upstash Redis)." : "No partners yet"}</Empty>
+          </div>
         ) : (
           <ul className="space-y-3">
             {data.partners.map((p) => {
               const busy = saving === p.id;
               const pt = p.totals;
+              const isOpen = open === p.id;
               return (
-                <li key={p.id} className={`rounded-[14px] border p-4 transition-colors sm:p-5 ${open === p.id ? "border-line-strong bg-surface" : "border-line"}`}>
+                <li key={p.id} data-live={isOpen} className={`gl-key-row p-4 transition-colors sm:p-6 ${isOpen ? "" : "hover:border-line-strong"}`}>
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="flex flex-wrap items-baseline gap-x-2 text-[15px] text-foreground">
-                        {p.website ? (
-                          <a href={p.website} target="_blank" rel="noreferrer" className="underline decoration-line-strong underline-offset-4 hover:decoration-foreground">
-                            {p.name}
-                          </a>
-                        ) : (
-                          p.name
-                        )}
+                      <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+                        <span className="text-[18px] leading-tight tracking-[-0.01em] text-foreground">
+                          {p.website ? (
+                            <a href={p.website} target="_blank" rel="noreferrer" className="underline decoration-line-strong underline-offset-4 hover:decoration-foreground">
+                              {p.name}
+                            </a>
+                          ) : (
+                            p.name
+                          )}
+                        </span>
                         <span className="tnum text-[12px] text-faint">{p.id}</span>
+                        {p.approvedName && <span className={`${badge} bg-sealed-soft text-sealed`}>Name shown</span>}
+                        {p.nameAwaitingApproval && <span className={`${badge} bg-warn-soft text-warn`}>Name waiting</span>}
+                        {p.relayApproved && <span className={`${badge} bg-panel text-soft`}>Messages approved</span>}
                       </p>
-                      <p className="tnum mt-1 text-[12.5px] text-mute">
+                      <p className="tnum mt-1.5 text-[12.5px] text-mute">
                         <span title={p.owner}>Owner {shortAddress(p.owner, 4)}</span> · Joined {new Date(p.createdAt).toLocaleDateString()} · Last payment{" "}
                         {pt?.lastActivity ? new Date(pt.lastActivity).toLocaleString() : "none yet"}
                       </p>
@@ -239,11 +266,11 @@ export function PartnersTab({ tier }: { tier: Env }) {
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        aria-expanded={open === p.id}
+                        aria-expanded={isOpen}
                         onClick={() => setOpen((o) => (o === p.id ? null : p.id))}
-                        className={`${chip} border-line-strong text-foreground hover:border-foreground`}
+                        className={`${chip} ${isOpen ? "border-foreground bg-foreground text-background" : "border-line-strong bg-panel text-foreground hover:border-foreground"}`}
                       >
-                        {open === p.id ? "Close details" : "Details"}
+                        {isOpen ? "Close details" : "Details"}
                       </button>
                       {confirmRemove === p.id ? (
                         <>
@@ -259,7 +286,7 @@ export function PartnersTab({ tier }: { tier: Env }) {
                           type="button"
                           disabled={busy}
                           onClick={() => setConfirmRemove(p.id)}
-                          className={`${chip} border-line text-mute hover:border-danger hover:text-danger`}
+                          className={`${chip} border-transparent text-mute hover:border-danger hover:text-danger`}
                           title="Ends the account. Keys and links stop at once."
                         >
                           Remove
@@ -268,7 +295,7 @@ export function PartnersTab({ tier }: { tier: Env }) {
                     </div>
                   </div>
 
-                  <dl className="mt-4 grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-4 xl:grid-cols-7">
+                  <dl className="mt-5 grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-4 xl:grid-cols-7">
                     <Fig k="Private payments" v={n(pt?.privatePayments)} />
                     <Fig k="Cash outs" v={n(pt?.cashOuts)} />
                     <Fig k="Deposits" v={n(pt?.deposits)} />
@@ -278,7 +305,7 @@ export function PartnersTab({ tier }: { tier: Env }) {
                     <Fig k="Would-be fees" v={test ? "Not priced" : fmtUsd(pt?.commissionUsd ?? 0)} />
                   </dl>
 
-                  <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-3 text-[12.5px] text-mute">
+                  <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-3 text-[12.5px] text-mute">
                     <span className="tnum">
                       Via API key <span className="text-foreground">{n(sourceCount(pt, "api"))}</span> · via link{" "}
                       <span className="text-foreground">{n(sourceCount(pt, "link"))}</span> · matched on chain{" "}
@@ -309,7 +336,7 @@ export function PartnersTab({ tier }: { tier: Env }) {
                           type="button"
                           disabled={busy}
                           onClick={() => void save(p.id, { approveName: true })}
-                          className={`${chip} border-line-strong text-foreground hover:border-foreground`}
+                          className={`${chip} border-line-strong bg-panel text-foreground hover:border-foreground`}
                           title={`Show "${p.name}" in links as a Gloam partner. Check it is the partner's real name, not Gloam or another brand.`}
                         >
                           <BusyLabel busy={busy && savingWhat === "name"}>Approve {p.name}</BusyLabel>
@@ -319,7 +346,7 @@ export function PartnersTab({ tier }: { tier: Env }) {
                           type="button"
                           disabled={busy}
                           onClick={() => void save(p.id, { approveName: false })}
-                          className={`${chip} border-line text-mute hover:border-line-strong hover:text-foreground`}
+                          className={`${chip} border-line bg-panel text-mute hover:border-line-strong hover:text-foreground`}
                           title="Stop showing this name in links. The account and its keys stay."
                         >
                           <BusyLabel busy={busy && savingWhat === "name"}>Hide name</BusyLabel>
@@ -332,7 +359,7 @@ export function PartnersTab({ tier }: { tier: Env }) {
                         type="button"
                         disabled={busy}
                         onClick={() => void save(p.id, { relayApproved: !p.relayApproved })}
-                        className={`${chip} ${p.relayApproved ? "border-transparent bg-sealed-soft text-sealed" : "border-line-strong text-foreground hover:border-foreground"}`}
+                        className={`${chip} ${p.relayApproved ? "border-transparent bg-sealed-soft text-sealed" : "border-line-strong bg-panel text-foreground hover:border-foreground"}`}
                         title={p.relayApproved ? "Their keys use the larger message budget. Click to take it back." : "Their keys share the small message budget. Click to approve."}
                       >
                         <BusyLabel busy={busy && savingWhat === "relay"}>{p.relayApproved ? "Approved" : "Approve"}</BusyLabel>
@@ -341,8 +368,8 @@ export function PartnersTab({ tier }: { tier: Env }) {
                     {p.migration && <span className="text-warn">Some older activity could not be split into mainnet and testnet</span>}
                   </div>
 
-                  {open === p.id && openPartner && (
-                    <div className="mt-5 border-t border-line pt-5">
+                  {isOpen && openPartner && (
+                    <div className="mt-6 border-t border-line pt-6">
                       <AdminPartnerDetail key={`${openPartner.id}-${tier}`} id={openPartner.id} tier={tier} onChanged={res.reload} />
                     </div>
                   )}
@@ -361,24 +388,26 @@ export function PartnersTab({ tier }: { tier: Env }) {
             {removedNote}
           </p>
         )}
-        <Note>Remove ends the account: keys and links stop, history is kept but not counted. Hide name keeps the account.</Note>
-        {data.partners.some((p) => p.migration) && (
-          <p className="mt-1 text-[13px] text-warn">Some older activity could not be split into mainnet and testnet. See the details.</p>
-        )}
-        <HowItWorks
-          items={[
-            "Via API key: payments relayed with a partner key, and deposits partners reported. Checked on chain.",
-            "Via link: payments, cash outs and swaps opened from a partner's link. Checked on chain.",
-            "Matched on chain: past cash outs to the partner's proven addresses.",
-            "Name in links: shows only once approved. A rename needs approving again.",
-            "Messages: approved keys get the relay's larger message budget.",
-            "Fee setting: per private payment, cash out, deposit.",
-            test ? "Testnet: counted, never valued." : "Mainnet only. Testnet is counted apart.",
-            "Only public transaction facts are kept. Never a payer's wallet or IP.",
-            `Store: ${data.backend}.`,
-          ]}
-        />
-      </Panel>
+        <div className="mt-4">
+          <Note>Remove ends the account: keys and links stop, history is kept but not counted. Hide name keeps the account.</Note>
+          {data.partners.some((p) => p.migration) && (
+            <p className="mt-1 text-[13px] text-warn">Some older activity could not be split into mainnet and testnet. See the details.</p>
+          )}
+          <HowItWorks
+            items={[
+              "Via API key: payments relayed with a partner key, and deposits partners reported. Checked on chain.",
+              "Via link: payments, cash outs and swaps opened from a partner's link. Checked on chain.",
+              "Matched on chain: past cash outs to the partner's proven addresses.",
+              "Name in links: shows only once approved. A rename needs approving again.",
+              "Messages: approved keys get the relay's larger message budget.",
+              "Fee setting: per private payment, cash out, deposit.",
+              test ? "Testnet: counted, never valued." : "Mainnet only. Testnet is counted apart.",
+              "Only public transaction facts are kept. Never a payer's wallet or IP.",
+              `Store: ${data.backend}.`,
+            ]}
+          />
+        </div>
+      </section>
       <Panel title="On-chain match" sub="Past cash outs to partners' proven addresses">
         <AdminBackfill onDone={res.reload} />
       </Panel>

@@ -6,6 +6,7 @@
 import { getAddress, toHex, type Address } from "viem";
 import { createSiweMessage } from "viem/siwe";
 import type { ActivityRecord, PartnerStats } from "@/lib/partners";
+import { demoMode, demoPortal } from "./demo";
 
 type Eip1193 = { request(args: { method: string; params?: unknown[] }): Promise<unknown> };
 
@@ -58,6 +59,8 @@ type Envelope<T> = { ok: boolean; data?: T; error?: { code: string; message: str
 
 /** A portal call; returns `data` or throws PortalError with the server's plain message. */
 export async function portal<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  // a local build's sample account (demo.ts); never on a production build
+  if (process.env.NODE_ENV !== "production" && demoMode()) return demoPortal<T>(path, init);
   let res: Response;
   try {
     res = await fetch(`/api/partners${path}`, {
