@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0 (30 November 2026)
+
+**Solana counts to your partner account.** Asked for by Oren, whose partner key had nowhere to go on Solana.
+
+- `openSolanaAccount({ wallet, apiKey })`: a Gloam partner API key (`gloam_live_...`, or `gloam_test_...` on devnet). With it, payments and cash outs through Gloam's relay count to the key's partner account once they land, from what the chain shows, and an add is reported to `POST /api/v1/deposits` once it lands. A malformed key throws when the account opens; the relay refuses a bad key before sending anything.
+- Every send result gains `attribution`: `"on_landing"` (the relay counts it once it lands), `"counted"` (an add, counted), `"not_counted"`, or null without a key.
+- `GloamApiClient.attributeDeposit` takes a Solana signature as `txHash`, with `chainId: SOLANA_MAINNET_CHAIN_ID`. `SOLANA_DEVNET_PARTNER_CHAIN_ID` is Gloam's number for Solana devnet in partner records.
+
 ## 0.10.1 (30 November 2026)
 
 **Solana sends land more often, and say what they cost.** Reported by Oren, who saw 4 of 14 sends dropped.

@@ -60,6 +60,7 @@ import type { SprClient } from "@heliuslabs/spr/client";
 import {
   GLOAM_SOLANA_BASE_URL,
   SOLANA_ASSETS,
+  SOLANA_MAINNET_CHAIN_ID,
   SOLANA_RINGS_SOL_MINT,
   base58Decode,
   base58Encode,
@@ -178,6 +179,34 @@ export interface SolanaOptions {
   baseUrl?: string;
   /** Custom fetch (tests, edge runtimes). */
   fetch?: typeof fetch;
+  /**
+   * Your Gloam partner API key (gloam_live_... on mainnet, gloam_test_... on
+   * devnet), from https://gloam.trade/partners. With it, what your app does
+   * here counts to your partner account: a payment or cash out through the
+   * relay once it lands, an add once it lands and is reported. It goes only to
+   * Gloam's relay and API, never on chain. Keep it on your server.
+   */
+  apiKey?: string;
+}
+
+/** Gloam's number for Solana devnet in partner records (it has no chain id); mainnet is SOLANA_MAINNET_CHAIN_ID. */
+export const SOLANA_DEVNET_PARTNER_CHAIN_ID = 0x534f4c44;
+
+/** How a send was counted to your partner account: null when no apiKey was given. */
+export type SolanaAttribution =
+  /** Counted (an add, reported once it landed). */
+  | "counted"
+  /** The relay counts it once it lands, from what the chain shows. */
+  | "on_landing"
+  /** Not counted: already counted, too old, or the API refused (see the partner dashboard). */
+  | "not_counted"
+  | null;
+
+function apiKeyOf(opts: SolanaOptions): string | null {
+  const k = opts.apiKey?.trim();
+  if (!k) return null;
+  if (!/^gloam_(live|test)_[A-Za-z0-9_-]+$/.test(k)) throw new Error("apiKey must be a Gloam API key (gloam_live_... or gloam_test_...).");
+  return k;
 }
 
 export interface SolanaRelayStatus {
@@ -340,26 +369,56 @@ export function solanaRelayRequest(wire: Uint8Array): { tx: string } {
 }
 
 /** Hand a signed transaction to Gloam's relay: its signature, and the transaction as the relay signed it (base64), to rebroadcast while waiting. */
-async function relaySend(opts: SolanaOptions, wire: Uint8Array, blockhash: string): Promise<{ signature: string; signedTx: string | null }> {
+async function relaySend(opts: SolanaOptions, wire: Uint8Array, blockhash: string): Promise<{ signature: string; signedTx: string | null; attribution: SolanaAttribution }> {
   const f = opts.fetch ?? fetch;
+  const key = apiKeyOf(opts);
   let res: Response;
   try {
     res = await f(solanaEndpoints(opts.baseUrl).relay, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...(key ? { authorization: `Bearer ${key}` } : {}) },
       body: JSON.stringify(solanaRelayRequest(wire)),
     });
   } catch {
     throw new SolanaRelayError("Gloam's relay didn't answer. Check the transaction's status before sending again.", 0, "network", true, { blockhash });
   }
-  const json = (await res.json().catch(() => null)) as { ok?: boolean; signature?: string; tx?: unknown; error?: { code?: string; message?: string } } | null;
+  const json = (await res.json().catch(() => null)) as { ok?: boolean; signature?: string; tx?: unknown; attribution?: unknown; error?: { code?: string; message?: string } } | null;
   if (!json?.ok || !json.signature) {
     const code = json?.error?.code ?? "unknown";
     // 4xx and the 5xx codes above come before the send; any other 5xx (or a reply that isn't the relay's) may come after it.
     const maybeSent = res.ok || (res.status >= 500 && !RELAY_NOT_SENT.has(code));
     throw new SolanaRelayError(json?.error?.message ?? `Gloam's relay didn't take it (${res.status}).`, res.status, code, maybeSent, maybeSent ? { blockhash } : undefined);
   }
-  return { signature: json.signature, signedTx: typeof json.tx === "string" && json.tx.length > 0 ? json.tx : null };
+  return {
+    signature: json.signature,
+    signedTx: typeof json.tx === "string" && json.tx.length > 0 ? json.tx : null,
+    attribution: key ? (json.attribution === "on_landing" ? "on_landing" : "not_counted") : null,
+  };
+}
+
+/**
+ * Report an add that landed to Gloam's partner API (POST /api/v1/deposits), so
+ * it counts to the key's partner account. Never throws: an add that isn't
+ * counted is still an add.
+ */
+async function reportAdd(opts: SolanaOptions, signature: string): Promise<SolanaAttribution> {
+  const key = apiKeyOf(opts);
+  if (!key) return null;
+  const f = opts.fetch ?? fetch;
+  // the www host: a redirect to another host would drop the Authorization header
+  const base = (opts.baseUrl ?? GLOAM_SOLANA_BASE_URL).replace(/\/+$/, "");
+  const chainId = (opts.network ?? "mainnet") === "devnet" ? SOLANA_DEVNET_PARTNER_CHAIN_ID : SOLANA_MAINNET_CHAIN_ID;
+  try {
+    const res = await f(`${base}/api/v1/deposits`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+      body: JSON.stringify({ chainId, txHash: signature }),
+    });
+    const json = (await res.json().catch(() => null)) as { ok?: boolean } | null;
+    return json?.ok === true ? "counted" : "not_counted";
+  } catch {
+    return "not_counted";
+  }
 }
 
 /** A Solana RPC call that came back without a result: its JSON-RPC error code (null when there was none) and HTTP status. */
@@ -534,6 +593,8 @@ export interface SolanaSendResult {
   signedTx: string | null;
   /** It was dropped once (Solana never picked it up) and built and sent again; this is the second send. */
   resent: boolean;
+  /** How it counts to your partner account (SolanaOptions.apiKey); null without a key. */
+  attribution: SolanaAttribution;
 }
 
 // ------------------------------------------------------------------ the private account
@@ -634,7 +695,13 @@ export async function solanaAccountAddress(walletSignature: Uint8Array, index = 
 export async function openSolanaAccount(input: SolanaOptions & { wallet: SolanaMainWallet; index?: number; store?: SolanaSnapshotStore }): Promise<GloamSolanaAccount> {
   const index = input.index ?? 0;
   const network = input.network ?? "mainnet";
-  const opts: SolanaOptions = { network, ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}), ...(input.fetch ? { fetch: input.fetch } : {}) };
+  const opts: SolanaOptions = {
+    network,
+    ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}),
+    ...(input.fetch ? { fetch: input.fetch } : {}),
+    ...(input.apiKey ? { apiKey: input.apiKey } : {}),
+  };
+  apiKeyOf(opts); // a malformed key is said now, not on the first send
   if (!isSolanaAddress(input.wallet.address)) throw new Error("The main wallet's address is not a Solana address.");
   const message = solanaAccountMessage(index);
   const signature = await input.wallet.signMessage(message);
@@ -886,7 +953,9 @@ export async function sendWalletSignedSolanaTx(account: GloamSolanaAccount, sign
   }
   const fee = solanaTxFee(signed);
   const st = await land(account, { signature, blockhash, signedTx, timeoutMs });
-  return finish(account, st, { signature, blockhash, signedTx, fee: fee ? { ...fee, paidBy: "wallet" } : null, resent: false, what: "add" });
+  // a landed add is reported to the partner API; one still pending can be reported later (attributeDeposit)
+  const attribution: SolanaAttribution = st.state === "landed" ? await reportAdd(account._.opts, signature) : apiKeyOf(account._.opts) ? "not_counted" : null;
+  return finish(account, st, { signature, blockhash, signedTx, fee: fee ? { ...fee, paidBy: "wallet" } : null, resent: false, what: "add", attribution });
 }
 
 function u32le(n: number): Uint8Array {
@@ -928,10 +997,10 @@ function land(account: GloamSolanaAccount, t: { signature: string; blockhash: st
 async function finish(
   account: GloamSolanaAccount,
   st: SolanaTxState,
-  t: { signature: string; blockhash: string; signedTx: string | null; fee: SolanaPaidFee | null; resent: boolean; what: string }
+  t: { signature: string; blockhash: string; signedTx: string | null; fee: SolanaPaidFee | null; resent: boolean; what: string; attribution: SolanaAttribution }
 ): Promise<SolanaSendResult> {
   const explorer = `https://solscan.io/tx/${t.signature}${account.network === "devnet" ? "?cluster=devnet" : ""}`;
-  const base = { signature: t.signature, blockhash: t.blockhash, explorer, fee: t.fee, signedTx: t.signedTx, resent: t.resent };
+  const base = { signature: t.signature, blockhash: t.blockhash, explorer, fee: t.fee, signedTx: t.signedTx, resent: t.resent, attribution: t.attribution };
   if (st.state === "landed") {
     await syncSolanaAccount(account, st.slot).catch(() => undefined); // paid either way; the next read catches up
     return { ...base, state: "landed", slot: st.slot };
@@ -978,7 +1047,7 @@ async function relayed(
     const [sigs] = await s.keypair.toSolanaSigner().signTransactions([tx as never]);
     const wire = encodeTx({ ...tx, signatures: { ...tx.signatures, ...sigs } } as Transaction);
     const blockhash = solanaTxBlockhash(wire);
-    let sent: { signature: string; signedTx: string | null };
+    let sent: { signature: string; signedTx: string | null; attribution: SolanaAttribution };
     try {
       sent = await relaySend(s.opts, wire, blockhash);
     } catch (e) {

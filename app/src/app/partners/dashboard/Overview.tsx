@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { SealDots } from "@/components/ui/SealDots";
-import { getNetwork } from "@/lib/networks";
+import { partnerNet } from "@/lib/partnerNetworks";
 import type { Activity, FeeSetting, Stats } from "./client";
 import { ago, ArrowIcon, Card, fmtInt, fmtTokenText, fmtUnits, fmtUsd, fullDate, Kpi, LockIcon } from "./ui";
 import { ArrowUpRight } from "@/components/ui/ArrowUpRight";
@@ -116,7 +116,7 @@ function ActivityList({ items }: { items: Activity[] }) {
   return (
     <ul className="divide-y divide-line">
       {items.map((a) => {
-        const net = getNetwork(a.network);
+        const net = partnerNet(a.network);
         const pub = a.kind !== "private_payment";
         const fee = pub
           ? a.feeToken != null && a.symbol
@@ -330,9 +330,9 @@ export function Overview({
                   <tr key={`${a.chainId}-${a.asset}`} className="border-b border-line last:border-0">
                     <td className="h-[52px] px-4 text-foreground sm:px-6">
                       {a.symbol}
-                      <span className="block text-[12px] text-mute sm:hidden">{getNetwork(a.network).label}</span>
+                      <span className="block text-[12px] text-mute sm:hidden">{partnerNet(a.network).label}</span>
                     </td>
-                    <td className="px-4 text-soft max-sm:hidden sm:px-6">{getNetwork(a.network).label}</td>
+                    <td className="px-4 text-soft max-sm:hidden sm:px-6">{partnerNet(a.network).label}</td>
                     <td className="px-4 text-soft sm:px-6">{fmtTokenText(a.volume)}</td>
                     <td className="px-4 text-foreground sm:px-6">{fmtTokenText(a.commission)}</td>
                   </tr>

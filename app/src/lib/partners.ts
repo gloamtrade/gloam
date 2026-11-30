@@ -52,14 +52,26 @@
  * price); a|<chainId>|<asset>|<kind>|vt|ft|vft per asset (volume, partner fee and
  * vault fee, micro-units, all-time only); last|<tier>.
  */
-import { getAddress, isAddress, zeroAddress, type Address, type Hex } from "viem";
-import { loadEthUsd } from "./live-quotes";
-import { getNetwork, isNetworkKey, NETWORK_KEYS, networkName, type GloamNetwork, type NetworkKey } from "./networks";
+import { getAddress, isAddress, zeroAddress, type Address } from "viem";
+import { loadEthUsd, loadSolUsd, loadZecUsd } from "./live-quotes";
+import { getNetwork, isNetworkKey, type GloamNetwork, type NetworkKey } from "./networks";
 import { cleanText } from "./paymentNote";
 import { readSwapRef } from "./swapLink";
 import { hashNumbers, jsonOf, k, kv, kv1, type KvCommand } from "./partnersKv";
 import { randomId } from "./apiKeys";
 import { isDollarStable, shieldTokensFor, supportsNativeShield } from "./tokens";
+import { ringsAssets, RINGS_SOL_MINT } from "./solanaRings/config";
+import {
+  isPartnerNetworkKey,
+  isSolanaPartnerKey,
+  partnerNet,
+  partnerNetForChain,
+  PARTNER_NETWORK_KEYS,
+  type PartnerNetworkKey,
+  type SolanaPartnerKey,
+} from "./partnerNetworks";
+
+export * from "./partnerNetworks";
 
 // ---------------------------------------------------------------- fees
 
@@ -173,6 +185,24 @@ export function describeFee(kind: ActivityKind, fees: PartnerFees): string {
 
 export type AssetInfo = { symbol: string; decimals: number; stable: boolean };
 
+/** A listed Solana asset by its mint (SOL as RINGS_SOL_MINT). */
+function solanaAssetInfo(key: SolanaPartnerKey, mint: string): AssetInfo | null {
+  const a = ringsAssets(key === "solana-devnet" ? "devnet" : "mainnet").find((x) => (x.mint ?? RINGS_SOL_MINT) === mint);
+  return a ? { symbol: a.symbol, decimals: a.decimals, stable: a.stable === true } : null;
+}
+
+/** A public-edge asset on any partner network: an EVM token address, or a Solana mint. */
+export function partnerAssetInfo(key: PartnerNetworkKey, asset: string): AssetInfo | null {
+  if (isSolanaPartnerKey(key)) return solanaAssetInfo(key, asset);
+  if (!isAddress(asset)) return null;
+  return assetInfo(getNetwork(key), asset as Address);
+}
+
+/** How an asset is written in keys: EVM addresses lowercased, Solana mints as they are (base58 is case-sensitive). */
+function assetTag(network: PartnerNetworkKey, asset: string): string {
+  return isSolanaPartnerKey(network) ? asset : asset.toLowerCase();
+}
+
 /** A public-edge asset Gloam knows on a network: listed tokens, plus the native coin where it shields. */
 export function assetInfo(net: GloamNetwork, asset: Address): AssetInfo | null {
   const a = asset.toLowerCase();
@@ -185,22 +215,26 @@ export function assetInfo(net: GloamNetwork, asset: Address): AssetInfo | null {
   return t ? { symbol: t.symbol, decimals: t.decimals, stable: isDollarStable(t) } : null;
 }
 
-let ethPrice: { at: number; micros: bigint | null } | null = null;
+const coinPrices = new Map<string, { at: number; micros: bigint | null }>();
+const COIN_FEEDS: Record<string, () => Promise<number | null>> = { ETH: loadEthUsd, SOL: loadSolUsd, ZEC: loadZecUsd };
 
 /**
  * USD per whole token in micro-dollars, at the time of the transaction.
- * Stablecoins count as $1; ETH from the price feed the app already uses
- * (cached five minutes); stock tokens and unknown tokens are left unpriced.
+ * Stablecoins count as $1; ETH, SOL and ZEC from the price feeds the app
+ * already uses (cached five minutes); stock tokens and unknown tokens are left
+ * unpriced.
  */
 export async function priceMicrosFor(info: AssetInfo | null): Promise<bigint | null> {
   if (!info) return null;
   if (info.stable) return 1_000_000n;
-  if (info.symbol !== "ETH") return null;
-  if (!ethPrice || Date.now() - ethPrice.at > 5 * 60_000) {
-    const usd = await loadEthUsd().catch(() => null);
-    ethPrice = { at: Date.now(), micros: usd && usd > 0 ? BigInt(Math.round(usd * 1e6)) : null };
-  }
-  return ethPrice.micros;
+  const feed = COIN_FEEDS[info.symbol];
+  if (!feed) return null;
+  const hit = coinPrices.get(info.symbol);
+  if (hit && Date.now() - hit.at <= 5 * 60_000) return hit.micros;
+  const usd = await feed().catch(() => null);
+  const micros = usd && usd > 0 ? BigInt(Math.round(usd * 1e6)) : null;
+  coinPrices.set(info.symbol, { at: Date.now(), micros });
+  return micros;
 }
 
 // ---------------------------------------------------------------- partners
@@ -461,8 +495,8 @@ export const SOURCE_LABEL: Record<ActivitySource, string> = {
 export type Tier = "mainnet" | "testnet";
 export const TIERS: Tier[] = ["mainnet", "testnet"];
 
-export function tierOf(network: NetworkKey): Tier {
-  return getNetwork(network).testnet ? "testnet" : "mainnet";
+export function tierOf(network: PartnerNetworkKey): Tier {
+  return partnerNet(network).testnet ? "testnet" : "mainnet";
 }
 
 export function isTier(raw: unknown): raw is Tier {
@@ -474,9 +508,10 @@ export type ActivityRecord = {
   v?: 2;
   id: string;
   kind: ActivityKind;
-  network: NetworkKey;
+  network: PartnerNetworkKey;
   chainId: number;
-  txHash: Hex;
+  /** An EVM transaction hash, or a Solana signature (base58). */
+  txHash: string;
   /** ms since epoch: when Gloam recorded it, or the block's time for a link or an on-chain match. */
   ts: number;
   /** Where it was seen. Records from before sources existed have none and read as "api". */
@@ -494,8 +529,8 @@ export type ActivityRecord = {
   /** The vault's own cash-out fee on it, smallest units of `asset`; null when not known. */
   vaultFee?: string | null;
   vaultFeeUsd?: number | null;
-  /** Public edges only (deposits, cash outs, a swap's input): what is already on chain. */
-  asset: Address | null;
+  /** Public edges only (deposits, cash outs, a swap's input): what is already on chain. An EVM token address, or a Solana mint. */
+  asset: string | null;
   symbol: string | null;
   decimals: number | null;
   /** Smallest units. */
@@ -547,7 +582,7 @@ export function incrementsOf(r: ActivityRecord): [string, bigint][] {
   if (vfUsd != null && vfUsd > 0n) out.push([`${base}vf`, vfUsd]);
   else if (vf != null && vf > 0n) out.push([`${base}vfu`, 1n]);
   if (r.kind !== "private_payment" && r.asset && r.decimals != null && r.amount != null) {
-    const tag = `a|${r.chainId}|${r.asset.toLowerCase()}|${r.kind}|`;
+    const tag = `a|${r.chainId}|${assetTag(r.network, r.asset)}|${r.kind}|`;
     out.push([`${tag}vt`, toMicroUnits(BigInt(r.amount), r.decimals)]);
     if (r.feeToken != null && r.kind !== "private_swap") out.push([`${tag}ft`, toMicroUnits(BigInt(r.feeToken), r.decimals)]);
     if (vf != null && vf > 0n) out.push([`${tag}vft`, toMicroUnits(vf, r.decimals)]);
@@ -575,11 +610,13 @@ function counterCommands(partnerId: string, r: ActivityRecord, sign: 1n | -1n): 
 export async function recordActivity(args: {
   partner: Partner;
   keyId: string | null;
-  network: GloamNetwork;
+  /** A Gloam EVM network, or partnerNet("solana"). */
+  network: { key: PartnerNetworkKey; chainId: number; testnet?: boolean };
   kind: ActivityKind;
-  txHash: Hex;
-  /** Public edges: the asset and amount the chain shows. */
-  edge?: { asset: Address; amount: bigint } | null;
+  /** An EVM transaction hash, or a Solana signature. */
+  txHash: string;
+  /** Public edges: the asset (EVM token address or Solana mint) and amount the chain shows. */
+  edge?: { asset: string; amount: bigint } | null;
   /** Where it was seen; "api" when left out. */
   source?: ActivitySource;
   /** The link code it came through (source "link"). */
@@ -594,7 +631,9 @@ export async function recordActivity(args: {
   const { partner, network: net, kind } = args;
   const source: ActivitySource = args.source ?? "api";
   const now = args.now ?? Date.now();
-  const txHash = args.txHash.toLowerCase() as Hex;
+  // EVM hashes are hex (any case); a Solana signature is base58 and keeps its case
+  const solana = isSolanaPartnerKey(net.key);
+  const txHash = solana ? args.txHash : args.txHash.toLowerCase();
   const [claim] = await kv([["SET", k("tx", net.chainId, txHash), partner.id, "NX", "EX", TX_TTL_SEC]]);
   if (claim !== "OK") return { recorded: false, reason: "duplicate" };
 
@@ -602,7 +641,7 @@ export async function recordActivity(args: {
   let info: AssetInfo | null = null;
   let edgeAmount: EdgeAmount | null = null;
   if (kind !== "private_payment" && args.edge) {
-    info = assetInfo(net, args.edge.asset);
+    info = partnerAssetInfo(net.key, args.edge.asset);
     edgeAmount = {
       amount: args.edge.amount,
       decimals: info?.decimals ?? 18,
@@ -638,7 +677,7 @@ export async function recordActivity(args: {
     linkBind: source === "link" ? (args.linkBind ?? null) : null,
     vaultFee: vaultFee == null ? null : vaultFee.toString(),
     vaultFeeUsd: micros(vaultFeeUsdMicros),
-    asset: kind === "private_payment" || !args.edge ? null : (getAddress(args.edge.asset) as Address),
+    asset: kind === "private_payment" || !args.edge ? null : solana ? args.edge.asset : (getAddress(args.edge.asset as Address) as Address),
     symbol: info?.symbol ?? null,
     decimals: info?.decimals ?? null,
     amount: kind === "private_payment" || !args.edge ? null : args.edge.amount.toString(),
@@ -674,20 +713,25 @@ export async function recordActivity(args: {
  * with its key. It brings money back and is no one's swap or deposit, and once claimed
  * it can't be attributed as either. True when this call claimed it.
  */
-export async function claimTransaction(partner: Pick<Partner, "id">, chainId: number, txHash: Hex): Promise<boolean> {
-  const [claim] = await kv([["SET", k("tx", chainId, txHash.toLowerCase()), partner.id, "NX", "EX", TX_TTL_SEC]]);
+/** How a transaction is written in keys: an EVM hash lowercased, a Solana signature as it is. */
+function txTag(txHash: string): string {
+  return txHash.startsWith("0x") ? txHash.toLowerCase() : txHash;
+}
+
+export async function claimTransaction(partner: Pick<Partner, "id">, chainId: number, txHash: string): Promise<boolean> {
+  const [claim] = await kv([["SET", k("tx", chainId, txTag(txHash)), partner.id, "NX", "EX", TX_TTL_SEC]]);
   return claim === "OK";
 }
 
 /** Who a transaction is attributed to, if anyone. */
 export async function attributedTo(chainId: number, txHash: string): Promise<string | null> {
-  const v = await kv1(["GET", k("tx", chainId, txHash.toLowerCase())]);
+  const v = await kv1(["GET", k("tx", chainId, txTag(txHash))]);
   return typeof v === "string" ? v : null;
 }
 
 /** Who a transaction was counted to, and its record; null when it was not counted (or only claimed). */
 export async function countedRecord(chainId: number, txHash: string): Promise<{ partnerId: string; record: ActivityRecord } | null> {
-  const raw = jsonOf<{ partnerId: string; json: string }>(await kv1(["GET", k("txrec", chainId, txHash.toLowerCase())]));
+  const raw = jsonOf<{ partnerId: string; json: string }>(await kv1(["GET", k("txrec", chainId, txTag(txHash))]));
   const record = raw ? jsonOf<ActivityRecord>(raw.json) : null;
   return raw && record ? { partnerId: raw.partnerId, record: normalized(record) } : null;
 }
@@ -702,7 +746,7 @@ export async function countedRecord(chainId: number, txHash: string): Promise<{ 
  * one finds it, and its counters come off once.
  */
 export async function reverseActivity(chainId: number, txHash: string): Promise<{ partnerId: string; record: ActivityRecord } | null> {
-  const h = txHash.toLowerCase();
+  const h = txTag(txHash);
   const raw = jsonOf<{ partnerId: string; json: string }>(await kv1(["GETDEL", k("txrec", chainId, h)]));
   const record = raw ? jsonOf<ActivityRecord>(raw.json) : null;
   if (!raw || !record) return null;
@@ -802,9 +846,10 @@ export type SourceTotals = {
 };
 
 export type AssetTotals = {
-  network: NetworkKey;
+  network: PartnerNetworkKey;
   chainId: number;
-  asset: Address;
+  /** An EVM token address, or a Solana mint. */
+  asset: string;
   symbol: string;
   /** Whole tokens, as decimal strings (six places at most): what deposits and cash outs moved. */
   volume: string;
@@ -820,7 +865,7 @@ export type AssetTotals = {
 
 /** One day's counts for one network, source and kind. */
 export type DayRow = {
-  network: NetworkKey;
+  network: PartnerNetworkKey;
   source: ActivitySource;
   kind: ActivityKind;
   count: number;
@@ -874,7 +919,7 @@ export type PartnerStats = {
   byKind: Record<ActivityKind, KindTotals>;
   bySource: Record<ActivitySource, SourceTotals>;
   /** The tier's networks only. */
-  byNetwork: Partial<Record<NetworkKey, Record<ActivityKind, number>>>;
+  byNetwork: Partial<Record<PartnerNetworkKey, Record<ActivityKind, number>>>;
   byAsset: AssetTotals[];
   daily: DayTotals[];
   lastActivity: number | null;
@@ -901,13 +946,13 @@ type Cell = { n: number; nw: number; usd: number; fee: number; vf: number; unp: 
 const emptyCell = (): Cell => ({ n: 0, nw: 0, usd: 0, fee: 0, vf: 0, unp: 0, vfu: 0 });
 
 /** The tier's counter cells by network, source and kind, from one hash. */
-function cellsOf(c: Record<string, number>, tier: Tier): Map<string, { network: NetworkKey; source: ActivitySource; kind: ActivityKind; cell: Cell }> {
-  const out = new Map<string, { network: NetworkKey; source: ActivitySource; kind: ActivityKind; cell: Cell }>();
+function cellsOf(c: Record<string, number>, tier: Tier): Map<string, { network: PartnerNetworkKey; source: ActivitySource; kind: ActivityKind; cell: Cell }> {
+  const out = new Map<string, { network: PartnerNetworkKey; source: ActivitySource; kind: ActivityKind; cell: Cell }>();
   for (const [field, v] of Object.entries(c)) {
     const parts = field.split("|");
     if (parts.length !== 4) continue;
     const [network, source, kind, metric] = parts as [string, string, string, string];
-    if (!isNetworkKey(network) || !isSource(source) || !isKind(kind) || tierOf(network) !== tier) continue;
+    if (!isPartnerNetworkKey(network) || !isSource(source) || !isKind(kind) || tierOf(network) !== tier) continue;
     if (!["n", "nw", "usd", "fee", "vf", "unp", "vfu"].includes(metric)) continue;
     const key = `${network}|${source}|${kind}`;
     const row = out.get(key) ?? { network, source, kind, cell: emptyCell() };
@@ -958,14 +1003,15 @@ export function summarizeStats(
     }
     byKind[kind] = t;
   }
-  const byNetwork: Partial<Record<NetworkKey, Record<ActivityKind, number>>> = {};
-  for (const net of NETWORK_KEYS) if (tierOf(net) === tier) byNetwork[net] = zeroKinds();
+  const byNetwork: Partial<Record<PartnerNetworkKey, Record<ActivityKind, number>>> = {};
+  for (const net of PARTNER_NETWORK_KEYS) if (tierOf(net) === tier) byNetwork[net] = zeroKinds();
   for (const { network, kind, cell } of cells.values()) byNetwork[network]![kind] += cell.n;
 
   type Row = { volume: number; commission: number; swap: number; vaultFee: number; kinds: Record<string, number> };
   const assets = new Map<string, Row>();
   for (const [field, v] of Object.entries(stats)) {
-    const m = /^a\|(\d+)\|(0x[0-9a-f]{40})\|([a-z_]+)\|(vt|ft|vft)$/.exec(field);
+    // an EVM token address (lowercased) or a Solana mint (base58)
+    const m = /^a\|(\d+)\|(0x[0-9a-f]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})\|([a-z_]+)\|(vt|ft|vft)$/.exec(field);
     if (!m) continue;
     const key = `${m[1]}:${m[2]}`;
     const kind = m[3]!;
@@ -980,14 +1026,16 @@ export function summarizeStats(
   }
   const byAsset: AssetTotals[] = [];
   for (const [key, row] of assets) {
-    const [chain, asset] = key.split(":") as [string, Address];
-    const net = NETWORK_KEYS.map(getNetwork).find((n) => String(n.chainId) === chain);
+    const [chain, asset] = key.split(":") as [string, string];
+    const net = partnerNetForChain(chain);
     if (!net || tierOf(net.key) !== tier) continue;
+    const solana = isSolanaPartnerKey(net.key);
+    if (solana === asset.startsWith("0x")) continue; // a mint on an EVM chain or an address on Solana: not ours
     byAsset.push({
       network: net.key,
       chainId: net.chainId,
-      asset: getAddress(asset),
-      symbol: assetInfo(net, asset)?.symbol ?? `${asset.slice(0, 6)}…${asset.slice(-4)}`,
+      asset: solana ? asset : getAddress(asset as Address),
+      symbol: partnerAssetInfo(net.key, asset)?.symbol ?? `${asset.slice(0, 6)}…${asset.slice(-4)}`,
       volume: microString(row.volume),
       commission: microString(row.commission),
       swapVolume: microString(row.swap),
@@ -1158,10 +1206,10 @@ export function dailyCsv(partners: { id: string; name: string; daily: DayTotals[
   for (const p of partners) {
     for (const d of p.daily) {
       for (const r of d.rows) {
-        const testnet = getNetwork(r.network).testnet === true;
+        const testnet = partnerNet(r.network).testnet;
         rows.push([
           d.day,
-          networkName(getNetwork(r.network)),
+          partnerNet(r.network).name,
           p.id,
           p.name,
           SOURCE_LABEL[r.source],
@@ -1202,7 +1250,7 @@ export function activityCsv(partners: { id: string; name: string; recent: Activi
         p.id,
         p.name,
         SOURCE_LABEL[n.source ?? "api"],
-        networkName(getNetwork(n.network)),
+        partnerNet(n.network).name,
         n.chainId,
         KIND_LABEL[n.kind],
         n.txHash,

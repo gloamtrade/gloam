@@ -446,6 +446,44 @@ curl https://gloam.trade/api/v1/relay \
 # 201: { "v": 1, "ok": true, "data": { "activity": { "kind": "deposit", "symbol": "USDG", "amount": "250000000", ... }, "charged": false } }`}</code>
       </pre>
 
+      <h2 id="solana">On Solana</h2>
+      <p>
+        On Solana your app sends through Gloam&apos;s Solana relay with{" "}
+        <code>@gloamtrade/sdk/solana</code>. Pass your key as <code>apiKey</code> when
+        you open the account, and what it does there counts to your account.
+      </p>
+      <pre>
+        <code>{`import { openSolanaAccount, paySolanaPrivately } from "@gloamtrade/sdk/solana";
+
+const account = await openSolanaAccount({ wallet, apiKey: process.env.GLOAM_API_KEY });
+const sent = await paySolanaPrivately(account, { to, asset: "USDC", amount: 1_000_000n });
+sent.attribution; // "on_landing": counted once it lands`}</code>
+      </pre>
+      <ul>
+        <li>
+          A private payment or cash out through the relay counts once it lands, read
+          from the chain: a payment with nothing about it, a cash out with its asset and
+          amount. One that never lands is never counted.
+        </li>
+        <li>
+          An add the user&apos;s wallet sends counts once it lands: the SDK reports its
+          signature to <code>POST /api/v1/deposits</code> with{" "}
+          <code>&quot;chainId&quot;: 792703809</code>. You can report one yourself the
+          same way, within 24 hours.
+        </li>
+        <li>Opening a private account counts as nothing.</li>
+        <li>
+          Use a <code>gloam_live_</code> key. A bad key is refused before anything is
+          sent, so a typo never sends a payment uncounted.
+        </li>
+        <li>
+          Calling the relay without the SDK: send the same{" "}
+          <code>Authorization: Bearer</code> header to{" "}
+          <code>POST /api/solana/relay</code>.
+        </li>
+        <li>Gloam keeps no fee on Solana, so a Solana cash out&apos;s vault fee is 0.</li>
+      </ul>
+
       <h2>Your volume and fees</h2>
       <p>
         <code>GET /api/v1/activity?limit=50</code> returns what the portal shows:
