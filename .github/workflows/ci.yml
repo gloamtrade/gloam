@@ -83,6 +83,7 @@ jobs:
           ../mcp/node_modules/.bin/tsx scripts/selftest-solana-rings.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-solana-bridge-in.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-solana-relay-add.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-solana-relay-rent.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-solana-payroll.mts
           NEXT_PUBLIC_SOLANA_CLAIM_LINKS=1 ../mcp/node_modules/.bin/tsx scripts/selftest-solana-payroll.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-payroll-csv.mts

@@ -26,7 +26,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import Module from "node:module";
 import { fileURLToPath } from "node:url";
-import { ec, hash, num, outsideExecution, type Call } from "starknet";
+import { Signer, ec, hash, num, outsideExecution, type Call } from "starknet";
 
 const stub = fileURLToPath(new URL("./server-only-stub.cjs", import.meta.url));
 const M = Module as unknown as { _resolveFilename: (req: string, ...rest: unknown[]) => string };
@@ -195,7 +195,7 @@ const cfg = config.starknetConfig("mainnet", env);
 
 /* ------------------------------------------------------------------ relaySend against a fake chain */
 type Sent = { calls: Call[]; proof?: unknown };
-function fakeChain(o: { deployed?: Set<string>; classes?: Record<string, string>; poolFee?: bigint; sendThrows?: string } = {}) {
+function fakeChain(o: { deployed?: Set<string>; classes?: Record<string, string>; poolFee?: bigint; sendThrows?: string; estimateThrows?: string } = {}) {
   const sent: Sent[] = [];
   const chain = {
     async classHashAt(a: string) {
@@ -210,6 +210,10 @@ function fakeChain(o: { deployed?: Set<string>; classes?: Record<string, string>
       if (o.sendThrows) throw new Error(o.sendThrows);
       sent.push({ calls, proof });
       return "0xabc";
+    },
+    async estimate() {
+      if (o.estimateThrows) throw new Error(o.estimateThrows);
+      return 7n * 10n ** 18n;
     },
   };
   return { chain, sent };
@@ -248,6 +252,14 @@ const PROOF = { proofFacts: ["0x1", "0x2"], proof: "QUJD" };
   f = fakeChain({ deployed: new Set([num.toHex(BigInt(acct))]) });
   r = await relaySend({ calls: [approveFor(acct, 1_000_000n)], cfg, relay: RELAY, chain: f.chain, env, now: NOW, rate: okRate });
   ok(r.ok && r.decision.kind === "approve" && f.sent.length === 1, "a Gloam account's approve is sent");
+  // A call the node wouldn't run (a forged signature, a fake proof) is refused before it counts
+  // against any cap, so junk can't use up the day for everyone (30 November sweep).
+  {
+    const charged: string[] = [];
+    f = fakeChain({ deployed: new Set([num.toHex(BigInt(acct))]), estimateThrows: "invalid signature" });
+    r = await relaySend({ calls: [approveFor(acct, 1_000_000n)], cfg, relay: RELAY, chain: f.chain, env, now: NOW, rate: async (k) => (charged.push(k), "ok") });
+    ok(!r.ok && r.code === "would_fail" && f.sent.length === 0 && charged.length === 0, "an approve the node won't run is refused and charges no cap");
+  }
   const other = "0x0700000000000000000000000000000000000000000000000000000000000001";
   f = fakeChain({ classes: { [num.toHex(BigInt(other))]: "0x123" } });
   r = await relaySend({ calls: [approveFor(other, 1_000_000n)], cfg, relay: RELAY, chain: f.chain, env, now: NOW, rate: okRate });
@@ -606,7 +618,22 @@ const PROOF = { proofFacts: ["0x1", "0x2"], proof: "QUJD" };
 }
 
 /* ------------------------------------------------------------------ the prover */
-const TX = { type: "INVOKE", version: "0x3", sender_address: POOL, calldata: ["0x1"], signature: ["0x1", "0x2"], nonce: "0x7" };
+// A proof invocation as the SDK builds it: the pool's compile_actions, signed by the private account's own key.
+const { ProofInvocationFactory, getDefaultProofDetails } = (await import(
+  "../node_modules/@starkware-libs/starknet-privacy-sdk/dist/internal/proof-invocation-factory.js" as string
+)) as { ProofInvocationFactory: new () => { create(user: unknown, pool: string, actions: unknown[], details: unknown): Promise<unknown> }; getDefaultProofDetails(chainId: string): Record<string, unknown> };
+type ProveTx = { type: string; sender_address: string; calldata: string[]; signature: string[]; nonce: string };
+async function signedTx(fill: number): Promise<ProveTx> {
+  const k = await account.keysFromSeed(new Uint8Array(32).fill(fill), 0);
+  const inv = await new ProofInvocationFactory().create(
+    { address: k.address, viewingKey: k.viewingKey, signer: new Signer(num.toHex(k.accountKey)) },
+    POOL,
+    [],
+    { ...getDefaultProofDetails(config.STARKNET_CHAIN_IDS.mainnet), nonce: 7n }
+  );
+  return JSON.parse(JSON.stringify(inv)) as ProveTx;
+}
+const TX = await signedTx(9);
 const RESULT = { proof: "UFJPT0Y=", proof_facts: ["0xa", "0xb"], l2_to_l1_messages: [{ from_address: POOL, to_address: "0x0", payload: ["0xc1a55", "0x5", "0x6"] }] };
 {
   let res = await proveRoute.POST(post("/api/starknet/prove", { jsonrpc: "2.0", id: 1, method: "starknet_call", params: [] }));
@@ -644,6 +671,13 @@ const RESULT = { proof: "UFJPT0Y=", proof_facts: ["0xa", "0xb"], l2_to_l1_messag
   };
   res = await proveRoute.POST(post("/api/starknet/prove", { ...call, params: { ...call.params, transaction: { ...TX, sender_address: "0x5" } } }));
   eq(((await res.json()) as { error: { code: number } }).error.code, -32602, "a transaction from anyone but the pool is refused before Starkscan");
+  // Junk no private account signed takes no Starkscan job (30 November sweep): a forged signature,
+  // or the signature of one account over a body naming another.
+  res = await proveRoute.POST(post("/api/starknet/prove", { ...call, params: { ...call.params, transaction: { ...TX, signature: ["0x1", "0x2"] } } }));
+  eq(((await res.json()) as { error: { code: number } }).error.code, -32602, "a proof request no account signed is refused before Starkscan");
+  const otherAcct = (await account.keysFromSeed(new Uint8Array(32).fill(10), 0)).address;
+  res = await proveRoute.POST(post("/api/starknet/prove", { ...call, params: { ...call.params, transaction: { ...TX, calldata: [...TX.calldata.slice(0, 4), otherAcct, ...TX.calldata.slice(5)] } } }));
+  eq(((await res.json()) as { error: { code: number } }).error.code, -32602, "one account's signature over a body naming another is refused");
 
   // Today's quota used up: a plain busy answer the SDK does not retry (only -32005 is retried).
   let posts = 0;
@@ -680,8 +714,8 @@ const RESULT = { proof: "UFJPT0Y=", proof_facts: ["0xa", "0xb"], l2_to_l1_messag
       }
       return new Response(JSON.stringify({ jobId: "job_9", status: "succeeded", terminal: true, result: RESULT }), { status: 200 });
     };
-    const at = (block: number, ip: string) =>
-      proveRoute.POST(post("/api/starknet/prove", { ...call, params: { ...call.params, block_id: { block_number: block } } }, { "x-forwarded-for": ip }));
+    const at = (block: number, ip: string, transaction: ProveTx = TX) =>
+      proveRoute.POST(post("/api/starknet/prove", { ...call, params: { block_id: { block_number: block }, transaction } }, { "x-forwarded-for": ip }));
     const got: (number | string)[] = [];
     for (let b = 300; b < 306; b++) {
       const rr = await at(b, "198.51.100.40");
@@ -692,10 +726,14 @@ const RESULT = { proof: "UFJPT0Y=", proof_facts: ["0xa", "0xb"], l2_to_l1_messag
     newJobs = 0;
     const rr = await at(300, "198.51.100.40");
     ok(((await rr.json()) as { result?: unknown }).result !== undefined, "the same request again is the same Starkscan job: still answered");
+    // The account that signed is counted too: its sixth new proof is refused from another IP as well.
+    newJobs = 0;
+    const elsewhere = (await (await at(306, "198.51.100.49")).json()) as { result?: unknown; error?: { code: number } };
+    eq([elsewhere.result, newJobs], [undefined, 0], "one account: five new proofs a day, whatever IP asks, before Starkscan");
     env.STARKSCAN_DAILY_PROOFS = "7";
     const more: (number | string)[] = [];
-    for (const [b, ip] of [[400, "198.51.100.41"], [401, "198.51.100.42"], [402, "198.51.100.43"]] as const) {
-      const r3 = await at(b, ip);
+    for (const [b, ip, fill] of [[400, "198.51.100.41", 21], [401, "198.51.100.42", 22], [402, "198.51.100.43", 23]] as const) {
+      const r3 = await at(b, ip, await signedTx(fill));
       const j = (await r3.json()) as { result?: unknown; error?: { code: number; message: string } };
       more.push(j.result ? "proved" : `${j.error?.code} ${j.error?.message}`);
     }

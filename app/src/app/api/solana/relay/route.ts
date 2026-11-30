@@ -112,6 +112,17 @@ async function recommendedPrice(url: string): Promise<number | null> {
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
+const TOKEN_PROGRAMS = new Set(["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"]); // ggignore: public program ids
+
+/** An account already set up as a token account: owned by a token program, with at least a token account's 165 bytes. */
+function isTokenAccount(a: unknown): boolean {
+  const acct = a as { owner?: unknown; data?: unknown } | null;
+  if (!acct || typeof acct.owner !== "string" || !TOKEN_PROGRAMS.has(acct.owner)) return false;
+  const b64 = Array.isArray(acct.data) && typeof acct.data[0] === "string" ? (acct.data[0] as string) : "";
+  const bytes = Math.floor((b64.length * 3) / 4) - (b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0);
+  return bytes >= 165;
+}
+
 export async function POST(req: Request) {
   if (!SOLANA_RINGS_ENABLED) return refuse(404, "off", "Solana is not on here.");
   const site = req.headers.get("sec-fetch-site");
@@ -152,14 +163,17 @@ export async function POST(req: Request) {
   if (attempt === "limited") return refuse(429, "rate_limited", "Too many requests. Try again in a little while.");
 
   // A cash out that creates the recipient's token account costs the relay rent,
-  // like a registration does: count it with them.
+  // like a registration does: count it with them. Anything at that address but a
+  // token account already set up counts as rent too: lamports sent there first make
+  // a bare account, and the token program still takes the rest of the rent from the
+  // relay to set it up (30 November sweep).
   let paysRent = verdict.kind === "register";
   if (!paysRent && verdict.ataAccounts.length) {
     try {
       const found = await rpc<{ value?: (unknown | null)[] }>(url, "getMultipleAccounts", [verdict.ataAccounts, { encoding: "base64", commitment: "confirmed" }]);
       const value = found.result?.value;
       if (!Array.isArray(value) || value.length !== verdict.ataAccounts.length) return refuse(502, "upstream_unavailable", "Solana is slow to answer. Try again.");
-      paysRent = value.some((a) => a === null);
+      paysRent = value.some((a) => !isTokenAccount(a));
     } catch {
       return refuse(502, "upstream_unavailable", "Solana is slow to answer. Try again.");
     }
