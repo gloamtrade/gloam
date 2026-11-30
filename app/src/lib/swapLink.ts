@@ -32,6 +32,7 @@ import type { Address } from "viem";
 import { getNetwork, isNetworkKey, NETWORK_KEYS, networkName, type NetworkKey } from "./networks";
 import { REQUEST_NAME_MAX, cleanRequestText, normalizeRequestAmount } from "./paymentRequest";
 import { isLinkCodeShape, readLinkCode } from "./partnerCode";
+import { looksLikeGloam } from "./paymentNote";
 import { NATIVE_ETH_TOKEN, knownTokens } from "./tokens";
 import { VAULT_SWAP_ASSETS, swapMainnets, vaultSwapRouter } from "./vaultSwap";
 
@@ -127,7 +128,7 @@ export function readSwapRef(raw: string | null | undefined): { ref: string | nul
   if (!PLAIN_NAME.test(cut) || /\.\p{L}/u.test(cut) || cut.split(" ").length > SWAP_REF_WORDS) {
     return { ref: null, problem: "The sender's name in this link is not a plain name, so it was left out." };
   }
-  if (/gloam/i.test(cut)) {
+  if (looksLikeGloam(cut)) {
     return { ref: null, problem: "A link can't say it comes from Gloam, so the sender's name was left out." };
   }
   return { ref: cut, problem: null };

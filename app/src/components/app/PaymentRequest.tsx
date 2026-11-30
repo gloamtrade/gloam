@@ -434,10 +434,12 @@ export function PaymentRequestBanner({
             : "Check the details below, then press Send privately."}
       </p>
 
-      {request.name && !contactLabel && request.to && (
+      {(request.name || partnerName) && !contactLabel && request.to && (
         <p className="mt-2 text-[12.5px] leading-relaxed text-warn">
-          The name comes from the link, not your contacts. Check the{" "}
-          {toWallet ? "address" : "Gloam address"} with them before you pay.
+          {request.name
+            ? "The name comes from the link, not your contacts."
+            : "A partner's code on a link doesn't vouch for who gets paid."}{" "}
+          Check the {toWallet ? "address" : "Gloam address"} with them before you pay.
         </p>
       )}
 

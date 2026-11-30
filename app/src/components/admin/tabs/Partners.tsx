@@ -142,7 +142,7 @@ export function PartnersTab({ tier }: { tier: Env }) {
   };
 
   /** Approves an account for the relay's larger message budget, or its name to show in links, or takes either back. */
-  const save = async (id: string, change: { relayApproved: boolean } | { approveName: boolean }) => {
+  const save = async (id: string, change: { relayApproved: boolean } | { approveName: boolean; name?: string }) => {
     setSaving(id);
     setSavingWhat("relayApproved" in change ? "relay" : "name");
     setSaveErr(null);
@@ -335,7 +335,7 @@ export function PartnersTab({ tier }: { tier: Env }) {
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => void save(p.id, { approveName: true })}
+                          onClick={() => void save(p.id, { approveName: true, name: p.name })}
                           className={`${chip} border-line-strong bg-panel text-foreground hover:border-foreground`}
                           title={`Show "${p.name}" in links as a Gloam partner. Check it is the partner's real name, not Gloam or another brand.`}
                         >

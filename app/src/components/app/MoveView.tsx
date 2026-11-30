@@ -70,7 +70,7 @@ import {
   type ScannedMemo,
 } from "@/lib/payMemo";
 import { useNetwork } from "./NetworkProvider";
-import { getNetwork, isNetworkKey } from "@/lib/networks";
+import { getNetwork, isNetworkKey, type NetworkKey } from "@/lib/networks";
 import {
   relayFor,
   relayMemo,
@@ -618,6 +618,16 @@ export function MoveView() {
     []
   );
 
+  // A request that changes under a request already shown: the page that opened this tab can
+  // change its fragment without a reload, after the payer read it (30 November sweep). The
+  // new one is shown, and Send waits for one deliberate tap on it first.
+  const [requestChangedFlag, setRequestChanged] = useState(false);
+  const requestChanged = requestChangedFlag && Boolean(request);
+  const shownRequest = useRef<PaymentRequest | null>(request);
+  useEffect(() => {
+    shownRequest.current = request;
+  }, [request]);
+
   // A request link opened in a tab that already shows Pay only changes the
   // fragment, so pick it up here too.
   useEffect(() => {
@@ -627,6 +637,13 @@ export function MoveView() {
         networkKey
       );
       if (!r) return;
+      const before = shownRequest.current;
+      if (
+        before &&
+        (before.to !== r.to || before.amount !== r.amount || before.asset?.address.toLowerCase() !== r.asset?.address.toLowerCase() || before.network !== r.network || before.note !== r.note)
+      ) {
+        setRequestChanged(true);
+      }
       requestSwitched.current = false;
       setRequest(r);
       setMode("send");
@@ -1068,6 +1085,16 @@ export function MoveView() {
   const maxEth = selected
     ? formatUnits(BigInt(selected.amountWei), assetDecimals(selected.asset))
     : "0";
+  // A request for a token the payer holds none of fell back to another balance, its amount
+  // still filled in from the link ("1" USDC asked, "1" ETH ready to send): Send waits until
+  // they pick a balance themselves (30 November sweep).
+  const requestAssetMismatch =
+    mode === "send" &&
+    Boolean(request?.asset) &&
+    Boolean(selected) &&
+    !selectedId &&
+    !heldNote &&
+    String(selected!.asset).toLowerCase() !== request!.asset!.address.toLowerCase();
   const sendTypedWei = sendAmount.trim() && selected ? parseAssetAmount(sendAmount.trim(), selected.asset) : null;
 
   const cashOutAsset = selected?.asset as `0x${string}` | undefined;
@@ -2584,6 +2611,8 @@ export function MoveView() {
    * The URL follows through selectMode (?mode=cashout), as for a tab click.
    */
   function payThisWallet(to: Address) {
+    // an ENS name resolves per chain: what was found here is only good on this network
+    ensHandoffNet.current = payRecipient.kind === "ens" ? networkKey : null;
     const h = cashOutHandoff(to, sendAmount);
     setCashOutDest(h.dest);
     setOtherTo(h.to);
@@ -2601,6 +2630,18 @@ export function MoveView() {
    * mode reaches the URL after the first render has synced it.
    */
   const handedOffRequest = useRef<PaymentRequest | null>(null);
+  /**
+   * The network an ENS name was resolved on when Pay handed its wallet to Cash out. A
+   * switch of network clears that wallet: the name may point elsewhere there (GHSA-wxv6),
+   * so it is looked up again from Pay (30 November sweep).
+   */
+  const ensHandoffNet = useRef<NetworkKey | null>(null);
+  useEffect(() => {
+    if (!ensHandoffNet.current || ensHandoffNet.current === networkKey) return;
+    ensHandoffNet.current = null;
+    handedOffTo.current = null;
+    setOtherTo("");
+  }, [networkKey]);
   /** The wallet a request was handed off to Cash out with: a cash out from a partner's link counts only when it pays this one. */
   const handedOffTo = useRef<Address | null>(null);
   useEffect(() => {
@@ -2611,6 +2652,7 @@ export function MoveView() {
     const t = window.setTimeout(() => {
       handedOffRequest.current = request;
       handedOffTo.current = to;
+      ensHandoffNet.current = payRecipient.kind === "ens" ? networkKey : null;
       const h = cashOutHandoff(to, amount);
       setCashOutDest(h.dest);
       setOtherTo(h.to);
@@ -2622,7 +2664,7 @@ export function MoveView() {
       setClaimPreview(null);
     }, 0);
     return () => window.clearTimeout(t);
-  }, [request, mode, payWalletTo, recipientTag, setImportOk]);
+  }, [request, mode, payWalletTo, recipientTag, setImportOk, networkKey, payRecipient.kind]);
 
   // The URL and the mode follow each other. The app nav's Pay privately,
   // Receive and Cash out links only change ?mode= on a page already showing
@@ -2744,6 +2786,11 @@ export function MoveView() {
               balanceHint={requestHint}
               partnerName={partnerName}
             />
+          )}
+          {request && requestChanged && mode === "send" && (
+            <p role="alert" className="mt-3 rounded-xl bg-warn-soft px-4 py-3 text-[13.5px] leading-relaxed text-warn">
+              This request just changed. Check who you&apos;re paying and how much before you send.
+            </p>
           )}
 
           {unsecured.length > 0 && poseidonMode && (
@@ -3194,16 +3241,26 @@ export function MoveView() {
                         !relayChecked ||
                         working ||
                         payToWallet ||
+                        requestAssetMismatch ||
                         (payStyle !== "bearer" && !recipientTag.trim()) ||
                         (payStyle === "direct" && payRecipient.kind === "name" && nameLookup.status !== "found")
                       }
                       onClick={() => {
+                        // a request that changed after it was read: this tap confirms it, the next one sends
+                        if (requestChanged) {
+                          setRequestChanged(false);
+                          return;
+                        }
                         if (recipientTag.trim()) setPayStyle("direct");
                         void onPrivateSend();
                       }}
                       className="btn btn-ink btn-lg btn-block"
                     >
-                      {working &&
+                      {requestChanged && !working ? (
+                        "I've checked the new request"
+                      ) : requestAssetMismatch && !working ? (
+                        `You have no private ${request?.asset?.symbol ?? "balance for this"}`
+                      ) : working &&
                       (busyAction === "send" ||
                         busyAction === "memo") ? (
                         <>
