@@ -305,7 +305,8 @@ export function decodeGloamCashoutHeader(h: string): GloamCashoutPayment {
   if (!isObj(o) || o.scheme !== GLOAM_CASHOUT_SCHEME) throw new Error(`The payment header is not a ${GLOAM_CASHOUT_SCHEME} payment.`);
   if (typeof o.txHash !== "string" || !TX_HASH.test(o.txHash)) throw new Error("The payment header has no valid txHash.");
   if (typeof o.quoteId !== "string" || !o.quoteId) throw new Error("The payment header has no quoteId.");
-  return { scheme: GLOAM_CASHOUT_SCHEME, txHash: o.txHash as Hex, quoteId: o.quoteId };
+  // one spelling of the hash: a used-hash store compared as strings can't be passed again in another letter case
+  return { scheme: GLOAM_CASHOUT_SCHEME, txHash: o.txHash.toLowerCase() as Hex, quoteId: o.quoteId };
 }
 
 // ── pricing (gateway side) ────────────────────────────────────────────────────
@@ -608,7 +609,7 @@ export interface GloamCashoutVerdict {
 }
 
 export const GLOAM_CASHOUT_REPLAY_NOTE =
-  "Not checked here: that this txHash was not used before. Record every accepted txHash (with its quoteId) in your own store, atomically with granting access, and refuse it next time.";
+  "Not checked here: that this txHash was not used before. Record every accepted txHash (the verdict's txHash, lowercase) with its quoteId in your own store, atomically with granting access, and refuse it next time.";
 
 /**
  * Gateway side: check a gloam-cashout payment against the quote it answers.
@@ -640,7 +641,9 @@ export async function verifyGloamCashout(args: {
    */
   openQuoteIds?: readonly string[];
 }): Promise<GloamCashoutVerdict> {
-  const { txHash, quote } = args;
+  const { quote } = args;
+  // The verdict's txHash is the replay key: lowercase, so one transaction has one key however it was written.
+  const txHash = (typeof args.txHash === "string" ? args.txHash.toLowerCase() : args.txHash) as Hex;
   const base = { txHash, replay: GLOAM_CASHOUT_REPLAY_NOTE };
   const fail = (code: GloamCashoutVerifyCode, reason: string, extra: Partial<GloamCashoutVerdict> = {}): GloamCashoutVerdict => ({ ok: false, code, reason, ...base, ...extra });
   if (typeof txHash !== "string" || !TX_HASH.test(txHash)) return fail("bad_tx_hash", "That is not a transaction hash.");

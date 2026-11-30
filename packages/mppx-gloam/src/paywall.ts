@@ -32,7 +32,6 @@ import {
   createPaymentChallenge,
   extractPaymentCredential,
   formatPaymentChallenge,
-  isExpired,
   parseCredential,
   problem,
   serializeReceipt,
@@ -158,7 +157,8 @@ export function createGloamPaywall(config: GloamPaywallConfig) {
       if ((ch.header !== undefined) !== !!config.paymentAuthorizationHeader) {
         return deny("invalid-challenge", "The credential arrived in a different field than the challenge selected.");
       }
-      if (isExpired(ch, config.server.now?.() ?? Date.now())) return deny("payment-expired", "The challenge has expired.");
+      // Expiry is checked by validateGloamCharge, after it looks for this payment's own sweep: a payment swept
+      // under this challenge is served even when the challenge ran out while the sweep confirmed.
       try {
         const mismatch = termsMismatch(terms, parseGloamChargeRequest(ch.request));
         if (mismatch) return deny("invalid-challenge", `The credential was issued for a different ${mismatch}.`);

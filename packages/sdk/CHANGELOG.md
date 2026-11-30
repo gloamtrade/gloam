@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.1 (30 November 2026)
+
+Security fixes from Gloam's 30 November review.
+
+- **gloam-cashout replay key:** `decodeGloamCashoutHeader` and `verifyGloamCashout` return the transaction hash in lowercase. A gateway that stored used hashes as presented, and compared them as strings, could be paid once and serve the same cash out again with the hash's letters in another case. Store the verdict's `txHash` (lowercase); `GLOAM_CASHOUT_REPLAY_NOTE` says so.
+- **Notes and names:** payment notes and request text drop every invisible format character (Unicode Cf: soft hyphens, word joiners, the Arabic letter mark, tag characters) as well as direction overrides and zero-width marks.
+
 ## 0.11.0 (30 November 2026)
 
 **Solana counts to your partner account.** Asked for by Oren, whose partner key had nowhere to go on Solana.

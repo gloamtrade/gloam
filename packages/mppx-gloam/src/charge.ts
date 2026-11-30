@@ -521,7 +521,10 @@ export function fromPaymentRequirements(
   };
 }
 
-/** The economically significant terms, for comparing a presented challenge with a route's price. */
+/**
+ * The terms that bind a presented challenge to a route: its price, and the modes and externalId it was issued
+ * with, so a credential from another route at the same price (a pull route's, on a push-only route) doesn't pass.
+ */
 export function chargeTerms(r: GloamChargeRequest) {
   return {
     amount: r.amount,
@@ -529,6 +532,8 @@ export function chargeTerms(r: GloamChargeRequest) {
     recipient: r.recipient.trim(),
     chainId: r.methodDetails.chainId,
     pool: lc(r.methodDetails.pool),
+    supportedModes: [...(r.methodDetails.supportedModes ?? GLOAM_MODES)].sort().join(","),
+    externalId: r.externalId ?? "",
   };
 }
 

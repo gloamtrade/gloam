@@ -50,6 +50,44 @@ export async function postToGuard(
 export const GUARD_BODY_LIMIT = 64 * 1024;
 
 /**
+ * A response body as text, read as a stream and stopped at `maxBytes` (after any decoding,
+ * so a small compressed body that inflates past it is cut off, not held whole in memory).
+ * `cut` says the rest was dropped. Never throws: a body that can't be read is "".
+ */
+export async function readTextCapped(res: Response, maxBytes: number): Promise<{ text: string; cut: boolean }> {
+  try {
+    if (!res.body) return { text: "", cut: false };
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    let cut = false;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const room = maxBytes - size;
+      if (value.byteLength > room) {
+        if (room > 0) chunks.push(value.subarray(0, room));
+        size = maxBytes;
+        cut = true;
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      chunks.push(value);
+      size += value.byteLength;
+    }
+    const bytes = new Uint8Array(size);
+    let at = 0;
+    for (const c of chunks) {
+      bytes.set(c, at);
+      at += c.byteLength;
+    }
+    return { text: new TextDecoder().decode(bytes), cut };
+  } catch {
+    return { text: "", cut: false };
+  }
+}
+
+/**
  * The answer as a JSON object, or null when it is anything else, or longer than GUARD_BODY_LIMIT bytes as read (after any
  * decoding, so a small compressed body that inflates past it is cut off too). Never throws, and the timeout above still
  * covers the read.
