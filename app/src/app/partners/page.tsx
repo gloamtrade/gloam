@@ -7,12 +7,11 @@ import { SealDots } from "@/components/ui/SealDots";
 import { EMBEDDED_WALLETS } from "@/lib/embeddedWallet";
 import { LivePartnersSection } from "@/components/LivePartners";
 import { KeyText } from "@/components/partners/KeyText";
-import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 
 export const metadata: Metadata = {
   title: "Partners",
   description:
-    "Add private payments to your app with one API key. Set your own fee and see every payment your app brings in. Partner fees are not charged yet, on mainnet or testnet.",
+    "Add private payments to your app with one API key. Set your own fee and see every payment your app brings in.",
   alternates: { canonical: "/partners" },
 };
 
@@ -190,10 +189,6 @@ export default function PartnersPage() {
             </Column>
             <Column title="Your fee">
               <Pairs rows={FEES} />
-              <p className="mt-2 text-[12.5px] leading-relaxed text-mute">
-                Not charged yet: your portal shows what your setting would earn. The only fee on mainnet today is
-                Gloam&apos;s own {CASH_OUT_FEE_PERCENT} on cash outs.
-              </p>
             </Column>
             <Column title="What we keep">
               <Pairs rows={KEPT} />
