@@ -150,8 +150,11 @@ export default function ContestPage() {
                   <a href="#judged" className="gl-arrowlink">
                     How we judged <span aria-hidden>→</span>
                   </a>
+                  <Link href="/contest/entries" className="gl-arrowlink">
+                    Watch all {RESULTS.entries} films <span aria-hidden>→</span>
+                  </Link>
                   <Link href={WRITING_CONTEST.path} className="gl-arrowlink">
-                    Now open: the writing contest <span aria-hidden>→</span>
+                    The writing contest <span aria-hidden>→</span>
                   </Link>
                 </div>
                 <p className="tnum mt-8 text-[13.5px] text-mute">

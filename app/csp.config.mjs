@@ -252,7 +252,8 @@ export const CSP_REPORT_ONLY = [
   `connect-src ${CSP_CONNECT_SOURCES.join(" ")}`,
   `frame-src ${FRAMES.join(" ")}`,
   "worker-src 'self' blob:",
-  "media-src 'self' data: blob:",
+  // contest entry videos play from X's video host (app/contest/.../entries)
+  "media-src 'self' data: blob: https://video.twimg.com",
   "manifest-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
