@@ -12,6 +12,8 @@ import { Elapsed, Orbit } from '@/components/Loaders';
 import { Seal } from '@/components/Sealing';
 import { NETWORKS } from '@/data/networks';
 import { PREVIEW_MONEY } from '@/data/mode';
+import { notifyArrived } from '@/notify';
+import { useSession } from '@/session';
 import { PreviewNotice } from '@/components/PreviewNotice';
 import { endArriving, startArriving, updateArriving } from '@/live/arriving';
 import { Press } from '@/components/Press';
@@ -173,6 +175,7 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
 /** The long wait, told honestly: where the money is, how long it's been, what's next. */
 function Tracking({ chain, direct, onClose }: { chain: Chain; direct: boolean; onClose: () => void }) {
   const p = usePalette();
+  const { prefs } = useSession();
   const [stage, setStage] = useState(0);
   const [since] = useState(() => Date.now());
   const stages = direct ? [`Deposit seen on ${chain.name}`, 'Making it private'] : [`Deposit seen on ${chain.name}`, 'Bringing it over', 'Making it private'];
@@ -186,6 +189,7 @@ function Tracking({ chain, direct, onClose }: { chain: Chain; direct: boolean; o
     if (stage >= stages.length) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       endArriving({ title: `Arrived from ${chain.name}`, detail: 'Private now', progress: 1, eta: 'Done' });
+      if (prefs.notify) notifyArrived();
       return;
     }
     if (stage > 0) updateArriving({ title: `Arriving from ${chain.name}`, detail: stages[stage], progress: 0.2 + stage * 0.3, eta: stage === 1 ? 'About 1 min' : 'Seconds' });

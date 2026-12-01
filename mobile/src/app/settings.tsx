@@ -22,6 +22,7 @@ import { Avatar } from '@/flows/SendFlow';
 import { useAuth } from '@/auth/Auth';
 import { useSession, type Prefs } from '@/session';
 import { PREVIEW_MONEY } from '@/data/mode';
+import { allowNotifications } from '@/notify';
 import { confirmWithBiometrics } from '@/security/biometrics';
 import { usePalette, useTheme, type Appearance } from '@/theme';
 
@@ -131,7 +132,15 @@ export default function Settings() {
         </Section>
 
         <Section title="Notifications">
-          <Row icon="bell" title="Payments in" sub="Never says how much" right={<Toggle label="Payment notifications" value={s.prefs.notify} onChange={(v) => s.setPref('notify', v)} />} last={Platform.OS !== 'ios'} />
+          <Row icon="bell" title="Payments in" sub="Never says how much" right={<Toggle
+                label="Payment notifications"
+                value={s.prefs.notify}
+                onChange={async (v) => {
+                  // Turning it on asks the phone; if the phone says no, it stays off.
+                  if (v && Platform.OS !== 'web' && !(await allowNotifications())) return;
+                  s.setPref('notify', v);
+                }}
+              />} last={Platform.OS !== 'ios'} />
           {Platform.OS === 'ios' ? <Row icon="phone" title="Live Activities" sub="Money arriving, on the Lock Screen" onPress={() => router.push('/live')} last /> : null}
         </Section>
 
