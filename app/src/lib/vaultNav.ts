@@ -79,3 +79,25 @@ export function searchWithMoveMode(search: string, mode: MoveMode): string | nul
   const s = params.toString();
   return s ? `?${s}` : "";
 }
+
+/**
+ * How the app nav groups the actions (review, 1 Dec 2026: seven rows under
+ * Vault were a lot to take in at once). Vault folds only the private money
+ * moves, money in before money out. Swap, Trade and Agent top-ups are places
+ * of their own at the top level. Public send is a public wallet action, so it
+ * lives on the Portfolio's "In your wallet" card instead of the nav. The Vault
+ * page itself still lists every action (VAULT_ACTIONS keeps its order).
+ */
+export const NAV_VAULT_GROUP: readonly VaultActionId[] = ["shield", "receive", "pay", "cashout"];
+
+/** The actions that stand at the top level of the nav, by the label the nav shows. */
+export const NAV_TOP_LEVEL: Readonly<Partial<Record<VaultActionId, string>>> = {
+  swap: "Swap",
+  trade: "Trade",
+  topups: "Agents",
+};
+
+/** The Vault group's rows from the actions this network has, in the nav's order. */
+export function navVaultGroup<A extends { id: VaultActionId }>(actions: readonly A[]): A[] {
+  return NAV_VAULT_GROUP.flatMap((id) => actions.filter((a) => a.id === id));
+}
