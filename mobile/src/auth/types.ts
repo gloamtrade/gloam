@@ -11,6 +11,10 @@ export type AuthApi = {
   signOut: () => Promise<void>;
   /** The Gloam wallet's address, once signed in. */
   address: string | null;
+  /** The one-time code's shape, set in the Turnkey dashboard (Gloam: 6 digits). */
+  otp: { length: number; letters: boolean };
+  /** Whether Turnkey holds a session: null while it is still loading, or in the sample flow. */
+  signedIn: boolean | null;
 };
 
 /** A message fit to show, from whatever the sign-in threw. */

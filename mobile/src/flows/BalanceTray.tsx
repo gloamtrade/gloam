@@ -5,12 +5,14 @@ import { SmallAmount } from '@/components/Amount';
 import { Button } from '@/components/Button';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
+import { useActivity } from '@/activity';
 import { holdings } from '@/data/mock';
 import { usePalette } from '@/theme';
 
 /** What makes up the private balance, and the way out. */
 export function BalanceTray({ sealed, onClose, onCashOut }: { sealed: boolean; onClose: () => void; onCashOut: () => void }) {
   const p = usePalette();
+  const { coinBalance } = useActivity();
   return (
     <Tray title="Private balance" stepKey="balance" onClose={onClose}>
       <View style={{ paddingTop: 12 }}>
@@ -33,7 +35,7 @@ export function BalanceTray({ sealed, onClose, onCashOut }: { sealed: boolean; o
                   On {h.network}
                 </T>
               </View>
-              <SmallAmount value={h.usd} sealed={sealed} />
+              <SmallAmount value={coinBalance(h.symbol)} sealed={sealed} />
             </View>
           ))}
         </View>

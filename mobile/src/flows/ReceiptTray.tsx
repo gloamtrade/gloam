@@ -16,6 +16,8 @@ import { Tray } from '@/components/Tray';
 import { coinLogo, proofLinkFor, type Move } from '@/data/mock';
 import { COIN_NETWORK, NETWORKS } from '@/data/networks';
 import { fullDate, receiptNo } from '@/data/time';
+import { cashOutFee, CASH_OUT_FEE_PERCENT } from '@/data/fees';
+import { usd } from '@/data/mock';
 import { Avatar } from '@/flows/SendFlow';
 import { usePalette } from '@/theme';
 
@@ -27,13 +29,16 @@ export function canProve(m: Move) {
 }
 
 function headline(m: Move) {
-  if (m.state === 'arriving') return `Arriving ${m.who.toLowerCase()}`;
+  if (m.state === 'arriving') return `Arriving ${m.who.replace(/^From /, 'from ')}`;
   if (m.who === 'Claim link') return 'Sent as a claim link';
   if (m.kind === 'in') return `Received from ${m.who}`;
   if (m.kind === 'out') return `Sent to ${m.who}`;
   if (m.kind === 'add') return `Added ${m.who.replace(/^From /, 'from ')}`;
   return `Cashed out ${m.who.replace(/^To /, 'to ')}`;
 }
+
+/** What the badge can honestly say: payments between people are private; an add is private once in; a cash out is simply done. */
+const BADGE: Record<Move['kind'], string> = { in: 'Private', out: 'Private', add: 'Private now', cashout: 'Done' };
 
 function whoSees(m: Move) {
   if (m.who === 'Claim link') return 'Only you and whoever opened the link can see it.';
@@ -99,7 +104,7 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
 
   if (step === 'proving') {
     return (
-      <Tray title="" stepKey="proving" onClose={onClose}>
+      <Tray title="" stepKey="proving" onClose={onClose} locked>
         <View style={{ alignItems: 'center', paddingVertical: 26, gap: 18 }}>
           <DotMatrix size={84} />
           <View style={{ alignItems: 'center', gap: 4 }}>
@@ -162,7 +167,7 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, paddingHorizontal: 12, height: 30, borderRadius: 15, backgroundColor: move.state === 'arriving' ? p.surface : p.sealSoft }}>
           {move.state === 'arriving' ? <Orbit size={16} /> : <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p.seal }} />}
           <T size={13} weight="medium" tone={move.state === 'arriving' ? 'soft' : 'seal'}>
-            {move.state === 'arriving' ? (move.eta ?? 'On its way') : 'Private'}
+            {move.state === 'arriving' ? (move.eta ?? 'On its way') : BADGE[move.kind]}
           </T>
         </View>
       </View>
@@ -187,7 +192,7 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
           </View>
         </Line>
         <Line label="Fee">
-          <T size={15}>Free</T>
+          <T size={15}>{move.kind === 'cashout' ? (sealed ? CASH_OUT_FEE_PERCENT : `$${usd(cashOutFee(move.usd)).whole}.${usd(cashOutFee(move.usd)).cents} (${CASH_OUT_FEE_PERCENT})`) : 'Free'}</T>
         </Line>
         {move.note ? (
           <Line label="Note">

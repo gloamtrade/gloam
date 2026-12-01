@@ -11,6 +11,8 @@ import { Icon, type IconName } from '@/components/Icon';
 import { Elapsed, Orbit } from '@/components/Loaders';
 import { Seal } from '@/components/Sealing';
 import { NETWORKS } from '@/data/networks';
+import { PREVIEW_MONEY } from '@/data/mode';
+import { PreviewNotice } from '@/components/PreviewNotice';
 import { endArriving, startArriving, updateArriving } from '@/live/arriving';
 import { Press } from '@/components/Press';
 import { QR } from '@/components/QR';
@@ -47,6 +49,8 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
   const [home, setHome] = useState(0);
   const [away, setAway] = useState(0);
   const [from, setFrom] = useState<'wallet' | 'exchange'>('wallet');
+  /** Where the tracked deposit comes from: a Gloam network directly, or another chain bridged in. */
+  const [direct, setDirect] = useState(false);
 
   if (step === 'choose') {
     return (
@@ -118,7 +122,19 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
       <Tray title={step === 'exchange' ? 'From an exchange' : 'From a wallet'} stepKey={step} onClose={onClose} onBack={() => setStep('choose')}>
         <View style={{ paddingTop: 14 }}>
           <Picker chain={c} label="Network" onPress={() => setStep('network')} />
-          <Deposit address={DEPOSIT} note={`Send ${c.asset} on ${c.name}. It turns private the moment it lands.`} />
+          <Deposit address={DEPOSIT} note={`Send ${c.asset} on ${c.name}. The deposit is public; once it lands, where it goes next is not.`} />
+          {PREVIEW_MONEY ? null : (
+            <View style={{ marginTop: 10 }}>
+              <Button
+                label="I've sent it"
+                kind="secondary"
+                onPress={() => {
+                  setDirect(true);
+                  setStep('tracking');
+                }}
+              />
+            </View>
+          )}
         </View>
       </Tray>
     );
@@ -134,23 +150,32 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
             address={c.name === 'Bitcoin' ? 'bc1q9h7k4m2x8v3t5p0s6d2f8j4l1z7c3n9b6v2x5' : c.name === 'Zcash' ? 't1Rm5a8fK2Lq9vX3nB7cD4eG6hJ1kP0sTu' : DEPOSIT}
             note={`Send ${c.asset} from ${c.name}. It's brought over, then made private, usually within a few minutes.`}
           />
-          <View style={{ marginTop: 10 }}>
-            <Button label="I've sent it" kind="secondary" onPress={() => setStep('tracking')} />
-          </View>
+          {PREVIEW_MONEY ? null : (
+            <View style={{ marginTop: 10 }}>
+              <Button
+                label="I've sent it"
+                kind="secondary"
+                onPress={() => {
+                  setDirect(false);
+                  setStep('tracking');
+                }}
+              />
+            </View>
+          )}
         </View>
       </Tray>
     );
   }
 
-  return <Tracking chain={AWAY[away]} onClose={onClose} />;
+  return <Tracking chain={direct ? HOME[home] : AWAY[away]} direct={direct} onClose={onClose} />;
 }
 
 /** The long wait, told honestly: where the money is, how long it's been, what's next. */
-function Tracking({ chain, onClose }: { chain: Chain; onClose: () => void }) {
+function Tracking({ chain, direct, onClose }: { chain: Chain; direct: boolean; onClose: () => void }) {
   const p = usePalette();
   const [stage, setStage] = useState(0);
   const [since] = useState(() => Date.now());
-  const stages = [`Deposit seen on ${chain.name}`, 'Bringing it over', 'Making it private'];
+  const stages = direct ? [`Deposit seen on ${chain.name}`, 'Making it private'] : [`Deposit seen on ${chain.name}`, 'Bringing it over', 'Making it private'];
 
   // The same trip on the Lock Screen and in the Dynamic Island, without the amount.
   useEffect(() => {
@@ -246,6 +271,8 @@ function Picker({ chain, label, onPress }: { chain: Chain; label: string; onPres
 function Deposit({ address, note }: { address: string; note: string }) {
   const p = usePalette();
   const [copied, setCopied] = useState(false);
+  // A sample address must never reach someone signed in for real: they could send money to it.
+  if (PREVIEW_MONEY) return <PreviewNotice title="Deposits open soon" sub="This build signs you in for real, but balances are samples. Don't send money to it yet." />;
   return (
     <>
       <View style={{ alignItems: 'center', marginTop: 18 }}>

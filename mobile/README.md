@@ -39,7 +39,9 @@ and scan the QR code with the Camera app (iPhone) or Expo Go (Android). Phone an
 npx expo run:ios --device
 ```
 
-Xcode signs it with your Apple ID the first time (Xcode > Settings > Accounts).
+Xcode signs it with your Apple Developer team (Xcode > Settings > Accounts). It has to be the paid team: the app asks for Sign in with Apple and the gloam.trade passkey domain, which a free Apple ID can't sign.
+
+With the Turnkey ids in `.env.local`, sign-in is real and the app says so on home ("Preview: sign-in is real, balances are samples"). Deposit and receive addresses, the sample recovery phrase and "I already have a wallet" are hidden in that build, so nobody can send real money to a sample address.
 
 **iOS Simulator**: Xcode needs its iOS platform once (a large download), then
 

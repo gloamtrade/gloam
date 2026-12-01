@@ -6,16 +6,11 @@ import { Icon } from '@/components/Icon';
 import { Press } from '@/components/Press';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
-import { holdings } from '@/data/mock';
+import { ALL, useActivity } from '@/activity';
 import { NETWORKS } from '@/data/networks';
 import { usePalette } from '@/theme';
 
-export const ALL = 'All networks';
-
-export function balanceOn(net: string, fresh: boolean): number {
-  if (fresh) return 0;
-  return holdings.filter((h) => net === ALL || h.network === net).reduce((s, h) => s + h.usd, 0);
-}
+export { ALL };
 
 /** Three logos overlapping: "every network". */
 export function NetworkStack({ size = 20 }: { size?: number }) {
@@ -30,14 +25,15 @@ export function NetworkStack({ size = 20 }: { size?: number }) {
 }
 
 /** Pick a network to look at, or all of them. Private balances on each, no public switch. */
-export function NetworkTray({ value, fresh, sealed, onPick, onClose }: { value: string; fresh: boolean; sealed: boolean; onPick: (n: string) => void; onClose: () => void }) {
+export function NetworkTray({ value, sealed, onPick, onClose }: { value: string; sealed: boolean; onPick: (n: string) => void; onClose: () => void }) {
   const p = usePalette();
+  const { balanceOn } = useActivity();
   const rows = [{ name: ALL, logo: null as number | null }, ...NETWORKS.map((n) => ({ name: n.name, logo: n.logo as number | null }))];
   return (
     <Tray title="Network" stepKey="network" onClose={onClose}>
       <ScrollView style={{ maxHeight: 460, marginTop: 8 }} showsVerticalScrollIndicator={false}>
         {rows.map((r, i) => {
-          const amount = balanceOn(r.name, fresh);
+          const amount = balanceOn(r.name);
           const on = r.name === value;
           return (
             <Press

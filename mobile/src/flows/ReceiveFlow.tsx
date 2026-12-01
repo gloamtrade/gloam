@@ -14,6 +14,8 @@ import { Tray } from '@/components/Tray';
 import { me, sampleCode, usd } from '@/data/mock';
 import { Seal } from '@/components/Sealing';
 import { NETWORKS } from '@/data/networks';
+import { PREVIEW_MONEY } from '@/data/mode';
+import { PreviewNotice } from '@/components/PreviewNotice';
 import { usePalette } from '@/theme';
 
 type Step = 'show' | 'request' | 'link';
@@ -36,6 +38,17 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
     setTimeout(() => setCopied(false), 1200);
   };
 
+  if (step === 'show' && PREVIEW_MONEY) {
+    return (
+      <Tray title="Receive" stepKey="show" onClose={onClose}>
+        <T size={22} weight="medium" style={{ marginTop: 10 }}>
+          @{me.name}
+        </T>
+        <PreviewNotice title="Receiving opens soon" sub="Your private address shows here once payments are switched on in the app." />
+      </Tray>
+    );
+  }
+
   if (step === 'show') {
     return (
       <Tray title="Receive" stepKey="show" onClose={onClose}>
@@ -55,7 +68,7 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 }}>
             <CoinStack size={20} />
             <T size={14} tone="soft">
-              Any stablecoin, any of {NETWORKS.length} networks
+              USDC, USDT or USDG on {NETWORKS.length} networks
             </T>
           </View>
         </View>
@@ -73,7 +86,7 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
         <View style={{ paddingTop: 18 }}>
           <TypedAmount value={typed} shakeKey={shake} />
           <T size={15} tone="faint" style={{ textAlign: 'center', marginTop: 4 }}>
-            They pay in any stablecoin
+            They pay in USDC, USDT or USDG
           </T>
           <Keypad
             onKey={(k) => {

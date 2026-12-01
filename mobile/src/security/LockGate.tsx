@@ -26,8 +26,16 @@ export function LockGate({ children }: { children: ReactNode }) {
   // A cold start with Face ID on opens locked.
   const [locked, setLocked] = useState(guard);
   const [asking, setAsking] = useState(false);
+  // Nothing private shows in the app switcher, on any screen.
+  const [covered, setCovered] = useState(false);
   const away = useRef<number | null>(null);
   const after = AFTER[prefs.autoLock];
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const sub = AppState.addEventListener('change', (state) => setCovered(state !== 'active'));
+    return () => sub.remove();
+  }, []);
 
   // Lock again when the app comes back after long enough away.
   useEffect(() => {
@@ -71,6 +79,11 @@ export function LockGate({ children }: { children: ReactNode }) {
           </View>
           <Button label={asking ? 'Checking' : 'Unlock'} icon="scan" busy={asking} onPress={unlock} />
         </Animated.View>
+      ) : null}
+      {covered && !(guard && locked) ? (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: p.bg, alignItems: 'center', justifyContent: 'center' }]}>
+          <Mark size={56} ink={p.ink} paper={p.bg} />
+        </View>
       ) : null}
     </View>
   );

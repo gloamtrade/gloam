@@ -16,6 +16,8 @@ import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
 import { avatars } from '@/data/avatars';
 import { claimLinkFor, contacts, holdings, usd, type Move } from '@/data/mock';
+import { cashOutFee, CASH_OUT_FEE_PERCENT } from '@/data/fees';
+import { useActivity } from '@/activity';
 import { confirmWithBiometrics } from '@/security/biometrics';
 import { useSession } from '@/session';
 import { font, usePalette } from '@/theme';
@@ -46,13 +48,11 @@ const COPY = {
 
 export function SendFlow({
   mode,
-  balance,
   onClose,
   onDone,
   onReceipt,
 }: {
   mode: Mode;
-  balance: number;
   onClose: () => void;
   /** Called once, when the payment lands. */
   onDone: (m: Move) => void;
@@ -68,12 +68,14 @@ export function SendFlow({
   const [phase, setPhase] = useState<'proof' | 'send'>('proof');
   const [coin, setCoin] = useState(0);
   const [made, setMade] = useState<Move | null>(null);
-  const { prefs } = useSession();
+  const { prefs, hidden } = useSession();
+  const { coinBalance } = useActivity();
   // How many times Face ID said no; the slider resets each time.
   const [denied, setDenied] = useState(0);
   const [copied, setCopied] = useState(false);
 
   const value = Number(typed) || 0;
+  const balance = coinBalance(holdings[coin].symbol);
   const over = value > balance;
   const raw = to.trim();
   const address = /^(0x|gloamr1)/i.test(raw);
@@ -127,7 +129,7 @@ export function SendFlow({
               </T>
             </Press>
             <T size={15} tone={over ? 'danger' : 'faint'}>
-              {over ? 'More than your balance' : `$${usd(balance).whole}.${usd(balance).cents} available`}
+              {over ? 'More than your balance' : hidden ? 'Balance hidden' : `$${usd(balance).whole}.${usd(balance).cents} available`}
             </T>
           </View>
           <Keypad
@@ -266,14 +268,14 @@ export function SendFlow({
           </View>
         </View>
         <View style={{ marginTop: 22, borderRadius: 20, backgroundColor: p.surface, paddingHorizontal: 16 }}>
-          <Line label="Fee" value="Free" />
+          <Line label="Fee" value={mode === 'cashout' ? `$${usd(cashOutFee(value)).whole}.${usd(cashOutFee(value)).cents} (${CASH_OUT_FEE_PERCENT})` : 'Free'} />
           <Line label="Arrives" value={mode === 'cashout' ? 'In about a minute' : 'Instantly'} last />
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center', marginVertical: 16 }}>
           <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p.seal }} />
           <T size={14} tone="seal">
             {mode === 'cashout'
-              ? 'Nobody can link this to your private balance'
+              ? 'The amount and address are public. That it came from you is not.'
               : asLink
                 ? 'Only you and whoever opens the link can see it'
                 : `Only you and ${who} can see this payment`}
@@ -308,7 +310,7 @@ export function SendFlow({
             <T size={15} tone="soft">
               {mode === 'cashout' ? 'On its way' : asLink ? 'Link ready' : 'Sent'}
             </T>
-            <Amount value={value} size={40} />
+            <Amount value={value} size={40} sealed={hidden} />
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
               <Image source={holdings[coin].logo} style={{ width: 18, height: 18, borderRadius: 9 }} />
               <T size={15} tone="soft">
@@ -350,7 +352,7 @@ export function SendFlow({
   }
 
   return (
-    <Tray title={c.title} stepKey={step} onClose={onClose}>
+    <Tray title={c.title} stepKey={step} onClose={onClose} locked>
       <View style={{ alignItems: 'center', paddingVertical: 26, gap: 18 }}>
         <DotMatrix size={84} />
         <View style={{ alignItems: 'center', gap: 4 }}>

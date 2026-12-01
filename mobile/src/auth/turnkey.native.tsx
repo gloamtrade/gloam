@@ -2,6 +2,7 @@ import './polyfills.native';
 
 import {
   AuthState,
+  ClientState,
   OtpType,
   TurnkeyProvider,
   useTurnkey,
@@ -54,7 +55,9 @@ function gloamAddress(wallets: Wallet[]): string | null {
     .filter((w) => w.source === WalletSource.Embedded)
     .map((w) => ({ w, acct: w.accounts.find((a) => a.addressFormat === 'ADDRESS_FORMAT_ETHEREUM') }))
     .filter((x) => x.acct?.address);
-  embedded.sort((a, b) => Number(a.w.createdAt?.seconds ?? 0) - Number(b.w.createdAt?.seconds ?? 0));
+  // Oldest first; a wallet with no creation time goes last, the same order as the web.
+  const when = (x: (typeof embedded)[number]) => (x.w.createdAt?.seconds ? Number(x.w.createdAt.seconds) : Number.POSITIVE_INFINITY);
+  embedded.sort((a, b) => when(a) - when(b));
   return embedded[0]?.acct?.address ?? null;
 }
 
@@ -70,15 +73,25 @@ function Bridge({ ctx, children }: { ctx: Context<AuthApi>; children: ReactNode 
       await tk.createWallet({ walletName: WALLET_NAME, accounts: [ETHEREUM] });
       await tk.refreshWallets();
     };
+    const signedIn = tk.authState === AuthState.Authenticated;
+    const proxyOtp = tk.config?.auth?.otp;
+    const length = Number(proxyOtp?.length);
     return {
       live: true,
-      address: tk.authState === AuthState.Authenticated ? gloamAddress(tk.wallets) : null,
+      address: signedIn ? gloamAddress(tk.wallets) : null,
+      otp: { length: Number.isInteger(length) && length >= 4 && length <= 12 ? length : 6, letters: proxyOtp?.alphanumeric === true },
+      signedIn: tk.clientState === ClientState.Ready ? signedIn : null,
       startEmail: async (email) => {
         const r = await tk.initOtp({ otpType: OtpType.Email, contact: email });
         otp.current = { otpId: r.otpId, bundle: r.otpEncryptionTargetBundle, email };
       },
       finishEmail: async (code) => {
         const o = otp.current;
+        // The code already worked but making the wallet failed: just finish the wallet.
+        if (!o && signedIn) {
+          await ensureWallet();
+          return;
+        }
         if (!o) throw new Error('No code was sent');
         await tk.completeOtp({ otpId: o.otpId, otpCode: code, otpEncryptionTargetBundle: o.bundle, contact: o.email, otpType: OtpType.Email });
         otp.current = null;

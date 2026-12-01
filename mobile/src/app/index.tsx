@@ -1,6 +1,6 @@
 import { Redirect, router } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { AppState, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { ScrollView, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
@@ -9,7 +9,6 @@ import { Amount, SmallAmount } from '@/components/Amount';
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
 import { Orbit } from '@/components/Loaders';
-import { Mark } from '@/components/Mark';
 import { Press } from '@/components/Press';
 import { T } from '@/components/T';
 import { GlassFill } from '@/components/Glass';
@@ -23,7 +22,8 @@ import { Image } from 'expo-image';
 
 import { COIN_NETWORK, NETWORKS } from '@/data/networks';
 import { AddFlow } from '@/flows/AddFlow';
-import { ALL, balanceOn, NetworkStack, NetworkTray } from '@/flows/NetworkTray';
+import { ALL, NetworkStack, NetworkTray } from '@/flows/NetworkTray';
+import { PREVIEW_MONEY } from '@/data/mode';
 import { BalanceTray } from '@/flows/BalanceTray';
 import { ReceiveFlow } from '@/flows/ReceiveFlow';
 import { Avatar, SendFlow } from '@/flows/SendFlow';
@@ -41,17 +41,9 @@ export default function Home() {
   const session = useSession();
   const [open, setOpen] = useState<Open>(null);
   const sealed = session.hidden;
-  const { moves, balance, record } = useActivity();
+  const { moves, record, balanceOn } = useActivity();
   const [receipt, setReceipt] = useState<Move | null>(null);
-  const [covered, setCovered] = useState(false);
   const [net, setNet] = useState(ALL);
-
-  // Nothing private shows in the app switcher.
-  useEffect(() => {
-    if (Platform.OS === 'web') return;
-    const sub = AppState.addEventListener('change', (s) => setCovered(s !== 'active'));
-    return () => sub.remove();
-  }, []);
 
   const onNet = (m: Move) => net === ALL || COIN_NETWORK[m.coin] === net;
   const arriving = moves.find((m) => m.state === 'arriving' && onNet(m));
@@ -60,7 +52,7 @@ export default function Home() {
     setReceipt(m);
     setOpen('receipt');
   };
-  const shown = net === ALL ? balance : balanceOn(net, session.fresh);
+  const shown = balanceOn(net);
   const chosen = NETWORKS.find((n) => n.name === net);
 
   if (!session.onboarded) return <Redirect href="/welcome" />;
@@ -114,6 +106,14 @@ export default function Home() {
           <T size={15} tone="faint" style={{ marginTop: 6 }}>
             @{me.name}
           </T>
+          {PREVIEW_MONEY ? (
+            <View style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12, paddingHorizontal: 10, height: 26, borderRadius: 13, backgroundColor: p.surface }}>
+              <Icon name="clock" size={13} color={p.textSoft} />
+              <T size={12} weight="medium" tone="soft">
+                Preview: sign-in is real, balances are samples
+              </T>
+            </View>
+          ) : null}
         </Press>
 
         {arriving ? (
@@ -121,11 +121,11 @@ export default function Home() {
             <Press haptic="select" scaleTo={0.985} onPress={() => openReceipt(arriving)} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 22, backgroundColor: p.surface }}>
             <Orbit size={40} />
             <View style={{ flex: 1 }}>
-              <T size={16} weight="medium">
-                From Coinbase
+              <T size={16} weight="medium" numberOfLines={1}>
+                {arriving.who}
               </T>
-              <T size={14} tone="soft">
-                Arriving, private in 2 min
+              <T size={14} tone="soft" numberOfLines={1}>
+                {arriving.eta ? `Arriving, ${arriving.eta.toLowerCase()}` : 'Arriving'}
               </T>
             </View>
             <SmallAmount value={arriving.usd} sealed={sealed} sign="+" coin={arriving.coin} />
@@ -214,7 +214,6 @@ export default function Home() {
       {open === 'send' || open === 'cashout' ? (
         <SendFlow
           mode={open}
-          balance={balance}
           onClose={() => setOpen(null)}
           onDone={record}
           onReceipt={openReceipt}
@@ -228,7 +227,6 @@ export default function Home() {
       {open === 'network' ? (
         <NetworkTray
           value={net}
-          fresh={session.fresh}
           sealed={sealed}
           onClose={() => setOpen(null)}
           onPick={(n) => {
@@ -238,11 +236,6 @@ export default function Home() {
         />
       ) : null}
 
-      {covered ? (
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: p.bg, alignItems: 'center', justifyContent: 'center' }]}>
-          <Mark size={56} ink={p.ink} paper={p.bg} />
-        </View>
-      ) : null}
     </View>
   );
 }

@@ -23,6 +23,7 @@ import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
 import { useAuth } from '@/auth/Auth';
 import { METHODS } from '@/auth/config';
+import { PREVIEW_MONEY } from '@/data/mode';
 import { authMessage } from '@/auth/types';
 import { useSession } from '@/session';
 import { font, usePalette } from '@/theme';
@@ -113,8 +114,9 @@ export default function Welcome() {
     }
   };
 
+  const codeLength = auth.otp.length;
   const checkCode = async (c: string) => {
-    if (c.length !== 6) return;
+    if (c.length !== codeLength) return;
     setError(null);
     setStep('creating');
     try {
@@ -154,6 +156,12 @@ export default function Welcome() {
     return () => clearTimeout(t);
   }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // With real sign-in, the account is the backup (email, Apple or Google brings it back); the sample phrase step is skipped.
+  const afterFace = () => {
+    if (auth.live) done(true, true);
+    else setStep('backup');
+  };
+
   const close = () => {
     setError(null);
     setStep('start');
@@ -183,21 +191,23 @@ export default function Welcome() {
             </T>
             <CodeBoxes
               value={code}
+              length={codeLength}
+              letters={auth.otp.letters}
               onChange={(v) => {
                 setCode(v);
-                if (v.length === 6) checkCode(v);
+                if (v.length === codeLength) checkCode(v);
               }}
             />
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <Button label={busy ? 'Sending' : 'New code'} busy={busy} kind="secondary" flex onPress={sendCode} />
-              <Button label="Continue" kind={code.length === 6 ? 'primary' : 'secondary'} flex onPress={() => checkCode(code)} />
+              <Button label="Continue" kind={code.length === codeLength ? 'primary' : 'secondary'} flex onPress={() => checkCode(code)} />
             </View>
           </View>
         </Tray>
         );
       case 'creating':
         return (
-        <Tray title="" stepKey="creating" onClose={close}>
+        <Tray title="" stepKey="creating" onClose={close} locked>
           <Working title="Opening your wallet" sub={via === 'email' ? 'Only you can use it, not even Gloam' : `Signed in with ${via}. Only you can use it.`} />
         </Tray>
         );
@@ -208,7 +218,7 @@ export default function Welcome() {
           stepKey="look"
           onClose={() => {
             setAvatar(face ?? lineup[0]);
-            setStep('backup');
+            afterFace();
           }}>
           <View style={{ paddingTop: 14, alignItems: 'center' }}>
             <View style={{ alignSelf: 'stretch' }}>
@@ -251,7 +261,7 @@ export default function Welcome() {
                 flex
                 onPress={() => {
                   setAvatar(face ?? lineup[0]);
-                  setStep('backup');
+                  afterFace();
                 }}
               />
             </View>
@@ -306,7 +316,7 @@ export default function Welcome() {
         );
       case 'saving':
         return (
-        <Tray title="" stepKey="saving" onClose={close}>
+        <Tray title="" stepKey="saving" onClose={close} locked>
           <Working title={backup === 'passkey' ? 'Saving your passkey' : 'Sealing your backup'} sub={backup === 'passkey' ? 'To your iCloud Keychain' : 'Encrypted before it leaves this phone'} />
         </Tray>
         );
@@ -388,7 +398,7 @@ export default function Welcome() {
         );
       case 'finding':
         return (
-        <Tray title="" stepKey="finding" onClose={close}>
+        <Tray title="" stepKey="finding" onClose={close} locked>
           <Working title="Finding your money" sub={`Looking across all ${NETWORKS.length} networks`} />
         </Tray>
         );
@@ -451,6 +461,7 @@ export default function Welcome() {
         ) : null}
       </Animated.View>
 
+      {PREVIEW_MONEY ? null : (
       <Press
         haptic="select"
         onPress={() => setStep('import')}
@@ -461,6 +472,7 @@ export default function Welcome() {
           I already have a wallet
         </T>
       </Press>
+      )}
 
       {sheet()}
       {!introSeen ? <Intro onDone={endIntro} /> : null}
@@ -560,13 +572,13 @@ function Field({ value, onChange, placeholder, keyboard, onSubmit }: { value: st
 }
 
 /** Six boxes over one hidden field, so the system can fill the code from a text. */
-function CodeBoxes({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function CodeBoxes({ value, onChange, length = 6, letters = false }: { value: string; onChange: (v: string) => void; length?: number; letters?: boolean }) {
   const p = usePalette();
   const ref = useFocusSoon();
   return (
     <View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        {Array.from({ length: 6 }).map((_, i) => (
+        {Array.from({ length }).map((_, i) => (
           <View key={i} style={{ flex: 1, height: 54, borderRadius: 15, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: i === value.length ? p.ink : p.surface }}>
             <T size={24} weight="medium">
               {value[i] ?? ''}
@@ -577,8 +589,10 @@ function CodeBoxes({ value, onChange }: { value: string; onChange: (v: string) =
       <TextInput
         ref={ref}
         value={value}
-        onChangeText={(v) => onChange(v.replace(/\D/g, '').slice(0, 6))}
-        keyboardType="number-pad"
+        onChangeText={(v) => onChange((letters ? v.normalize('NFKC').replace(/[^a-zA-Z0-9]/g, '').toUpperCase() : v.normalize('NFKC').replace(/\D/g, '')).slice(0, length))}
+        keyboardType={letters ? 'default' : 'number-pad'}
+        autoCapitalize={letters ? 'characters' : 'none'}
+        autoCorrect={false}
         textContentType="oneTimeCode"
         autoComplete="one-time-code"
         autoFocus

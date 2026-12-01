@@ -1,25 +1,33 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 
-import { activity as seed, balance as start, type Move } from '@/data/mock';
+import { activity as seed, holdings, type Move } from '@/data/mock';
 import { useSession } from '@/session';
 
+/** The network filter's "everything" value. */
+export const ALL = 'All networks';
+
 /**
- * The private balance and its history, shared by home, history and receipts.
- * A new wallet starts empty; an imported one shows the sample history.
+ * The private balance and its history, shared by home, history, receipts and
+ * the network and balance trays. A new wallet starts empty; an imported one
+ * shows the sample history. Every payment made here moves the coin it used.
  */
 type Activity = {
   moves: Move[];
   balance: number;
-  /** A payment made on this phone: shown at the top, taken off the balance if it went out. */
+  /** One coin's balance (USDC, USDT, USDG). */
+  coinBalance: (symbol: string) => number;
+  /** The balance on one network, or on all of them. */
+  balanceOn: (net: string) => number;
+  /** A payment made on this phone: shown at the top, and taken off (or added to) its coin. */
   record: (m: Move) => void;
 };
 
-type Book = { moves: Move[]; balance: number };
+type Book = { moves: Move[]; seeded: boolean; delta: Record<string, number> };
 
-const Ctx = createContext<Activity>({ moves: [], balance: 0, record: () => {} });
+const Ctx = createContext<Activity>({ moves: [], balance: 0, coinBalance: () => 0, balanceOn: () => 0, record: () => {} });
 
 function opening(empty: boolean): Book {
-  return empty ? { moves: [], balance: 0 } : { moves: seed, balance: start };
+  return { moves: empty ? [] : seed, seeded: !empty, delta: {} };
 }
 
 export function ActivityProvider({ children }: { children: ReactNode }) {
@@ -37,12 +45,20 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   const record = useCallback((m: Move) => {
     setBook((b) => {
       if (b.moves.some((x) => x.id === m.id)) return b;
-      const out = m.kind === 'out' || m.kind === 'cashout';
-      return { moves: [m, ...b.moves], balance: Math.max(0, out ? b.balance - m.usd : b.balance + m.usd) };
+      const sign = m.kind === 'out' || m.kind === 'cashout' ? -1 : 1;
+      return { ...b, moves: [m, ...b.moves], delta: { ...b.delta, [m.coin]: (b.delta?.[m.coin] ?? 0) + sign * m.usd } };
     });
   }, []);
 
-  const value = useMemo(() => ({ moves: book.moves, balance: book.balance, record }), [book, record]);
+  const value = useMemo<Activity>(() => {
+    const coinBalance = (symbol: string) => {
+      const base = book.seeded ? (holdings.find((h) => h.symbol === symbol)?.usd ?? 0) : 0;
+      return Math.max(0, base + (book.delta?.[symbol] ?? 0));
+    };
+    const balanceOn = (net: string) => holdings.filter((h) => net === ALL || h.network === net).reduce((s, h) => s + coinBalance(h.symbol), 0);
+    return { moves: book.moves, balance: balanceOn(ALL), coinBalance, balanceOn, record };
+  }, [book, record]);
+
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

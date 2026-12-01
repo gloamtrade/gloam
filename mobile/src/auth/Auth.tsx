@@ -9,6 +9,8 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const SAMPLE: AuthApi = {
   live: false,
   address: null,
+  otp: { length: 6, letters: false },
+  signedIn: null,
   startEmail: () => wait(900),
   finishEmail: async (code) => {
     await wait(700);

@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Linking, ScrollView, View } from 'react-native';
+import { Linking, Platform, ScrollView, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -21,6 +21,8 @@ import { BackupTray, Words } from '@/flows/BackupTray';
 import { Avatar } from '@/flows/SendFlow';
 import { useAuth } from '@/auth/Auth';
 import { useSession, type Prefs } from '@/session';
+import { PREVIEW_MONEY } from '@/data/mode';
+import { confirmWithBiometrics } from '@/security/biometrics';
 import { usePalette, useTheme, type Appearance } from '@/theme';
 
 type Open = null | 'backup' | 'phrase' | 'face' | 'signout';
@@ -77,6 +79,7 @@ export default function Settings() {
           <T size={20} weight="bold" style={{ marginTop: 12 }}>
             @{me.name}
           </T>
+          {PREVIEW_MONEY ? null : (
           <Press
             haptic="select"
             onPress={async () => {
@@ -91,6 +94,7 @@ export default function Settings() {
             </T>
             <Icon name={copied ? 'check' : 'copy'} size={14} color={p.textSoft} />
           </Press>
+          )}
         </View>
 
         <Section title="Security">
@@ -110,19 +114,25 @@ export default function Settings() {
         </Section>
 
         <Section title="Backup">
-          <Row
-            icon="key"
-            title="Backup"
-            sub={s.backedUp ? 'On. A lost phone loses nothing.' : 'Not yet. Takes a few seconds.'}
-            right={s.backedUp ? <Done /> : undefined}
-            onPress={s.backedUp ? undefined : () => setOpen('backup')}
-          />
-          <Row icon="words" title="Recovery phrase" sub="12 words, only on this phone" onPress={() => setOpen('phrase')} last />
+          {auth.live ? (
+            <Row icon="key" title="Backup" sub="Your sign-in brings it back on any phone" right={<Done />} last />
+          ) : (
+            <>
+              <Row
+                icon="key"
+                title="Backup"
+                sub={s.backedUp ? 'On. A lost phone loses nothing.' : 'Not yet. Takes a few seconds.'}
+                right={s.backedUp ? <Done /> : undefined}
+                onPress={s.backedUp ? undefined : () => setOpen('backup')}
+              />
+              <Row icon="words" title="Recovery phrase" sub="12 words, only on this phone" onPress={() => setOpen('phrase')} last />
+            </>
+          )}
         </Section>
 
         <Section title="Notifications">
-          <Row icon="bell" title="Payments in" sub="Never says how much" right={<Toggle label="Payment notifications" value={s.prefs.notify} onChange={(v) => s.setPref('notify', v)} />} />
-          <Row icon="phone" title="Lock Screen and Dynamic Island" sub="Money arriving, without the amount" onPress={() => router.push('/live')} last />
+          <Row icon="bell" title="Payments in" sub="Never says how much" right={<Toggle label="Payment notifications" value={s.prefs.notify} onChange={(v) => s.setPref('notify', v)} />} last={Platform.OS !== 'ios'} />
+          {Platform.OS === 'ios' ? <Row icon="phone" title="Live Activities" sub="Money arriving, on the Lock Screen" onPress={() => router.push('/live')} last /> : null}
         </Section>
 
         <Section title="Appearance">
@@ -164,7 +174,7 @@ export default function Settings() {
           <View style={{ paddingTop: 10, gap: 14 }}>
             <T size={15} tone="soft">
               {s.backedUp
-                ? 'Your money stays yours. Sign back in with your passkey, email or 12 words.'
+                ? 'Your money stays yours. Sign back in the same way you signed up.'
                 : "You haven't backed up. Without a backup this wallet can't come back on any phone."}
             </T>
             {s.backedUp ? null : (
@@ -273,7 +283,8 @@ function PhraseTray({ faceId, onClose }: { faceId: boolean; onClose: () => void 
         <Button
           label={faceId ? 'Show with Face ID' : 'Show my words'}
           icon={faceId ? 'scan' : 'eye'}
-          onPress={() => {
+          onPress={async () => {
+            if (faceId && !(await confirmWithBiometrics('Show your recovery phrase'))) return;
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             setShown(true);
           }}

@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ActivityProvider } from '@/activity';
 import { AuthProvider } from '@/auth/Auth';
+import { AuthSync } from '@/auth/AuthSync';
 import { LockGate } from '@/security/LockGate';
 import { SessionProvider } from '@/session';
 import { fontFiles, ThemeProvider, usePalette, useTheme } from '@/theme';
@@ -23,6 +24,7 @@ function Shell() {
   return (
     <>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      <AuthSync />
       <Stack screenOptions={{ headerShown: false, animation: 'fade', contentStyle: { backgroundColor: p.bg } }} />
     </>
   );
