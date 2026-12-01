@@ -157,7 +157,7 @@ export default function Settings() {
           <Row icon="doc" title="Privacy" onPress={() => Linking.openURL('https://gloam.trade/privacy')} last />
         </Section>
 
-        <T size={13} tone="faint" style={{ marginTop: 14, paddingHorizontal: 4 }}>
+        <T size={12} tone="faint" style={{ marginTop: 14, paddingHorizontal: 4 }}>
           Payroll, swaps and partner tools live on gloam.trade. Version 0.1.0.
         </T>
 
@@ -172,7 +172,7 @@ export default function Settings() {
       {open === 'signout' ? (
         <Tray title="Sign out" stepKey="signout" onClose={() => setOpen(null)}>
           <View style={{ paddingTop: 10, gap: 14 }}>
-            <T size={15} tone="soft">
+            <T size={14} tone="soft">
               {s.backedUp
                 ? 'Your money stays yours. Sign back in the same way you signed up.'
                 : "You haven't backed up. Without a backup this wallet can't come back on any phone."}
@@ -194,7 +194,7 @@ export default function Settings() {
                 router.replace('/welcome');
               }}
               style={{ alignSelf: 'center', paddingVertical: 10 }}>
-              <T size={15} weight="medium" tone="danger">
+              <T size={14} weight="medium" tone="danger">
                 {s.backedUp ? 'Sign out' : 'Sign out anyway'}
               </T>
             </Press>
@@ -277,7 +277,7 @@ function PhraseTray({ faceId, onClose }: { faceId: boolean; onClose: () => void 
   return (
     <Tray title="Recovery phrase" stepKey="ask" onClose={onClose}>
       <View style={{ paddingTop: 10, gap: 14 }}>
-        <T size={15} tone="soft">
+        <T size={14} tone="soft">
           Anyone who sees these words can take your money. Check nobody is looking, and never type them into a website.
         </T>
         <Button

@@ -86,14 +86,14 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
     return (
       <Tray title="Prove this payment" stepKey="prove" onClose={onClose} onBack={() => setStep('receipt')}>
         <View style={{ paddingTop: 10, gap: 16 }}>
-          <T size={15} tone="soft">
+          <T size={14} tone="soft">
             Make a link that proves this one payment. Anyone can check it, no account needed.
           </T>
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <List title="They see" icon="eye" items={['The amount', 'The date', person ? `You and ${move.who}` : 'You and the link']} />
             <List title="They never see" icon="eyeOff" items={['Your balance', 'Other payments', 'Your address']} />
           </View>
-          <T size={13} tone="faint">
+          <T size={12} tone="faint">
             {"Once you share it, it can't be taken back."}
           </T>
           <Button label="Make the proof" onPress={() => setStep('proving')} />
@@ -111,7 +111,7 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
             <T size={20} weight="bold">
               Making the proof
             </T>
-            <T size={15} tone="soft">
+            <T size={14} tone="soft">
               On this phone, a few seconds
             </T>
           </View>
@@ -129,7 +129,7 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
             <T size={20} weight="bold">
               Proof ready
             </T>
-            <T size={15} tone="soft" style={{ textAlign: 'center' }}>
+            <T size={14} tone="soft" style={{ textAlign: 'center' }}>
               It shows this payment and nothing else.
             </T>
           </View>
@@ -158,15 +158,15 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
             <Icon name={move.who === 'Claim link' ? 'link' : k.icon} size={24} color={p.text} />
           </View>
         )}
-        <T size={15} tone="soft" style={{ marginTop: 12 }}>
+        <T size={14} tone="soft" style={{ marginTop: 12 }}>
           {headline(move)}
         </T>
         <View style={{ marginTop: 6 }}>
-          <Amount value={move.usd} size={40} sealed={sealed} />
+          <Amount value={move.usd} size={44} sealed={sealed} />
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, paddingHorizontal: 12, height: 30, borderRadius: 15, backgroundColor: move.state === 'arriving' ? p.surface : p.sealSoft }}>
           {move.state === 'arriving' ? <Orbit size={16} /> : <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p.seal }} />}
-          <T size={13} weight="medium" tone={move.state === 'arriving' ? 'soft' : 'seal'}>
+          <T size={12} weight="medium" tone={move.state === 'arriving' ? 'soft' : 'seal'}>
             {move.state === 'arriving' ? (move.eta ?? 'On its way') : BADGE[move.kind]}
           </T>
         </View>
@@ -174,34 +174,34 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
 
       <View style={{ marginTop: 18, borderRadius: 20, backgroundColor: p.surface, paddingHorizontal: 16 }}>
         <Line label="Date">
-          <T size={15}>{fullDate(move.at)}</T>
+          <T size={14}>{fullDate(move.at)}</T>
         </Line>
         <Line label="Coin">
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <Image source={coinLogo[move.coin]} style={{ width: 18, height: 18, borderRadius: 9 }} />
-            <T size={15}>{move.coin}</T>
+            <T size={14}>{move.coin}</T>
             {net ? (
               <>
-                <T size={15} tone="faint">
+                <T size={14} tone="faint">
                   on
                 </T>
                 <Image source={net.logo} style={{ width: 18, height: 18, borderRadius: 5 }} />
-                <T size={15}>{net.name}</T>
+                <T size={14}>{net.name}</T>
               </>
             ) : null}
           </View>
         </Line>
         <Line label="Fee">
-          <T size={15}>{move.kind === 'cashout' ? (sealed ? CASH_OUT_FEE_PERCENT : `$${usd(cashOutFee(move.usd)).whole}.${usd(cashOutFee(move.usd)).cents} (${CASH_OUT_FEE_PERCENT})`) : 'Free'}</T>
+          <T size={14}>{move.kind === 'cashout' ? (sealed ? CASH_OUT_FEE_PERCENT : `$${usd(cashOutFee(move.usd)).whole}.${usd(cashOutFee(move.usd)).cents} (${CASH_OUT_FEE_PERCENT})`) : 'Free'}</T>
         </Line>
         {move.note ? (
           <Line label="Note">
-            <T size={15}>{move.note}</T>
+            <T size={14}>{move.note}</T>
           </Line>
         ) : null}
         <Line label="Receipt" last>
           <Press haptic="select" onPress={() => copy('ref')} accessibilityLabel="Copy receipt number" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <T size={15}>{ref}</T>
+            <T size={14}>{ref}</T>
             <Icon name={copied === 'ref' ? 'check' : 'copy'} size={15} color={p.textSoft} />
           </Press>
         </Line>
@@ -227,7 +227,7 @@ function Line({ label, children, last }: { label: string; children: ReactNode; l
   const p = usePalette();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 13, borderBottomWidth: last ? 0 : 1, borderBottomColor: p.line }}>
-      <T size={15} tone="soft">
+      <T size={14} tone="soft">
         {label}
       </T>
       <View style={{ flexShrink: 1, alignItems: 'flex-end' }}>{children}</View>
@@ -241,7 +241,7 @@ function List({ title, icon, items }: { title: string; icon: IconName; items: st
     <View style={{ flex: 1, padding: 14, borderRadius: 18, backgroundColor: p.surface, gap: 8 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
         <Icon name={icon} size={16} color={p.textSoft} />
-        <T size={13} weight="medium" tone="soft">
+        <T size={12} weight="medium" tone="soft">
           {title}
         </T>
       </View>

@@ -204,7 +204,7 @@ function Tracking({ chain, direct, onClose }: { chain: Chain; direct: boolean; o
               <T size={20} weight="bold">
                 {"It's private now"}
               </T>
-              <T size={15} tone="soft" style={{ textAlign: 'center' }}>
+              <T size={14} tone="soft" style={{ textAlign: 'center' }}>
                 From {chain.name}. Where it goes next stays hidden.
               </T>
             </View>
@@ -212,7 +212,7 @@ function Tracking({ chain, direct, onClose }: { chain: Chain; direct: boolean; o
         ) : (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 }}>
             <Image source={chain.logo} style={{ width: 28, height: 28, borderRadius: 8 }} />
-            <T size={15} tone="soft" style={{ flex: 1 }}>
+            <T size={14} tone="soft" style={{ flex: 1 }}>
               From {chain.name}
             </T>
             <Elapsed since={since} />
@@ -254,7 +254,7 @@ function Picker({ chain, label, onPress }: { chain: Chain; label: string; onPres
       haptic="select"
       onPress={onPress}
       style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 52, borderRadius: 16, paddingHorizontal: 14, backgroundColor: p.surface }}>
-      <T size={15} tone="soft">
+      <T size={14} tone="soft">
         {label}
       </T>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

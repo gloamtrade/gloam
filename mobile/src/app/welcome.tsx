@@ -186,7 +186,7 @@ export default function Welcome() {
         return (
         <Tray title="Enter the code" stepKey="code" onClose={close} onBack={() => setStep('email')}>
           <View style={{ paddingTop: 14, gap: 14 }}>
-            <T size={15} tone={error ? 'danger' : 'soft'}>
+            <T size={14} tone={error ? 'danger' : 'soft'}>
               {error ?? `Sent to ${email.trim()}`}
             </T>
             <CodeBoxes
@@ -272,7 +272,7 @@ export default function Welcome() {
         return (
         <Tray title="Back it up" stepKey="backup" onClose={() => done(true, false)}>
           <View style={{ paddingTop: 10, gap: 10 }}>
-            <T size={15} tone="soft" style={{ marginBottom: 4 }}>
+            <T size={14} tone="soft" style={{ marginBottom: 4 }}>
               So a lost phone never means lost money.
             </T>
             <Choice icon="key" title="Passkey" sub="Saved to iCloud Keychain on this phone" picked={backup === 'passkey'} tag="Recommended" onPress={() => setBackup('passkey')} />
@@ -282,7 +282,7 @@ export default function Welcome() {
               <Button label="Back up now" onPress={() => setStep(backup === 'phrase' ? 'words' : 'saving')} />
             </View>
             <Press haptic="select" onPress={() => done(true, false)} style={{ alignSelf: 'center', paddingVertical: 8 }}>
-              <T size={15} tone="soft">
+              <T size={14} tone="soft">
                 Later
               </T>
             </Press>
@@ -293,7 +293,7 @@ export default function Welcome() {
         return (
         <Tray title="Your recovery phrase" stepKey="words" onClose={close} onBack={() => setStep('backup')}>
           <View style={{ paddingTop: 12 }}>
-            <T size={15} tone="soft">
+            <T size={14} tone="soft">
               Write these down in order. Anyone with them can take your money.
             </T>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 16, rowGap: 8, columnGap: 8 }}>
@@ -302,7 +302,7 @@ export default function Welcome() {
                   <T size={12} tone="faint">
                     {i + 1}
                   </T>
-                  <T size={15} weight="medium">
+                  <T size={16} weight="medium">
                     {w}
                   </T>
                 </Animated.View>
@@ -329,7 +329,7 @@ export default function Welcome() {
               <T size={20} weight="bold">
                 {"You're backed up"}
               </T>
-              <T size={15} tone="soft">
+              <T size={14} tone="soft">
                 {backup === 'passkey' ? 'Your passkey brings it all back' : backup === 'email' ? 'Your email and this passkey bring it back' : 'Your 12 words bring it all back'}
               </T>
             </View>
@@ -468,7 +468,7 @@ export default function Welcome() {
         accessibilityLabel="I already have a wallet"
         style={{ alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 12, marginTop: 4 }}>
         <Icon name="wallet" size={17} color={p.textSoft} />
-        <T size={15} weight="medium" tone="soft">
+        <T size={14} weight="medium" tone="soft">
           I already have a wallet
         </T>
       </Press>
@@ -488,7 +488,7 @@ function Working({ title, sub }: { title: string; sub: string }) {
         <T size={20} weight="bold">
           {title}
         </T>
-        <T size={15} tone="soft" style={{ textAlign: 'center' }}>
+        <T size={14} tone="soft" style={{ textAlign: 'center' }}>
           {sub}
         </T>
       </View>
@@ -522,7 +522,7 @@ function Choice({ icon, title, sub, onPress, picked, tag }: { icon: IconName; ti
           </T>
           {tag ? (
             <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, backgroundColor: p.ink }}>
-              <T size={11} weight="medium" tone="onInk">
+              <T size={12} weight="medium" tone="onInk">
                 {tag}
               </T>
             </View>
@@ -580,7 +580,7 @@ function CodeBoxes({ value, onChange, length = 6, letters = false }: { value: st
       <View style={{ flexDirection: 'row', gap: 8 }}>
         {Array.from({ length }).map((_, i) => (
           <View key={i} style={{ flex: 1, height: 54, borderRadius: 15, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: i === value.length ? p.ink : p.surface }}>
-            <T size={24} weight="medium">
+            <T size={20} weight="medium">
               {value[i] ?? ''}
             </T>
           </View>

@@ -96,14 +96,14 @@ export default function Home() {
         <Press haptic="select" scaleTo={0.985} onPress={() => setOpen('balance')} style={{ marginTop: 44 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: p.seal }} />
-            <T size={15} tone="soft">
+            <T size={14} tone="soft">
               Private balance
             </T>
           </View>
           <View style={{ marginTop: 10, minHeight: 56, justifyContent: 'center' }}>
             <Amount key={`${sealed ? 's' : 'o'}-${net}`} value={shown} size={48} sealed={sealed} />
           </View>
-          <T size={15} tone="faint" style={{ marginTop: 6 }}>
+          <T size={14} tone="faint" style={{ marginTop: 6 }}>
             @{me.name}
           </T>
           {PREVIEW_MONEY ? (
@@ -168,7 +168,7 @@ export default function Home() {
             <T size={16} weight="medium">
               No payments yet
             </T>
-            <T size={15} tone="soft" style={{ textAlign: 'center' }}>
+            <T size={14} tone="soft" style={{ textAlign: 'center' }}>
               Add money from any wallet or exchange. Only you will see it here.
             </T>
             <View style={{ marginTop: 14 }}>

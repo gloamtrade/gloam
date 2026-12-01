@@ -82,7 +82,7 @@ export default function History() {
             placeholderTextColor={p.textFaint}
             autoCapitalize="none"
             autoCorrect={false}
-            style={{ flex: 1, height: 44, fontFamily: font.regular, fontSize: 15, color: p.text }}
+            style={{ flex: 1, height: 44, fontFamily: font.regular, fontSize: 16, color: p.text }}
           />
           {query ? (
             <Press haptic="select" onPress={() => setQuery('')} accessibilityLabel="Clear search">
@@ -134,7 +134,7 @@ export default function History() {
             <T size={16} weight="medium">
               {moves.length === 0 ? 'No payments yet' : 'Nothing here'}
             </T>
-            <T size={15} tone="soft" style={{ textAlign: 'center' }}>
+            <T size={14} tone="soft" style={{ textAlign: 'center' }}>
               {moves.length === 0 ? 'Only you will see them here.' : 'Try another filter or search.'}
             </T>
           </View>

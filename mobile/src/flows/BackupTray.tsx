@@ -61,7 +61,7 @@ export function BackupTray({ onClose }: { onClose: () => void }) {
             <T size={20} weight="bold">
               {way === 'passkey' ? 'Saving your passkey' : 'Sealing your backup'}
             </T>
-            <T size={15} tone="soft">
+            <T size={14} tone="soft">
               {way === 'passkey' ? 'To your iCloud Keychain' : 'Encrypted before it leaves this phone'}
             </T>
           </View>
@@ -79,7 +79,7 @@ export function BackupTray({ onClose }: { onClose: () => void }) {
             <T size={20} weight="bold">
               {"You're backed up"}
             </T>
-            <T size={15} tone="soft">
+            <T size={14} tone="soft">
               {way === 'passkey' ? 'Your passkey brings it all back' : way === 'email' ? 'Your email and passkey bring it back' : 'Your 12 words bring it all back'}
             </T>
           </View>
@@ -92,7 +92,7 @@ export function BackupTray({ onClose }: { onClose: () => void }) {
   return (
     <Tray title="Back it up" stepKey="choose" onClose={onClose}>
       <View style={{ paddingTop: 10, gap: 10 }}>
-        <T size={15} tone="soft" style={{ marginBottom: 4 }}>
+        <T size={14} tone="soft" style={{ marginBottom: 4 }}>
           So a lost phone never means lost money.
         </T>
         <Choice icon="key" title="Passkey" sub="Saved to iCloud Keychain on this phone" picked={way === 'passkey'} tag="Recommended" onPress={() => setWay('passkey')} />
@@ -111,7 +111,7 @@ export function Words() {
   const p = usePalette();
   return (
     <View style={{ paddingTop: 12 }}>
-      <T size={15} tone="soft">
+      <T size={14} tone="soft">
         Write these down in order. Anyone with them can take your money.
       </T>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 16, rowGap: 8, columnGap: 8 }}>
@@ -120,7 +120,7 @@ export function Words() {
             <T size={12} tone="faint">
               {i + 1}
             </T>
-            <T size={15} weight="medium">
+            <T size={16} weight="medium">
               {w}
             </T>
           </Animated.View>
@@ -156,7 +156,7 @@ export function Choice({ icon, title, sub, onPress, picked, tag }: { icon: IconN
           </T>
           {tag ? (
             <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, backgroundColor: p.ink }}>
-              <T size={11} weight="medium" tone="onInk">
+              <T size={12} weight="medium" tone="onInk">
                 {tag}
               </T>
             </View>

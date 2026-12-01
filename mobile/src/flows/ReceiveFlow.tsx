@@ -41,7 +41,7 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
   if (step === 'show' && PREVIEW_MONEY) {
     return (
       <Tray title="Receive" stepKey="show" onClose={onClose}>
-        <T size={22} weight="medium" style={{ marginTop: 10 }}>
+        <T size={20} weight="medium" style={{ marginTop: 10 }}>
           @{me.name}
         </T>
         <PreviewNotice title="Receiving opens soon" sub="Your private address shows here once payments are switched on in the app." />
@@ -56,7 +56,7 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
           <Press haptic="none" onLongPress={() => copy(me.address)} style={{ padding: 18, borderRadius: 28, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: p.line }}>
             <QR value={me.address} size={208} ink="#0B0C0E" paper="#FFFFFF" />
           </Press>
-          <T size={22} weight="medium" style={{ marginTop: 16 }}>
+          <T size={20} weight="medium" style={{ marginTop: 16 }}>
             @{me.name}
           </T>
           <Press haptic="none" onPress={() => copy(me.address)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4, padding: 4 }}>
@@ -85,7 +85,7 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
       <Tray title="Request" stepKey="request" onClose={onClose} onBack={() => setStep('show')}>
         <View style={{ paddingTop: 18 }}>
           <TypedAmount value={typed} shakeKey={shake} />
-          <T size={15} tone="faint" style={{ textAlign: 'center', marginTop: 4 }}>
+          <T size={14} tone="faint" style={{ textAlign: 'center', marginTop: 4 }}>
             They pay in USDC, USDT or USDG
           </T>
           <Keypad
@@ -120,10 +120,10 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
     <Tray title="" stepKey="link" onClose={onClose} onBack={() => setStep('request')}>
       <View style={{ alignItems: 'center', paddingTop: 6, gap: 6 }}>
         <Seal done size={64} />
-        <T size={15} tone="soft" style={{ marginTop: 10 }}>
+        <T size={14} tone="soft" style={{ marginTop: 10 }}>
           Request ready
         </T>
-        <T size={40} weight="medium" tight>
+        <T size={44} weight="medium" tight>
           ${usd(value).whole}.{usd(value).cents}
         </T>
         <Press haptic="none" onPress={() => copy(`https://${reqLink}`)} accessibilityLabel="Copy the request link" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 14, backgroundColor: p.surface, maxWidth: '100%' }}>

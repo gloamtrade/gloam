@@ -52,7 +52,7 @@ export function TypedAmount({ value, shakeKey }: { value: string; shakeKey: numb
     x.set(withSequence(withTiming(-8, { duration: 50 }), withTiming(8, { duration: 50 }), withTiming(-5, { duration: 50 }), withTiming(0, { duration: 50 })));
   }, [shakeKey, x]);
   const anim = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
-  const size = value.length > 7 ? 40 : 52;
+  const size = value.length > 7 ? 44 : 48;
   return (
     <Animated.View style={[{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', height: 62 }, anim]}>
       <T size={size} weight="light" tone="soft" tight tnum={false}>

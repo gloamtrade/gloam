@@ -128,7 +128,7 @@ export function SendFlow({
                 {holdings[coin].symbol}
               </T>
             </Press>
-            <T size={15} tone={over ? 'danger' : 'faint'}>
+            <T size={14} tone={over ? 'danger' : 'faint'}>
               {over ? 'More than your balance' : hidden ? 'Balance hidden' : `$${usd(balance).whole}.${usd(balance).cents} available`}
             </T>
           </View>
@@ -202,7 +202,7 @@ export function SendFlow({
                     }}
                     style={{ alignItems: 'center', gap: 6, width: 60 }}>
                     <Avatar name={n} selected={to === `@${n}`} />
-                    <T size={13} tone="soft">
+                    <T size={12} tone="soft">
                       @{n}
                     </T>
                   </Press>
@@ -239,11 +239,11 @@ export function SendFlow({
           ) : (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 52, borderRadius: 16, paddingHorizontal: 14, backgroundColor: p.surface }}>
               <Image source={require('../../assets/chains/base.png')} style={{ width: 24, height: 24, borderRadius: 7 }} />
-              <T size={15} tone="soft" style={{ flex: 1 }}>
+              <T size={14} tone="soft" style={{ flex: 1 }}>
                 Lands on Base as
               </T>
               <Image source={holdings[coin].logo} style={{ width: 20, height: 20, borderRadius: 10 }} />
-              <T size={15} weight="medium">
+              <T size={16} weight="medium">
                 {holdings[coin].symbol}
               </T>
             </View>
@@ -307,13 +307,13 @@ export function SendFlow({
         <View style={{ alignItems: 'center', paddingTop: 18, gap: 16 }}>
           <Seal done size={76} />
           <View style={{ alignItems: 'center', gap: 4 }}>
-            <T size={15} tone="soft">
+            <T size={14} tone="soft">
               {mode === 'cashout' ? 'On its way' : asLink ? 'Link ready' : 'Sent'}
             </T>
-            <Amount value={value} size={40} sealed={hidden} />
+            <Amount value={value} size={44} sealed={hidden} />
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
               <Image source={holdings[coin].logo} style={{ width: 18, height: 18, borderRadius: 9 }} />
-              <T size={15} tone="soft">
+              <T size={14} tone="soft">
                 {mode === 'cashout' ? `To ${short(raw)}, in about a minute` : asLink ? 'Anyone with the link can claim it' : `To ${who}, privately`}
               </T>
             </View>
@@ -359,7 +359,7 @@ export function SendFlow({
           <T size={20} weight="bold">
             {phase === 'proof' ? c.sealing : c.sending}
           </T>
-          <T size={15} tone="soft">
+          <T size={14} tone="soft">
             {phase === 'proof' ? 'On your phone, nowhere else' : 'Almost there'}
           </T>
         </View>
@@ -384,10 +384,10 @@ function Line({ label, value, last }: { label: string; value: string; last?: boo
         borderBottomWidth: last ? 0 : 1,
         borderBottomColor: p.line,
       }}>
-      <T size={15} tone="soft">
+      <T size={14} tone="soft">
         {label}
       </T>
-      <T size={15}>{value}</T>
+      <T size={14}>{value}</T>
     </View>
   );
 }
