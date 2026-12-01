@@ -1,4 +1,4 @@
-import { Redirect, router } from 'expo-router';
+import { Redirect } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, LinearTransition } from 'react-native-reanimated';
@@ -12,6 +12,7 @@ import { Orbit } from '@/components/Loaders';
 import { Press } from '@/components/Press';
 import { T } from '@/components/T';
 import { GlassFill } from '@/components/Glass';
+import { goTab } from '@/components/TabBar';
 import { Glow } from '@/components/Glow';
 import { me, type Move } from '@/data/mock';
 import { useActivity } from '@/activity';
@@ -90,7 +91,7 @@ export default function Home() {
                 <Icon name={sealed ? 'eyeOff' : 'eye'} size={20} color={p.text} />
               </View>
             </Press>
-            <Press haptic="select" onPress={() => router.push('/settings')} accessibilityLabel="Settings">
+            <Press haptic="select" onPress={() => goTab('/settings')} accessibilityLabel="Settings">
               <Avatar name={me.name} size={40} source={session.avatar ?? undefined} />
             </Press>
           </View>
@@ -118,6 +119,20 @@ export default function Home() {
             </View>
           ) : null}
         </Press>
+
+        <View style={{ marginTop: 26, flexDirection: 'row', gap: 10 }}>
+          <Press
+            onPress={() => setOpen('add')}
+            accessibilityLabel="Add money"
+            style={{ width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+            <GlassFill radius={25} interactive />
+            <View>
+              <Icon name="plus" size={22} color={p.text} />
+            </View>
+          </Press>
+          <Button label="Receive" kind="secondary" glass flex onPress={() => setOpen('receive')} />
+          <Button label="Send" flex onPress={() => setOpen('send')} />
+        </View>
 
         {arriving ? (
           <Animated.View entering={FadeInDown.delay(120)} style={{ marginTop: 28 }}>
@@ -158,7 +173,7 @@ export default function Home() {
             Activity
           </T>
           {settled.length > 0 ? (
-            <Press haptic="select" onPress={() => router.push('/history')} accessibilityLabel="See all activity" style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 6, paddingLeft: 10 }}>
+            <Press haptic="select" onPress={() => goTab('/history')} accessibilityLabel="See all activity" style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 6, paddingLeft: 10 }}>
               <T size={14} weight="medium" tone="soft">
                 See all
               </T>
@@ -200,20 +215,6 @@ export default function Home() {
           <Rect x="0" y="0" width="100%" height="100%" fill="url(#fade)" />
         </Svg>
       </View>
-      <View style={{ position: 'absolute', left: 16, right: 16, bottom: Math.max(insets.bottom, 14), flexDirection: 'row', gap: 10 }}>
-        <Press
-          onPress={() => setOpen('add')}
-          accessibilityLabel="Add money"
-          style={{ width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-          <GlassFill radius={25} interactive />
-          <View>
-            <Icon name="plus" size={22} color={p.text} />
-          </View>
-        </Press>
-        <Button label="Receive" kind="secondary" glass flex onPress={() => setOpen('receive')} />
-        <Button label="Send" flex onPress={() => setOpen('send')} />
-      </View>
-
       {open === 'send' || open === 'cashout' ? (
         <SendFlow
           mode={open}

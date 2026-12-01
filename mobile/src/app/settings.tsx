@@ -7,8 +7,8 @@ import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanim
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AvatarCarousel } from '@/components/AvatarCarousel';
+import { useBarSpace } from '@/components/TabBar';
 import { Button } from '@/components/Button';
-import { GlassFill } from '@/components/Glass';
 import { Icon, type IconName } from '@/components/Icon';
 import { Press } from '@/components/Press';
 import { Segmented } from '@/components/Segmented';
@@ -39,6 +39,7 @@ const LOCK: { value: Prefs['autoLock']; label: string }[] = [
 
 /** Settings: who you are, how the app locks, your backup, and how it looks. */
 export default function Settings() {
+  const barSpace = useBarSpace();
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const { appearance, setAppearance } = useTheme();
@@ -62,22 +63,13 @@ export default function Settings() {
     return () => clearTimeout(t);
   }, [copied]);
 
-  const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
-
   return (
     <View style={{ flex: 1, backgroundColor: p.bg }}>
-      <ScrollView contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: insets.bottom + 40, paddingHorizontal: 22 }} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: barSpace, paddingHorizontal: 22 }} showsVerticalScrollIndicator={false}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 44 }}>
-          <Press haptic="select" onPress={back} accessibilityLabel="Back" style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-            <GlassFill radius={20} interactive />
-            <View>
-              <Icon name="back" size={20} color={p.text} />
-            </View>
-          </Press>
-          <T size={18} weight="bold">
+          <T size={20} weight="bold">
             Settings
           </T>
-          <View style={{ width: 40 }} />
         </View>
 
         <View style={{ alignItems: 'center', marginTop: 22 }}>

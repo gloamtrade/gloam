@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/components/Icon';
 import { useKeyboardHeight } from '@/components/useKeyboardLift';
 import { Press } from '@/components/Press';
+import { useTrayPresence } from '@/components/TabBar';
 import { T } from '@/components/T';
 import { ease, motion, usePalette } from '@/theme';
 
@@ -85,6 +86,7 @@ export function Tray({
   /** Work in progress (signing in, sealing a payment): no close button, and the backdrop ignores taps. */
   locked?: boolean;
 }) {
+  useTrayPresence();
   const p = usePalette();
   const insets = useSafeAreaInsets();
   // Above the keyboard when it is up; the layout transition below carries the tray there.
