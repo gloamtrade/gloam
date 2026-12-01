@@ -3,6 +3,7 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Linking, Platform, ScrollView, View } from 'react-native';
+import { BIO_NAME } from '@/data/platform';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -103,7 +104,7 @@ export default function Settings() {
         </View>
 
         <Section title="Security">
-          <Row icon="scan" title="Face ID" sub="To open the app and to send" right={<Toggle label="Face ID" value={s.prefs.faceId} onChange={(v) => s.setPref('faceId', v)} />} />
+          <Row icon="scan" title={BIO_NAME} sub="To open the app and to send" right={<Toggle label={BIO_NAME} value={s.prefs.faceId} onChange={(v) => s.setPref('faceId', v)} />} />
           {s.prefs.faceId ? (
             <Animated.View entering={FadeIn.duration(220)} style={{ paddingVertical: 12, borderTopWidth: 1, borderTopColor: p.line, gap: 10 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
@@ -354,7 +355,7 @@ function PhraseTray({ faceId, onClose }: { faceId: boolean; onClose: () => void 
           Anyone who sees these words can take your money. Check nobody is looking, and never type them into a website.
         </T>
         <Button
-          label={faceId ? 'Show with Face ID' : 'Show my words'}
+          label={faceId ? `Show with ${BIO_NAME}` : 'Show my words'}
           icon={faceId ? 'scan' : 'eye'}
           onPress={async () => {
             if (faceId && !(await confirmWithBiometrics('Show your recovery phrase'))) return;

@@ -178,7 +178,7 @@ export default function Home() {
               No payments yet
             </T>
             <T size={14} tone="soft" style={{ textAlign: 'center' }}>
-              Add money from any wallet or exchange. Only you will see it here.
+              {'Add money from any wallet or exchange.\nOnly you will see it here.'}
             </T>
             <View style={{ marginTop: 14 }}>
               <Button label="Add money" icon="plus" kind="secondary" onPress={() => setOpen('add')} />
