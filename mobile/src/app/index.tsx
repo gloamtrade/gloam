@@ -121,15 +121,6 @@ export default function Home() {
         </Press>
 
         <View style={{ marginTop: 26, flexDirection: 'row', gap: 10 }}>
-          <Press
-            onPress={() => setOpen('add')}
-            accessibilityLabel="Add money"
-            style={{ width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-            <GlassFill radius={25} interactive />
-            <View>
-              <Icon name="plus" size={22} color={p.text} />
-            </View>
-          </Press>
           <Button label="Receive" kind="secondary" glass flex onPress={() => setOpen('receive')} />
           <Button label="Send" flex onPress={() => setOpen('send')} />
         </View>
@@ -226,7 +217,15 @@ export default function Home() {
           }}
         />
       ) : null}
-      {open === 'receive' ? <ReceiveFlow onClose={() => setOpen(null)} /> : null}
+      {open === 'receive' ? (
+        <ReceiveFlow
+          onClose={() => setOpen(null)}
+          onAdd={() => {
+            handOff();
+            setOpen('add');
+          }}
+        />
+      ) : null}
       {open === 'add' ? <AddFlow onClose={() => setOpen(null)} /> : null}
       {open === 'balance' ? (
         <BalanceTray

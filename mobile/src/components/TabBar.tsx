@@ -17,7 +17,7 @@ const TABS: { href: '/' | '/history' | '/settings'; icon: IconName; label: strin
   { href: '/settings', icon: 'gear', label: 'Settings' },
 ];
 
-const ITEM = 60;
+const ITEM = 88;
 const PAD = 6;
 const HEIGHT = 60;
 
