@@ -11,7 +11,8 @@ import { Press } from '@/components/Press';
 import { QR } from '@/components/QR';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
-import { me, usd } from '@/data/mock';
+import { me, sampleCode, usd } from '@/data/mock';
+import { Seal } from '@/components/Sealing';
 import { NETWORKS } from '@/data/networks';
 import { usePalette } from '@/theme';
 
@@ -24,7 +25,8 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
   const [shake, setShake] = useState(0);
   const [copied, setCopied] = useState(false);
 
-  const link = `gloam.trade/pay/${me.name}`;
+  // What the QR and Share hand over: the private receive address, which any Gloam app reads.
+  const payMe = `Pay me privately on Gloam.\n@${me.name}\n${me.address}`;
   const value = Number(typed) || 0;
 
   const copy = async (text: string) => {
@@ -39,7 +41,7 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
       <Tray title="Receive" stepKey="show" onClose={onClose}>
         <View style={{ alignItems: 'center', paddingTop: 18 }}>
           <Press haptic="none" onLongPress={() => copy(me.address)} style={{ padding: 18, borderRadius: 28, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: p.line }}>
-            <QR value={`https://${link}`} size={208} ink="#0B0C0E" paper="#FFFFFF" />
+            <QR value={me.address} size={208} ink="#0B0C0E" paper="#FFFFFF" />
           </Press>
           <T size={22} weight="medium" style={{ marginTop: 16 }}>
             @{me.name}
@@ -59,7 +61,7 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
         </View>
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 20 }}>
           <Button label="Request" kind="secondary" flex onPress={() => setStep('request')} />
-          <Button label="Share" icon="share" flex onPress={() => Share.share({ message: `Pay me privately on Gloam: https://${link}` })} />
+          <Button label="Share" icon="share" flex onPress={() => Share.share({ message: payMe }).catch(() => {})} />
         </View>
       </Tray>
     );
@@ -99,25 +101,27 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
     );
   }
 
-  const reqLink = `${link}#${usd(value).whole.replace(/,/g, '')}.${usd(value).cents}`;
+  // The web app's short request link: gloam.trade/r#<letters and digits>, amount inside.
+  const reqLink = `gloam.trade/r#${sampleCode(`req:${me.address}:${value}`, 28)}`;
   return (
-    <Tray title="Payment link" stepKey="link" onClose={onClose} onBack={() => setStep('request')}>
-      <View style={{ alignItems: 'center', paddingTop: 22, gap: 6 }}>
-        <T size={15} tone="soft">
-          Requesting
+    <Tray title="" stepKey="link" onClose={onClose} onBack={() => setStep('request')}>
+      <View style={{ alignItems: 'center', paddingTop: 6, gap: 6 }}>
+        <Seal done size={64} />
+        <T size={15} tone="soft" style={{ marginTop: 10 }}>
+          Request ready
         </T>
         <T size={40} weight="medium" tight>
           ${usd(value).whole}.{usd(value).cents}
         </T>
-        <Press haptic="none" onPress={() => copy(`https://${reqLink}`)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 14, backgroundColor: p.surface }}>
+        <Press haptic="none" onPress={() => copy(`https://${reqLink}`)} accessibilityLabel="Copy the request link" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 14, backgroundColor: p.surface, maxWidth: '100%' }}>
           <Icon name={copied ? 'check' : 'link'} size={16} color={p.textSoft} />
-          <T size={15} tone="soft">
+          <T size={14} tone="soft" numberOfLines={1} style={{ flexShrink: 1 }}>
             {copied ? 'Copied' : reqLink}
           </T>
         </Press>
       </View>
       <View style={{ marginTop: 22 }}>
-        <Button label="Share link" icon="share" onPress={() => Share.share({ message: `Pay me $${usd(value).whole}.${usd(value).cents} privately: https://${reqLink}` })} />
+        <Button label="Share link" icon="share" onPress={() => Share.share({ message: `Pay me $${usd(value).whole}.${usd(value).cents} privately on Gloam: https://${reqLink}` }).catch(() => {})} />
       </View>
     </Tray>
   );
