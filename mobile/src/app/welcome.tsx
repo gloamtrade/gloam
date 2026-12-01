@@ -2,7 +2,7 @@ import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
-import { TextInput, View } from 'react-native';
+import { Platform, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -428,16 +428,18 @@ export default function Welcome() {
       </Animated.View>
 
       <Animated.View entering={FadeInDown.delay(180).duration(500)} style={{ gap: 10 }}>
-        <View style={{ flexDirection: 'row', gap: 10 }}>
+        {/* Each phone's own sign-in leads: Apple on iPhone, Google on Android. */}
+        <View style={{ flexDirection: Platform.OS === 'android' ? 'row-reverse' : 'row', gap: 10 }}>
           <Button
             label="Apple"
+            kind={Platform.OS === 'android' ? 'secondary' : 'primary'}
             flex
-            leading={<AppleLogo size={18} color={p.onInk} />}
+            leading={<AppleLogo size={18} color={Platform.OS === 'android' ? p.text : p.onInk} />}
             onPress={() => social('Apple')}
           />
           <Button
             label="Google"
-            kind="secondary"
+            kind={Platform.OS === 'android' ? 'primary' : 'secondary'}
             flex
             leading={<GoogleLogo size={17} />}
             onPress={() => social('Google')}
