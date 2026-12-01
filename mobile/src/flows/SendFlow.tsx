@@ -50,18 +50,31 @@ const COPY = {
   },
 };
 
-export function SendFlow({
-  mode,
-  onClose,
-  onDone,
-  onReceipt,
-}: {
+type SendProps = {
   mode: Mode;
   onClose: () => void;
   /** Called once, when the payment lands. */
   onDone: (m: Move) => void;
   onReceipt: (m: Move) => void;
-}) {
+};
+
+/**
+ * With real money on, sending and cashing out stay closed until they are wired
+ * to the real prover and relay: the sample flow must never run against a real
+ * balance.
+ */
+export function SendFlow(props: SendProps) {
+  if (MONEY_LIVE) {
+    return (
+      <Tray title={COPY[props.mode].title} stepKey="soon" onClose={props.onClose}>
+        <PreviewNotice title={props.mode === 'cashout' ? 'Cashing out opens soon' : 'Sending opens soon'} sub="You can do it on gloam.trade today." />
+      </Tray>
+    );
+  }
+  return <SampleSendFlow {...props} />;
+}
+
+function SampleSendFlow({ mode, onClose, onDone, onReceipt }: SendProps) {
   const p = usePalette();
   const c = COPY[mode];
   const [step, setStep] = useState<Step>('amount');
