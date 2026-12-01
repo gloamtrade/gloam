@@ -28,7 +28,8 @@ import type { Address, Hex } from 'viem';
 
 import { addNotesToBackup } from './backupWrite';
 import { pricesFor, readHoldings, tokenOf, type LiveHolding } from './balance';
-import { MONEY_NETWORKS } from './config';
+import { MONEY_NETWORKS, type MoneyToken } from './config';
+import type { SwapStop } from './prover/types';
 import { clientFor, depositTokens, executeDeposit, planDeposit, vaultAbi, type DepositPlan } from './deposit';
 import { engine } from './engine';
 import { coinFamily, movesFromNotes, sentMoves } from './history';
@@ -50,6 +51,13 @@ import {
   readRequestLink,
   provePaymentFor,
   secureReceived,
+  swapTokensOn,
+  quoteSwapOf,
+  planSwap,
+  executeSwap,
+  type SwapPlan,
+  type SwapQuoteView,
+  type SwapResult,
   sentLinkState,
   type CashOutPlan,
   type ClaimInfo,
@@ -116,6 +124,14 @@ export type Money = {
   readRequest: ((text: string) => Promise<PaymentRequestInfo>) | null;
   /** A proof of payment for a move (its history id), for one named reader until an expiry. */
   provePayment: ((moveId: string, p: { verifier: string; expiresAt: number; reveal: boolean; minAmountWei?: bigint }) => Promise<PaymentProofOut>) | null;
+  /** The coins a private swap can go between on a network (none where swaps are off). */
+  swapCoins: ((chainId: number) => Promise<MoneyToken[]>) | null;
+  /** What a swap gives now, or why it would stop, read only. */
+  quoteSwap: ((q: { chainId: number; from: string; to: string; amountWei: bigint }) => Promise<{ quote: SwapQuoteView; stop: null } | { quote: null; stop: SwapStop }>) | null;
+  /** A private swap, proved and dry-run (a larger note is split first, at send time), read only. */
+  planSwap: ((q: { chainId: number; from: string; to: string; amountWei: bigint; quote: SwapQuoteView }) => Promise<SwapPlan>) | null;
+  /** Sends a planned swap. Refuses while MONEY_SEND_LIVE is off. */
+  swap: ((plan: SwapPlan) => Promise<SwapResult>) | null;
 };
 
 const OFF: Money = {
@@ -144,6 +160,10 @@ const OFF: Money = {
   makeRequest: null,
   readRequest: null,
   provePayment: null,
+  swapCoins: null,
+  quoteSwap: null,
+  planSwap: null,
+  swap: null,
 };
 
 /** The backup's notes, then the phone's own that the backup doesn't hold yet. */
@@ -163,7 +183,7 @@ const Ctx = createContext<Money>(OFF);
 /** How often an open app reads the vaults again. */
 const EVERY_MS = 60_000;
 
-type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd' | 'pots' | 'planSend' | 'planLink' | 'send' | 'planCashOut' | 'cashOut' | 'readClaim' | 'planClaim' | 'claim' | 'sentLink' | 'planTakeBack' | 'makeRequest' | 'readRequest' | 'provePayment'> & { history: Move[] };
+type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd' | 'pots' | 'planSend' | 'planLink' | 'send' | 'planCashOut' | 'cashOut' | 'readClaim' | 'planClaim' | 'claim' | 'sentLink' | 'planTakeBack' | 'makeRequest' | 'readRequest' | 'provePayment' | 'swapCoins' | 'quoteSwap' | 'planSwap' | 'swap'> & { history: Move[] };
 
 /** A payment on its way as a row: no amount until it is secured and opened. */
 function arrivingMove(i: Incoming): Move {
@@ -468,6 +488,27 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
           return provePaymentFor(note, p, engine);
         }
       : null;
+    const netOf = (chainId: number) => {
+      const net = MONEY_NETWORKS.find((n) => n.chainId === chainId);
+      if (!net) throw new Error("That network isn't in the app yet");
+      return net;
+    };
+    const swapCoins = ready ? (chainId: number) => swapTokensOn(netOf(chainId), engine) : null;
+    const quoteSwap = ready
+      ? async (q: { chainId: number; from: string; to: string; amountWei: bigint }) => {
+          const from = tokenOn(q.chainId, q.from);
+          const to = tokenOn(q.chainId, q.to);
+          return quoteSwapOf({ net: from.net, from: from.token, to: to.token, amountWei: q.amountWei }, engine);
+        }
+      : null;
+    const planSwapFn = ready
+      ? async (q: { chainId: number; from: string; to: string; amountWei: bigint; quote: SwapQuoteView }) => {
+          const from = tokenOn(q.chainId, q.from);
+          const to = tokenOn(q.chainId, q.to);
+          return planSwap({ notes: allNotes.current, net: from.net, from: from.token, to: to.token, amountWei: q.amountWei, quote: q.quote, owner: address, engine });
+        }
+      : null;
+    const swap = ready ? (plan: SwapPlan) => after(executeSwap(plan, deps())) : null;
     return {
       ...rest,
       moves,
@@ -490,6 +531,10 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
       makeRequest,
       readRequest,
       provePayment,
+      swapCoins,
+      quoteSwap,
+      planSwap: planSwapFn,
+      swap,
     };
   }, [on, state, incoming, name, auth.address, refresh, sendTx, sponsorTx, storeFor]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

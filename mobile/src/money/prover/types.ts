@@ -33,7 +33,15 @@ export type EngineRequest =
   /** A pasted request link, read back; `tokens` gives the decimals of the coins the app knows. */
   | { op: 'readRequest'; text: string; tokens: { chainId: number; asset: string; decimals: number }[] }
   /** Fetches and checks circuit files ahead of time, so the first proof doesn't wait for them. */
-  | { op: 'warm'; files: ProveFile[] };
+  | { op: 'warm'; files: ProveFile[] }
+  /** The coins the current swap router takes on a network. */
+  | { op: 'swapAssets'; chainId: number }
+  /** What a swap of a whole note gives now, or why it would stop. */
+  | ({ op: 'swapQuote'; assetIn: string; assetOut: string; amountIn: string } & PoolRef)
+  /** A private swap of one whole note: both new notes and the three proofs. Nothing is sent. */
+  | ({ op: 'proveSwap'; note: SpendNote; assetOut: string; quoteId?: string; files: { shield: Files; unshield: Files } } & PoolRef)
+  /** Where a swap stands, from its recovery record. */
+  | { op: 'swapOutcome'; recovery: unknown; rpc: string[] };
 
 type Files = { wasm: ProveFile; zkey: ProveFile };
 
@@ -53,6 +61,25 @@ export type MadeNote = { secret: Hex; commitment: Hex; nullifier: Hex; amountWei
 export type RelayBody =
   | { action: 'transfer'; chainId: number; proof: Hex; root: Hex; nullifier: Hex; commitments: [Hex, Hex] }
   | { action: 'unshield'; chainId: number; proof: Hex; root: Hex; nullifier: Hex; asset: Hex; to: Hex; amount: string };
+
+/** A private swap's relay body (SDK buildSwapIntent relay, bigints as strings). */
+export type SwapRelayBody = { action: 'swap'; chainId: number; router: Hex } & Record<string, unknown>;
+
+/** What a swap needs to finish a refund (web VaultSwapRefundInfo, kept on the refund note as the web keeps it). */
+export type SwapRefundInfo = {
+  router: Hex;
+  assetIn: Hex;
+  amountIn: string;
+  out: { commitment: Hex; asset: Hex; amount: string };
+  route: unknown[];
+  exitKey?: Hex;
+  deadline?: string;
+};
+
+/** A swap that stopped before anything was proved: why, and what would pass. */
+export type SwapStop = { code: string; message: string; maxIn?: string; fitsIn?: string; floorUsd?: number };
+
+export type SwapOutcomeState = 'swapped' | 'refunded' | 'refund_ready' | 'exit_ready' | 'pending' | 'reverted' | 'expired' | 'closed';
 
 export type EngineAnswer = {
   ping: { pong: true; sdk: string };
@@ -79,6 +106,38 @@ export type EngineAnswer = {
   leafOf: { found: boolean };
   warm: { loaded: number };
   requestLink: { body: string };
+  swapAssets: { assets: string[]; router?: Hex; routerVersion?: 1 | 2 | 3 };
+  swapQuote:
+    | { stop: SwapStop }
+    | {
+        id: string;
+        router: Hex;
+        routerVersion: 1 | 2 | 3;
+        amountOut: string;
+        feeBps: number;
+        impactBps: number | null;
+        pegBps: number | null;
+        warnings: string[];
+        stop: SwapStop | null;
+        maxIn: string | null;
+        quotedAt: number;
+      };
+  proveSwap: {
+    relay: SwapRelayBody;
+    wallet: { to: Hex; data: Hex };
+    out: MadeNote;
+    refund: MadeNote;
+    nullifier: Hex;
+    escrow: Hex;
+    info: SwapRefundInfo;
+    recovery: unknown;
+    amountOut: string;
+    routerVersion: 1 | 2 | 3;
+    deadline: string | null;
+    loadMs: number;
+    proveMs: number;
+  };
+  swapOutcome: { state: SwapOutcomeState; held?: string };
   provePayment: { text: string; verifier: string; loadMs: number; proveMs: number };
   readRequest: { to: string; chainId: number; asset: Hex; amount?: string; note?: string; name?: string; partnerCode?: string };
   readClaim: { chainId: number; pool: Hex; asset: Hex; amountWei: string; secret: Hex; commitment: Hex; nullifier: Hex; note?: string; seed?: Hex };

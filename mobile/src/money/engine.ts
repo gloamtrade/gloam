@@ -57,6 +57,15 @@ export const engine = {
       ...(p.minAmountWei !== undefined ? { minAmountWei: p.minAmountWei.toString() } : {}),
       files: CIRCUITS.receipt,
     }),
+  /** The coins the current swap router takes on a network (lowercase addresses), none while swaps are off there. */
+  swapAssets: (chainId: number) => ask({ op: 'swapAssets', chainId }),
+  /** What a swap of a whole note of `amountIn` gives now, or why it would stop. */
+  swapQuote: (pool: PoolRef, assetIn: string, assetOut: string, amountIn: bigint) => ask({ op: 'swapQuote', ...pool, assetIn, assetOut, amountIn: amountIn.toString() }),
+  /** A private swap of one whole note: the new note, the refund note and the three proofs. Nothing is sent. */
+  proveSwap: (pool: PoolRef, note: SpendNote, assetOut: string, quoteId?: string) =>
+    ask({ op: 'proveSwap', ...pool, note, assetOut, ...(quoteId ? { quoteId } : {}), files: { shield: CIRCUITS.shield, unshield: CIRCUITS.unshield } }),
+  /** Where a swap stands, from its recovery record. */
+  swapOutcome: (recovery: unknown, rpc: string[]) => ask({ op: 'swapOutcome', recovery, rpc }),
   /** A payment request link's body (gloam.trade/r#<body>). */
   requestLink: (r: { to: string; chainId: number; asset: string; decimals: number; amount?: string; note?: string }) => ask({ op: 'requestLink', ...r }),
   /** A pasted request link, read back. */

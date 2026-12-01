@@ -7,6 +7,7 @@
  */
 import { gcm } from '@noble/ciphers/aes';
 
+import type { SwapRefundInfo } from '../prover/types';
 import type { BackupNote } from '../recovery';
 
 const AAD = new TextEncoder().encode('gloam/phone-notes/v1');
@@ -51,6 +52,12 @@ export type PhoneNote = BackupNote & {
   sent?: { kind: 'out' | 'cashout'; to: string };
   /** A claim link sent from this phone (gloam.trade/c#...): the payment's own note, kept so it can be taken back while unclaimed. */
   link?: string;
+  /** A swap's new note or refund note (sw-, swr-): the note it came from, as the web keeps it (settled together). */
+  sweptFrom?: { id: string; nullifier: string };
+  /** On a swap's refund note: what finishing the refund needs (web LocalNote vaultSwap), so gloam.trade can finish it too. */
+  vaultSwap?: SwapRefundInfo;
+  /** A swap made from this phone (swap- ids): history only, never counted. */
+  swapped?: { fromAsset: string; fromWei: string; toAsset: string; toWei: string; refunded?: boolean };
 };
 
 /** base64(IV(12) | ciphertext+tag), AES-256-GCM, AAD "gloam/phone-notes/v1". */

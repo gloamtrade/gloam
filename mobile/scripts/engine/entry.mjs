@@ -40,6 +40,15 @@ import {
   relayBodyFor,
   sealToReceiveTag,
   toField,
+  quoteSwap,
+  buildSwapIntent,
+  readSwapOutcome,
+  parseSwapRecovery,
+  swapJson,
+  swapRouterFor,
+  vaultSwapAssets,
+  isSwapAsset,
+  SwapRefusedError,
 } from '@gloamtrade/sdk';
 import { createPublicClient, defineChain, fallback, http } from 'viem';
 
@@ -103,7 +112,8 @@ const trees = new Map();
 
 function clientOf(chainId, rpc) {
   need(Number.isInteger(chainId) && chainId > 0, 'network');
-  need(Array.isArray(rpc) && rpc.length > 0 && rpc.every((u) => typeof u === 'string' && /^https:\/\//.test(u)), 'RPC');
+  // https only; a local fork (127.0.0.1) for the fork tests. The app's own networks are all https.
+  need(Array.isArray(rpc) && rpc.length > 0 && rpc.every((u) => typeof u === 'string' && /^(https:\/\/|http:\/\/127\.0\.0\.1:\d+$)/.test(u)), 'RPC');
   const chain = defineChain({ id: chainId, name: String(chainId), nativeCurrency: { name: 'gas', symbol: 'gas', decimals: 18 }, rpcUrls: { default: { http: rpc } } });
   return createPublicClient({ chain, transport: fallback(rpc.map((u) => http(u, { timeout: 20_000, retryCount: 1 }))) });
 }
@@ -445,6 +455,121 @@ function toBase64(text) {
   return btoa(bin);
 }
 
+// ---------------------------------------------------------------- private swaps (web lib/vaultSwapRun, SDK swapIntent)
+
+/** Quotes the phone showed, by id, so the swap is built against the price the person saw (the SDK takes the better of it and a fresh one). */
+const quotes = new Map();
+
+/** A refusal the phone can show, with what would pass (SDK SwapRefusedError). */
+function stopOf(e) {
+  return {
+    code: e.code,
+    message: e.message,
+    ...(e.fitsIn != null ? { fitsIn: String(e.fitsIn) } : {}),
+    ...(e.maxIn != null ? { maxIn: String(e.maxIn) } : {}),
+    ...(e.floorUsd != null ? { floorUsd: e.floorUsd } : {}),
+  };
+}
+
+/** The coins the current swap router takes on a network (lowercase), or none while swaps are off there. */
+function swapAssets(req) {
+  need(Number.isInteger(req.chainId), 'network');
+  const r = swapRouterFor(req.chainId);
+  if (!r) return { assets: [] };
+  return { assets: vaultSwapAssets(req.chainId).filter((a) => isSwapAsset(req.chainId, a)).map((a) => a.toLowerCase()), router: r.address, routerVersion: r.version };
+}
+
+/**
+ * What a swap of a whole note of `amountIn` gives now (SDK quoteSwap), held to the
+ * SDK's stops on every network: impact, peg and the refund fitting the vault's
+ * limit. A refusal comes back as `stop`, never thrown, so the phone can say what
+ * would pass.
+ */
+async function swapQuote(req) {
+  need(ADDR.test(req.assetIn) && ADDR.test(req.assetOut), 'coins');
+  need(UINT.test(req.amountIn) && BigInt(req.amountIn) > 0n, 'amount');
+  const client = clientOf(req.chainId, req.rpc);
+  let q;
+  try {
+    q = await quoteSwap({ client, chainId: req.chainId, pool: req.pool, assetIn: req.assetIn, assetOut: req.assetOut, amountIn: BigInt(req.amountIn) });
+  } catch (e) {
+    if (e instanceof SwapRefusedError) return { stop: stopOf(e) };
+    throw e;
+  }
+  const id = `${q.quotedAt}-${Math.floor(Math.random() * 1e9).toString(36)}`;
+  quotes.set(id, q);
+  while (quotes.size > 8) quotes.delete(quotes.keys().next().value);
+  return {
+    id,
+    router: q.router,
+    routerVersion: q.routerVersion,
+    amountOut: String(q.plan.amountOut),
+    feeBps: q.feeBps,
+    impactBps: q.plan.impactBps ?? null,
+    pegBps: q.plan.pegBps ?? null,
+    warnings: q.warnings,
+    stop: q.stop ? { code: q.stop.code, message: q.stop.message, ...(q.stop.maxIn != null ? { maxIn: String(q.stop.maxIn) } : {}), ...(q.stop.fitsIn != null ? { fitsIn: String(q.stop.fitsIn) } : {}) } : null,
+    maxIn: q.limits.maxIn == null ? null : String(q.limits.maxIn),
+    quotedAt: q.quotedAt,
+  };
+}
+
+/**
+ * A private swap of one whole note (SDK buildSwapIntent): the refund note and the
+ * new note, the escrow checked against the router, and the three proofs (the
+ * note's unshield to the escrow, both shields). Nothing is sent. The phone saves
+ * both new notes before it hands `relay` to the Gloam relay.
+ */
+async function proveSwap(req) {
+  const note = await spendNote(req);
+  need(ADDR.test(req.assetOut), 'coin');
+  need(req.files && req.files.shield && req.files.unshield, 'circuit files');
+  const client = clientOf(req.chainId, req.rpc);
+  const path = await pathFor(req, note.commitment);
+  const timing = { loadMs: 0, proveMs: 0 };
+  const given = typeof req.quoteId === 'string' ? quotes.get(req.quoteId) : undefined;
+  let intent;
+  try {
+    intent = await buildSwapIntent({
+      client,
+      chainId: req.chainId,
+      pool: req.pool,
+      note: { secretHex: note.secret, amountWei: BigInt(note.amountWei), asset: note.asset },
+      path,
+      assetOut: req.assetOut,
+      ...(given ? { quote: given } : {}),
+      shieldProver: proverFor(req.files.shield, timing),
+      unshieldProver: proverFor(req.files.unshield, timing),
+    });
+  } catch (e) {
+    if (e instanceof SwapRefusedError) throw new Error(e.message);
+    throw e;
+  }
+  const rec = intent.recovery;
+  return {
+    relay: { action: 'swap', ...swapJson(intent.relay.body) },
+    wallet: { to: intent.wallet.to, data: intent.wallet.data },
+    out: swapJson(rec.out),
+    refund: swapJson(rec.refund),
+    nullifier: rec.spent.nullifier,
+    escrow: rec.escrow,
+    info: swapJson(rec.info),
+    recovery: swapJson(rec),
+    amountOut: String(intent.plan.amountOut),
+    routerVersion: intent.plan.routerVersion,
+    deadline: intent.plan.deadline == null ? null : String(intent.plan.deadline),
+    loadMs: timing.loadMs,
+    proveMs: timing.proveMs,
+  };
+}
+
+/** Where a swap stands (SDK readSwapOutcome): swapped, refunded, waiting at its escrow, pending, reverted or closed. */
+async function swapOutcome(req) {
+  const rec = parseSwapRecovery(req.recovery);
+  const out = await readSwapOutcome(clientOf(rec.chainId, req.rpc), rec);
+  return { state: out.state, ...(out.held != null ? { held: String(out.held) } : {}) };
+}
+
 const OPS = {
   ping: async () => ({ pong: true, sdk: SDK_VERSION }),
   makeNote,
@@ -454,6 +579,10 @@ const OPS = {
   proveCashOut,
   readClaim,
   provePayment,
+  swapAssets: async (req) => swapAssets(req),
+  swapQuote,
+  proveSwap,
+  swapOutcome,
   requestLink: async (req) => requestLink(req),
   readRequest: async (req) => readRequest(req),
   cashOutCheck: async (req) => ({ problem: cashOutProblem(req) }),
