@@ -1,10 +1,8 @@
 import { TURNKEY_LIVE } from '@/auth/config';
 
-/**
- * Balances, payments, addresses and links are still sample data. Flip this
- * when the app reads and moves money through the Gloam SDK.
- */
-export const MONEY_LIVE = false;
+import { MONEY_LIVE } from './flags';
+
+export { MONEY_LIVE, MONEY_SEND_LIVE } from './flags';
 
 /**
  * Real sign-in on top of sample money (a device build with Turnkey ids set).
