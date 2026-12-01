@@ -15,7 +15,8 @@ import { FeeRiseNotice } from "./FeeRiseNotice";
 import { ReceivedNotice } from "./ReceivedNotice";
 import { TestFundsNotice } from "./TestFundsNotice";
 import { SHOW_TESTNETS } from "@/lib/showTestnets";
-import { VaultNavGroup, VaultNavGroupStatic, navActiveFill } from "./VaultNavGroup";
+import { VaultNavGroup, VaultNavGroupStatic, VaultTopLink, VaultTopLinkStatic, navActiveFill, type VaultTopId } from "./VaultNavGroup";
+import { FRESH_WALLET_PATH } from "@/lib/gasStation";
 import { SOLANA_RINGS_NETWORK } from "@/lib/solanaRings/config";
 import { STARKNET_NETWORK } from "@/lib/starknetPrivacy/config";
 
@@ -27,8 +28,10 @@ type NavItem = {
   robinhoodOnly?: boolean;
   /** Not on Solana yet: left out while Solana is the network picked. */
   evmOnly?: boolean;
-  /** Vault lists its actions under it (VaultNavGroup). */
+  /** Vault lists its money moves under it (VaultNavGroup). */
   group?: "vault";
+  /** A Vault action that stands at the top level, shown where the network has it (VaultTopLink). Not in the phone tab bar. */
+  vaultAction?: VaultTopId;
 };
 
 const ic = "h-[18px] w-[18px] shrink-0";
@@ -63,6 +66,17 @@ const nav: NavItem[] = [
     ),
   },
   {
+    href: "/app/vault?tab=swap",
+    label: "Swap",
+    vaultAction: "swap",
+    evmOnly: true,
+    icon: (
+      <svg className={ic} viewBox="0 0 24 24" fill="none" aria-hidden>
+        <path d="M5 8.5h13.5l-3.25-3.25M19 15.5H5.5l3.25 3.25" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
+  {
     href: "/app/markets",
     label: "Markets",
     robinhoodOnly: true,
@@ -70,6 +84,19 @@ const nav: NavItem[] = [
       <svg className={ic} viewBox="0 0 24 24" fill="none" aria-hidden>
         <path d="M4 17l4.5-5 3.5 3 7-8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         <path d="M15 7h4v4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
+  {
+    href: "/app/vault?tab=trade",
+    label: "Trade",
+    vaultAction: "trade",
+    evmOnly: true,
+    icon: (
+      <svg className={ic} viewBox="0 0 24 24" fill="none" aria-hidden>
+        <rect x="5.75" y="7.25" width="4.5" height="9.5" rx="1.25" stroke="currentColor" strokeWidth="1.5" />
+        <rect x="13.75" y="8.75" width="4.5" height="9.5" rx="1.25" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M8 4.75v2.5M8 16.75v2.5M16 5.25v3.5M16 18.25v1" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
       </svg>
     ),
   },
@@ -92,6 +119,32 @@ const nav: NavItem[] = [
         <circle cx="9" cy="8.25" r="3.25" stroke="currentColor" strokeWidth="1.5" />
         <path d="M3.5 19.25c.6-3 2.8-4.75 5.5-4.75s4.9 1.75 5.5 4.75" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
         <path d="M16 6.5h4.5M16 10h4.5M17.5 13.5h3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    ),
+  },  {
+    href: "/app/vault?tab=topups",
+    label: "Agents",
+    vaultAction: "topups",
+    evmOnly: true,
+    icon: (
+      <svg className={ic} viewBox="0 0 24 24" fill="none" aria-hidden>
+        <rect x="4.75" y="8.25" width="14.5" height="11" rx="3.25" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M12 8.25V5.75" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        <circle cx="12" cy="4.75" r="1" stroke="currentColor" strokeWidth="1.5" />
+        <circle cx="9.25" cy="13.75" r="1.1" fill="currentColor" />
+        <circle cx="14.75" cy="13.75" r="1.1" fill="currentColor" />
+      </svg>
+    ),
+  },
+  {
+    href: FRESH_WALLET_PATH,
+    label: "Fresh wallet",
+    vaultAction: "fresh-wallet",
+    evmOnly: true,
+    icon: (
+      <svg className={ic} viewBox="0 0 24 24" fill="none" aria-hidden>
+        <rect x="3.75" y="6.25" width="16.5" height="12.5" rx="3" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M3.75 9.75h16.5M15.5 14h1.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
       </svg>
     ),
   },
@@ -167,6 +220,10 @@ function ProductNav({
         item.group === "vault" ? (
           <Suspense key={item.href} fallback={<VaultNavGroupStatic icon={item.icon} size={size} />}>
             <VaultNavGroup icon={item.icon} size={size} onNavigate={onNavigate} />
+          </Suspense>
+        ) : item.vaultAction ? (
+          <Suspense key={item.href} fallback={<VaultTopLinkStatic id={item.vaultAction} label={item.label} icon={item.icon} size={size} />}>
+            <VaultTopLink id={item.vaultAction} label={item.label} icon={item.icon} size={size} onNavigate={onNavigate} />
           </Suspense>
         ) : (
           <NavLink
@@ -373,7 +430,8 @@ export function AppShell({
         )}
       </header>
 
-      <TabBar items={navItems} pathname={pathname} />
+      {/* The phone tab bar keeps the few top-level places; Swap and Agents are in the menu. */}
+      <TabBar items={navItems.filter((item) => !item.vaultAction)} pathname={pathname} />
 
       <div className="gl-tabbar-space flex flex-1 flex-col lg:pl-[272px]">
         <main className="mx-auto w-full max-w-[1120px] flex-1 px-4 pb-16 pt-5 sm:px-8 sm:pt-7">

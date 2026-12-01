@@ -12,8 +12,11 @@
  */
 import assert from "node:assert/strict";
 import {
+  NAV_TOP_LEVEL,
+  NAV_VAULT_GROUP,
   VAULT_ACTIONS,
   moveModeFromParam,
+  navVaultGroup,
   searchWithMoveMode,
   vaultActionFromParams,
   vaultActionsFor,
@@ -102,6 +105,24 @@ test("no write when the URL already says that mode, so the two never chase each 
 
 test("an empty query stays empty when Send is written", () => {
   assert.equal(searchWithMoveMode("?mode=receive", "send"), "");
+});
+
+test("the nav folds only the private money moves under Vault, money in before money out", () => {
+  assert.deepEqual([...NAV_VAULT_GROUP], ["shield", "receive", "pay", "cashout"]);
+  assert.deepEqual(ids(navVaultGroup(vaultActionsFor({ swap: true, stocks: true }))), ["shield", "receive", "pay", "cashout"]);
+  assert.deepEqual(ids(navVaultGroup(vaultActionsFor({ swap: false, stocks: false }))), ["shield", "receive", "pay", "cashout"]);
+});
+
+test("Swap, Trade and Agent top-ups stand at the top level; Public send leaves the nav", () => {
+  assert.deepEqual(Object.keys(NAV_TOP_LEVEL).sort(), ["swap", "topups", "trade"]);
+  assert.equal(NAV_TOP_LEVEL.topups, "Agents");
+  const inNav = new Set<string>([...NAV_VAULT_GROUP, ...Object.keys(NAV_TOP_LEVEL)]);
+  assert.ok(!inNav.has("send"), "Public send is on the Portfolio wallet card, not the nav");
+  for (const a of VAULT_ACTIONS) if (a.id !== "send") assert.ok(inNav.has(a.id), `${a.id} still has a nav entry`);
+});
+
+test("the Vault page keeps every action in its own order", () => {
+  assert.deepEqual(ids(vaultActionsFor({ swap: true, stocks: true })), ["shield", "pay", "receive", "swap", "cashout", "topups", "trade", "send"]);
 });
 
 console.log(`\n${passed} passed`);

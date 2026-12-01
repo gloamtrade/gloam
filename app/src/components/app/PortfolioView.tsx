@@ -894,6 +894,17 @@ export function PortfolioView() {
               <div className="min-w-0">
                 <h2 className="text-[17px] text-foreground">In your wallet</h2>
                 <p className="mt-0.5 text-[13px] text-mute">Public: anyone can see these on the explorer</p>
+                {/* A public send is a wallet move, so it lives on the wallet's card, not in the nav. */}
+                {balancesVisible && walletRows.length > 0 && (
+                  <IntentLink
+                    href="/app/vault?tab=send"
+                    aria-label="Send from your wallet, publicly"
+                    className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-full border border-line px-3.5 text-[13px] text-foreground transition-colors hover:bg-surface"
+                  >
+                    <SendIcon />
+                    Send
+                  </IntentLink>
+                )}
               </div>
               {balancesVisible && walletRows.length > 0 && walletSum.state === "ready" && (
                 <div className="shrink-0 text-right">
