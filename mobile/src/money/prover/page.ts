@@ -1,3 +1,4 @@
+import { ENGINE_SOURCE } from './engine.generated';
 import { SNARKJS_SOURCE } from './snarkjs.generated';
 
 /**
@@ -36,7 +37,16 @@ export const RUNNER = `
     var t0 = performance.now();
     return Promise.all([load(req.wasm), load(req.zkey)]).then(function (got) {
       var t1 = performance.now();
-      return snarkjs.groth16.fullProve(req.input, { type: 'mem', data: got[0] }, { type: 'mem', data: got[1] }).then(function (out) {
+      var wasm = { type: 'mem', data: got[0] };
+      var zkey = { type: 'mem', data: got[1] };
+      // Worker threads where the page has them; one thread where it has none, or when they fail to start.
+      var one = { singleThread: true };
+      var proving = typeof Worker === 'undefined'
+        ? snarkjs.groth16.fullProve(req.input, wasm, zkey, undefined, undefined, one)
+        : snarkjs.groth16.fullProve(req.input, wasm, zkey).catch(function () {
+            return snarkjs.groth16.fullProve(req.input, wasm, zkey, undefined, undefined, one);
+          });
+      return proving.then(function (out) {
         return { proof: out.proof, publicSignals: out.publicSignals, loadMs: Math.round(t1 - t0), proveMs: Math.round(performance.now() - t1) };
       });
     });
@@ -44,16 +54,32 @@ export const RUNNER = `
 })();
 `;
 
-/** The page a WebView loads: snarkjs, the runner, and the bridge back to the app. */
-export const PROVER_HTML = `<!doctype html><html><head><meta charset="utf-8"></head><body>
-<script>${SNARKJS_SOURCE.replace(/<\/script/gi, '<\\/script')}</script>
-<script>${RUNNER}
+/**
+ * The bridge back to the app: a request with an `op` goes to the money engine
+ * (scripts/engine/entry.mjs), anything else is a raw proof for the runner.
+ */
+export const BRIDGE = `
 window.gloamRun = function (id, req) {
-  window.gloamProve(req).then(function (result) {
+  var p;
+  try {
+    p = req && req.op ? window.gloamEngine.handle(req) : window.gloamProve(req);
+  } catch (e) {
+    p = Promise.reject(e);
+  }
+  p.then(function (result) {
     window.ReactNativeWebView.postMessage(JSON.stringify({ id: id, ok: true, result: result }));
   }, function (e) {
     window.ReactNativeWebView.postMessage(JSON.stringify({ id: id, ok: false, error: String((e && e.message) || e) }));
   });
 };
 window.ReactNativeWebView.postMessage(JSON.stringify({ ready: true }));
-</script></body></html>`;
+`;
+
+const inline = (js: string) => js.replace(/<\/script/gi, '<\\/script');
+
+/** The page a WebView loads: snarkjs, the runner, the money engine, and the bridge back to the app. */
+export const PROVER_HTML = `<!doctype html><html><head><meta charset="utf-8"></head><body>
+<script>${inline(SNARKJS_SOURCE)}</script>
+<script>${RUNNER}</script>
+<script>${inline(ENGINE_SOURCE)}</script>
+<script>${BRIDGE}</script></body></html>`;

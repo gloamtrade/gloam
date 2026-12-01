@@ -1,27 +1,27 @@
-import type { ProveOutput, ProveRequest } from './types';
+import type { PageRequest } from './types';
 
 /**
- * The queue between prove() and the hidden WebView. The WebView mounts the
- * first time a proof is asked for (wanted), and every request waits until its
- * page says it is ready.
+ * The queue between the app and the hidden WebView (proofs and money-engine
+ * requests). The WebView mounts the first time anything is asked for (wanted),
+ * and every request waits until its page says it is ready.
  */
-type Waiting = { resolve: (o: ProveOutput) => void; reject: (e: Error) => void };
+type Waiting = { resolve: (o: unknown) => void; reject: (e: Error) => void };
 
 let nextId = 1;
 const waiting = new Map<number, Waiting>();
-const queue: { id: number; req: ProveRequest }[] = [];
+const queue: { id: number; req: PageRequest }[] = [];
 let inject: ((js: string) => void) | null = null;
 let wanted = false;
 const listeners = new Set<() => void>();
 
-function send(id: number, req: ProveRequest) {
+function send(id: number, req: PageRequest) {
   inject?.(`window.gloamRun(${id}, ${JSON.stringify(req)}); true;`);
 }
 
-export function request(req: ProveRequest): Promise<ProveOutput> {
+export function request<T>(req: PageRequest): Promise<T> {
   const id = nextId++;
-  return new Promise<ProveOutput>((resolve, reject) => {
-    waiting.set(id, { resolve, reject });
+  return new Promise<T>((resolve, reject) => {
+    waiting.set(id, { resolve: resolve as (o: unknown) => void, reject });
     if (inject) send(id, req);
     else queue.push({ id, req });
     if (!wanted) {
@@ -47,7 +47,7 @@ export function detach(reason: string) {
 }
 
 export function answer(raw: string): 'ready' | void {
-  let msg: { ready?: boolean; id?: number; ok?: boolean; result?: ProveOutput; error?: string };
+  let msg: { ready?: boolean; id?: number; ok?: boolean; result?: unknown; error?: string };
   try {
     msg = JSON.parse(raw);
   } catch {
@@ -57,8 +57,8 @@ export function answer(raw: string): 'ready' | void {
   const w = msg.id ? waiting.get(msg.id) : undefined;
   if (!w || !msg.id) return;
   waiting.delete(msg.id);
-  if (msg.ok && msg.result) w.resolve(msg.result);
-  else w.reject(new Error(msg.error ?? 'The proof failed'));
+  if (msg.ok && msg.result !== undefined) w.resolve(msg.result);
+  else w.reject(new Error(msg.error ?? 'The request failed'));
 }
 
 export function subscribeWanted(fn: () => void) {
