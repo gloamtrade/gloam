@@ -126,6 +126,8 @@ type StarknetCtx = {
   fee: bigint;
   /** Most one add may move (the relay's cap on an approve), base units; 0 while unknown. */
   maxAdd: bigint;
+  /** The free first deposit, as the relay said for this account: free now or not, and the least it must move. Null when off or not read yet. */
+  firstAdd: { free: boolean; min: bigint } | null;
   /** Reopening the account this device kept open (no prompt). */
   restoring: boolean;
   task: StarknetTask | null;
@@ -133,7 +135,8 @@ type StarknetCtx = {
   /** Open (or set up) the private account: from the browser wallet's signature, or from `open` (a Gloam wallet: never a signature). */
   setUp(open?: StarknetOpener): Promise<boolean>;
   refresh(): Promise<boolean>;
-  add(amount: bigint): Promise<string | null>;
+  /** `free`: the page shows this add as the account's free first deposit (no fee in it). */
+  add(amount: bigint, opts?: { free?: boolean }): Promise<string | null>;
   pay(to: string, amount: bigint): Promise<string | null>;
   cashOut(to: string, amount: bigint): Promise<string | null>;
   /** Payroll over the open account, or null until it is open. */
@@ -350,6 +353,11 @@ export function StarknetAccountProvider({ children }: { children: ReactNode }) {
     readBalances(session).catch((e: unknown) => {
       if (live) setError({ kind: "refresh", message: say(e) });
     });
+    // The relay read again for this account: whether its first deposit is free.
+    void session
+      .refreshRelay()
+      .then(() => live && setRelay(session.relayInfo))
+      .catch(() => {});
     return () => {
       live = false;
     };
@@ -613,12 +621,16 @@ export function StarknetAccountProvider({ children }: { children: ReactNode }) {
       publicBalance,
       fee: relay && token ? BigInt(relay.fee[`0x${BigInt(token.address).toString(16)}`] ?? "0") : 0n,
       maxAdd: relay && token ? BigInt(relay.maxApprove[`0x${BigInt(token.address).toString(16)}`] ?? "0") : 0n,
+      firstAdd:
+        session && token && relay?.firstAddFree && relay.firstAdd
+          ? { free: relay.firstAdd.free, min: BigInt(relay.firstAdd.min[`0x${BigInt(token.address).toString(16)}`] ?? "0") }
+          : null,
       restoring,
       task,
       error,
       setUp,
       refresh,
-      add: (amount) => move("add", (s, t, step) => s.add(t, amount, step)),
+      add: (amount, opts) => move("add", (s, t, step) => s.add(t, amount, step, { free: opts?.free === true })),
       pay: (to, amount) =>
         move("pay", async (s, t, step) => {
           if (!(await s.canBePaid(to, t))) throw new Error("That private account isn't open on Starknet yet.");

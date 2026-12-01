@@ -238,7 +238,11 @@ function StarknetAddView({ token }: { token: StarknetToken }) {
   const balance = sn.publicBalance;
   const problem = starkAmountProblem(amount, token, balance);
   const value = parseStarkAmount(amount, token.decimals);
-  const tooSmall = value !== null && sn.fee > 0n && value <= sn.fee ? `More than Gloam's fee of ${starkAmount(sn.fee, token)} ${token.symbol}` : null;
+  // The account's first deposit is on Gloam (no fee) once it moves at least the relay's minimum.
+  const firstFree = sn.firstAdd?.free === true;
+  const isFree = firstFree && value !== null && value >= sn.firstAdd!.min;
+  const addFee = isFree ? 0n : sn.fee;
+  const tooSmall = value !== null && addFee > 0n && value <= addFee ? `More than Gloam's fee of ${starkAmount(addFee, token)} ${token.symbol}` : null;
   // The relay approves at most this much for one add, and refuses more before anything moves.
   const tooBig = value !== null && sn.maxAdd > 0n && value > sn.maxAdd ? `One add moves at most ${starkAmount(sn.maxAdd, token)} ${token.symbol}` : null;
   const working = sn.task?.kind === "add";
@@ -302,7 +306,21 @@ function StarknetAddView({ token }: { token: StarknetToken }) {
                 disabled={working}
               />
             </div>
-            <FeeLine fee={sn.fee} token={token} from="taken from what you add" />
+            {isFree ? (
+              <div className="mt-3">
+                <p className="text-[13px] text-mute">Gloam&apos;s fee: Free</p>
+                <p className="mt-1 text-[13px] text-sealed">Your first private deposit on {STARKNET_NAME} is on us.</p>
+              </div>
+            ) : (
+              <>
+                <FeeLine fee={sn.fee} token={token} from="taken from what you add" />
+                {firstFree && (
+                  <p className="tnum mt-1 text-[13px] text-sealed">
+                    Add {starkAmount(sn.firstAdd!.min, token)} {token.symbol} or more and your first private deposit is on us.
+                  </p>
+                )}
+              </>
+            )}
             {!sn.relay?.funded && <RelayPaused />}
             <StarknetActionButton
               kind="add"
@@ -311,8 +329,8 @@ function StarknetAddView({ token }: { token: StarknetToken }) {
               className="mt-5"
               onClick={() => {
                 // The fee comes out of what is added (inside the proof): the private balance grows by the rest.
-                const fee = sn.fee;
-                void sn.add(value!).then((hash) => {
+                const fee = addFee;
+                void sn.add(value!, { free: isFree }).then((hash) => {
                   if (!hash) return;
                   setAmount("");
                   show({ title: "Added privately", body: "It's in your private balance now.", amount: value! - fee, hash });
