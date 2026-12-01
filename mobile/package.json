@@ -54,6 +54,7 @@
     "@types/react": "~19.3.0",
     "eslint": "^9.0.0",
     "eslint-config-expo": "~58.0.4",
+    "snarkjs": "0.7.5",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -61,7 +62,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "postinstall": "node scripts/vendor-snarkjs.mjs"
   },
   "private": true
 }

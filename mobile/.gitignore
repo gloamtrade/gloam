@@ -41,3 +41,6 @@ example
 # generated native folders
 /ios
 /android
+
+# Proving page (scripts/vendor-snarkjs.mjs, on postinstall)
+src/money/prover/*.generated.ts
