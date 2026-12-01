@@ -139,6 +139,7 @@ jobs:
         run: |
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-core.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-routes.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-first-add.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-payroll.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-claim-links.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-requests.mts
