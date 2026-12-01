@@ -117,7 +117,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setFresh(false);
         setBackedUp(false);
         setAvatar(null);
-        setIntroSeen(false);
         setHidden(false);
         setPrefs(PREFS);
       },
