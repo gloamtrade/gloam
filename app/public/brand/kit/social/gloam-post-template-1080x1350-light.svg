@@ -21,6 +21,6 @@
 <text id="support" x="84" y="1204.20" font-family="Aeonik" font-weight="400" font-size="24" fill="#34373C">One supporting sentence. Plain and specific.</text>
 <g id="footer" font-family="Aeonik" font-size="18">
   <text x="32" y="1315.20" font-weight="500" fill="#0B0C0E">gloam.trade</text>
-  <text x="1048" y="1315.20" text-anchor="end" font-weight="400" fill="#5F636A">Live on Robinhood Chain, Tempo, Base, Ethereum, Elysium, BNB Chain and Solana</text>
+  <text x="1048" y="1315.20" text-anchor="end" font-weight="400" fill="#5F636A">Live on Robinhood Chain, Tempo, Base, Ethereum, Elysium, BNB Chain, Solana and Starknet</text>
 </g>
 </svg>
