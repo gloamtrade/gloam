@@ -84,6 +84,31 @@ export default function DocsProofsPage() {
         and no payment can be counted twice.
       </p>
 
+      <h2 id="snapshot">A proof is a snapshot, not a hold</h2>
+      <p>
+        Every proof shows something true when it was made or checked. None of
+        them locks the money. The holder can spend it a moment later, and the
+        vault keeps no lien, escrow or reservation for whoever read the proof.
+      </p>
+      <ul>
+        <li>
+          An exact balance or a payment shows the note was made in the vault.
+          It does not show the note is still unspent, because the proof never
+          reveals the note&apos;s nullifier. A payment can be moved back by the
+          payer until the payee secures it.
+        </li>
+        <li>
+          A proof of funds checks that its backing notes are unspent at the
+          moment you check it. Check it right before you rely on it, and know it
+          can be spent after.
+        </li>
+        <li>
+          If you lend, ship or advance money against a proof, hold the value
+          yourself: take the payment into your own Gloam balance first, or use
+          an escrow. Don&apos;t treat a passing check as settlement.
+        </li>
+      </ul>
+
       <h2>What each one shows and hides</h2>
       <div className="overflow-x-auto">
         <table>

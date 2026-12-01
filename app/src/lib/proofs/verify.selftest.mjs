@@ -463,7 +463,7 @@ async function balanceProof({ secret, amount, leafIndex, verifier = "Acme Bank" 
   const { r } = await run(p);
   show("exact balance: one deposit, amount shown, sealed for a verifier", r);
   assert(r.ok && r.kind === "balance", "an exact balance verifies (any note, deposits included)");
-  assert(check(r, "Balance is in the vault")?.state === "pass", "checks the note is in the vault");
+  assert(check(r, "Balance was in the vault")?.state === "pass", "checks the note is in the vault");
 
   const { r: r2, calls } = await run({ ...p, amount: (D_AMT + 1n).toString() });
   assert(!r2.ok && check(r2, "Asset and amount")?.state === "fail" && calls === 0, "a changed amount fails with no chain reads");

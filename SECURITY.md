@@ -45,6 +45,13 @@ Thank you for looking. Please report privately; don't open a public issue or pos
 
 ## Advisories
 
+### Balance and payment checks read as if the money was still there (1 December 2026, Low)
+
+- **Affected:** the proof checker at gloam.trade/verify, `POST /api/v1/proofs/verify` and the hosted MCP's `gloam_verify_proof`, for exact balance (`gloambal1`) and payment (`gloampay1`) proofs. No funds in Gloam's vaults were at risk, and no proof can move anyone's money.
+- **What went wrong:** these two proofs show a note was made in the vault. By design they never reveal its nullifier, so they cannot show it is still unspent. The checks still read "Balance is in the vault" and "Payment is in the vault", and the API gave no sign that a check is a snapshot. A reader who lent or shipped against one of them could be paid with money already spent or moved back. The API also left out a proof of funds' nullifiers, so two readers could not see the same notes backing both their proofs.
+- **Fixed:** the checks now read "Balance was in the vault" and "Payment landed in the vault" and say what they don't show. Results carry `unspent` (true or false for a proof of funds, null for the others) and `checkedAt`. A proof of funds returns `claims.nullifiers`. `expectVerifier` fails a proof made for another reader. The docs explain that every proof is a snapshot, never a hold: [gloam.trade/docs/proofs#snapshot](https://gloam.trade/docs/proofs#snapshot).
+- **What to do:** never treat a passing check as settlement. To rely on money, take it into your own Gloam balance first or use an escrow. Check a proof of funds right before you act on it.
+
 ### A gloam-cashout payment could match another open quote (16 November 2026, Medium)
 
 - **Affected:** `@gloamtrade/sdk` 0.6.0 to 0.7.0, for gateways that take x402 `gloam-cashout` payments with `verifyGloamCashout` and keep more than one quote open to the same `payTo`. No gateway run by Gloam uses the scheme, and no funds in Gloam's vaults were at risk.

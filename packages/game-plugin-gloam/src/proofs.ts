@@ -404,7 +404,7 @@ export async function verifyHolderProof(p: HolderProof, client: PublicClient): P
   } else if (p.kind === "payment") {
     const commitment = fieldToHex(receipt!.commitment);
     const seen = await read<boolean>("commitmentSeen", commitment).catch(() => null);
-    add("Payment is in the vault", seen == null ? "unknown" : seen ? "pass" : "fail", seen == null ? offline : seen ? undefined : "The vault has no record of this payment.");
+    add("Payment landed in the vault", seen == null ? "unknown" : seen ? "pass" : "fail", seen == null ? offline : seen ? "A record that the payment was made, not a hold on the money: until the payee secures it, the payer can still move it." : "The vault has no record of this payment.");
     if (seen !== false) add(...(await paidBySend(client, pool, commitment, p.txHash, offline)));
   }
 
