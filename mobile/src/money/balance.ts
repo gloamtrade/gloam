@@ -29,7 +29,7 @@ function client(net: MoneyNetwork) {
 }
 
 /** Which of these notes the vault shows spent. A read that fails leaves the note counted (the web does the same). */
-async function spentOnChain(net: MoneyNetwork, notes: BackupNote[]): Promise<Set<string>> {
+export async function spentOnChain(net: MoneyNetwork, notes: BackupNote[]): Promise<Set<string>> {
   const asked = notes.filter((n) => n.nullifier && n.nullifier !== '0x');
   const out = new Set<string>();
   if (!asked.length) return out;

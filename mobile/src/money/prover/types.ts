@@ -19,13 +19,52 @@ export type EngineRequest =
   | { op: 'ping' }
   | { op: 'makeNote'; amountWei: string; asset: string }
   | { op: 'openNote'; secret: string; amountWei: string; asset: string }
-  | { op: 'proveShield'; secret: string; commitment: string; amountWei: string; asset: string; files: { wasm: ProveFile; zkey: ProveFile } };
+  | { op: 'proveShield'; secret: string; commitment: string; amountWei: string; asset: string; files: { wasm: ProveFile; zkey: ProveFile } }
+  | ({ op: 'proveSend'; kind: SendKind; note: SpendNote; amountPayWei?: string; tag?: string; payNote?: string; files: Files } & PoolRef)
+  | ({ op: 'proveCashOut'; note: SpendNote; to: string; tokens?: string[]; payMemo?: string | null; files: Files } & PoolRef)
+  | ({ op: 'cashOutCheck'; to: string; tokens?: string[]; payMemo?: string | null } & PoolRef)
+  | ({ op: 'leafOf'; commitment: string } & PoolRef);
+
+type Files = { wasm: ProveFile; zkey: ProveFile };
+
+/** Which pool a spend reads: the chain, the vault, and the public RPCs its tree is read over. */
+export type PoolRef = { chainId: number; pool: string; rpc: string[] };
+
+/** The note a spend starts from. Its secret never leaves the phone. */
+export type SpendNote = { secret: string; commitment: string; amountWei: string; asset: string };
+
+/** pay: to someone. self: a cash out's split. sweep: securing a received payment. */
+export type SendKind = 'pay' | 'self' | 'sweep';
+
+/** A note the spend made, as the SDK exports it. */
+export type MadeNote = { secret: Hex; commitment: Hex; nullifier: Hex; amountWei: string; asset: Hex; seed?: Hex };
+
+/** The body the Gloam relay takes (@gloamtrade/sdk relayBodyFor), exactly as the web posts it. */
+export type RelayBody =
+  | { action: 'transfer'; chainId: number; proof: Hex; root: Hex; nullifier: Hex; commitments: [Hex, Hex] }
+  | { action: 'unshield'; chainId: number; proof: Hex; root: Hex; nullifier: Hex; asset: Hex; to: Hex; amount: string };
 
 export type EngineAnswer = {
   ping: { pong: true; sdk: string };
   makeNote: { secret: Hex; commitment: Hex; nullifier: Hex };
   openNote: { commitment: Hex; nullifier: Hex };
   proveShield: { proofBytes: Hex; publicSignals: string[]; loadMs: number; proveMs: number };
+  proveSend: {
+    relay: RelayBody;
+    root: Hex;
+    nullifier: Hex;
+    paymentCommitment: Hex;
+    payment: MadeNote;
+    change: MadeNote;
+    /** With a Gloam address: the sealed payment, and its memo-board bytes to post once it lands. */
+    sealed?: string;
+    memo?: Hex;
+    loadMs: number;
+    proveMs: number;
+  };
+  proveCashOut: { relay: RelayBody; root: Hex; nullifier: Hex; fee: { bps: number; fee: string; receives: string }; loadMs: number; proveMs: number };
+  cashOutCheck: { problem: string | null };
+  leafOf: { found: boolean };
 };
 
 /** Anything the WebView page takes: a raw proof, or an engine request. */

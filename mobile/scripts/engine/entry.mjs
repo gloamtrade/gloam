@@ -12,14 +12,27 @@
  */
 import {
   SDK_VERSION,
+  buildPrivateSendIntent,
+  buildUnshieldIntent,
+  cashOutFeeLive,
+  cashOutTargetProblem,
+  cleanPaymentNote,
+  createTreeSync,
+  encodeNotePackage,
   fieldToHex,
+  gloamLeafSeed,
   hexToField,
   makeBoundNotePoseidon,
+  networkForChainId,
   noteCommitmentPoseidon,
   noteNullifierPoseidon,
   packGroth16Proof,
+  randomNoteSeed,
+  relayBodyFor,
+  sealToReceiveTag,
   toField,
 } from '@gloamtrade/sdk';
+import { createPublicClient, defineChain, fallback, http } from 'viem';
 
 const HEX32 = /^0x[0-9a-fA-F]{1,64}$/;
 const ADDR = /^0x[0-9a-fA-F]{40}$/;
@@ -69,11 +82,196 @@ async function proveShield(req) {
   return { proofBytes: packGroth16Proof(out.proof), publicSignals: out.publicSignals, loadMs: out.loadMs, proveMs: out.proveMs };
 }
 
+// ---------------------------------------------------------------- spending (private send, cash out, secure)
+
+/**
+ * Each pool's tree, kept for as long as the page lives: the first path is one
+ * request for gloam.trade's public leaf list (checked against the pool's own
+ * root, the chain walked instead when it doesn't match), later ones read only
+ * the blocks since. Nothing here is secret: the tree is public.
+ */
+const trees = new Map();
+
+function clientOf(chainId, rpc) {
+  need(Number.isInteger(chainId) && chainId > 0, 'network');
+  need(Array.isArray(rpc) && rpc.length > 0 && rpc.every((u) => typeof u === 'string' && /^https:\/\//.test(u)), 'RPC');
+  const chain = defineChain({ id: chainId, name: String(chainId), nativeCurrency: { name: 'gas', symbol: 'gas', decimals: 18 }, rpcUrls: { default: { http: rpc } } });
+  return createPublicClient({ chain, transport: fallback(rpc.map((u) => http(u, { timeout: 20_000, retryCount: 1 }))) });
+}
+
+function treeOf(req) {
+  need(ADDR.test(req.pool), 'pool');
+  const key = `${req.chainId}:${req.pool.toLowerCase()}`;
+  let t = trees.get(key);
+  if (!t) {
+    const net = networkForChainId(req.chainId);
+    t = createTreeSync(clientOf(req.chainId, req.rpc), { pool: req.pool, ...(net ? { seed: gloamLeafSeed(net.key) } : {}) });
+    trees.set(key, t);
+  }
+  return t;
+}
+
+/** The note a spend starts from, checked: its secret, amount and asset open its commitment. */
+async function spendNote(req) {
+  const n = req.note;
+  need(n && HEX32.test(n.secret) && HEX32.test(n.commitment), 'note');
+  need(UINT.test(n.amountWei) && BigInt(n.amountWei) > 0n, 'note amount');
+  need(ADDR.test(n.asset), 'note asset');
+  const c = await noteCommitmentPoseidon(hexToField(n.secret), BigInt(n.amountWei), n.asset);
+  need(fieldToHex(c).toLowerCase() === n.commitment.toLowerCase(), 'note (it does not open its commitment)');
+  return n;
+}
+
+/**
+ * The membership path of a note, or a refusal fit to show. A selftest may hand
+ * in a path from a tree of its own (decimal strings); the app never does, and a
+ * path that isn't the vault's only makes a proof the vault refuses.
+ */
+async function pathFor(req, commitment) {
+  if (req.path) {
+    const p = req.path;
+    need(Array.isArray(p.pathElements) && p.pathElements.length === 20 && Array.isArray(p.pathIndices) && p.pathIndices.length === 20, 'path');
+    need(BigInt(p.leaf) === hexToField(commitment), 'path (another leaf)');
+    return { leafIndex: Number(p.leafIndex), leaf: BigInt(p.leaf), pathElements: p.pathElements.map((x) => BigInt(x)), pathIndices: p.pathIndices.map((x) => Number(x)), root: BigInt(p.root) };
+  }
+  const path = await treeOf(req).pathForCommitment(commitment);
+  if (!path) throw new Error('This balance is not in the vault yet. Try again in a minute.');
+  return path;
+}
+
+/** The SDK's injected prover, over the page's runner (snarkjs, files checked by fingerprint). */
+function proverFor(files, timing) {
+  need(files && files.wasm && files.zkey, 'circuit files');
+  if (typeof window.gloamProve !== 'function') throw new Error('The prover is not loaded');
+  return async (input) => {
+    const out = await window.gloamProve({ wasm: files.wasm, zkey: files.zkey, input });
+    timing.loadMs += out.loadMs;
+    timing.proveMs += out.proveMs;
+    return { proofBytes: packGroth16Proof(out.proof), publicSignals: out.publicSignals };
+  };
+}
+
+const exportOf = (n) => ({ secret: n.secret, commitment: n.commitment, nullifier: n.nullifier, amountWei: String(n.amountWei), asset: n.asset, ...(n.seed ? { seed: n.seed } : {}) });
+
+const utf8Hex = (text) => '0x' + Array.from(new TextEncoder().encode(text), (b) => b.toString(16).padStart(2, '0')).join('');
+
+/**
+ * A private send from one note, as gloam.trade makes it (MoveView onPrivateSend,
+ * lib/cashOutSplit, lib/claimSweep): the transfer proof over the note's path,
+ * the payment and change notes, and the relay request.
+ *
+ *  kind "pay":   to someone; the payment's secret comes from a fresh 16-byte seed
+ *                (short claim links). With a Gloam address, the payment is sealed
+ *                to it and the memo-board message is ready to post once it lands.
+ *  kind "self":  the cash-out split: the amount set aside as the owner's own note.
+ *  kind "sweep": securing a received payment: all of it to a fresh note, zero change.
+ */
+async function proveSend(req) {
+  const note = await spendNote(req);
+  need(['pay', 'self', 'sweep'].includes(req.kind), 'kind');
+  const amountIn = BigInt(note.amountWei);
+  const amountPay = req.kind === 'sweep' ? amountIn : (need(UINT.test(req.amountPayWei), 'amount'), BigInt(req.amountPayWei));
+  need(amountPay > 0n && amountPay <= amountIn, 'amount (more than this balance holds)');
+  if (req.kind === 'pay' && req.tag != null) need(typeof req.tag === 'string' && req.tag.startsWith('gloamr1.'), 'Gloam address');
+  const path = await pathFor(req, note.commitment);
+  const timing = { loadMs: 0, proveMs: 0 };
+  const intent = await buildPrivateSendIntent({
+    secretHex: note.secret,
+    amountInWei: amountIn,
+    amountPayWei: amountPay,
+    asset: note.asset,
+    path,
+    prove: proverFor(req.files, timing),
+    poolAddress: req.pool,
+    chainId: req.chainId,
+    ...(req.kind === 'pay' ? { paySeed: randomNoteSeed().seed } : {}),
+  });
+  const [, root, nullifier, commitments] = intent.exec.args;
+  const out = {
+    relay: relayBodyFor(intent),
+    root,
+    nullifier,
+    paymentCommitment: commitments[0],
+    payment: exportOf(intent.paymentNote),
+    change: exportOf(intent.changeNote),
+    loadMs: timing.loadMs,
+    proveMs: timing.proveMs,
+  };
+  if (req.kind === 'pay' && req.tag) {
+    const text = typeof req.payNote === 'string' ? cleanPaymentNote(req.payNote) : '';
+    const pack = encodeNotePackage({
+      pool: req.pool,
+      asset: intent.paymentNote.asset,
+      amountWei: String(intent.paymentNote.amountWei),
+      secret: intent.paymentNote.secret,
+      commitment: intent.paymentNote.commitment,
+      chainId: req.chainId,
+      ...(text ? { note: text } : {}),
+      ...(intent.paymentNote.seed ? { seed: intent.paymentNote.seed } : {}),
+    });
+    const sealed = await sealToReceiveTag(pack, req.tag);
+    out.sealed = sealed;
+    out.memo = utf8Hex(sealed);
+  }
+  return out;
+}
+
+/** Why a cash out to `to` would be lost (the SDK's rule, with the app's own token list on top), or null. */
+function cashOutProblem(req) {
+  need(typeof req.to === 'string', 'address');
+  if (!ADDR.test(req.to.trim())) return 'That is not a wallet address. It starts with 0x and has 40 characters after it.';
+  const tokens = Array.isArray(req.tokens) ? req.tokens.filter((t) => ADDR.test(t)) : [];
+  return cashOutTargetProblem(req.to, { chainId: req.chainId, pool: req.pool, payMemo: req.payMemo ?? null, tokens });
+}
+
+/**
+ * A cash out of a whole note (the unshield proof binds the address and the
+ * amount), with the vault's fee read live: what the vault keeps and what the
+ * address receives.
+ */
+async function proveCashOut(req) {
+  const note = await spendNote(req);
+  const problem = cashOutProblem(req);
+  if (problem) throw new Error(problem);
+  const client = clientOf(req.chainId, req.rpc);
+  const path = await pathFor(req, note.commitment);
+  const timing = { loadMs: 0, proveMs: 0 };
+  const intent = await buildUnshieldIntent({
+    secretHex: note.secret,
+    amountWei: BigInt(note.amountWei),
+    asset: note.asset,
+    to: req.to.trim(),
+    path,
+    prove: proverFor(req.files, timing),
+    poolAddress: req.pool,
+    chainId: req.chainId,
+  });
+  const fee = await cashOutFeeLive(client, req.pool, BigInt(note.amountWei));
+  const [, root, nullifier] = intent.exec.args;
+  return {
+    relay: relayBodyFor(intent),
+    root,
+    nullifier,
+    fee: { bps: fee.feeBps, fee: fee.fee.toString(), receives: fee.receives.toString() },
+    loadMs: timing.loadMs,
+    proveMs: timing.proveMs,
+  };
+}
+
 const OPS = {
   ping: async () => ({ pong: true, sdk: SDK_VERSION }),
   makeNote,
   openNote,
   proveShield,
+  proveSend,
+  proveCashOut,
+  cashOutCheck: async (req) => ({ problem: cashOutProblem(req) }),
+  /** Whether a commitment is a leaf yet (a payment or split that just landed), read from the tree. */
+  leafOf: async (req) => {
+    need(HEX32.test(req.commitment), 'commitment');
+    const path = await treeOf(req).pathForCommitment(req.commitment);
+    return { found: Boolean(path) };
+  },
 };
 
 window.gloamEngine = {

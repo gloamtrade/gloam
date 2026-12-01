@@ -7,7 +7,7 @@
  */
 import { CIRCUITS } from './prover/artifacts';
 import { ask } from './prover/run';
-import type { EngineAnswer } from './prover/types';
+import type { EngineAnswer, PoolRef, SendKind, SpendNote } from './prover/types';
 
 type Hex = `0x${string}`;
 
@@ -23,4 +23,25 @@ export const engine = {
   /** The shieldBound proof that this note's commitment binds its amount and asset. */
   proveShield: (note: { secret: Hex; commitment: Hex }, amountWei: bigint, asset: string) =>
     ask({ op: 'proveShield', secret: note.secret, commitment: note.commitment, amountWei: amountWei.toString(), asset, files: CIRCUITS.shield }),
+  /** A private send from `note` (pay, a cash out's split, or securing a received payment): proof, notes and the relay request. */
+  proveSend: (pool: PoolRef, kind: SendKind, note: SpendNote, opts: { amountPayWei?: bigint; tag?: string; payNote?: string } = {}) =>
+    ask({
+      op: 'proveSend',
+      ...pool,
+      kind,
+      note,
+      ...(opts.amountPayWei !== undefined ? { amountPayWei: opts.amountPayWei.toString() } : {}),
+      ...(opts.tag ? { tag: opts.tag } : {}),
+      ...(opts.payNote ? { payNote: opts.payNote } : {}),
+      files: CIRCUITS.transfer,
+    }),
+  /** A cash out of a whole note to `to`, with the vault's fee read live. */
+  proveCashOut: (pool: PoolRef, note: SpendNote, to: string, extra: { tokens?: string[]; payMemo?: string | null } = {}) =>
+    ask({ op: 'proveCashOut', ...pool, note, to, ...extra, files: CIRCUITS.unshield }),
+  /** Why a cash out to `to` would be lost, or null. */
+  cashOutCheck: (pool: PoolRef, to: string, extra: { tokens?: string[]; payMemo?: string | null } = {}) => ask({ op: 'cashOutCheck', ...pool, to, ...extra }),
+  /** Whether a commitment is in the vault's tree yet. */
+  leafOf: (pool: PoolRef, commitment: string) => ask({ op: 'leafOf', ...pool, commitment }),
 };
+
+export type Engine = typeof engine;

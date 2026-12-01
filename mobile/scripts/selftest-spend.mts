@@ -1,0 +1,296 @@
+/**
+ * Spending from the phone: private send, a cash out's split, securing a
+ * received payment, and a whole-note cash out, run the way the phone runs them
+ * (the WebView page's scripts evaluated as-is, the app's request queue on the
+ * other side of postMessage).
+ *
+ * The note spent here lives in a tree of this test's own, so nothing real is
+ * touched: its path is handed to the engine. Everything else is checked against
+ * @gloamtrade/sdk run directly and against Base mainnet, read only:
+ *
+ *  - every note the engine makes opens in the SDK (commitments, the nullifier)
+ *  - the relay request is the SDK's relayBodyFor for the same call, which is the
+ *    body gloam.trade's relay client posts (lib/relay/client relayTransfer and
+ *    relayUnshield); it is never posted
+ *  - the calldata is the SDK's own ABI encoding
+ *  - the proofs check out against the dual verifier the Base vault calls
+ *    (verifier().verify, eth_call), and a changed input does not
+ *  - the payment sealed to a Gloam address opens with that address's key only,
+ *    and carries the amount, secret, chain, note and seed
+ *  - the vault's live fee (withdrawFeeBps) and the fee math
+ *  - recipients, @names (the live registry), and which note pays
+ *  - the plans dry-run against the vault and stop before sending
+ *
+ * Run: npx tsx scripts/selftest-spend.mts
+ */
+import vm from 'node:vm';
+import {
+  GLOAM_VAULT_AGENT_ABI,
+  IncrementalMerkleTreePoseidon,
+  POOL_TRANSFER_ABI,
+  decodeNotePackage,
+  fieldToHex,
+  generateReceiveKey,
+  hexToField,
+  noteCommitmentPoseidon,
+  noteNullifierPoseidon,
+  openSealedTicket,
+  relayBodyFor,
+  type GloamIntent,
+} from '@gloamtrade/sdk';
+import { createPublicClient, encodeFunctionData, fallback, http, type Address, type Hex } from 'viem';
+import { base } from 'viem/chains';
+
+import { MONEY_NETWORKS } from '../src/money/config';
+import { CIRCUITS } from '../src/money/prover/artifacts';
+import { ENGINE_SOURCE } from '../src/money/prover/engine.generated';
+import { answer, attach, request } from '../src/money/prover/host';
+import { BRIDGE, RUNNER } from '../src/money/prover/page';
+import { SNARKJS_SOURCE } from '../src/money/prover/snarkjs.generated';
+import type { EngineAnswer, PoolRef, SendKind, SpendNote } from '../src/money/prover/types';
+import { lookupName } from '../src/money/names';
+import {
+  SpendRefused,
+  cashOutFeeOf,
+  classifyRecipient,
+  executeCashOut,
+  executeSecure,
+  executeSend,
+  feePercent,
+  needsSecuring,
+  pickNote,
+  planCashOut,
+  planSecure,
+  planSend,
+  readFeeBps,
+  relayCallData,
+  relayServer,
+  resolvePayee,
+  type SpendEngine,
+} from '../src/money/spend';
+import type { PhoneNote } from '../src/money/vault/seal';
+
+let checks = 0;
+const ok = (c: unknown, m: string) => {
+  if (!c) {
+    console.error('FAIL:', m);
+    process.exit(1);
+  }
+  checks++;
+};
+const throwsWith = async (fn: () => Promise<unknown>, re: RegExp, m: string) => {
+  const msg = await fn().then(
+    () => null,
+    (e: Error) => e.message,
+  );
+  ok(msg && re.test(msg), `${m} (got ${msg})`);
+};
+
+// ---------------------------------------------------------------- the WebView, as this process
+const g = globalThis as Record<string, unknown>;
+g.window = globalThis;
+g.self = globalThis;
+g.Worker = class {
+  constructor() {
+    throw new Error('No workers here');
+  }
+};
+g.ReactNativeWebView = {
+  postMessage: (raw: string) => {
+    if (answer(raw) === 'ready') attach((js) => void vm.runInThisContext(js));
+  },
+};
+for (const src of [SNARKJS_SOURCE, RUNNER, ENGINE_SOURCE, BRIDGE]) vm.runInThisContext(src);
+const ask = <K extends keyof EngineAnswer>(req: { op: K } & Record<string, unknown>) => request<EngineAnswer[K]>(req as never);
+
+const net = MONEY_NETWORKS.find((n) => n.chainId === 8453)!;
+const usdc = net.stables.find((t) => t.symbol === 'USDC')!;
+const pool: PoolRef = { chainId: net.chainId, pool: net.pool, rpc: net.rpc };
+const client = createPublicClient({ chain: base, transport: fallback(net.rpc.map((u) => http(u))) });
+const owner = '0x1111111111111111111111111111111111111111' as Address;
+
+// ---------------------------------------------------------------- a note in a tree of our own
+const amount = 5_000_000n; // 5 USDC
+const made = await ask({ op: 'makeNote', amountWei: amount.toString(), asset: usdc.address });
+const tree = new IncrementalMerkleTreePoseidon();
+await tree.init();
+for (let i = 1n; i <= 5n; i++) await tree.insert(i * 1_000_003n);
+const leafIndex = await tree.insert(hexToField(made.commitment));
+const p = await tree.path(leafIndex);
+const path = { leafIndex: p.leafIndex, leaf: p.leaf.toString(), pathElements: p.pathElements.map(String), pathIndices: p.pathIndices.map(String), root: p.root.toString() };
+const rootHex = fieldToHex(p.root).toLowerCase();
+const note: SpendNote = { secret: made.secret, commitment: made.commitment, amountWei: amount.toString(), asset: usdc.address };
+const spentNullifier = fieldToHex(await noteNullifierPoseidon(hexToField(made.secret), hexToField(made.commitment)));
+
+/** The engine as the app calls it, with this test's path handed in. */
+const testEngine: SpendEngine = {
+  proveSend: (pr, kind: SendKind, n, opts = {}) =>
+    ask({
+      op: 'proveSend',
+      ...pr,
+      kind,
+      note: n,
+      path,
+      ...(opts.amountPayWei !== undefined ? { amountPayWei: opts.amountPayWei.toString() } : {}),
+      ...(opts.tag ? { tag: opts.tag } : {}),
+      ...(opts.payNote ? { payNote: opts.payNote } : {}),
+      files: CIRCUITS.transfer,
+    }),
+  proveCashOut: (pr, n, to, extra = {}) => ask({ op: 'proveCashOut', ...pr, note: n, to, path, ...extra, files: CIRCUITS.unshield }),
+  cashOutCheck: (pr, to, extra = {}) => ask({ op: 'cashOutCheck', ...pr, to, ...extra }),
+  leafOf: async () => ({ found: true }),
+};
+
+const verifierAbi = [
+  { type: 'function', name: 'verifier', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
+  { type: 'function', name: 'verify', stateMutability: 'view', inputs: [{ name: 'proof', type: 'bytes' }, { name: 'publicInputs', type: 'uint256[]' }], outputs: [{ type: 'bool' }] },
+] as const;
+const verifier = await client.readContract({ address: net.pool, abi: verifierAbi, functionName: 'verifier' });
+ok(verifier !== '0x0000000000000000000000000000000000000000', 'the Base vault has its spend verifier');
+const verify = (proof: Hex, inputs: bigint[]) => client.readContract({ address: verifier, abi: verifierAbi, functionName: 'verify', args: [proof, inputs] });
+
+const opens = async (n: { secret: string; commitment: string; amountWei: string; asset: string }) =>
+  fieldToHex(await noteCommitmentPoseidon(hexToField(n.secret), BigInt(n.amountWei), n.asset)).toLowerCase() === n.commitment.toLowerCase();
+
+const asIntent = (fn: 'transfer' | 'unshield', args: readonly unknown[]) => ({ chainId: net.chainId, exec: { fn, args } }) as unknown as GloamIntent;
+
+// ---------------------------------------------------------------- 1. a private payment to a Gloam address
+const key = await generateReceiveKey();
+const t0 = Date.now();
+const pay = await testEngine.proveSend(pool, 'pay', note, { amountPayWei: 2_000_000n, tag: key.tag, payNote: 'Invoice 7' });
+console.log(`transfer proof: files ${pay.loadMs} ms, prove ${pay.proveMs} ms (total ${Date.now() - t0} ms)`);
+ok(pay.payment.amountWei === '2000000' && pay.change.amountWei === '3000000', 'payment 2, change 3');
+ok((await opens(pay.payment)) && (await opens(pay.change)), 'both new notes open in the SDK');
+ok(pay.payment.seed && /^0x[0-9a-f]{32}$/.test(pay.payment.seed), 'the payment secret comes from a 16-byte seed (short claim links)');
+ok(pay.nullifier.toLowerCase() === spentNullifier.toLowerCase(), 'the nullifier is the spent note\'s');
+ok(pay.root.toLowerCase() === rootHex, 'the root is the tree\'s');
+ok(pay.paymentCommitment.toLowerCase() === pay.payment.commitment.toLowerCase(), 'the payment is output 0');
+const r = pay.relay;
+ok(r.action === 'transfer', 'a transfer');
+if (r.action !== 'transfer') process.exit(1);
+const expected = relayBodyFor(asIntent('transfer', [r.proof, r.root, r.nullifier, r.commitments]));
+ok(JSON.stringify(r) === JSON.stringify(expected), 'the relay body is the SDK\'s relayBodyFor, key for key');
+ok(JSON.stringify(Object.keys(r)) === JSON.stringify(['action', 'chainId', 'proof', 'root', 'nullifier', 'commitments']), 'the same keys, in the order the web posts them');
+ok(r.commitments[0].toLowerCase() === pay.payment.commitment.toLowerCase() && r.commitments[1].toLowerCase() === pay.change.commitment.toLowerCase(), 'commitments [payment, change]');
+ok(relayCallData(r) === encodeFunctionData({ abi: POOL_TRANSFER_ABI, functionName: 'transfer', args: [r.proof, r.root, r.nullifier, r.commitments] }), 'calldata == the SDK ABI');
+const tIn = [BigInt(r.root), BigInt(r.nullifier), BigInt(r.commitments[0]), BigInt(r.commitments[1])];
+ok(await verify(r.proof, tIn), 'the Base vault\'s verifier accepts the transfer proof');
+ok(!(await verify(r.proof, [tIn[0], tIn[1], tIn[3], tIn[2]])), 'and refuses it with the outputs swapped');
+// The sealed payment: only the payee's key opens it.
+ok(pay.sealed?.startsWith('gloam2t.') && pay.memo, 'sealed and a memo');
+ok(pay.memo === `0x${Buffer.from(pay.sealed!, 'utf8').toString('hex')}`, 'the memo bytes are the sealed text (web ticketToMemoBytes)');
+const pack = decodeNotePackage(await openSealedTicket(pay.sealed!, key));
+ok(pack.amountWei === '2000000' && pack.secret.toLowerCase() === pay.payment.secret.toLowerCase() && pack.commitment.toLowerCase() === pay.payment.commitment.toLowerCase(), 'the package carries the payment');
+ok(pack.chainId === 8453 && pack.note === 'Invoice 7' && pack.seed?.toLowerCase() === pay.payment.seed!.toLowerCase(), 'with its chain, note and seed');
+const other = await generateReceiveKey();
+await throwsWith(() => openSealedTicket(pay.sealed!, other), /./, 'another key cannot open it');
+await throwsWith(() => testEngine.proveSend(pool, 'pay', note, { amountPayWei: 6_000_000n }), /more than this balance/, 'more than the note is refused');
+await throwsWith(() => testEngine.proveSend(pool, 'pay', { ...note, amountWei: '4000000' }, { amountPayWei: 1n }), /does not open/, 'a note that does not open is refused');
+
+// ---------------------------------------------------------------- 2. a cash out's split, and securing a payment
+const split = await testEngine.proveSend(pool, 'self', note, { amountPayWei: 1_250_000n });
+ok(split.payment.amountWei === '1250000' && split.change.amountWei === '3750000' && !split.sealed, 'split: the piece and the rest, nothing sealed');
+ok((await opens(split.payment)) && (await opens(split.change)), 'split notes open');
+const sweep = await testEngine.proveSend(pool, 'sweep', note);
+ok(sweep.payment.amountWei === amount.toString() && sweep.change.amountWei === '0' && !sweep.payment.seed, 'sweep: all of it to a fresh note, zero change (SDK sweepReceivedNote)');
+ok(sweep.payment.secret !== note.secret, 'the fresh note has its own secret');
+const sw = sweep.relay;
+if (sw.action !== 'transfer') process.exit(1);
+ok(await verify(sw.proof, [BigInt(sw.root), BigInt(sw.nullifier), BigInt(sw.commitments[0]), BigInt(sw.commitments[1])]), 'the verifier accepts the sweep proof');
+
+// ---------------------------------------------------------------- 3. a whole-note cash out
+const to = '0x2222222222222222222222222222222222222222' as Address;
+const cash = await testEngine.proveCashOut(pool, note, to, { tokens: [usdc.address], payMemo: net.memo!.address });
+const u = cash.relay;
+ok(u.action === 'unshield', 'an unshield');
+if (u.action !== 'unshield') process.exit(1);
+ok(u.to.toLowerCase() === to.toLowerCase() && u.amount === amount.toString() && u.asset.toLowerCase() === usdc.address.toLowerCase(), 'to, amount, asset');
+const uExpected = relayBodyFor(asIntent('unshield', [u.proof, u.root, u.nullifier, u.asset, u.to, BigInt(u.amount)]));
+ok(JSON.stringify(u) === JSON.stringify(uExpected), 'the unshield relay body is relayBodyFor\'s');
+ok(JSON.stringify(Object.keys(u)) === JSON.stringify(['action', 'chainId', 'proof', 'root', 'nullifier', 'asset', 'to', 'amount']), 'keys in the web\'s order');
+ok(relayCallData(u) === encodeFunctionData({ abi: GLOAM_VAULT_AGENT_ABI, functionName: 'unshield', args: [u.proof, u.root, u.nullifier, u.asset, u.to, BigInt(u.amount)] }), 'unshield calldata == the SDK ABI');
+const uIn = [BigInt(u.root), BigInt(u.nullifier), BigInt(u.asset), BigInt(u.amount), BigInt(u.to)];
+ok(await verify(u.proof, uIn), 'the verifier accepts the unshield proof');
+ok(!(await verify(u.proof, [uIn[0], uIn[1], uIn[2], uIn[3], BigInt(owner)])), 'and refuses it for another address');
+const bps = await readFeeBps(client, net.pool);
+ok(bps === 50, `the Base vault keeps 0.5% (${bps} bps)`);
+ok(cash.fee.bps === bps && cash.fee.fee === cashOutFeeOf(amount, bps).toString() && cash.fee.receives === (amount - cashOutFeeOf(amount, bps)).toString(), 'the engine read the same fee');
+ok(cashOutFeeOf(1_000_000n, 50) === 5_000n && cashOutFeeOf(199n, 50) === 0n && cashOutFeeOf(10n, 0) === 0n, 'fee math rounds down');
+ok(feePercent(50) === '0.5%' && feePercent(25) === '0.25%' && feePercent(100) === '1%', 'fee percent text');
+// Where a cash out must never go (the SDK's rule).
+const problem = async (a: string) => (await testEngine.cashOutCheck(pool, a, { tokens: [usdc.address], payMemo: net.memo!.address })).problem ?? '';
+ok(/vault itself/.test(await problem(net.pool)), 'the vault is refused');
+ok(/message board/.test(await problem(net.memo!.address)), 'the memo board is refused');
+ok(/token contract/.test(await problem(usdc.address)), 'a token contract is refused');
+ok(/zero address/.test(await problem('0x0000000000000000000000000000000000000000')), 'the zero address is refused');
+ok((await problem(to)) === '', 'a wallet is fine');
+await throwsWith(() => testEngine.proveCashOut(pool, note, net.pool), /vault itself/, 'proving a cash out to the vault is refused');
+
+// ---------------------------------------------------------------- 4. recipients and @names
+ok(classifyRecipient('').kind === 'empty', 'empty');
+ok(classifyRecipient(key.tag).kind === 'gloam', 'a Gloam address');
+ok(classifyRecipient(`${key.tag.slice(0, 30)}`).kind === 'bad', 'a cut Gloam address is refused');
+const named = classifyRecipient('  @Duke ');
+ok(named.kind === 'name' && named.name === 'duke', '@Duke is duke');
+ok(classifyRecipient('@ab').kind === 'bad', 'a name too short');
+ok(classifyRecipient('0x2222222222222222222222222222222222222222').kind === 'address', 'a wallet address is a cash out');
+ok(classifyRecipient('0x52908400098527886E0F7030069857D2E4169EE7'.toLowerCase().replace('e7', 'E7')).kind === 'bad', 'a bad checksum is refused');
+ok(classifyRecipient('vitalik.eth').kind === 'bad', 'ENS: paste the address');
+await throwsWith(() => resolvePayee({ kind: 'name', name: 'duke' }, async () => 'failed'), /Could not check @duke/, 'a failed name read says so');
+await throwsWith(() => resolvePayee({ kind: 'name', name: 'nobody_here' }, async () => null), /No one has @nobody_here/, 'an unheld name says so');
+await throwsWith(() => resolvePayee({ kind: 'address', address: to }), /cash out/, 'a wallet address is not a private payment');
+const viaName = await resolvePayee({ kind: 'name', name: 'duke' }, async (n) => ({ name: n, tag: key.tag, holder: owner, expires: 0 }));
+ok(viaName.tag === key.tag && viaName.label === '@duke', 'a name pays the address it points at');
+const live = await lookupName('duke');
+ok(live && live !== 'failed' && live.tag.startsWith('gloamr1.') && classifyRecipient(live.tag).kind === 'gloam', `@duke on the live registry: ${live && live !== 'failed' ? live.tag.slice(0, 20) : live}`);
+ok((await lookupName('support')) === null, 'a blocked name is never paid');
+
+// ---------------------------------------------------------------- 5. which note pays
+const tmpl: PhoneNote = { id: 'a', chainId: 8453, pool: net.pool, asset: usdc.address, amountWei: '0', commitment: '0x01', secret: '0x02', createdAt: 0, status: 'open' };
+const noteOf = (id: string, amt: bigint, extra: Partial<PhoneNote> = {}): PhoneNote => ({ ...tmpl, id, amountWei: amt.toString(), commitment: `0x${id.padStart(4, '0')}`, ...extra });
+const notes = [
+  noteOf('1700000000000-0xa1', 10_000_000n),
+  noteOf('1700000000001-0xa2', 3_000_000n),
+  noteOf('1700000000002-0xa3', 4_000_000n),
+  noteOf('imp-rx-0xa4', 50_000_000n),
+  noteOf('swp-1', 3_500_000n, { sweepPending: true }),
+  noteOf('1700000000003-0xa5', 2_000_000n, { chainId: 1 }),
+  noteOf('1700000000004-0xa6', 9_000_000n, { status: 'recovered' }),
+  noteOf('pay-1', 9_000_000n),
+];
+const noneSpent = async () => new Set<string>();
+ok((await pickNote(notes, net, usdc, 3_500_000n, noneSpent)).id === '1700000000002-0xa3', 'the smallest note that covers it');
+ok((await pickNote(notes, net, usdc, 3_000_000n, noneSpent)).id === '1700000000001-0xa2', 'an exact note');
+ok((await pickNote(notes, net, usdc, 3_500_000n, async () => new Set(['1700000000002-0xa3']))).id === '1700000000000-0xa1', 'a spent note is skipped');
+ok(needsSecuring(notes[3]) && !needsSecuring({ ...notes[3], secured: true }), 'a received payment needs securing first');
+await throwsWith(() => pickNote(notes, net, usdc, 11_000_000n, noneSpent), /more than one piece\. Send up to 10 USDC/, 'pieces: says the most one send can take');
+await throwsWith(() => pickNote(notes, net, usdc, 20_000_000n, noneSpent), /Not enough private USDC on Base/, 'not enough');
+await throwsWith(() => pickNote(notes, net, usdc, 0n, noneSpent), /above zero/, 'zero');
+
+// ---------------------------------------------------------------- 6. plans: everything up to the send, read only
+const mine = [{ ...tmpl, id: '1700000000009-0xff', amountWei: amount.toString(), commitment: made.commitment, secret: made.secret }];
+const sendPlan = await planSend({ notes: mine, net, token: usdc, amountWei: 2_000_000n, to: key.tag, payNote: 'Lunch', owner, engine: testEngine, client, spent: noneSpent, now: 42 });
+ok(sendPlan.payee.tag === key.tag && sendPlan.spends.id === '1700000000009-0xff', 'send plan: payee and note');
+ok(sendPlan.change?.id === 'chg-42' && sendPlan.change.amountWei === '3000000' && sendPlan.change.from === owner, 'the change is kept like the web keeps it');
+ok(!sendPlan.dryRun.ok && sendPlan.dryRun.detail, `the dry run reached the Base vault, which refuses this test's own root: ${sendPlan.dryRun.detail?.slice(0, 60)}`);
+await throwsWith(() => executeSend(sendPlan, { store: null as never, keys: null as never }), /switched off/, 'sending refuses while it is off');
+await throwsWith(() => relayServer.post({ action: 'transfer' }), /switched off/, 'the relay is never posted to while it is off');
+await throwsWith(() => planSend({ notes: mine, net, token: usdc, amountWei: 2_000_000n, to: to, owner, engine: testEngine, client, spent: noneSpent }), /cash out/, 'a wallet address in Send goes to Cash out');
+
+const splitPlan = await planCashOut({ notes: mine, net, token: usdc, amountWei: 1_000_000n, to, owner, engine: testEngine, client, spent: noneSpent, now: 7 });
+ok(splitPlan.mode === 'split' && splitPlan.split?.piece.id === 'cut-7' && splitPlan.split.piece.amountWei === '1000000' && splitPlan.split.change?.amountWei === '4000000', 'a part of a note: split first');
+ok(splitPlan.fee.bps === 50 && splitPlan.fee.fee === 5_000n && splitPlan.fee.receives === 995_000n, 'they get 0.995 USDC');
+const wholePlan = await planCashOut({ notes: mine, net, token: usdc, amountWei: amount, to, owner, engine: testEngine, client, spent: noneSpent });
+ok(wholePlan.mode === 'whole' && wholePlan.unshield && wholePlan.fee.receives === amount - 25_000n, 'a whole note: unshield now, they get 4.975 USDC');
+await throwsWith(() => planCashOut({ notes: mine, net, token: usdc, amountWei: amount, to: net.pool, owner, engine: testEngine, client, spent: noneSpent }), /vault itself/, 'a cash out to the vault is refused before proving');
+await throwsWith(() => planCashOut({ notes: mine, net, token: usdc, amountWei: amount, to: '0x123', owner, engine: testEngine, client, spent: noneSpent }), /starts with 0x/, 'a short address is refused');
+await throwsWith(() => executeCashOut(wholePlan, owner, { store: null as never, keys: null as never }), /switched off/, 'cashing out refuses while sending is off');
+
+const received: PhoneNote = { ...mine[0], id: `imp-rx-${made.commitment}`, note: 'From a friend' };
+const securePlan = await planSecure({ received, net, owner, engine: testEngine, client, now: 9 });
+ok(securePlan.fresh.id === 'swp-9' && securePlan.fresh.amountWei === amount.toString() && securePlan.fresh.note === 'From a friend', 'secure: the fresh note keeps the payer\'s note');
+await throwsWith(() => executeSecure(securePlan, { store: null as never, keys: null as never }), /switched off/, 'securing refuses while sending is off');
+ok(SpendRefused.name === 'SpendRefused', 'refusals are SpendRefused');
+
+console.log(`selftest-spend: ${checks} checks passed`);
+process.exit(0);

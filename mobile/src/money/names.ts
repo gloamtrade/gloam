@@ -74,6 +74,26 @@ export function tagPoint(tag: string): { x: Hex; y: Hex } | null {
   return { x: hex32(xy.subarray(0, 32)), y: hex32(xy.subarray(32)) };
 }
 
+const b64urlEncode = (bytes: Uint8Array): string => {
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+
+/** The Gloam address for a registry key (app/src/lib/receiveTag.ts receiveTagFromPoint). Null for anything that isn't two 32-byte words. */
+export function tagFromPoint(x: string, y: string): string | null {
+  const word = /^0x[0-9a-fA-F]{64}$/;
+  if (!word.test(x) || !word.test(y)) return null;
+  const bytes = new Uint8Array(P256_SPKI_HEAD.length + 64);
+  bytes.set(P256_SPKI_HEAD);
+  for (let i = 0; i < 32; i++) {
+    bytes[P256_SPKI_HEAD.length + i] = parseInt(x.slice(2 + i * 2, 4 + i * 2), 16);
+    bytes[P256_SPKI_HEAD.length + 32 + i] = parseInt(y.slice(2 + i * 2, 4 + i * 2), 16);
+  }
+  const tag = `gloamr1.${b64urlEncode(bytes)}`;
+  return tagPoint(tag) ? tag : null;
+}
+
 // ---------------------------------------------------------------- blocked names (app/src/lib/gloamNames.ts)
 
 const BLOCKED_NAMES = new Set([
@@ -192,4 +212,36 @@ export async function findMyName(tag: string, client: PublicClient = namesClient
     return name;
   }
   return null;
+}
+
+/** A name's record in the registry, as Pay reads it (app/src/lib/gloamNames.ts lookupNameRecord). */
+export type NameRecord = { name: string; tag: string; holder: string; expires: number };
+
+/** The name a Pay "To" field holds: "@" then a valid name, any case. Null for anything else (web nameFromPayInput). */
+export function nameFromPayInput(input: string): string | null {
+  const text = input.trim();
+  if (!text.startsWith('@')) return null;
+  const name = text.slice(1).toLowerCase();
+  return NAME_RE.test(name) ? name : null;
+}
+
+/**
+ * The record for `name`: null when nobody holds it, the name is blocked, or its
+ * key does not make a whole Gloam address; "failed" when the registry could not
+ * be read, which says nothing about the name. Never throws. Read right before a
+ * payment is sealed, so it pays whoever holds the name now.
+ */
+export async function lookupName(name: string, client: PublicClient = namesClient()): Promise<NameRecord | null | 'failed'> {
+  if (!NAME_RE.test(name) || isBlockedName(name)) return null;
+  let raw: readonly [string, Hex, Hex, bigint];
+  try {
+    raw = (await client.readContract({ address: NAMES_ADDRESS, abi: resolveAbi, functionName: 'resolve', args: [name] })) as readonly [string, Hex, Hex, bigint];
+  } catch {
+    return 'failed';
+  }
+  const [holder, x, y, expires] = raw;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(holder) || holder.toLowerCase() === ZERO) return null;
+  const tag = tagFromPoint(x, y);
+  if (!tag) return null;
+  return { name, tag, holder, expires: Number(expires) };
 }

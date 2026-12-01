@@ -1,0 +1,509 @@
+/**
+ * Spending the private balance, the way gloam.trade does it for a Gloam wallet:
+ * a private send (components/app/MoveView onPrivateSend), a cash out (MoveView,
+ * lib/cashOutSplit) and securing a received payment (lib/claimSweep). Every one
+ * goes through the Gloam relay, so the wallet never shows next to the payment.
+ *
+ *  1. Pick the note to spend: one unspent note on that network and coin that
+ *     covers the amount (the web spends one note at a time), the smallest such.
+ *  2. Prove in the money engine (the hidden WebView): the transfer or unshield
+ *     proof over the note's path in the vault's tree, the new notes, and the
+ *     relay request exactly as the web posts it (@gloamtrade/sdk relayBodyFor).
+ *  3. Dry-run the call against the vault as the relay would send it (eth_call),
+ *     so the review says whether it goes through before anything is sent.
+ *  4. Send, only with MONEY_SEND_LIVE on: the notes it makes are saved (sealed
+ *     on the phone, then in the backup) before the relay gets anything, as on
+ *     the web.
+ *
+ * Fees, as the web shows them: a private send has no Gloam fee (the relay pays
+ * the gas; lib/relay/server "The only fee on mainnet is the pool's on a cash
+ * out"); a cash out pays the vault's fee, read live (withdrawFeeBps, 0.5%).
+ */
+import { encodeFunctionData, getAddress, isAddress, type Address, type Hex, type PublicClient } from 'viem';
+
+import { MONEY_SEND_LIVE } from '@/data/flags';
+
+import { addNotesToBackup, type BackupServer } from './backupWrite';
+import { spendable, spentOnChain } from './balance';
+import { GLOAM_ORIGIN, type MoneyNetwork, type MoneyToken } from './config';
+import { clientFor } from './deposit';
+import type { EngineAnswer, MadeNote, PoolRef, RelayBody, SendKind, SpendNote } from './prover/types';
+import { lookupName, nameFromPayInput, tagPoint, type NameRecord } from './names';
+import type { RecoveryKeys } from './recovery';
+import type { NoteStore } from './vault/notes';
+import type { PhoneNote } from './vault/seal';
+
+// ---------------------------------------------------------------- the vault calls the relay sends
+
+export const spendAbi = [
+  {
+    type: 'function',
+    name: 'transfer',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'proof', type: 'bytes' },
+      { name: 'root', type: 'bytes32' },
+      { name: 'nullifier', type: 'bytes32' },
+      { name: 'newCommitments', type: 'bytes32[2]' },
+    ],
+    outputs: [],
+  },
+  {
+    type: 'function',
+    name: 'unshield',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'proof', type: 'bytes' },
+      { name: 'root', type: 'bytes32' },
+      { name: 'nullifier', type: 'bytes32' },
+      { name: 'asset', type: 'address' },
+      { name: 'to', type: 'address' },
+      { name: 'amount', type: 'uint256' },
+    ],
+    outputs: [],
+  },
+  { type: 'function', name: 'withdrawFeeBps', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint16' }] },
+] as const;
+
+/** The vault call a relay request becomes, encoded. */
+export function relayCallData(body: RelayBody): Hex {
+  if (body.action === 'transfer') {
+    return encodeFunctionData({ abi: spendAbi, functionName: 'transfer', args: [body.proof, body.root, body.nullifier, body.commitments] });
+  }
+  return encodeFunctionData({ abi: spendAbi, functionName: 'unshield', args: [body.proof, body.root, body.nullifier, body.asset, body.to, BigInt(body.amount)] });
+}
+
+export type DryRun = { ok: boolean; detail: string | null };
+
+/** Runs the relay's call against the vault as it is now, read only. The proof is the authorization, so any sender gives the same answer. */
+export async function dryRun(client: PublicClient, pool: Address, body: RelayBody, from: Address): Promise<DryRun> {
+  try {
+    await client.call({ account: from, to: pool, data: relayCallData(body) });
+    return { ok: true, detail: null };
+  } catch (e) {
+    const msg = (e instanceof Error ? e.message : String(e)).split('\n')[0];
+    return { ok: false, detail: msg };
+  }
+}
+
+// ---------------------------------------------------------------- fees (web lib/shield withdrawFeeOf)
+
+/** The vault keeps bps / 10,000 of a cash out, rounded down; the address gets the rest. */
+export function cashOutFeeOf(amount: bigint, bps: number): bigint {
+  if (!Number.isInteger(bps) || bps <= 0) return 0n;
+  return (amount * BigInt(bps)) / 10_000n;
+}
+
+/** "0.5%" for 50 bps, "0.25%" for 25, "1%" for 100 (web formatFeePercent). */
+export function feePercent(bps: number): string {
+  return `${(bps / 100).toFixed(2).replace(/\.?0+$/, '')}%`;
+}
+
+export async function readFeeBps(client: PublicClient, pool: Address): Promise<number> {
+  const raw = await client.readContract({ address: pool, abi: spendAbi, functionName: 'withdrawFeeBps' });
+  const bps = Number(raw);
+  if (!Number.isInteger(bps) || bps < 0 || bps > 10_000) throw new Error(`The vault answered a fee of ${String(raw)}, which is not a fee.`);
+  return bps;
+}
+
+// ---------------------------------------------------------------- who a payment goes to (web lib/payRecipient)
+
+export type Recipient =
+  | { kind: 'empty' }
+  /** A Gloam address: paid privately. */
+  | { kind: 'gloam'; tag: string }
+  /** An @name: paid privately to the address it points at, read again right before sealing. */
+  | { kind: 'name'; name: string }
+  /** A wallet address: that is a cash out, not a private payment (web isWalletRecipient). */
+  | { kind: 'address'; address: Address }
+  | { kind: 'bad'; why: string };
+
+const HEX_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+export function classifyRecipient(input: string): Recipient {
+  const text = input.trim();
+  if (!text) return { kind: 'empty' };
+  if (text.startsWith('gloamr1')) {
+    return tagPoint(text) ? { kind: 'gloam', tag: text } : { kind: 'bad', why: 'That Gloam address is incomplete or mistyped. Copy it again from their Receive page.' };
+  }
+  const name = nameFromPayInput(text);
+  if (name) return { kind: 'name', name };
+  if (text.startsWith('@')) return { kind: 'bad', why: 'A Gloam name is 3 to 20 letters, digits or underscores.' };
+  if (isAddress(text)) return { kind: 'address', address: getAddress(text) };
+  if (HEX_ADDRESS.test(text)) return { kind: 'bad', why: "That address doesn't check out. Copy it again." };
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.eth$/i.test(text)) return { kind: 'bad', why: 'Paste the wallet address the ENS name points to.' };
+  return { kind: 'bad', why: 'Paste their Gloam address (it starts with gloamr1) or their @name.' };
+}
+
+/** The Gloam address a private payment seals to, or why it can't be paid (web onPrivateSend's checks). */
+export async function resolvePayee(r: Recipient, read: (name: string) => Promise<NameRecord | null | 'failed'> = lookupName): Promise<{ tag: string; label: string }> {
+  if (r.kind === 'gloam') return { tag: r.tag, label: `${r.tag.slice(0, 14)}…${r.tag.slice(-6)}` };
+  if (r.kind === 'name') {
+    const rec = await read(r.name);
+    if (rec === 'failed') throw new SpendRefused(`Could not check @${r.name} just now. Try again in a moment.`);
+    if (!rec) throw new SpendRefused(`No one has @${r.name} yet. Check the spelling, or paste their Gloam address.`);
+    return { tag: rec.tag, label: `@${r.name}` };
+  }
+  if (r.kind === 'address') throw new SpendRefused('That is a wallet address. Sending there is a cash out, which is public.');
+  if (r.kind === 'bad') throw new SpendRefused(r.why);
+  throw new SpendRefused('Who is this payment for?');
+}
+
+// ---------------------------------------------------------------- which note pays
+
+export class SpendRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SpendRefused';
+  }
+}
+
+/** A received payment whose payer still knows its secret: secured first (moved to a note only this account knows). */
+export const needsSecuring = (n: PhoneNote) => n.id.startsWith('imp-') && !n.secured && n.status !== 'recovered';
+
+/**
+ * The note that pays `amount` of `token` on `net`: unspent on the vault, the
+ * smallest that covers it. One note per spend, as on the web.
+ */
+export async function pickNote(
+  notes: PhoneNote[],
+  net: MoneyNetwork,
+  token: MoneyToken,
+  amount: bigint,
+  spent: (net: MoneyNetwork, notes: PhoneNote[]) => Promise<Set<string>> = spentOnChain,
+): Promise<PhoneNote> {
+  if (amount <= 0n) throw new SpendRefused('Enter an amount above zero.');
+  const mine = notes.filter(
+    (n) =>
+      n.chainId === net.chainId &&
+      n.pool.toLowerCase() === net.pool.toLowerCase() &&
+      n.asset.toLowerCase() === token.address.toLowerCase() &&
+      spendable(n) &&
+      !n.sweepPending &&
+      !needsSecuring(n),
+  );
+  const gone = await spent(net, mine);
+  const live = mine.filter((n) => !gone.has(n.id));
+  const covers = live.filter((n) => BigInt(n.amountWei) >= amount).sort((a, b) => (BigInt(a.amountWei) < BigInt(b.amountWei) ? -1 : 1));
+  if (covers[0]) return covers[0];
+  const total = live.reduce((s, n) => s + BigInt(n.amountWei), 0n);
+  if (total >= amount) {
+    const most = live.reduce((m, n) => (BigInt(n.amountWei) > m ? BigInt(n.amountWei) : m), 0n);
+    throw new SpendRefused(`Your ${token.symbol} on ${net.name} is in more than one piece. Send up to ${show(most, token)} at a time.`);
+  }
+  throw new SpendRefused(`Not enough private ${token.symbol} on ${net.name}.`);
+}
+
+const show = (v: bigint, t: MoneyToken) => {
+  const s = (Number(v) / 10 ** t.decimals).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  return `${s} ${t.symbol}`;
+};
+
+export const poolOf = (net: MoneyNetwork): PoolRef => ({ chainId: net.chainId, pool: net.pool, rpc: net.rpc });
+export const spendNoteOf = (n: PhoneNote): SpendNote => ({ secret: n.secret, commitment: n.commitment, amountWei: n.amountWei, asset: n.asset });
+
+/** The engine calls a spend needs (src/money/engine.ts). */
+export type SpendEngine = {
+  proveSend: (pool: PoolRef, kind: SendKind, note: SpendNote, opts?: { amountPayWei?: bigint; tag?: string; payNote?: string }) => Promise<EngineAnswer['proveSend']>;
+  proveCashOut: (pool: PoolRef, note: SpendNote, to: string, extra?: { tokens?: string[]; payMemo?: string | null }) => Promise<EngineAnswer['proveCashOut']>;
+  cashOutCheck: (pool: PoolRef, to: string, extra?: { tokens?: string[]; payMemo?: string | null }) => Promise<EngineAnswer['cashOutCheck']>;
+  leafOf: (pool: PoolRef, commitment: string) => Promise<EngineAnswer['leafOf']>;
+};
+
+/** A note a spend made, kept the way the web keeps it (LocalNote). */
+function keepNote(made: MadeNote, net: MoneyNetwork, id: string, owner: Address, now: number, extra: Partial<PhoneNote> = {}): PhoneNote {
+  return {
+    id,
+    chainId: net.chainId,
+    pool: net.pool,
+    asset: made.asset,
+    amountWei: made.amountWei,
+    commitment: made.commitment,
+    secret: made.secret,
+    nullifier: made.nullifier,
+    bound: true,
+    scheme: 'poseidon',
+    from: owner,
+    createdAt: now,
+    status: 'open',
+    source: 'local',
+    ...extra,
+  };
+}
+
+// ---------------------------------------------------------------- private send
+
+export type SendPlan = {
+  net: MoneyNetwork;
+  token: MoneyToken;
+  amountWei: bigint;
+  payee: { tag: string; label: string };
+  /** The note it spends. */
+  spends: PhoneNote;
+  proof: EngineAnswer['proveSend'];
+  /** What comes back to this account, saved before sending; null when the note is spent exactly. */
+  change: PhoneNote | null;
+  dryRun: DryRun;
+};
+
+export async function planSend(p: {
+  notes: PhoneNote[];
+  net: MoneyNetwork;
+  token: MoneyToken;
+  amountWei: bigint;
+  to: string;
+  payNote?: string;
+  owner: Address;
+  engine: SpendEngine;
+  client?: PublicClient;
+  read?: (name: string) => Promise<NameRecord | null | 'failed'>;
+  spent?: (net: MoneyNetwork, notes: PhoneNote[]) => Promise<Set<string>>;
+  now?: number;
+}): Promise<SendPlan> {
+  const payee = await resolvePayee(classifyRecipient(p.to), p.read);
+  const spends = await pickNote(p.notes, p.net, p.token, p.amountWei, p.spent);
+  const proof = await p.engine.proveSend(poolOf(p.net), 'pay', spendNoteOf(spends), { amountPayWei: p.amountWei, tag: payee.tag, payNote: p.payNote });
+  const client = p.client ?? clientFor(p.net);
+  const now = p.now ?? Date.now();
+  const change = BigInt(proof.change.amountWei) > 0n ? keepNote(proof.change, p.net, `chg-${now}`, p.owner, now) : null;
+  return { net: p.net, token: p.token, amountWei: p.amountWei, payee, spends, proof, change, dryRun: await dryRun(client, p.net.pool, proof.relay, p.owner) };
+}
+
+// ---------------------------------------------------------------- the relay
+
+export type RelayReply = { hash: Hex; memoTicket?: string | null };
+
+/** gloam.trade's relay. Posting moves money, so it only happens with sending on. */
+export type RelayServer = { post: (body: Record<string, unknown>) => Promise<RelayReply> };
+
+export class RelayError extends Error {
+  constructor(
+    message: string,
+    public code: string,
+  ) {
+    super(message);
+    this.name = 'RelayError';
+  }
+}
+
+export const relayServer: RelayServer = {
+  post: async (body) => {
+    if (!MONEY_SEND_LIVE) throw new RelayError('Sending is switched off in this build', 'off');
+    let res: Response;
+    try {
+      res = await fetch(`${GLOAM_ORIGIN}/api/relay`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    } catch {
+      throw new RelayError('Could not reach the relay. Check your connection.', 'network');
+    }
+    const json = (await res.json().catch(() => ({}))) as { ok?: boolean; hash?: Hex; memoTicket?: string | null; error?: string; code?: string };
+    if (!res.ok || !json.ok || !json.hash) throw new RelayError(json.error ?? 'The relay could not submit this payment.', json.code ?? 'error');
+    return { hash: json.hash, memoTicket: json.memoTicket };
+  },
+};
+
+/** The relay's memo-board post for a payment that landed, tried again while the board can't see the payment yet (web relayMemo). */
+async function postMemo(relay: RelayServer, body: { chainId: number; paymentCommitment: Hex; memo: Hex; ticket?: string }, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await relay.post({ action: 'memo', ...body });
+    } catch (e) {
+      if (!(e instanceof RelayError && e.code === 'not_seen') || attempt >= 5) throw e;
+      await sleep(3_000);
+    }
+  }
+}
+
+export type SpendDeps = {
+  store: NoteStore;
+  keys: RecoveryKeys;
+  relay?: RelayServer;
+  backup?: BackupServer;
+  client?: PublicClient;
+  engine?: SpendEngine;
+  sleep?: (ms: number) => Promise<void>;
+};
+
+/** Saves notes a spend makes before anything is sent: sealed on the phone, then in the backup. If the backup refuses, nothing is sent. */
+async function saveFirst(deps: SpendDeps, notes: PhoneNote[]) {
+  if (!notes.length) return;
+  await deps.store.add(notes);
+  try {
+    await addNotesToBackup(deps.keys, notes, deps.backup);
+  } catch (e) {
+    for (const n of notes) await deps.store.remove(n.id);
+    throw e;
+  }
+}
+
+async function waitLanded(client: PublicClient, hash: Hex, what: string) {
+  const receipt = await client.waitForTransactionReceipt({ hash, timeout: 180_000 });
+  if (receipt.status !== 'success') throw new SpendRefused(`The ${what} reverted on the network. Nothing moved.`);
+}
+
+function mustSend() {
+  if (!MONEY_SEND_LIVE) throw new SpendRefused('Sending is switched off in this build. Everything up to the send was checked.');
+}
+
+/**
+ * Sends a planned payment: save the change first, the relay sends the
+ * transfer, then the sealed message goes on the memo board so the payee finds
+ * it with their Gloam address.
+ */
+export async function executeSend(plan: SendPlan, deps: SpendDeps): Promise<{ hash: Hex }> {
+  mustSend();
+  if (!plan.dryRun.ok) throw new SpendRefused(plan.dryRun.detail ?? 'The payment would fail.');
+  const relay = deps.relay ?? relayServer;
+  const client = deps.client ?? clientFor(plan.net);
+  const pending = plan.change ? [{ ...plan.change, sweepPending: true }] : [];
+  await saveFirst(deps, pending);
+  const reply = await relay.post(plan.proof.relay);
+  await waitLanded(client, reply.hash, 'payment');
+  if (plan.change) await deps.store.update(plan.change.id, { sweepPending: false, txHash: reply.hash });
+  await deps.store.update(plan.spends.id, { status: 'recovered' });
+  if (plan.proof.memo) {
+    // The payment already landed; a failed heads-up leaves it findable from the payee's side later.
+    await postMemo(relay, { chainId: plan.net.chainId, paymentCommitment: plan.proof.paymentCommitment, memo: plan.proof.memo, ...(reply.memoTicket ? { ticket: reply.memoTicket } : {}) }, deps.sleep).catch(() => undefined);
+  }
+  return { hash: reply.hash };
+}
+
+// ---------------------------------------------------------------- cash out
+
+export type CashOutPlan = {
+  net: MoneyNetwork;
+  token: MoneyToken;
+  amountWei: bigint;
+  to: Address;
+  spends: PhoneNote;
+  fee: { bps: number; fee: bigint; receives: bigint };
+  /**
+   * "whole": the note is exactly the amount, so the unshield is proved now.
+   * "split": the amount is set aside first as its own note (a private send to
+   * this account), and the unshield of that piece is proved once it lands.
+   */
+  mode: 'whole' | 'split';
+  unshield: EngineAnswer['proveCashOut'] | null;
+  split: { proof: EngineAnswer['proveSend']; piece: PhoneNote; change: PhoneNote | null } | null;
+  dryRun: DryRun;
+};
+
+/** The tokens a cash out must never be sent to on this network (the coins Gloam lists there). */
+const tokensOn = (net: MoneyNetwork) => [...net.stables, ...net.priced].map((t) => t.address).filter((a) => a !== '0x0000000000000000000000000000000000000000');
+
+export async function planCashOut(p: {
+  notes: PhoneNote[];
+  net: MoneyNetwork;
+  token: MoneyToken;
+  amountWei: bigint;
+  to: string;
+  owner: Address;
+  engine: SpendEngine;
+  client?: PublicClient;
+  spent?: (net: MoneyNetwork, notes: PhoneNote[]) => Promise<Set<string>>;
+  now?: number;
+}): Promise<CashOutPlan> {
+  const extra = { tokens: tokensOn(p.net), payMemo: p.net.memo?.address ?? null };
+  const target = p.to.trim();
+  if (!isAddress(target)) throw new SpendRefused(HEX_ADDRESS.test(target) ? "That address doesn't check out. Copy it again." : 'Paste the wallet address to cash out to. It starts with 0x.');
+  const problem = (await p.engine.cashOutCheck(poolOf(p.net), target, extra)).problem;
+  if (problem) throw new SpendRefused(problem);
+  const to = getAddress(target);
+  const spends = await pickNote(p.notes, p.net, p.token, p.amountWei, p.spent);
+  const client = p.client ?? clientFor(p.net);
+  const now = p.now ?? Date.now();
+  if (BigInt(spends.amountWei) === p.amountWei) {
+    const unshield = await p.engine.proveCashOut(poolOf(p.net), spendNoteOf(spends), to, extra);
+    const fee = { bps: unshield.fee.bps, fee: BigInt(unshield.fee.fee), receives: BigInt(unshield.fee.receives) };
+    return { net: p.net, token: p.token, amountWei: p.amountWei, to, spends, fee, mode: 'whole', unshield, split: null, dryRun: await dryRun(client, p.net.pool, unshield.relay, p.owner) };
+  }
+  const bps = await readFeeBps(client, p.net.pool);
+  const fee = cashOutFeeOf(p.amountWei, bps);
+  const proof = await p.engine.proveSend(poolOf(p.net), 'self', spendNoteOf(spends), { amountPayWei: p.amountWei });
+  const piece = keepNote(proof.payment, p.net, `cut-${now}`, p.owner, now);
+  const change = BigInt(proof.change.amountWei) > 0n ? keepNote(proof.change, p.net, `chg-${now}`, p.owner, now) : null;
+  return {
+    net: p.net,
+    token: p.token,
+    amountWei: p.amountWei,
+    to,
+    spends,
+    fee: { bps, fee, receives: p.amountWei - fee },
+    mode: 'split',
+    unshield: null,
+    split: { proof, piece, change },
+    dryRun: await dryRun(client, p.net.pool, proof.relay, p.owner),
+  };
+}
+
+/** gloam.trade's screening for a cash out (lib/screeningClient): the address it goes to, and the wallet. */
+async function screenCashOut(plan: CashOutPlan, owner: Address) {
+  const res = await fetch(`${GLOAM_ORIGIN}/api/screen`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ addresses: [plan.to, owner], chainId: plan.net.chainId, asset: plan.token.address, flow: 'cashout' }),
+  });
+  const verdict = (await res.json().catch(() => null)) as { allowed?: boolean; message?: string } | null;
+  if (verdict?.allowed === false) throw new SpendRefused(verdict.message ?? "This cash out can't go to that address.");
+}
+
+export async function executeCashOut(plan: CashOutPlan, owner: Address, deps: SpendDeps): Promise<{ hash: Hex }> {
+  mustSend();
+  if (!plan.dryRun.ok) throw new SpendRefused(plan.dryRun.detail ?? 'The cash out would fail.');
+  await screenCashOut(plan, owner);
+  const relay = deps.relay ?? relayServer;
+  const client = deps.client ?? clientFor(plan.net);
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  let unshield = plan.unshield;
+  let spent: PhoneNote = plan.spends;
+  if (plan.split) {
+    const { proof, piece, change } = plan.split;
+    // Both new notes are this account's: saved before the relay gets the split.
+    await saveFirst(deps, [{ ...piece, sweepPending: true }, ...(change ? [{ ...change, sweepPending: true }] : [])]);
+    const reply = await relay.post(proof.relay);
+    await waitLanded(client, reply.hash, 'split');
+    await deps.store.update(plan.spends.id, { status: 'recovered' });
+    if (change) await deps.store.update(change.id, { sweepPending: false, txHash: reply.hash });
+    await deps.store.update(piece.id, { sweepPending: false, txHash: reply.hash });
+    const engine = deps.engine;
+    if (!engine) throw new SpendRefused('The amount is set aside privately. Finish the cash out from your balance.');
+    // The piece is a leaf once the tree shows it; the unshield proves over its path.
+    for (let i = 0; i < 8 && !(await engine.leafOf(poolOf(plan.net), piece.commitment)).found; i++) await sleep(2_000);
+    unshield = await engine.proveCashOut(poolOf(plan.net), spendNoteOf(piece), plan.to, { tokens: tokensOn(plan.net), payMemo: plan.net.memo?.address ?? null });
+    spent = piece;
+  }
+  if (!unshield) throw new SpendRefused('The cash out has no proof.');
+  const reply = await relay.post(unshield.relay);
+  await waitLanded(client, reply.hash, 'cash out');
+  await deps.store.update(spent.id, { status: 'recovered' });
+  return { hash: reply.hash };
+}
+
+// ---------------------------------------------------------------- securing a received payment
+
+export type SecurePlan = { net: MoneyNetwork; received: PhoneNote; proof: EngineAnswer['proveSend']; fresh: PhoneNote; dryRun: DryRun };
+
+/**
+ * Moves a received payment into a fresh note only this account knows (web
+ * secureClaim, SDK sweepReceivedNote): all of it, zero change. Until it lands
+ * the payer could still spend it back.
+ */
+export async function planSecure(p: { received: PhoneNote; net: MoneyNetwork; owner: Address; engine: SpendEngine; client?: PublicClient; now?: number }): Promise<SecurePlan> {
+  const proof = await p.engine.proveSend(poolOf(p.net), 'sweep', spendNoteOf(p.received));
+  const now = p.now ?? Date.now();
+  const fresh = keepNote(proof.payment, p.net, `swp-${now}`, p.owner, now, p.received.note ? { note: p.received.note } : {});
+  const client = p.client ?? clientFor(p.net);
+  return { net: p.net, received: p.received, proof, fresh, dryRun: await dryRun(client, p.net.pool, proof.relay, p.owner) };
+}
+
+export async function executeSecure(plan: SecurePlan, deps: SpendDeps): Promise<{ hash: Hex }> {
+  mustSend();
+  if (!plan.dryRun.ok) throw new SpendRefused(plan.dryRun.detail ?? 'Securing it would fail.');
+  const relay = deps.relay ?? relayServer;
+  const client = deps.client ?? clientFor(plan.net);
+  await saveFirst(deps, [{ ...plan.fresh, sweepPending: true }]);
+  const reply = await relay.post(plan.proof.relay);
+  await waitLanded(client, reply.hash, 'move');
+  await deps.store.update(plan.fresh.id, { sweepPending: false, txHash: reply.hash });
+  await deps.store.update(plan.received.id, { status: 'recovered', secured: true });
+  return { hash: reply.hash };
+}
