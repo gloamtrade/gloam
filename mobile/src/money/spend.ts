@@ -721,3 +721,36 @@ export async function planClaim(info: ClaimInfo, owner: Address, engine: SpendEn
   if (info.state === 'pending') throw new SpendRefused("This payment hasn't landed yet. Try again in a minute.");
   return planSecure({ received: info.received, net: info.net, owner, engine, client, now });
 }
+
+// ---------------------------------------------------------------- a link this phone sent: claimed yet, and taking it back
+
+export type SentLinkState = 'open' | 'claimed' | 'taken' | 'pending';
+
+export type SentLink = { note: PhoneNote; net: MoneyNetwork; url: string; state: SentLinkState };
+
+/**
+ * Where a claim link this phone sent stands: open (landed, nobody claimed it),
+ * claimed (someone moved it), taken (this phone took it back), or pending (not
+ * landed yet). Read from the vault, read only.
+ */
+export async function sentLinkState(note: PhoneNote, client?: PublicClient): Promise<SentLink | null> {
+  if (!note.link || !note.id.startsWith('pay-')) return null;
+  const net = MONEY_NETWORKS.find((n) => n.chainId === note.chainId && n.pool.toLowerCase() === note.pool.toLowerCase());
+  if (!net) return null;
+  if (note.secured) return { note, net, url: note.link, state: 'taken' };
+  const c = client ?? clientFor(net);
+  const [spent, seen] = await Promise.all([
+    spentOnChain(net, [note]),
+    c.readContract({ address: net.pool, abi: vaultAbi, functionName: 'commitmentSeen', args: [note.commitment as Hex] }).catch(() => null),
+  ]);
+  const state: SentLinkState = spent.has(note.id) ? 'claimed' : seen === false ? 'pending' : 'open';
+  return { note, net, url: note.link, state };
+}
+
+/** Takes back a link nobody claimed: all of it to a fresh note only this account knows (the same move as claiming it). */
+export async function planTakeBack(link: SentLink, owner: Address, engine: SpendEngine, client?: PublicClient, now?: number): Promise<SecurePlan> {
+  if (link.state === 'claimed') throw new SpendRefused('Someone already claimed this link.');
+  if (link.state === 'taken') throw new SpendRefused('You already took this link back.');
+  if (link.state === 'pending') throw new SpendRefused("This link's payment hasn't landed yet. Try again in a minute.");
+  return planSecure({ received: link.note, net: link.net, owner, engine, client, now });
+}

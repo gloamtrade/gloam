@@ -40,15 +40,18 @@ import {
   planCashOut,
   planClaim,
   planLink,
+  planTakeBack,
   planSend,
   potsOf,
   readClaimLink,
   secureReceived,
+  sentLinkState,
   type CashOutPlan,
   type ClaimInfo,
   type Pot,
   type SecurePlan,
   type SendPlan,
+  type SentLink,
 } from './spend';
 import { fetchBackup, keysFromSecret, openBackup, receiveTagOf, recoveryMessageV2, secretFromSignature, type BackupIdentity, type BackupNote, type RecoveryKeys } from './recovery';
 import { createNoteStore, noteKey, type NoteStore } from './vault/notes';
@@ -94,8 +97,12 @@ export type Money = {
   readClaim: ((text: string) => Promise<ClaimInfo>) | null;
   /** Proves claiming a link into this account, and dry-runs it, read only. */
   planClaim: ((info: ClaimInfo) => Promise<SecurePlan>) | null;
-  /** Claims a planned link. Refuses while MONEY_SEND_LIVE is off. */
+  /** Claims a planned link, or takes back a sent one. Refuses while MONEY_SEND_LIVE is off. */
   claim: ((plan: SecurePlan) => Promise<{ hash: Hex }>) | null;
+  /** The claim link behind a sent move (its history id), and whether it was claimed. */
+  sentLink: ((moveId: string) => Promise<SentLink | null>) | null;
+  /** Proves taking back a sent link nobody claimed, and dry-runs it, read only. */
+  planTakeBack: ((link: SentLink) => Promise<SecurePlan>) | null;
 };
 
 const OFF: Money = {
@@ -119,6 +126,8 @@ const OFF: Money = {
   readClaim: null,
   planClaim: null,
   claim: null,
+  sentLink: null,
+  planTakeBack: null,
 };
 
 /** The backup's notes, then the phone's own that the backup doesn't hold yet. */
@@ -138,7 +147,7 @@ const Ctx = createContext<Money>(OFF);
 /** How often an open app reads the vaults again. */
 const EVERY_MS = 60_000;
 
-type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd' | 'pots' | 'planSend' | 'planLink' | 'send' | 'planCashOut' | 'cashOut' | 'readClaim' | 'planClaim' | 'claim'> & { history: Move[] };
+type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd' | 'pots' | 'planSend' | 'planLink' | 'send' | 'planCashOut' | 'cashOut' | 'readClaim' | 'planClaim' | 'claim' | 'sentLink' | 'planTakeBack'> & { history: Move[] };
 
 /** A payment on its way as a row: no amount until it is secured and opened. */
 function arrivingMove(i: Incoming): Move {
@@ -400,6 +409,13 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
     const readClaim = ready ? (text: string) => readClaimLink(text, address, engine) : null;
     const planClaimFn = ready ? (info: ClaimInfo) => planClaim(info, address, engine) : null;
     const claim = ready ? (plan: SecurePlan) => after(executeSecure(plan, deps())) : null;
+    const sentLink = ready
+      ? async (moveId: string) => {
+          const note = allNotes.current.find((n) => n.id === moveId);
+          return note ? sentLinkState(note) : null;
+        }
+      : null;
+    const planTakeBackFn = ready ? (link: SentLink) => planTakeBack(link, address, engine) : null;
     return {
       ...rest,
       moves,
@@ -417,6 +433,8 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
       readClaim,
       planClaim: planClaimFn,
       claim,
+      sentLink,
+      planTakeBack: planTakeBackFn,
     };
   }, [on, state, incoming, name, auth.address, refresh, sendTx, sponsorTx, storeFor]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

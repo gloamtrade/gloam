@@ -68,6 +68,8 @@ import {
   claimUrl,
   readClaimLink,
   planClaim,
+  sentLinkState,
+  planTakeBack,
   planCashOut,
   planSecure,
   planSend,
@@ -372,6 +374,17 @@ await throwsWith(() => planClaim({ ...info, state: 'claimed' }, owner, testEngin
 await throwsWith(() => readClaimLink('https://www.gloam.trade/claim?net=base#claim=gloam1=abc', owner, testEngine, client), /older claim link/, 'an older long link goes to gloam.trade');
 await throwsWith(() => readClaimLink('hello', owner, testEngine, client), /isn't a Gloam claim link/, 'not a link');
 await throwsWith(() => readClaimLink(`${linkUrl.slice(0, -4)}`, owner, testEngine, client), /cut off or damaged/, 'a cut link says so');
+
+// ---------------------------------------------------------------- 11. a link this phone sent: its state, and taking it back
+const sentState = await sentLinkState(rec2, client);
+ok(sentState?.state === 'pending' && sentState.url === rec2.link, `a sent link reads its state from the live Base vault (${sentState?.state})`);
+ok((await sentLinkState({ ...rec2, secured: true }, client))?.state === 'taken', 'one taken back says so');
+ok((await sentLinkState({ ...rec2, link: undefined }, client)) === null && (await sentLinkState({ ...rec2, id: 'chg-1' }, client)) === null, 'only pay- records with a link count');
+await throwsWith(() => planTakeBack(sentState!, owner, testEngine, client), /hasn't landed/, 'taking back before it lands says so');
+await throwsWith(() => planTakeBack({ ...sentState!, state: 'claimed' }, owner, testEngine, client), /already claimed/, 'a claimed link cannot be taken back');
+const mineLink = { ...info.received, id: 'pay-30', link: linkUrl, sent: { kind: 'out' as const, to: 'Claim link' } };
+const back = await planTakeBack({ note: mineLink, net, url: linkUrl, state: 'open' }, owner, claimEngine, client, 31);
+ok(back.fresh.id === 'swp-31' && back.fresh.amountWei === '1500000' && back.received.id === 'pay-30', 'taking back moves all of it to a fresh note');
 
 console.log(`selftest-spend: ${checks} checks passed`);
 process.exit(0);

@@ -11,6 +11,7 @@ import { DotMatrix, Orbit } from '@/components/Loaders';
 import { KIND, moveCoin } from '@/components/MoveRow';
 import { PreviewNotice } from '@/components/PreviewNotice';
 import { MONEY_LIVE } from '@/data/mode';
+import { SentLinkPanel } from '@/flows/SentLinkPanel';
 import { Press } from '@/components/Press';
 import { Seal } from '@/components/Sealing';
 import { T } from '@/components/T';
@@ -229,6 +230,8 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
           {whoSees(move)}
         </T>
       </View>
+
+      {MONEY_LIVE && move.who === 'Claim link' && move.id.startsWith('pay-') ? <SentLinkPanel moveId={move.id} /> : null}
 
       {canProve(move) && MONEY_LIVE ? (
         // A proof link made from sample data would prove nothing: real proofs come with spending.
