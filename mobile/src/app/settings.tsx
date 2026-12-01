@@ -3,7 +3,7 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Linking, Platform, ScrollView, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AvatarCarousel } from '@/components/AvatarCarousel';
@@ -18,15 +18,16 @@ import { handOff, Tray } from '@/components/Tray';
 import { FEMALE, MALE, shuffled } from '@/data/avatars';
 import { me } from '@/data/mock';
 import { BackupTray, Words } from '@/flows/BackupTray';
-import { Avatar } from '@/flows/SendFlow';
+import { Avatar, Face } from '@/flows/SendFlow';
+import { personLabel, usePeople } from '@/people';
 import { useAuth } from '@/auth/Auth';
 import { useSession, type Prefs } from '@/session';
 import { PREVIEW_MONEY } from '@/data/mode';
 import { allowNotifications, notificationsAllowed } from '@/notify';
 import { confirmWithBiometrics } from '@/security/biometrics';
-import { usePalette, useTheme, type Appearance } from '@/theme';
+import { ease, usePalette, useTheme, type Appearance } from '@/theme';
 
-type Open = null | 'backup' | 'phrase' | 'face' | 'signout';
+type Open = null | 'backup' | 'phrase' | 'face' | 'signout' | 'people';
 
 const LOCK: { value: Prefs['autoLock']; label: string }[] = [
   { value: 'now', label: 'At once' },
@@ -43,6 +44,7 @@ export default function Settings() {
   const auth = useAuth();
   const [open, setOpen] = useState<Open>(null);
   const [copied, setCopied] = useState(false);
+  const people = usePeople();
 
   // If the phone has turned Gloam's notifications off, the switch says so.
   useEffect(() => {
@@ -122,6 +124,16 @@ export default function Settings() {
           <Row icon="eyeOff" title="Hide amounts on open" sub="Tap the eye to show them" right={<Toggle label="Hide amounts on open" value={s.prefs.hideOnOpen} onChange={(v) => s.setPref('hideOnOpen', v)} />} last />
         </Section>
 
+        <Section title="Payments">
+          <Row
+            icon="person"
+            title="People"
+            sub={people.saved.length ? `${people.saved.length} saved` : 'No one saved yet'}
+            onPress={() => setOpen('people')}
+            last
+          />
+        </Section>
+
         <Section title="Backup">
           {auth.live ? (
             <Row icon="key" title="Backup" sub="Your sign-in brings it back on any phone" right={<Done />} last />
@@ -186,6 +198,7 @@ export default function Settings() {
       {open === 'backup' ? <BackupTray onClose={() => setOpen(null)} /> : null}
       {open === 'phrase' ? <PhraseTray faceId={s.prefs.faceId} onClose={() => setOpen(null)} /> : null}
       {open === 'face' ? <FaceTray onClose={() => setOpen(null)} /> : null}
+      {open === 'people' ? <PeopleTray onClose={() => setOpen(null)} /> : null}
       {open === 'signout' ? (
         <Tray title="Sign out" stepKey="signout" onClose={() => setOpen(null)}>
           <View style={{ paddingTop: 10, gap: 14 }}>
@@ -276,6 +289,43 @@ function Row({ icon, title, sub, right, onPress, last }: { icon: IconName; title
     </Press>
   ) : (
     <View style={style}>{body}</View>
+  );
+}
+
+/** The people you saved after paying them, each with a way to remove them. */
+function PeopleTray({ onClose }: { onClose: () => void }) {
+  const p = usePalette();
+  const { saved, remove } = usePeople();
+  return (
+    <Tray title="People" stepKey="people" onClose={onClose}>
+      {saved.length === 0 ? (
+        <T size={14} tone="soft" style={{ paddingTop: 10, paddingBottom: 6 }}>
+          After you pay someone, save them from the done screen to pay them again in one tap.
+        </T>
+      ) : (
+        <View style={{ paddingTop: 6 }}>
+          {saved.map((to, i) => (
+            <Animated.View
+              key={to}
+              exiting={FadeOut.duration(180)}
+              layout={LinearTransition.duration(260).easing(ease)}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 10, borderBottomWidth: i === saved.length - 1 ? 0 : 1, borderBottomColor: p.line }}>
+              <Face to={to} size={40} />
+              <T size={16} numberOfLines={1} style={{ flex: 1 }}>
+                {personLabel(to)}
+              </T>
+              <Press
+                haptic="select"
+                onPress={() => remove(to)}
+                accessibilityLabel={`Remove ${personLabel(to)}`}
+                style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="close" size={16} color={p.textSoft} />
+              </Press>
+            </Animated.View>
+          ))}
+        </View>
+      )}
+    </Tray>
   );
 }
 

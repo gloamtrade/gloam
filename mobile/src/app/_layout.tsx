@@ -8,6 +8,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ActivityProvider } from '@/activity';
 import { AuthProvider } from '@/auth/Auth';
 import { AuthSync } from '@/auth/AuthSync';
+import { PeopleProvider } from '@/people';
 import { LockGate } from '@/security/LockGate';
 import { SessionProvider } from '@/session';
 import { fontFiles, ThemeProvider, usePalette, useTheme } from '@/theme';
@@ -41,9 +42,11 @@ export default function RootLayout() {
         <AuthProvider>
           <SessionProvider>
             <ActivityProvider>
-              <LockGate>
-                <Shell />
-              </LockGate>
+              <PeopleProvider>
+                <LockGate>
+                  <Shell />
+                </LockGate>
+              </PeopleProvider>
             </ActivityProvider>
           </SessionProvider>
         </AuthProvider>

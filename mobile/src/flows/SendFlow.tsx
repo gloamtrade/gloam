@@ -15,9 +15,10 @@ import { SlideToConfirm } from '@/components/Slide';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
 import { avatars } from '@/data/avatars';
-import { claimLinkFor, contacts, holdings, usd, type Move } from '@/data/mock';
+import { claimLinkFor, holdings, usd, type Move } from '@/data/mock';
 import { cashOutFee, CASH_OUT_FEE_PERCENT } from '@/data/fees';
 import { useActivity } from '@/activity';
+import { personLabel, usePeople } from '@/people';
 import { confirmWithBiometrics } from '@/security/biometrics';
 import { useSession } from '@/session';
 import { font, usePalette } from '@/theme';
@@ -69,7 +70,9 @@ export function SendFlow({
   const [coin, setCoin] = useState(0);
   const [made, setMade] = useState<Move | null>(null);
   const { prefs, hidden } = useSession();
-  const { coinBalance } = useActivity();
+  const { coinBalance, moves } = useActivity();
+  const people = usePeople();
+  const [savedNow, setSavedNow] = useState(false);
   // How many times Face ID said no; the slider resets each time.
   const [denied, setDenied] = useState(0);
   const [copied, setCopied] = useState(false);
@@ -81,6 +84,19 @@ export function SendFlow({
   const address = /^(0x|gloamr1)/i.test(raw);
   const who = asLink ? 'a claim link' : mode === 'cashout' || address ? short(raw) : raw.startsWith('@') ? raw : `@${raw}`;
   const link = made ? claimLinkFor(made) : '';
+  // The last few people you paid, newest first, not counting the ones already saved.
+  const recent: string[] = [];
+  for (const m of moves) {
+    if (recent.length >= 5) break;
+    if (m.kind !== 'out' || m.who === 'Claim link') continue;
+    const r = m.to ?? (m.who.startsWith('@') ? m.who : null);
+    if (r && !people.has(r) && !recent.some((x) => x.toLowerCase() === r.toLowerCase())) recent.push(r);
+  }
+  const pick = (r: string) => {
+    setAsLink(false);
+    setTo(r);
+  };
+  const canSave = mode === 'send' && !asLink && who.startsWith('@') && (savedNow || !people.has(who));
 
   useEffect(() => {
     if (step !== 'sealing') return;
@@ -95,6 +111,7 @@ export function SendFlow({
         at: Date.now(),
         usd: value,
         coin: holdings[coin].symbol as 'USDC' | 'USDT' | 'USDG',
+        to: mode === 'send' && !asLink ? (address ? raw : who) : undefined,
       };
       setMade(m);
       onDone(m);
@@ -191,23 +208,8 @@ export function SendFlow({
 
           {mode === 'send' ? (
             <>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14 }}>
-                {contacts.map((n) => (
-                  <Press
-                    key={n}
-                    haptic="select"
-                    onPress={() => {
-                      setAsLink(false);
-                      setTo(`@${n}`);
-                    }}
-                    style={{ alignItems: 'center', gap: 6, width: 60 }}>
-                    <Avatar name={n} selected={to === `@${n}`} />
-                    <T size={12} tone="soft">
-                      @{n}
-                    </T>
-                  </Press>
-                ))}
-              </ScrollView>
+              <People title="Saved" list={people.saved} chosen={raw} onPick={pick} />
+              <People title="Recent" list={recent} chosen={raw} onPick={pick} />
               <Press
                 haptic="select"
                 onPress={() => {
@@ -344,7 +346,23 @@ export function SendFlow({
             </View>
           </View>
         ) : null}
-        <View style={{ flexDirection: 'row', gap: 10, marginTop: asLink ? 10 : 22 }}>
+        {canSave ? (
+          <Press
+            haptic="select"
+            disabled={savedNow}
+            onPress={() => {
+              people.add(who);
+              setSavedNow(true);
+            }}
+            accessibilityLabel={savedNow ? `${who} saved` : `Save ${who}`}
+            style={{ alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 14, paddingVertical: 8, paddingHorizontal: 12 }}>
+            <Icon name={savedNow ? 'check' : 'plus'} size={16} color={p.textSoft} />
+            <T size={14} weight="medium" tone="soft">
+              {savedNow ? 'Saved' : `Save ${who}`}
+            </T>
+          </Press>
+        ) : null}
+        <View style={{ flexDirection: 'row', gap: 10, marginTop: asLink ? 10 : canSave ? 8 : 22 }}>
           <Button label="Receipt" kind="secondary" flex onPress={() => made && onReceipt(made)} />
           <Button label="Done" kind={asLink ? 'secondary' : 'primary'} flex onPress={onClose} />
         </View>
@@ -366,6 +384,39 @@ export function SendFlow({
         </View>
       </View>
     </Tray>
+  );
+}
+
+/** A row of people to tap: saved ones, or the last few you paid. Hidden when empty. */
+function People({ title, list, chosen, onPick }: { title: string; list: string[]; chosen: string; onPick: (to: string) => void }) {
+  if (list.length === 0) return null;
+  return (
+    <View style={{ gap: 10 }}>
+      <T size={12} weight="medium" tone="faint">
+        {title}
+      </T>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14 }}>
+        {list.map((r) => (
+          <Press key={r} haptic="select" onPress={() => onPick(r)} accessibilityLabel={`Pay ${personLabel(r)}`} style={{ alignItems: 'center', gap: 6, width: 60 }}>
+            <Face to={r} selected={chosen.toLowerCase() === r.toLowerCase()} size={48} />
+            <T size={12} tone="soft" numberOfLines={1}>
+              {personLabel(r)}
+            </T>
+          </Press>
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
+/** An @name's face, or a wallet mark for a plain address. */
+export function Face({ to, selected, size = 48 }: { to: string; selected?: boolean; size?: number }) {
+  const p = usePalette();
+  if (to.startsWith('@')) return <Avatar name={to.slice(1)} selected={selected} size={size} />;
+  return (
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: p.surface, borderWidth: selected ? 2 : 0, borderColor: p.ink, alignItems: 'center', justifyContent: 'center' }}>
+      <Icon name="wallet" size={size * 0.42} color={p.text} />
+    </View>
   );
 }
 

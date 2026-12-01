@@ -32,6 +32,8 @@ export type Move = {
   eta?: string;
   coin: Coin;
   note?: string;
+  /** Who it went to in full (an @name or a whole address), for paying them again. */
+  to?: string;
 };
 
 const MIN = 60_000;
@@ -53,8 +55,6 @@ export const activity: Move[] = [
   { id: '11', kind: 'out', who: '@kris', at: t - 16 * DAY - 3 * HOUR, usd: 64.5, coin: 'USDG' },
   { id: '12', kind: 'cashout', who: 'To 0x91be…07d4', at: t - 21 * DAY, usd: 150, coin: 'USDC' },
 ];
-
-export const contacts = ['yomi', 'robin', 'kris', 'romeo'];
 
 /** Letters and digits from a seed, standing in for a real link body until the SDK makes them. */
 export function sampleCode(seed: string, n: number) {

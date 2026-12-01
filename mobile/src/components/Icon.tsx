@@ -30,7 +30,8 @@ export type IconName =
   | 'help'
   | 'doc'
   | 'clock'
-  | 'sun';
+  | 'sun'
+  | 'person';
 
 /** A small line icon set drawn for Gloam: 24 grid, 1.75 stroke, round ends. */
 export function Icon({ name, size = 22, color }: { name: IconName; size?: number; color: string }) {
@@ -44,6 +45,12 @@ export function Icon({ name, size = 22, color }: { name: IconName; size?: number
       {name === 'back' && <Path d="M15 5l-7 7 7 7" {...s} />}
       {name === 'chevron' && <Path d="M9 5l7 7-7 7" {...s} />}
       {name === 'check' && <Path d="M5 12.5l4.5 4.5L19 7.5" {...s} />}
+      {name === 'person' && (
+        <>
+          <Circle cx="12" cy="8.5" r="3.5" {...s} />
+          <Path d="M5 19.5c1.2-3.3 3.9-5 7-5s5.8 1.7 7 5" {...s} />
+        </>
+      )}
       {name === 'eye' && (
         <>
           <Path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" {...s} />
