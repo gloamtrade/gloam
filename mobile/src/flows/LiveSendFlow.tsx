@@ -24,6 +24,7 @@ import { SlideToConfirm } from '@/components/Slide';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
 import { MONEY_SEND_LIVE } from '@/data/flags';
+import { BIO_NAME } from '@/data/platform';
 import { coinLogo } from '@/data/mock';
 import { networkNamed } from '@/data/networks';
 import { useActivity } from '@/activity';
@@ -371,7 +372,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
           </T>
         ) : denied > 0 ? (
           <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
-            {"Face ID didn't match. Slide again to try once more."}
+            {`${BIO_NAME} didn't match. Slide again to try once more.`}
           </T>
         ) : null}
         {step === 'sending' ? (
