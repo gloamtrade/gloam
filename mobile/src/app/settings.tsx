@@ -14,7 +14,7 @@ import { Press } from '@/components/Press';
 import { Segmented } from '@/components/Segmented';
 import { T } from '@/components/T';
 import { Toggle } from '@/components/Toggle';
-import { Tray } from '@/components/Tray';
+import { handOff, Tray } from '@/components/Tray';
 import { FEMALE, MALE, shuffled } from '@/data/avatars';
 import { me } from '@/data/mock';
 import { BackupTray, Words } from '@/flows/BackupTray';
@@ -198,6 +198,7 @@ export default function Settings() {
               <Button
                 label="Back up first"
                 onPress={() => {
+                  handOff();
                   setOpen('backup');
                 }}
               />

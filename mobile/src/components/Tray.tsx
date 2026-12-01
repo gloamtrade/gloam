@@ -1,24 +1,66 @@
 import { useState, type ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { Easing, FadeIn, FadeInRight, FadeOut, LinearTransition, SlideInDown, SlideOutDown } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeInRight,
+  LinearTransition,
+  makeMutable,
+  SlideInDown,
+  withTiming,
+  type EntryAnimationsValues,
+  type ExitAnimationsValues,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/Icon';
 import { useKeyboardHeight } from '@/components/useKeyboardLift';
 import { Press } from '@/components/Press';
 import { T } from '@/components/T';
-import { ease, usePalette } from '@/theme';
+import { ease, motion, usePalette } from '@/theme';
 
 const morph = LinearTransition.duration(300).easing(ease);
 
 /**
+ * One tray handing over to the next (balance to cash out, a sent payment to its
+ * receipt): the sheet should not drop and rise again. The tray that leaves
+ * vanishes on the spot, the backdrop stays, and the new tray grows or shrinks
+ * out of the old one's outline, so it reads as one sheet changing its content.
+ */
+const handing = makeMutable(0);
+let handFrom = { height: 0, at: 0 };
+let lastHeight = 0;
+
+/** Call right before closing one tray and opening the next. */
+export function handOff() {
+  handFrom = { height: lastHeight, at: Date.now() };
+  handing.set(1);
+  setTimeout(() => handing.set(0), 500);
+}
+
+const fromHandOff = () => (Date.now() - handFrom.at < 500 ? handFrom.height : 0);
+
+/**
  * How a tray leaves. On iOS and Android the backdrop fades and the tray slides
- * down. On the web a nested exit fails to clean up and a lingering layer eats
- * the next tap, so there it simply goes.
+ * down, unless it is handing over. On the web a nested exit fails to clean up
+ * and a lingering layer eats the next tap, so there it simply goes.
  */
 const web = Platform.OS === 'web';
-const scrimOut = web ? undefined : FadeOut.duration(200);
-const trayOut = web ? undefined : SlideOutDown.duration(240).easing(Easing.in(Easing.cubic));
+const slideOutEase = Easing.in(Easing.cubic);
+const scrimOut = web
+  ? undefined
+  : () => {
+      'worklet';
+      const quickly = handing.value === 1;
+      return { initialValues: { opacity: 1 }, animations: { opacity: withTiming(0, { duration: quickly ? 0 : 200, easing: ease }) } };
+    };
+const trayOut = web
+  ? undefined
+  : (v: ExitAnimationsValues) => {
+      'worklet';
+      if (handing.value === 1) return { initialValues: { opacity: 1 }, animations: { opacity: withTiming(0, { duration: 0 }) } };
+      return { initialValues: { originY: v.currentOriginY }, animations: { originY: withTiming(v.windowHeight, { duration: 240, easing: slideOutEase }) } };
+    };
 /** A new step drifts in from the right as the tray resizes around it. */
 const stepIn = FadeInRight.delay(60).duration(300).easing(Easing.out(Easing.cubic));
 
@@ -52,15 +94,31 @@ export function Tray({
   const { height: screen } = useWindowDimensions();
   const room = Math.max(160, screen - insets.top - 12 - bottom - 20 - 22 - 36);
   const [content, setContent] = useState(0);
+  // Opened by another tray: keep the backdrop as it is and grow out of the old sheet.
+  const [from] = useState(fromHandOff);
+  const trayIn = (() => {
+    if (!from) return SlideInDown.duration(340).easing(ease);
+    if (web) return FadeIn.duration(200).easing(ease);
+    return (v: EntryAnimationsValues) => {
+      'worklet';
+      return {
+        initialValues: { originY: v.targetOriginY + v.targetHeight - from, height: from },
+        animations: { originY: withTiming(v.targetOriginY, motion), height: withTiming(v.targetHeight, motion) },
+      };
+    };
+  })();
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      <Animated.View entering={FadeIn.duration(200)} exiting={scrimOut} style={[StyleSheet.absoluteFill, { backgroundColor: p.scrim }]}>
+      <Animated.View entering={from ? undefined : FadeIn.duration(200)} exiting={scrimOut} style={[StyleSheet.absoluteFill, { backgroundColor: p.scrim }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={locked ? undefined : onClose} accessibilityLabel="Close" disabled={locked} />
       </Animated.View>
       <Animated.View
-        entering={SlideInDown.duration(340).easing(ease)}
+        entering={trayIn}
         exiting={trayOut}
         layout={morph}
+        onLayout={(e) => {
+          lastHeight = e.nativeEvent.layout.height;
+        }}
         style={{
           position: 'absolute',
           left: 10,

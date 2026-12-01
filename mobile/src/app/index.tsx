@@ -26,6 +26,7 @@ import { AddFlow } from '@/flows/AddFlow';
 import { ALL, NetworkStack, NetworkTray } from '@/flows/NetworkTray';
 import { PREVIEW_MONEY } from '@/data/mode';
 import { BalanceTray } from '@/flows/BalanceTray';
+import { handOff } from '@/components/Tray';
 import { ReceiveFlow } from '@/flows/ReceiveFlow';
 import { Avatar, SendFlow } from '@/flows/SendFlow';
 import { useSession } from '@/session';
@@ -218,12 +219,24 @@ export default function Home() {
           mode={open}
           onClose={() => setOpen(null)}
           onDone={record}
-          onReceipt={openReceipt}
+          onReceipt={(m) => {
+            handOff();
+            openReceipt(m);
+          }}
         />
       ) : null}
       {open === 'receive' ? <ReceiveFlow onClose={() => setOpen(null)} /> : null}
       {open === 'add' ? <AddFlow onClose={() => setOpen(null)} /> : null}
-      {open === 'balance' ? <BalanceTray sealed={sealed} onClose={() => setOpen(null)} onCashOut={() => setOpen('cashout')} /> : null}
+      {open === 'balance' ? (
+        <BalanceTray
+          sealed={sealed}
+          onClose={() => setOpen(null)}
+          onCashOut={() => {
+            handOff();
+            setOpen('cashout');
+          }}
+        />
+      ) : null}
       {open === 'backup' ? <BackupTray onClose={() => setOpen(null)} /> : null}
       {open === 'receipt' && receipt ? <ReceiptTray move={receipt} sealed={sealed} onClose={() => setOpen(null)} /> : null}
       {open === 'network' ? (
