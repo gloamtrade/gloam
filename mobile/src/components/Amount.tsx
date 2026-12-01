@@ -74,7 +74,7 @@ export function SmallAmount({ value, sealed, sign }: { value: number; sealed?: b
   }
   const { whole, cents } = usd(value);
   return (
-    <T size={16} tone={sign === '+' ? 'text' : 'soft'}>
+    <T size={16} weight="medium" tone={sign === '+' ? 'text' : 'soft'}>
       {sign ?? ''}${whole}.{cents}
     </T>
   );

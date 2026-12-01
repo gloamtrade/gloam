@@ -298,11 +298,13 @@ export function Avatar({ name, selected, size = 52 }: { name: string; selected?:
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundColor: selected ? p.ink : p.surface,
+        backgroundColor: '#2A2C30',
+        borderWidth: selected ? 2 : 0,
+        borderColor: p.ink,
         alignItems: 'center',
         justifyContent: 'center',
       }}>
-      <T size={size * 0.4} weight="medium" tone={selected ? 'onInk' : 'text'}>
+      <T size={size * 0.4} weight="medium" style={{ color: '#F4F5F6' }}>
         {name.slice(0, 1).toUpperCase()}
       </T>
     </View>

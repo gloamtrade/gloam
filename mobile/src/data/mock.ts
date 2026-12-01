@@ -37,9 +37,6 @@ export const contacts = ['yomi', 'robin', 'kris', 'romeo'];
 export const avatars: Record<string, number> = {
   duke: require('../../assets/avatars/duke.png'),
   yomi: require('../../assets/avatars/yomi.png'),
-  robin: require('../../assets/avatars/robin.png'),
-  kris: require('../../assets/avatars/kris.png'),
-  romeo: require('../../assets/avatars/romeo.png'),
 };
 
 export function usd(n: number): { whole: string; cents: string } {

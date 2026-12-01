@@ -91,7 +91,7 @@ export default function Home() {
           </Animated.View>
         ) : null}
 
-        <T size={15} tone="soft" style={{ marginTop: 34, marginBottom: 4 }}>
+        <T size={19} weight="bold" style={{ marginTop: 38, marginBottom: 8 }}>
           Activity
         </T>
         <Animated.View layout={LinearTransition.springify().damping(30)}>
@@ -159,23 +159,31 @@ const KIND: Record<Move['kind'], { icon: IconName; sign: '+' | '−' }> = {
   cashout: { icon: 'bank', sign: '−' },
 };
 
-function Row({ move, sealed, first }: { move: Move; sealed: boolean; first: boolean }) {
+const VERB: Record<Move['kind'], string> = { in: 'Received', out: 'Sent', add: 'Added', cashout: 'Cashed out' };
+
+/** One line per payment: who (or what) first, then what happened and when. */
+function Row({ move, sealed }: { move: Move; sealed: boolean; first: boolean }) {
   const p = usePalette();
   const k = KIND[move.kind];
   const person = move.who.startsWith('@');
+  const link = move.who === 'Claim link';
+  const title = person || link ? move.who : move.kind === 'cashout' ? 'Cash out' : move.who.replace(/^From /, '');
+  const sub = move.kind === 'cashout' ? `${move.who} · ${move.when}` : `${VERB[move.kind]} · ${move.when}`;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14, borderTopWidth: first ? 0 : StyleSheet.hairlineWidth, borderTopColor: p.line }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 13 }}>
       {person ? (
-        <Avatar name={move.who.slice(1)} size={42} />
+        <Avatar name={move.who.slice(1)} size={48} />
       ) : (
-        <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name={move.who === 'Claim link' ? 'link' : k.icon} size={19} color={p.text} />
+        <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name={link ? 'link' : k.icon} size={20} color={p.text} />
         </View>
       )}
-      <View style={{ flex: 1 }}>
-        <T size={16} weight="medium">{move.kind === 'in' ? `From ${move.who}` : move.kind === 'out' && person ? `To ${move.who}` : move.who}</T>
+      <View style={{ flex: 1, gap: 3 }}>
+        <T size={17} weight="medium">
+          {title}
+        </T>
         <T size={14} tone="soft">
-          {move.when}
+          {sub}
         </T>
       </View>
       <SmallAmount value={move.usd} sealed={sealed} sign={k.sign} />
