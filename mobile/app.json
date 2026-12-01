@@ -61,6 +61,21 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "f14c1b28-78ca-4d3f-955b-79ea18cebb7d"
+      }
+    },
+    "owner": "dukeofweb3",
+    "runtimeVersion": "1",
+    "updates": {
+      "url": "https://u.expo.dev/f14c1b28-78ca-4d3f-955b-79ea18cebb7d",
+      "requestHeaders": {
+        "expo-channel-name": "preview"
+      },
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 3000
     }
   }
 }
