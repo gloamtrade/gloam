@@ -37,6 +37,7 @@ import {
   openSealedTicket,
   relayBodyFor,
   readShortClaim,
+  encodeNotePackage,
   type GloamIntent,
 } from '@gloamtrade/sdk';
 import { createPublicClient, encodeFunctionData, fallback, http, type Address, type Hex } from 'viem';
@@ -371,7 +372,17 @@ const claimEngine: SpendEngine = {
 const claimPlan = await planClaim(landed, owner, claimEngine, client, 22);
 ok(claimPlan.fresh.id === 'swp-22' && claimPlan.fresh.amountWei === '1500000' && claimPlan.fresh.secret !== info.received.secret, 'claiming moves all of it to a fresh note only this account knows');
 await throwsWith(() => planClaim({ ...info, state: 'claimed' }, owner, testEngine, client), /already claimed/, 'a claimed link says so');
-await throwsWith(() => readClaimLink('https://www.gloam.trade/claim?net=base#claim=gloam1=abc', owner, testEngine, client), /older claim link/, 'an older long link goes to gloam.trade');
+// Older long links (#claim=gloam1=..., escapes =1 =2 =3), the oldest dash form, and a code pasted on its own.
+const oldCode = encodeNotePackage({ pool: net.pool, asset: usdc.address, amountWei: '1500000', secret: linkPay.payment.secret, commitment: linkPay.payment.commitment, chainId: 8453, note: 'Lunch' });
+const escaped = 'gloam1=' + oldCode.slice('gloam1.'.length).replace(/[-_.]/g, (c) => ({ '-': '=1', _: '=2', '.': '=3' })[c]!);
+const longInfo = await readClaimLink(`https://www.gloam.trade/claim?net=base#claim=${escaped}`, owner, testEngine, client);
+ok(longInfo.amountWei === 1_500_000n && longInfo.received.secret.toLowerCase() === linkPay.payment.secret.toLowerCase() && longInfo.note === 'Lunch', 'an older long link reads back the same payment');
+ok((await readClaimLink(oldCode, owner, testEngine, client)).received.commitment.toLowerCase() === linkPay.payment.commitment.toLowerCase(), 'a code pasted on its own reads too');
+ok((await readClaimLink('https://www.gloam.trade/app/vault#claim=' + oldCode.replace('gloam1.', 'gloam1-'), owner, testEngine, client)).amountWei === 1_500_000n, 'the oldest dash form reads too');
+const noChain = encodeNotePackage({ pool: net.pool, asset: usdc.address, amountWei: '1500000', secret: linkPay.payment.secret, commitment: linkPay.payment.commitment });
+await throwsWith(() => readClaimLink(noChain, owner, testEngine, client), /doesn't say its network/, 'a code that names no chain goes to gloam.trade');
+await throwsWith(() => readClaimLink('https://www.gloam.trade/claim#claim=gloam1=abc', owner, testEngine, client), /cut off or damaged/, 'a damaged long link says so');
+await throwsWith(() => readClaimLink('https://www.gloam.trade/claim#claim=gloam1e=abc', owner, testEngine, client), /locked or sealed/, 'a locked or sealed link goes to gloam.trade');
 await throwsWith(() => readClaimLink('hello', owner, testEngine, client), /isn't a Gloam claim link/, 'not a link');
 await throwsWith(() => readClaimLink(`${linkUrl.slice(0, -4)}`, owner, testEngine, client), /cut off or damaged/, 'a cut link says so');
 

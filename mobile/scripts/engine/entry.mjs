@@ -19,6 +19,7 @@ import {
   cleanPaymentNote,
   createTreeSync,
   encodeNotePackage,
+  decodeNotePackage,
   encodeShortClaim,
   decodeShortClaim,
   shortClaimBodyIn,
@@ -285,14 +286,57 @@ async function proveCashOut(req) {
 async function readClaim(req) {
   need(typeof req.text === 'string' && req.text.length > 0 && req.text.length < 4000, 'link');
   const text = req.text.trim();
-  const body = shortClaimBodyIn(text) ?? (/^[0-9A-Za-z]{20,}$/.test(text) ? text : null);
-  if (!body) {
-    if (/claim=gloam/.test(text)) throw new Error('This is an older claim link. Open it on gloam.trade to claim it.');
-    throw new Error("That isn't a Gloam claim link. Paste the whole link.");
+  // An older long link (#claim=gloam1=...), or a code pasted on its own (gloam1. or gloam3.).
+  const long = text.match(/#claim=([^\s]+)/);
+  const bare = text.match(/^(gloam1|gloam3)[.=-][A-Za-z0-9=_.-]+$/);
+  if (long || bare) {
+    let code;
+    try {
+      code = codeFromLinkText(long ? decodeURIComponent(long[1]).trim() : text);
+    } catch {
+      throw new Error("That isn't a Gloam claim link. Paste the whole link.");
+    }
+    if (code.startsWith('gloam3.')) return readShort(code.slice('gloam3.'.length));
+    if (!code.startsWith('gloam1.')) throw new Error('This link is locked or sealed. Open it on gloam.trade to claim it.');
+    let pack;
+    try {
+      pack = decodeNotePackage(code);
+    } catch {
+      throw new Error('This claim link is cut off or damaged. Ask the sender to send it again.');
+    }
+    if (!pack.chainId) throw new Error("This link doesn't say its network. Open it on gloam.trade to claim it.");
+    const commitment = fieldToHex(await noteCommitmentPoseidon(hexToField(pack.secret), BigInt(pack.amountWei), pack.asset));
+    if (commitment.toLowerCase() !== String(pack.commitment).toLowerCase()) throw new Error('This claim link is cut off or damaged. Ask the sender to send it again.');
+    const nullifier = fieldToHex(await noteNullifierPoseidon(hexToField(pack.secret), hexToField(commitment)));
+    return {
+      chainId: pack.chainId,
+      pool: pack.pool,
+      asset: pack.asset,
+      amountWei: String(pack.amountWei),
+      secret: pack.secret,
+      commitment,
+      nullifier,
+      ...(pack.note ? { note: pack.note } : {}),
+      ...(pack.seed ? { seed: pack.seed } : {}),
+    };
   }
+  const body = shortClaimBodyIn(text) ?? (/^[0-9A-Za-z]{20,}$/.test(text) ? text : null);
+  if (!body) throw new Error("That isn't a Gloam claim link. Paste the whole link.");
+  return readShort(body);
+}
+
+async function readShort(body) {
   const f = await decodeShortClaim(body);
   const nullifier = fieldToHex(await noteNullifierPoseidon(hexToField(f.secret), hexToField(f.commitment)));
   return { ...f, nullifier };
+}
+
+/** A code as a link wrote it, back to the code (web lib/claimLink codeFromLinkText). */
+function codeFromLinkText(s) {
+  const unescape = { 1: '-', 2: '_', 3: '.' };
+  const eq = s.match(/^(gloam1e|gloam2t|gloam1|gloam3)=(.*)$/s);
+  if (eq) return eq[1] + '.' + eq[2].replace(/=([123])/g, (_, d) => unescape[d]);
+  return s.replace(/^(gloam1e|gloam2t|gloam1)-/, '$1.');
 }
 
 const OPS = {
