@@ -85,7 +85,20 @@ export type ApiVerifyResult = {
    * mainnet keys, so its proofs pass every check, and only this tells them apart.
    */
   network: ProofNetwork | null;
+  /**
+   * Whether the backing notes were unspent when this check ran: true or false
+   * for a proof of funds, null for the kinds that can't show it (an exact
+   * balance or a payment shows the note was made, not that it is unspent; a
+   * payroll total shows what was paid). Any proof is a snapshot, never a hold:
+   * the holder can spend the money after any check.
+   */
+  unspent: boolean | null;
+  /** When this check ran (ISO 8601). */
+  checkedAt: string;
 };
+
+/** Options for a check: `expectVerifier` fails a proof made for any other reader. */
+export type VerifyOptions = { expectVerifier?: unknown };
 
 export type ProofNetwork = { chainId: number; key: string; name: string; testnet: boolean };
 
@@ -128,7 +141,8 @@ function when(unix: number): string {
 
 function claimsOf(p: AnyProof): Record<string, unknown> {
   const base = { chainId: p.chainId, pool: p.pool, verifier: p.verifier, expiresAt: p.expiresAt, asset: p.asset };
-  if (p.kind === "funds") return { ...base, threshold: p.threshold };
+  // the nullifiers are public in the proof already; returned so two readers can see the same notes back two proofs
+  if (p.kind === "funds") return { ...base, threshold: p.threshold, nullifiers: p.nullifiers };
   if (p.kind === "payment") return { ...base, amount: p.amount, minAmount: p.minAmount, commitment: p.commitment, txHash: p.txHash };
   if (p.kind === "balance") return { ...base, amount: p.amount, commitment: p.commitment };
   return { ...base, total: p.total, count: p.count };
@@ -201,11 +215,30 @@ async function verifyDisclosureServer(text: string): Promise<ApiVerifyResult> {
     paidBetween: null,
     claims: { chainId: d.chainId, pool: d.pool, asset: d.asset, amount: d.amount, commitment: d.commitment },
     network: proofNetwork(d.chainId),
+    unspent: null,
+    checkedAt: new Date().toISOString(),
   };
 }
 
+/** Whether the backing notes were unspent at this check (proof of funds only). */
+function unspentOf(kind: AnyProof["kind"], checks: VerifyResult["checks"]): boolean | null {
+  if (kind !== "funds") return null;
+  const c = checks.find((x) => x.label === "Balance is still unspent");
+  return c?.state === "pass" ? true : c?.state === "fail" ? false : null;
+}
+
+/** The reader a caller expects, or null; a value that isn't a short string is refused. */
+function expectedVerifier(v: unknown): string | null {
+  if (v === undefined || v === null || v === "") return null;
+  if (typeof v !== "string" || v.trim().length === 0 || v.length > 200) {
+    throw new ProofInputError(400, "invalid_expect_verifier", "expectVerifier is the reader name you expect, as text up to 200 characters.");
+  }
+  return v.trim();
+}
+
 /** Checks any Gloam proof text. Malformed input throws a ProofInputError (400 or 413). */
-export async function verifyProofText(raw: unknown): Promise<ApiVerifyResult> {
+export async function verifyProofText(raw: unknown, opts: VerifyOptions = {}): Promise<ApiVerifyResult> {
+  const expect = expectedVerifier(opts.expectVerifier);
   if (typeof raw !== "string" || !raw.trim()) {
     throw new ProofInputError(400, "invalid_proof", 'Send the proof text as { "proof": "gloamfunds1:..." }.');
   }
@@ -220,15 +253,28 @@ export async function verifyProofText(raw: unknown): Promise<ApiVerifyResult> {
     throw new ProofInputError(400, "invalid_proof", e instanceof Error ? e.message : "That is not a Gloam proof.");
   }
   const r = p.kind === "payroll" ? await verifyPayrollServer(p) : await verifyHolderServer(p);
+  const checks = [...r.checks];
+  let ok = r.ok;
+  if (expect !== null) {
+    const same = typeof p.verifier === "string" && p.verifier.trim() === expect;
+    checks.push({
+      label: `Made for you ("${expect}")`,
+      state: same ? "pass" : "fail",
+      detail: same ? undefined : "It was made for another reader. Ask the holder for a proof made for you.",
+    });
+    ok = ok && same;
+  }
   return {
     format: FORMAT[p.kind],
     kind: p.kind,
-    ok: r.ok,
+    ok,
     expired: r.expired,
-    checks: r.checks,
+    checks,
     paidAt: r.paidAt ?? null,
     paidBetween: r.paidBetween ?? null,
     claims: claimsOf(p),
     network: proofNetwork(p.chainId),
+    unspent: unspentOf(p.kind, r.checks),
+    checkedAt: new Date().toISOString(),
   };
 }

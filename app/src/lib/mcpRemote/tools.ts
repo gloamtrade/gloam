@@ -280,10 +280,13 @@ export const TOOLS: Tool[] = [
     name: "gloam_verify_proof",
     title: "Verify a Gloam proof",
     description:
-      "Check a Gloam proof someone shared with you: proof of funds (gloamfunds1:), proof of payment (gloampay1:), payroll total (gloamroll1:) or exact balance (gloambal1:). Runs the same checks as gloam.trade/verify on the server: the zero-knowledge proof, that it was made on Gloam's vault, who it is for, expiry, and the live vault state. The result names the network: `network.testnet` true means the proof was made with test funds, not on mainnet. A proof of payment shows a private payment was made, not who paid whom; a payroll total shows a run of payments the prover funded, not who was paid. The older gloamdisc1 balance disclosure is never verified: anyone can copy one from a public deposit. Proofs are meant to be shared; they hold no secrets.",
+      "Check a Gloam proof someone shared with you: proof of funds (gloamfunds1:), proof of payment (gloampay1:), payroll total (gloamroll1:) or exact balance (gloambal1:). Runs the same checks as gloam.trade/verify on the server: the zero-knowledge proof, that it was made on Gloam's vault, who it is for, expiry, and the live vault state. The result names the network: `network.testnet` true means the proof was made with test funds, not on mainnet. A proof of payment shows a private payment was made, not who paid whom; a payroll total shows a run of payments the prover funded, not who was paid. Every proof is a snapshot, never a hold on the money: an exact balance or a payment shows the note was made, not that it is still unspent (`unspent` is null for them), and even a proof of funds, the only kind that checks unspent (`unspent` true), can be spent right after. Pass `expectVerifier` to fail a proof made for another reader. The older gloamdisc1 balance disclosure is never verified: anyone can copy one from a public deposit. Proofs are meant to be shared; they hold no secrets.",
     inputSchema: {
       type: "object",
-      properties: { proof: { type: "string", description: "The full proof text, starting gloamfunds1:, gloampay1:, gloamroll1:, gloambal1: or gloamdisc1:." } },
+      properties: {
+        proof: { type: "string", description: "The full proof text, starting gloamfunds1:, gloampay1:, gloamroll1:, gloambal1: or gloamdisc1:." },
+        expectVerifier: { type: "string", description: "Optional: the reader name the proof must be made for, e.g. \"Acme Bank\". A proof made for anyone else fails." },
+      },
       required: ["proof"],
     },
     annotations: { title: "Verify a Gloam proof", ...READ, openWorldHint: true },
@@ -628,6 +631,8 @@ function paymentRequest(args: Args, ctx: ToolContext): CallToolResult {
 function verdict(r: ApiVerifyResult): string {
   if (r.format === "gloamdisc1") return `Not verified. ${LEGACY_DISCLOSURE}`;
   if (r.ok && r.network?.testnet) return `Valid, on a testnet: every check passed, but it was made on ${r.network.name} with test funds, not on mainnet.`;
+  if (r.ok && r.unspent === null && (r.kind === "balance" || r.kind === "payment"))
+    return "Valid. Every check passed. It shows the money was there, not that it still is: ask for a proof of funds to check it is unspent.";
   if (r.ok) return "Valid. Every check passed.";
   if (r.expired) return "Expired. The proof may have been valid, but its holder set an expiry that has passed. Ask for a new one.";
   const failed = r.checks.filter((c) => c.state === "fail").map((c) => c.label);
@@ -651,7 +656,7 @@ async function verifyProof(args: Args, ctx: ToolContext): Promise<CallToolResult
   if (!rl.allowed) return fail(`Too many proofs checked from here in the last minute. Try again in ${rl.retryAfterSec} seconds.`);
   let r: ApiVerifyResult;
   try {
-    r = await verifyProofText(proof);
+    r = await verifyProofText(proof, { expectVerifier: optString(args, "expectVerifier", 200) });
   } catch (e) {
     if (e instanceof ProofInputError) return fail(`${e.message} Proofs start gloamfunds1:, gloampay1:, gloamroll1: or gloambal1:.`);
     return fail(`Could not check this proof right now. Try again, or check it in the browser at ${ctx.origin}/verify.`);
@@ -667,6 +672,8 @@ async function verifyProof(args: Args, ctx: ToolContext): Promise<CallToolResult
     paidBetween: r.paidBetween ? r.paidBetween.map((t) => new Date(t * 1000).toISOString()) : null,
     claims: r.claims,
     network: r.network,
+    unspent: r.unspent,
+    checkedAt: r.checkedAt,
     checkInBrowser: `${ctx.origin}/verify`,
   });
 }

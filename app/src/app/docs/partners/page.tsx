@@ -547,17 +547,29 @@ sent.attribution; // "on_landing": counted once it lands`}</code>
         the chain the proof was made on; check <code>network.testnet</code> before
         you rely on it, since a testnet proof passes every check with test funds.
       </p>
+      <p>
+        A check is a snapshot. <code>checkedAt</code> says when it ran, and{" "}
+        <code>unspent</code> says whether the backing notes were unspent then:
+        true or false for a proof of funds, null for an exact balance or a
+        payment, which show the note was made, not that it is unspent. A proof of
+        funds lists its <code>claims.nullifiers</code>, so you can see when the
+        same notes back two proofs. Send <code>expectVerifier</code> with the name
+        you asked the holder to use, and a proof made for anyone else fails. No
+        proof holds the money: see{" "}
+        <Link href="/docs/proofs#snapshot">a proof is a snapshot</Link>.
+      </p>
       <pre>
         <code>{`curl https://gloam.trade/api/v1/proofs/verify \\
   -H "Authorization: Bearer $GLOAM_API_KEY" \\
   -H "Content-Type: application/json" \\
-  -d '{ "proof": "gloamfunds1:eyJ2IjoxLCJraW5kIjoi..." }'
+  -d '{ "proof": "gloamfunds1:eyJ2IjoxLCJraW5kIjoi...", "expectVerifier": "Acme Bank" }'
 
 # data: { "format": "gloamfunds1", "kind": "funds", "ok": true, "expired": false,
 #   "checks": [ { "label": "The proof checks out", "state": "pass", ... },
 #               { "label": "Made for \\"Acme Bank\\"", "state": "pass", ... }, ... ],
-#   "claims": { "chainId": 4663, "asset": "0x5fc5...", "threshold": "1000000000", ... },
-#   "network": { "chainId": 4663, "key": "robinhood-mainnet", "name": "Robinhood Chain", "testnet": false } }`}</code>
+#   "claims": { "chainId": 4663, "asset": "0x5fc5...", "threshold": "1000000000", "nullifiers": [ "0x1c3f..." ], ... },
+#   "network": { "chainId": 4663, "key": "robinhood-mainnet", "name": "Robinhood Chain", "testnet": false },
+#   "unspent": true, "checkedAt": "2026-12-01T18:00:00.000Z" }`}</code>
       </pre>
 
       <h2>Payment request links</h2>

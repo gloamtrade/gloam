@@ -5,14 +5,14 @@
  */
 import { SharedCountUnavailable, hitRateLimit } from "@/lib/mcpRemote/rateLimit";
 import { ApiError } from "@/lib/partnersApi";
-import { ProofInputError, verifyProofText as verifyOnServer, type ApiVerifyResult } from "@/lib/proofsServer";
+import { ProofInputError, verifyProofText as verifyOnServer, type ApiVerifyResult, type VerifyOptions } from "@/lib/proofsServer";
 
 export { groth16Verify, SNARK_CHECK, type ApiVerifyResult, type ProofFormat } from "@/lib/proofsServer";
 
 /** Checks any Gloam proof text. Malformed input is a 400 ApiError. */
-export async function verifyProofText(raw: unknown): Promise<ApiVerifyResult> {
+export async function verifyProofText(raw: unknown, opts: VerifyOptions = {}): Promise<ApiVerifyResult> {
   try {
-    return await verifyOnServer(raw);
+    return await verifyOnServer(raw, opts);
   } catch (e) {
     if (e instanceof ProofInputError) throw new ApiError(e.status, e.code, e.message);
     throw e;

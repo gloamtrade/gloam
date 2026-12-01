@@ -17,7 +17,7 @@
  * send to yourself looks the same as one to someone else. It never shows that
  * a third party paid the holder.
  *
- * What an exact balance shows: one note of exactly this amount is in the vault
+ * What an exact balance shows: one note of exactly this amount was made in the vault
  * and whoever made the proof knows its key. Not that it is still unspent.
  */
 import { ceremonyForChain, networkName } from "@/lib/networks";
@@ -170,6 +170,17 @@ function paidCheck(tx: NoteTx | null, netLabel: string, when: (unix: number) => 
 }
 
 /**
+ * What a balance or payment check can say. The receipt circuit does not reveal
+ * the note's nullifier (so the reader never learns when it is spent), which
+ * means these checks show the note was made in the vault, not that it is still
+ * unspent. Only a proof of funds shows that, and only at the moment it is checked.
+ */
+export const BALANCE_SEEN = "Balance was in the vault";
+export const BALANCE_SEEN_DETAIL = "This balance existed. It does not show it is still unspent: ask for a proof of funds for that.";
+export const PAYMENT_SEEN = "Payment landed in the vault";
+export const PAYMENT_SEEN_DETAIL = "A record that the payment was made, not a hold on the money: until the payee secures it, the payer can still move it.";
+
+/**
  * A proof of funds, payment or exact balance, with the snark check supplied by the host:
  * the page uses the hash-pinned keys from /circuits, the server its bundled
  * copies (lib/proofsServer).
@@ -273,9 +284,9 @@ export async function checkHolderProof(
       add("No balance counted twice", "pass");
       add("Balance is still unspent", "pass", "None of the backing notes has moved since.");
     } else if (p.kind === "balance") {
-      add("Balance is in the vault", "pass");
+      add(BALANCE_SEEN, "pass", BALANCE_SEEN_DETAIL);
     } else {
-      add("Payment is in the vault", "pass");
+      add(PAYMENT_SEEN, "pass", PAYMENT_SEEN_DETAIL);
       add(PAID_BY_SEND, "pass", `${when(paidAt)}. The payment side of a private send.`);
     }
   } else if (funds) {
@@ -319,9 +330,9 @@ export async function checkHolderProof(
     );
     const seen = await commitmentSeen(client, pool, fieldToHex(receipt!.commitment)).catch(() => null);
     add(
-      "Balance is in the vault",
+      BALANCE_SEEN,
       seen == null ? "unknown" : seen ? "pass" : "fail",
-      seen == null ? offline : seen ? undefined : "The vault has no record of this balance."
+      seen == null ? offline : seen ? BALANCE_SEEN_DETAIL : "The vault has no record of this balance."
     );
   } else {
     const client = clientFor(net);
@@ -336,9 +347,9 @@ export async function checkHolderProof(
     const commitment = fieldToHex(receipt!.commitment);
     const seen = await commitmentSeen(client, pool, commitment).catch(() => null);
     add(
-      "Payment is in the vault",
+      PAYMENT_SEEN,
       seen == null ? "unknown" : seen ? "pass" : "fail",
-      seen == null ? offline : seen ? undefined : "The vault has no record of this payment."
+      seen == null ? offline : seen ? PAYMENT_SEEN_DETAIL : "The vault has no record of this payment."
     );
     if (seen !== false) {
       // Knowing a note's key is all the circuit shows, so the note must be the
