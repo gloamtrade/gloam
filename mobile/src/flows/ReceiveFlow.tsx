@@ -98,9 +98,10 @@ export function ReceiveFlow({ onClose, onAdd }: { onClose: () => void; onAdd: ()
           </Press>
         </View>
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 20 }}>
-          <Button label="Request" kind="secondary" flex onPress={() => setStep('request')} />
+          {MONEY_LIVE ? null : <Button label="Request" kind="secondary" flex onPress={() => setStep('request')} />}
           <Button label="Share" icon="share" flex onPress={() => Share.share({ message: payMe }).catch(() => {})} />
         </View>
+        {MONEY_LIVE ? <PreviewNotice title="Payment requests open soon" sub="You can make one on gloam.trade today." /> : null}
         <FromOwnWallet onPress={onAdd} />
       </Tray>
     );
