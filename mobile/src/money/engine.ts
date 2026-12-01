@@ -45,6 +45,18 @@ export const engine = {
   warm: () => ask({ op: 'warm', files: [CIRCUITS.transfer.wasm, CIRCUITS.transfer.zkey, CIRCUITS.shield.wasm, CIRCUITS.shield.zkey, CIRCUITS.unshield.wasm, CIRCUITS.unshield.zkey] }),
   /** A pasted claim link, read back (short links; older long ones open on gloam.trade). */
   readClaim: (text: string) => ask({ op: 'readClaim', text }),
+  /** A proof of payment (gloampay1:) for a payment this account holds, for one named reader until an expiry. */
+  provePayment: (pool: PoolRef, note: SpendNote, p: { verifier: string; expiresAt: number; reveal: boolean; minAmountWei?: bigint }) =>
+    ask({
+      op: 'provePayment',
+      ...pool,
+      note,
+      verifier: p.verifier,
+      expiresAt: p.expiresAt,
+      reveal: p.reveal,
+      ...(p.minAmountWei !== undefined ? { minAmountWei: p.minAmountWei.toString() } : {}),
+      files: CIRCUITS.receipt,
+    }),
   /** A payment request link's body (gloam.trade/r#<body>). */
   requestLink: (r: { to: string; chainId: number; asset: string; decimals: number; amount?: string; note?: string }) => ask({ op: 'requestLink', ...r }),
   /** A pasted request link, read back. */

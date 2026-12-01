@@ -26,6 +26,8 @@ export type EngineRequest =
   | ({ op: 'leafOf'; commitment: string } & PoolRef)
   /** A pasted claim link, read back: the payment it holds, with its commitment and nullifier. */
   | { op: 'readClaim'; text: string }
+  /** A proof of payment (gloampay1:) for a payment note this account holds. */
+  | ({ op: 'provePayment'; note: SpendNote; verifier: string; expiresAt: number; reveal: boolean; minAmountWei?: string; files: Files } & PoolRef)
   /** A payment request's short link body, for this account's Gloam address. */
   | { op: 'requestLink'; to: string; chainId: number; asset: string; decimals: number; amount?: string; note?: string }
   /** A pasted request link, read back; `tokens` gives the decimals of the coins the app knows. */
@@ -77,6 +79,7 @@ export type EngineAnswer = {
   leafOf: { found: boolean };
   warm: { loaded: number };
   requestLink: { body: string };
+  provePayment: { text: string; verifier: string; loadMs: number; proveMs: number };
   readRequest: { to: string; chainId: number; asset: Hex; amount?: string; note?: string; name?: string; partnerCode?: string };
   readClaim: { chainId: number; pool: Hex; asset: Hex; amountWei: string; secret: Hex; commitment: Hex; nullifier: Hex; note?: string; seed?: Hex };
 };

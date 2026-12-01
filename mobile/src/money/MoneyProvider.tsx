@@ -46,6 +46,7 @@ import {
   readClaimLink,
   makeRequestLink,
   readRequestLink,
+  provePaymentFor,
   secureReceived,
   sentLinkState,
   type CashOutPlan,
@@ -55,6 +56,7 @@ import {
   type SendPlan,
   type SentLink,
   type PaymentRequestInfo,
+  type PaymentProofOut,
 } from './spend';
 import { fetchBackup, keysFromSecret, openBackup, receiveTagOf, recoveryMessageV2, secretFromSignature, type BackupIdentity, type BackupNote, type RecoveryKeys } from './recovery';
 import { createNoteStore, noteKey, type NoteStore } from './vault/notes';
@@ -110,6 +112,8 @@ export type Money = {
   makeRequest: ((r: { network: string; symbol?: string; amount?: string; note?: string }) => Promise<string>) | null;
   /** A pasted request link, read back for Send. */
   readRequest: ((text: string) => Promise<PaymentRequestInfo>) | null;
+  /** A proof of payment for a move (its history id), for one named reader until an expiry. */
+  provePayment: ((moveId: string, p: { verifier: string; expiresAt: number; reveal: boolean; minAmountWei?: bigint }) => Promise<PaymentProofOut>) | null;
 };
 
 const OFF: Money = {
@@ -137,6 +141,7 @@ const OFF: Money = {
   planTakeBack: null,
   makeRequest: null,
   readRequest: null,
+  provePayment: null,
 };
 
 /** The backup's notes, then the phone's own that the backup doesn't hold yet. */
@@ -156,7 +161,7 @@ const Ctx = createContext<Money>(OFF);
 /** How often an open app reads the vaults again. */
 const EVERY_MS = 60_000;
 
-type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd' | 'pots' | 'planSend' | 'planLink' | 'send' | 'planCashOut' | 'cashOut' | 'readClaim' | 'planClaim' | 'claim' | 'sentLink' | 'planTakeBack' | 'makeRequest' | 'readRequest'> & { history: Move[] };
+type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd' | 'pots' | 'planSend' | 'planLink' | 'send' | 'planCashOut' | 'cashOut' | 'readClaim' | 'planClaim' | 'claim' | 'sentLink' | 'planTakeBack' | 'makeRequest' | 'readRequest' | 'provePayment'> & { history: Move[] };
 
 /** A payment on its way as a row: no amount until it is secured and opened. */
 function arrivingMove(i: Incoming): Move {
@@ -417,7 +422,17 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
     const cashOut = ready ? (plan: CashOutPlan) => after(executeCashOut(plan, address, deps())) : null;
     const readClaim = ready ? (text: string) => readClaimLink(text, address, engine) : null;
     const planClaimFn = ready ? (info: ClaimInfo) => planClaim(info, address, engine) : null;
-    const claim = ready ? (plan: SecurePlan) => after(executeSecure(plan, deps())) : null;
+    // The received payment is kept first, so history shows it and an interrupted claim is finished by the next pass.
+    const claim = ready
+      ? (plan: SecurePlan) =>
+          after(
+            (async () => {
+              const d = deps();
+              await d.store.add([plan.received]).catch(() => 0);
+              return executeSecure(plan, d);
+            })(),
+          )
+      : null;
     const sentLink = ready
       ? async (moveId: string) => {
           const note = allNotes.current.find((n) => n.id === moveId);
@@ -436,6 +451,13 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
           }
         : null;
     const readRequest = ready ? (text: string) => readRequestLink(text, engine) : null;
+    const provePayment = ready
+      ? async (moveId: string, p: { verifier: string; expiresAt: number; reveal: boolean; minAmountWei?: bigint }) => {
+          const note = allNotes.current.find((n) => n.id === moveId);
+          if (!note) throw new Error('This payment is not on this phone.');
+          return provePaymentFor(note, p, engine);
+        }
+      : null;
     return {
       ...rest,
       moves,
@@ -457,6 +479,7 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
       planTakeBack: planTakeBackFn,
       makeRequest,
       readRequest,
+      provePayment,
     };
   }, [on, state, incoming, name, auth.address, refresh, sendTx, sponsorTx, storeFor]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

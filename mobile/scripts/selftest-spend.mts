@@ -22,8 +22,11 @@
  *  - the plans dry-run against the vault and stop before sending
  *
  * Run: npx tsx scripts/selftest-spend.mts
+ * (on a slow connection: GLOAM_CIRCUITS_DIR=<a checkout>/app/public/circuits npx tsx scripts/selftest-spend.mts)
  */
+import { createHash } from 'node:crypto';
 import vm from 'node:vm';
+import * as snarkjs from 'snarkjs';
 import {
   GLOAM_VAULT_AGENT_ABI,
   IncrementalMerkleTreePoseidon,
@@ -39,6 +42,8 @@ import {
   readShortClaim,
   encodeNotePackage,
   decodeShortRequest,
+  proofContext,
+  readReceiptSignals,
   type GloamIntent,
 } from '@gloamtrade/sdk';
 import { createPublicClient, encodeFunctionData, fallback, http, type Address, type Hex } from 'viem';
@@ -74,6 +79,8 @@ import {
   planTakeBack,
   makeRequestLink,
   readRequestLink,
+  provePaymentFor,
+  verifyLinkFor,
   planCashOut,
   planSecure,
   planSend,
@@ -100,6 +107,20 @@ const throwsWith = async (fn: () => Promise<unknown>, re: RegExp, m: string) => 
   );
   ok(msg && re.test(msg), `${m} (got ${msg})`);
 };
+
+// With GLOAM_CIRCUITS_DIR set (a checkout's app/public/circuits), circuit files come from disk instead of
+// gloam.trade: for slow connections. The engine still checks every file against its fingerprint.
+const localCircuits = process.env.GLOAM_CIRCUITS_DIR;
+if (localCircuits) {
+  const { readFileSync } = await import('node:fs');
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const m = url.match(/^https:\/\/www\.gloam\.trade\/circuits\/(.+)$/);
+    if (m) return new Response(readFileSync(`${localCircuits}/${m[1]}`));
+    return real(input, init);
+  }) as typeof fetch;
+}
 
 // ---------------------------------------------------------------- the WebView, as this process
 const g = globalThis as Record<string, unknown>;
@@ -414,6 +435,43 @@ ok(open.amountWei === null, 'a request with no amount leaves it to the payer');
 await throwsWith(() => makeRequestLink({ to: 'gloamr1.short', net, token: usdc }, testEngine), /still opening/, 'no request without a whole Gloam address');
 await throwsWith(() => readRequestLink('https://www.gloam.trade/r#abcdefghij', testEngine), /cut off or damaged/, 'a damaged request says so');
 await throwsWith(() => readRequestLink('hello', testEngine), /isn't a Gloam request link/, 'not a request link');
+
+// ---------------------------------------------------------------- 13. a proof of payment (gloampay1), checked with the ceremony's final receipt key
+const expiresAt = Math.floor(Date.now() / 1000) + 7 * 24 * 3600;
+const payNote = { secret: linkPay.payment.secret, commitment: linkPay.payment.commitment, amountWei: '1500000', asset: usdc.address };
+const proved = await ask({ op: 'provePayment', ...pool, note: payNote, path: linkPath, verifier: '  Acme   Bank ', expiresAt, reveal: false, minAmountWei: '1000000', files: CIRCUITS.receipt });
+ok(proved.text.startsWith('gloampay1:') && proved.verifier === 'Acme Bank', `a gloampay1 proof for the cleaned label (files ${proved.loadMs} ms, prove ${proved.proveMs} ms)`);
+const prec = JSON.parse(Buffer.from(proved.text.slice('gloampay1:'.length), 'base64').toString('utf8'));
+ok(prec.v === 1 && prec.kind === 'payment' && prec.chainId === 8453 && prec.pool === net.pool && prec.verifier === 'Acme Bank' && prec.expiresAt === expiresAt, 'the record names the chain, vault, reader and expiry');
+ok(prec.amount === null && prec.minAmount === '1000000' && prec.commitment.toLowerCase() === linkPay.payment.commitment.toLowerCase() && prec.asset.toLowerCase() === usdc.address.toLowerCase(), 'at least 1 USDC, amount hidden, the payment commitment');
+const sig = readReceiptSignals(prec.publicSignals);
+ok(sig.commitment === BigInt(linkPay.payment.commitment) && sig.minAmount === 1_000_000n && sig.reveal === 0n && sig.shownAmount === 0n, 'the signals: commitment, minimum, nothing revealed');
+ok(sig.context === proofContext({ kind: 'payment', chainId: 8453, pool: net.pool, verifier: 'Acme Bank', expiresAt }), 'the reader, expiry and network are sealed into the context');
+const vkeyRes = await fetch('https://www.gloam.trade/circuits/final/receipt_vkey.json');
+const vkeyBuf = Buffer.from(await vkeyRes.arrayBuffer());
+ok(createHash('sha256').update(vkeyBuf).digest('hex') === '2ade74728fa4a5461a170384dae26f617af40a763175742ecd1576dcafeab299', "gloam.trade's final receipt key, by fingerprint");
+const vkey = JSON.parse(vkeyBuf.toString('utf8'));
+ok(await snarkjs.groth16.verify(vkey, prec.publicSignals, prec.proof), "the proof checks out with the ceremony's final receipt key");
+const tampered = [...prec.publicSignals];
+tampered[3] = '1500000';
+ok(!(await snarkjs.groth16.verify(vkey, tampered, prec.proof)), 'and not with a changed minimum');
+const shown = await ask({ op: 'provePayment', ...pool, note: payNote, path: linkPath, verifier: 'Acme', expiresAt, reveal: true, files: CIRCUITS.receipt });
+const shownRec = JSON.parse(Buffer.from(shown.text.slice('gloampay1:'.length), 'base64').toString('utf8'));
+ok(shownRec.amount === '1500000' && shownRec.minAmount === '1500000' && readReceiptSignals(shownRec.publicSignals).shownAmount === 1_500_000n, 'revealing shows the exact amount');
+await throwsWith(() => ask({ op: 'provePayment', ...pool, note: payNote, path: linkPath, verifier: '   ', expiresAt, reveal: true, files: CIRCUITS.receipt }), /Say who/, 'a proof names who it is for');
+await throwsWith(() => ask({ op: 'provePayment', ...pool, note: payNote, path: linkPath, verifier: 'A', expiresAt: 1, reveal: true, files: CIRCUITS.receipt }), /expiry/, 'an expiry in the past is refused');
+await throwsWith(() => ask({ op: 'provePayment', ...pool, note: payNote, path: linkPath, verifier: 'A', expiresAt, reveal: false, minAmountWei: '2000000', files: CIRCUITS.receipt }), /between zero and the payment/, 'a minimum above the payment is refused');
+
+// ---------------------------------------------------------------- 14. which payments this phone can prove
+const kept = sentRecord('pay', net, usdc, 1_500_000n, '@duke', `0x${'ef'.repeat(32)}`, linkPay.payment.commitment, 40, linkPay.payment);
+ok(kept.secret === linkPay.payment.secret && kept.nullifier === linkPay.payment.nullifier, 'a sent payment keeps its own note, so it can be proven later');
+ok((await potsOf([...mine, kept], noneSpent))[0].totalWei === amount, 'and still never counts in the balance');
+const proveEngine = { provePayment: (pr: PoolRef, n: SpendNote, q: { verifier: string; expiresAt: number; reveal: boolean }) => ask({ op: 'provePayment', ...pr, note: n, path: linkPath, ...q, files: CIRCUITS.receipt }) };
+const keptProof = await provePaymentFor(kept, { verifier: 'Auditor', expiresAt, reveal: true }, proveEngine);
+ok(keptProof.text.startsWith('gloampay1:') && keptProof.url?.includes('/verify#proof=gloampay1') && keptProof.verifier === 'Auditor', 'the payer proves it: a verify link');
+await throwsWith(() => provePaymentFor({ ...kept, secret: '0x' }, { verifier: 'A', expiresAt, reveal: true }, proveEngine), /key isn't on this phone/, 'without its key a payment cannot be proven here');
+await throwsWith(() => provePaymentFor({ ...kept, id: 'chg-1' }, { verifier: 'A', expiresAt, reveal: true }, proveEngine), /Only payments/, 'change or a move is not a payment');
+ok(verifyLinkFor('x'.repeat(5000)) === null && verifyLinkFor('gloampay1:abc')!.endsWith('/verify#proof=gloampay1%3Aabc'), 'a proof too long for a link is pasted instead');
 
 console.log(`selftest-spend: ${checks} checks passed`);
 process.exit(0);

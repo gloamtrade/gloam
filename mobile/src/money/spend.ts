@@ -263,7 +263,18 @@ function keepNote(made: MadeNote, net: MoneyNetwork, id: string, owner: Address,
 }
 
 /** The phone's own record of a payment or cash out that landed: history only, no secret, never counted. */
-export function sentRecord(kind: 'pay' | 'out', net: MoneyNetwork, token: MoneyToken, amountWei: bigint, to: string, hash: Hex, commitment: string, now = Date.now()): PhoneNote {
+export function sentRecord(
+  kind: 'pay' | 'out',
+  net: MoneyNetwork,
+  token: MoneyToken,
+  amountWei: bigint,
+  to: string,
+  hash: Hex,
+  commitment: string,
+  now = Date.now(),
+  /** A payment's own note: kept (sealed) so this phone can prove the payment later, as either side can on the web. */
+  payment?: MadeNote,
+): PhoneNote {
   return {
     id: `${kind}-${now}`,
     chainId: net.chainId,
@@ -271,7 +282,8 @@ export function sentRecord(kind: 'pay' | 'out', net: MoneyNetwork, token: MoneyT
     asset: token.address,
     amountWei: amountWei.toString(),
     commitment,
-    secret: '0x',
+    secret: payment?.secret ?? '0x',
+    ...(payment ? { nullifier: payment.nullifier } : {}),
     createdAt: now,
     status: 'recovered',
     source: 'local',
@@ -484,7 +496,10 @@ export async function executeSend(plan: SendPlan, deps: SpendDeps): Promise<{ ha
   if (plan.change) await deps.store.update(plan.change.id, { sweepPending: false, txHash: reply.hash });
   await deps.store.update(plan.spends.id, { status: 'recovered' });
   if (link) await deps.store.update(link.id, { txHash: reply.hash });
-  else await deps.store.add([sentRecord('pay', plan.net, plan.token, plan.amountWei, plan.payee.label.startsWith('@') ? plan.payee.label : plan.payee.tag, reply.hash, plan.proof.paymentCommitment)]).catch(() => 0);
+  else
+    await deps.store
+      .add([sentRecord('pay', plan.net, plan.token, plan.amountWei, plan.payee.label.startsWith('@') ? plan.payee.label : plan.payee.tag, reply.hash, plan.proof.paymentCommitment, Date.now(), plan.proof.payment)])
+      .catch(() => 0);
   if (plan.proof.memo) {
     // The payment already landed; a failed heads-up leaves it findable from the payee's side later.
     await postMemo(relay, { chainId: plan.net.chainId, paymentCommitment: plan.proof.paymentCommitment, memo: plan.proof.memo, ...(reply.memoTicket ? { ticket: reply.memoTicket } : {}) }, deps.sleep).catch(() => undefined);
@@ -808,4 +823,32 @@ export async function readRequestLink(text: string, engine: SpendEngine): Promis
     }
   }
   return { to: r.to, net, token, amountWei, ...(r.amount ? { amount: r.amount } : {}), ...(r.note ? { note: r.note } : {}) };
+}
+
+// ---------------------------------------------------------------- proof of payment (web Prove > Payment)
+
+/** The verify link for a proof, or null when it is too long for a link (then the text is pasted at gloam.trade/verify). */
+export function verifyLinkFor(text: string): string | null {
+  const url = `${GLOAM_ORIGIN.replace(/\/+$/, '')}/verify#proof=${encodeURIComponent(text)}`;
+  return url.length <= 4000 ? url : null;
+}
+
+export type PaymentProofOut = { text: string; url: string | null; verifier: string };
+
+/**
+ * A proof of payment for a payment this phone holds the note of: one it
+ * received (imp-), or one it sent and kept (pay-). For one named reader until
+ * an expiry; it shows the payment was made, never who made or got it.
+ */
+export async function provePaymentFor(
+  note: PhoneNote,
+  p: { verifier: string; expiresAt: number; reveal: boolean; minAmountWei?: bigint },
+  engine: { provePayment: (pool: PoolRef, note: SpendNote, p: { verifier: string; expiresAt: number; reveal: boolean; minAmountWei?: bigint }) => Promise<EngineAnswer['provePayment']> },
+): Promise<PaymentProofOut> {
+  if (!note.secret || note.secret === '0x' || note.secret.length < 10) throw new SpendRefused("This payment's key isn't on this phone, so it can't be proven here.");
+  if (!(note.id.startsWith('imp-') || note.id.startsWith('pay-'))) throw new SpendRefused('Only payments can be proven, not adds or moves.');
+  const net = MONEY_NETWORKS.find((n) => n.chainId === note.chainId && n.pool.toLowerCase() === note.pool.toLowerCase());
+  if (!net) throw new SpendRefused("This payment is on a network the app doesn't have yet.");
+  const out = await engine.provePayment(poolOf(net), spendNoteOf(note), p);
+  return { text: out.text, url: verifyLinkFor(out.text), verifier: out.verifier };
 }

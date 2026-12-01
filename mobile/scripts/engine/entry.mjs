@@ -23,6 +23,9 @@ import {
   encodeShortClaim,
   decodeShortClaim,
   encodeShortRequest,
+  buildReceiptWitness,
+  proofContext,
+  cleanReceiptLabel,
   decodeShortRequest,
   shortClaimBodyIn,
   fieldToHex,
@@ -378,6 +381,70 @@ function codeFromLinkText(s) {
   return s.replace(/^(gloam1e|gloam2t|gloam1)-/, '$1.');
 }
 
+/**
+ * A proof of payment for a payment this account holds (gloam.trade's Prove >
+ * Payment, web lib/proofs provePayment): the receipt circuit over the payment
+ * note's path, for one named reader, until an expiry. It shows the payment was
+ * made, never who made or got it. Returns the gloampay1: text the web encodes.
+ */
+async function provePayment(req) {
+  const note = await spendNote(req);
+  need(typeof req.verifier === 'string', 'who it is for');
+  const verifier = cleanReceiptLabel(req.verifier);
+  if (!verifier) throw new Error('Say who this proof is for.');
+  if (Array.from(verifier).length > 64) throw new Error('Keep the name under 64 characters.');
+  const now = Math.floor(Date.now() / 1000);
+  need(Number.isSafeInteger(req.expiresAt) && req.expiresAt > now, 'expiry');
+  const amount = BigInt(note.amountWei);
+  const reveal = Boolean(req.reveal);
+  const minAmount = reveal ? amount : req.minAmountWei != null ? (need(UINT.test(req.minAmountWei), 'minimum'), BigInt(req.minAmountWei)) : amount;
+  if (minAmount <= 0n || minAmount > amount) throw new Error('The minimum must be between zero and the payment.');
+  let path;
+  let txHash = null;
+  if (req.path) {
+    path = await pathFor(req, note.commitment);
+  } else {
+    const synced = await treeOf(req).sync();
+    const index = synced.indexByCommitment.get(note.commitment.toLowerCase());
+    if (index === undefined) throw new Error('This payment is not in the vault yet. Try again in a minute.');
+    const leaf = synced.leaves[index];
+    if (leaf && leaf.leafIndex === index && leaf.kind !== 'transfer') {
+      throw new Error("This balance came from a deposit, not a payment, so it can't be proven as one.");
+    }
+    txHash = leaf && leaf.leafIndex === index ? (leaf.txHash ?? null) : null;
+    path = await synced.pathForLeaf(index);
+    if (!path) throw new Error('This payment is not in the vault yet. Try again in a minute.');
+  }
+  const context = proofContext({ kind: 'payment', chainId: req.chainId, pool: req.pool, verifier, expiresAt: req.expiresAt });
+  const w = await buildReceiptWitness({ secretHex: note.secret, amount, asset: note.asset, path, reveal, minAmount, context });
+  if (w.blocker) throw new Error(w.blocker);
+  need(req.files && req.files.wasm && req.files.zkey, 'circuit files');
+  const out = await window.gloamProve({ wasm: req.files.wasm, zkey: req.files.zkey, input: w.circomInput });
+  const record = {
+    v: 1,
+    kind: 'payment',
+    chainId: req.chainId,
+    pool: req.pool,
+    verifier,
+    expiresAt: req.expiresAt,
+    asset: note.asset,
+    commitment: note.commitment,
+    amount: reveal ? amount.toString() : null,
+    minAmount: minAmount.toString(),
+    txHash,
+    proof: out.proof,
+    publicSignals: out.publicSignals,
+  };
+  return { text: 'gloampay1:' + toBase64(JSON.stringify(record)), verifier, loadMs: out.loadMs, proveMs: out.proveMs };
+}
+
+/** Base64 of UTF-8 text (web lib/proofs toBase64). */
+function toBase64(text) {
+  let bin = '';
+  for (const b of new TextEncoder().encode(text)) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
 const OPS = {
   ping: async () => ({ pong: true, sdk: SDK_VERSION }),
   makeNote,
@@ -386,6 +453,7 @@ const OPS = {
   proveSend,
   proveCashOut,
   readClaim,
+  provePayment,
   requestLink: async (req) => requestLink(req),
   readRequest: async (req) => readRequest(req),
   cashOutCheck: async (req) => ({ problem: cashOutProblem(req) }),

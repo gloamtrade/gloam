@@ -9,8 +9,8 @@ import { Button } from '@/components/Button';
 import { Icon, type IconName } from '@/components/Icon';
 import { DotMatrix, Orbit } from '@/components/Loaders';
 import { KIND, moveCoin } from '@/components/MoveRow';
-import { PreviewNotice } from '@/components/PreviewNotice';
 import { MONEY_LIVE } from '@/data/mode';
+import { ProvePanel } from '@/flows/ProvePanel';
 import { SentLinkPanel } from '@/flows/SentLinkPanel';
 import { Press } from '@/components/Press';
 import { Seal } from '@/components/Sealing';
@@ -234,8 +234,7 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
       {MONEY_LIVE && move.who === 'Claim link' && move.id.startsWith('pay-') ? <SentLinkPanel moveId={move.id} /> : null}
 
       {canProve(move) && MONEY_LIVE ? (
-        // A proof link made from sample data would prove nothing: real proofs come with spending.
-        <PreviewNotice title="Proofs open soon" sub="You can prove this payment on gloam.trade today." />
+        <ProvePanel moveId={move.id} />
       ) : canProve(move) ? (
         <View style={{ marginTop: 16 }}>
           <Button label="Prove this payment" kind="secondary" icon="seal" onPress={() => setStep('prove')} />
