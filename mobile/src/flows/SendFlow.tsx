@@ -15,6 +15,7 @@ import { Seal } from '@/components/Sealing';
 import { SlideToConfirm } from '@/components/Slide';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
+import { LiveSendFlow } from '@/flows/LiveSendFlow';
 import { avatars } from '@/data/avatars';
 import { claimLinkFor, holdings, usd, type Move } from '@/data/mock';
 import { MONEY_LIVE } from '@/data/mode';
@@ -59,18 +60,12 @@ type SendProps = {
 };
 
 /**
- * With real money on, sending and cashing out stay closed until they are wired
- * to the real prover and relay: the sample flow must never run against a real
- * balance.
+ * With real money on, sending and cashing out run on the real balance
+ * (LiveSendFlow: proved on the phone, dry-run against the vault, sent only with
+ * MONEY_SEND_LIVE on). The sample flow never runs against a real balance.
  */
 export function SendFlow(props: SendProps) {
-  if (MONEY_LIVE) {
-    return (
-      <Tray title={COPY[props.mode].title} stepKey="soon" onClose={props.onClose}>
-        <PreviewNotice title={props.mode === 'cashout' ? 'Cashing out opens soon' : 'Sending opens soon'} sub="You can do it on gloam.trade today." />
-      </Tray>
-    );
-  }
+  if (MONEY_LIVE) return <LiveSendFlow mode={props.mode} onClose={props.onClose} />;
   return <SampleSendFlow {...props} />;
 }
 

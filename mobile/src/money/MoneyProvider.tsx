@@ -29,10 +29,11 @@ import { pricesFor, readHoldings, tokenOf, type LiveHolding } from './balance';
 import { MONEY_NETWORKS } from './config';
 import { clientFor, depositTokens, executeDeposit, planDeposit, vaultAbi, type DepositPlan } from './deposit';
 import { engine } from './engine';
-import { coinFamily, movesFromNotes } from './history';
+import { coinFamily, movesFromNotes, sentMoves } from './history';
 import { resetIncoming, scanIncoming, type Incoming } from './incoming';
 import { findMyName } from './names';
 import { openIncomingPayment } from './receiveOpen';
+import { executeCashOut, executeSend, planCashOut, planSend, potsOf, secureReceived, type CashOutPlan, type Pot, type SendPlan } from './spend';
 import { fetchBackup, keysFromSecret, openBackup, receiveTagOf, recoveryMessageV2, secretFromSignature, type BackupIdentity, type BackupNote, type RecoveryKeys } from './recovery';
 import { createNoteStore, noteKey, type NoteStore } from './vault/notes';
 import type { PhoneNote } from './vault/seal';
@@ -61,6 +62,16 @@ export type Money = {
   planAdd: ((chainId: number, symbol: string, amountWei: bigint) => Promise<DepositPlan>) | null;
   /** Sends a planned add. Refuses while MONEY_SEND_LIVE is off. */
   sendAdd: ((plan: DepositPlan) => Promise<{ hash: Hex }>) | null;
+  /** What there is to spend, per network and coin, read fresh. Null until the account is open. */
+  pots: (() => Promise<Pot[]>) | null;
+  /** A private payment, proved and dry-run, read only. */
+  planSend: ((p: { chainId: number; symbol: string; amountWei: bigint; to: string; payNote?: string }) => Promise<SendPlan>) | null;
+  /** Sends a planned payment. Refuses while MONEY_SEND_LIVE is off. */
+  send: ((plan: SendPlan) => Promise<{ hash: Hex }>) | null;
+  /** A cash out to a wallet, with the vault's fee read live, proved and dry-run, read only. */
+  planCashOut: ((p: { chainId: number; symbol: string; amountWei: bigint; to: string }) => Promise<CashOutPlan>) | null;
+  /** Sends a planned cash out. Refuses while MONEY_SEND_LIVE is off. */
+  cashOut: ((plan: CashOutPlan) => Promise<{ hash: Hex }>) | null;
 };
 
 const OFF: Money = {
@@ -75,6 +86,11 @@ const OFF: Money = {
   refresh: () => {},
   planAdd: null,
   sendAdd: null,
+  pots: null,
+  planSend: null,
+  send: null,
+  planCashOut: null,
+  cashOut: null,
 };
 
 /** The backup's notes, then the phone's own that the backup doesn't hold yet. */
@@ -94,7 +110,7 @@ const Ctx = createContext<Money>(OFF);
 /** How often an open app reads the vaults again. */
 const EVERY_MS = 60_000;
 
-type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd'> & { history: Move[] };
+type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd' | 'pots' | 'planSend' | 'send' | 'planCashOut' | 'cashOut'> & { history: Move[] };
 
 /** A payment on its way as a row: no amount until it is secured and opened. */
 function arrivingMove(i: Incoming): Move {
@@ -125,6 +141,9 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
   const [tick, setTick] = useState(0);
   const keys = useRef<{ address: string; keys: RecoveryKeys } | null>(null);
   const notes = useRef<BackupNote[]>([]);
+  /** Every note the account has: the backup's, then the phone's own. */
+  const allNotes = useRef<PhoneNote[]>([]);
+  const securing = useRef(false);
   const store = useRef<{ address: string; store: NoteStore } | null>(null);
   const storeFor = useCallback((address: string) => {
     if (store.current?.address !== address) store.current = { address, store: createNoteStore(address) };
@@ -178,14 +197,27 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
         }
         void backUp(keys.current.keys, settled);
         const all = combine(payload.notes, mine);
+        allNotes.current = all;
         const counted = all.filter((n) => !n.sweepPending);
         const prices = await pricesFor(all);
         const holdings = await readHoldings(counted, prices);
         if (!live) return;
         const tag = receiveTagOf(payload);
         const pendingIds = new Set(all.filter((n) => n.sweepPending).map((n) => n.id));
-        const history = movesFromNotes(all, prices).map((m) => (pendingIds.has(m.id) ? { ...m, state: 'arriving' as const, eta: 'Making it private' } : m));
+        const history = [
+          ...movesFromNotes(all, prices).map((m) => (pendingIds.has(m.id) ? { ...m, state: 'arriving' as const, eta: 'Making it private' } : m)),
+          ...sentMoves(mine, prices),
+        ].sort((a, b) => b.at - a.at);
         setState({ status: 'ready', holdings, receiveTag: tag, savedAt: payload.savedAt ?? remote.t, error: phoneProblem, history });
+        // Payments received here move to a note only this account knows, as on the web (sending on only).
+        if (MONEY_SEND_LIVE && !phoneProblem && !securing.current) {
+          securing.current = true;
+          secureReceived(all, address as Address, { store: phoneNotes, keys: keys.current.keys, engine })
+            .then((moved) => moved > 0 && refresh())
+            .finally(() => {
+              securing.current = false;
+            });
+        }
         // The rest is slower and optional: the @name, and payments the web hasn't saved yet.
         // The name is read once per Gloam address (again only after a failed read).
         if (tag && nameTried.current !== tag) {
@@ -232,6 +264,7 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
     if (on) return;
     keys.current = null;
     notes.current = [];
+    allNotes.current = [];
     store.current = null;
     resetIncoming();
     nameTried.current = null;
@@ -286,7 +319,50 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
             return out;
           }
         : null;
-    return { ...rest, moves, name: name && name.tag === state.receiveTag ? name.name : null, depositAddress: auth.address, refresh, planAdd, sendAdd };
+    const tokenOn = (chainId: number, symbol: string) => {
+      const net = MONEY_NETWORKS.find((n) => n.chainId === chainId);
+      const token = net ? [...net.stables, ...net.priced].find((t) => t.symbol === symbol) : undefined;
+      if (!net || !token) throw new Error(`${symbol} isn't on that network`);
+      return { net, token };
+    };
+    const deps = () => {
+      const k = keys.current?.keys;
+      if (!k) throw new Error('Your private balance is still opening');
+      return { store: storeFor(address), keys: k, engine };
+    };
+    const after = <T,>(p: Promise<T>) =>
+      p.finally(() => {
+        refresh();
+      });
+    const pots = ready ? () => potsOf(allNotes.current) : null;
+    const planSendFn = ready
+      ? async (q: { chainId: number; symbol: string; amountWei: bigint; to: string; payNote?: string }) => {
+          const { net, token } = tokenOn(q.chainId, q.symbol);
+          return planSend({ notes: allNotes.current, net, token, amountWei: q.amountWei, to: q.to, payNote: q.payNote, owner: address, engine });
+        }
+      : null;
+    const send = ready ? (plan: SendPlan) => after(executeSend(plan, deps())) : null;
+    const planCashOutFn = ready
+      ? async (q: { chainId: number; symbol: string; amountWei: bigint; to: string }) => {
+          const { net, token } = tokenOn(q.chainId, q.symbol);
+          return planCashOut({ notes: allNotes.current, net, token, amountWei: q.amountWei, to: q.to, owner: address, engine });
+        }
+      : null;
+    const cashOut = ready ? (plan: CashOutPlan) => after(executeCashOut(plan, address, deps())) : null;
+    return {
+      ...rest,
+      moves,
+      name: name && name.tag === state.receiveTag ? name.name : null,
+      depositAddress: auth.address,
+      refresh,
+      planAdd,
+      sendAdd,
+      pots,
+      planSend: planSendFn,
+      send,
+      planCashOut: planCashOutFn,
+      cashOut,
+    };
   }, [on, state, incoming, name, auth.address, refresh, sendTx, storeFor]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

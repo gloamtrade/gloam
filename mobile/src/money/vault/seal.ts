@@ -43,6 +43,12 @@ export type PhoneNote = BackupNote & {
   txHash?: string;
   /** Saved before the deposit was sent; out of the balance until the vault shows it (as on the web). */
   sweepPending?: boolean;
+  /**
+   * A payment sent or a cash out made from this phone, kept for its history
+   * only: no secret, never in the balance (pay-/out- ids), never in the backup
+   * (the web doesn't record them there either).
+   */
+  sent?: { kind: 'out' | 'cashout'; to: string };
 };
 
 /** base64(IV(12) | ciphertext+tag), AES-256-GCM, AAD "gloam/phone-notes/v1". */

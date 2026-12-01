@@ -49,6 +49,7 @@ import { BRIDGE, RUNNER } from '../src/money/prover/page';
 import { SNARKJS_SOURCE } from '../src/money/prover/snarkjs.generated';
 import type { EngineAnswer, PoolRef, SendKind, SpendNote } from '../src/money/prover/types';
 import { lookupName } from '../src/money/names';
+import { sentMoves } from '../src/money/history';
 import {
   SpendRefused,
   cashOutFeeOf,
@@ -59,6 +60,8 @@ import {
   feePercent,
   needsSecuring,
   pickNote,
+  potsOf,
+  sentRecord,
   planCashOut,
   planSecure,
   planSend,
@@ -291,6 +294,37 @@ const securePlan = await planSecure({ received, net, owner, engine: testEngine, 
 ok(securePlan.fresh.id === 'swp-9' && securePlan.fresh.amountWei === amount.toString() && securePlan.fresh.note === 'From a friend', 'secure: the fresh note keeps the payer\'s note');
 await throwsWith(() => executeSecure(securePlan, { store: null as never, keys: null as never }), /switched off/, 'securing refuses while sending is off');
 ok(SpendRefused.name === 'SpendRefused', 'refusals are SpendRefused');
+
+// ---------------------------------------------------------------- 7. what there is to spend, and the phone's own sent history
+const pots = await potsOf(notes, noneSpent);
+const basePot = pots.find((x) => x.net.chainId === 8453 && x.token.symbol === 'USDC');
+ok(basePot && basePot.totalWei === 17_000_000n, `Base USDC: the open notes, not the recovered, pending or pay- ones (${basePot?.totalWei})`);
+ok(basePot!.largestWei === 10_000_000n && basePot!.waitingWei === 50_000_000n, 'the most one send takes, and the received payment still to secure');
+ok(pots[0].stable, 'stablecoins first');
+ok((await potsOf(notes, async () => new Set(['1700000000000-0xa1'])))[0].largestWei === 4_000_000n, 'a spent note leaves the pot');
+const rec = sentRecord('pay', net, usdc, 2_000_000n, '@duke', `0x${'ab'.repeat(32)}`, '0x0c', 1_700_000_000_000);
+const recOut = sentRecord('out', net, usdc, 1_000_000n, to, `0x${'cd'.repeat(32)}`, '0x0d', 1_700_000_000_500);
+ok(rec.secret === '0x' && rec.id.startsWith('pay-') && rec.status === 'recovered', 'a sent record holds no secret and never counts');
+ok((await potsOf([...notes, rec, recOut], noneSpent)).find((x) => x.net.chainId === 8453)!.totalWei === 17_000_000n, 'sent records stay out of the balance');
+const sent = sentMoves([rec, recOut], {});
+ok(sent.length === 2 && sent[0].kind === 'cashout' && sent[0].who === 'To 0x2222…2222' && sent[1].kind === 'out' && sent[1].who === '@duke' && sent[1].usd === 2, 'history: a cash out and a payment, newest first');
+
+// ---------------------------------------------------------------- 8. a refused relay leaves nothing behind
+{
+  const kept: PhoneNote[] = [];
+  const store = {
+    list: async () => kept,
+    add: async (n: PhoneNote[]) => (kept.push(...n), n.length),
+    update: async () => {},
+    remove: async (id: string) => void kept.splice(kept.findIndex((n) => n.id === id), 1),
+  };
+  const backup = { get: async () => null, put: async () => ({ status: 200, data: null }) } as never;
+  const relay = { post: async () => { throw new (await import('../src/money/spend')).RelayError('Refused', 'bad_proof'); } };
+  const okPlan = { ...sendPlan, dryRun: { ok: true, detail: null } };
+  // sending is off in this build, so the check stops at the switch before anything is saved
+  await throwsWith(() => executeSend(okPlan, { store, keys: null as never, relay, backup }), /switched off/, 'executeSend stops at the switch');
+  ok(kept.length === 0, 'nothing saved while sending is off');
+}
 
 console.log(`selftest-spend: ${checks} checks passed`);
 process.exit(0);

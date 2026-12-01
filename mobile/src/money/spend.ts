@@ -25,7 +25,7 @@ import { MONEY_SEND_LIVE } from '@/data/flags';
 
 import { addNotesToBackup, type BackupServer } from './backupWrite';
 import { spendable, spentOnChain } from './balance';
-import { GLOAM_ORIGIN, type MoneyNetwork, type MoneyToken } from './config';
+import { GLOAM_ORIGIN, MONEY_NETWORKS, type MoneyNetwork, type MoneyToken } from './config';
 import { clientFor } from './deposit';
 import type { EngineAnswer, MadeNote, PoolRef, RelayBody, SendKind, SpendNote } from './prover/types';
 import { lookupName, nameFromPayInput, tagPoint, type NameRecord } from './names';
@@ -194,6 +194,34 @@ export async function pickNote(
   throw new SpendRefused(`Not enough private ${token.symbol} on ${net.name}.`);
 }
 
+/** What one network and coin holds privately: the total, the most one spend can take, and payments still to secure. */
+export type Pot = { net: MoneyNetwork; token: MoneyToken; stable: boolean; totalWei: bigint; largestWei: bigint; waitingWei: bigint };
+
+/** Every coin there is private money in, stablecoins first, biggest first. Spent notes are read from each vault. */
+export async function potsOf(notes: PhoneNote[], spent: (net: MoneyNetwork, notes: PhoneNote[]) => Promise<Set<string>> = spentOnChain): Promise<Pot[]> {
+  const perNet = await Promise.all(
+    MONEY_NETWORKS.map(async (net) => {
+      const here = notes.filter((n) => n.chainId === net.chainId && n.pool.toLowerCase() === net.pool.toLowerCase() && spendable(n) && !n.sweepPending);
+      if (!here.length) return [];
+      const gone = await spent(net, here);
+      const live = here.filter((n) => !gone.has(n.id));
+      const pots: Pot[] = [];
+      for (const [token, stable] of [...net.stables.map((t) => [t, true] as const), ...net.priced.map((t) => [t, false] as const)]) {
+        const mine = live.filter((n) => n.asset.toLowerCase() === token.address.toLowerCase());
+        if (!mine.length) continue;
+        const ready = mine.filter((n) => !needsSecuring(n)).map((n) => BigInt(n.amountWei));
+        const waiting = mine.filter(needsSecuring).reduce((s, n) => s + BigInt(n.amountWei), 0n);
+        const total = ready.reduce((s, v) => s + v, 0n);
+        if (total === 0n && waiting === 0n) continue;
+        pots.push({ net, token, stable, totalWei: total, largestWei: ready.reduce((m, v) => (v > m ? v : m), 0n), waitingWei: waiting });
+      }
+      return pots;
+    }),
+  );
+  const units = (p: Pot) => Number(p.totalWei) / 10 ** p.token.decimals;
+  return perNet.flat().sort((a, b) => (a.stable !== b.stable ? (a.stable ? -1 : 1) : units(b) - units(a)));
+}
+
 const show = (v: bigint, t: MoneyToken) => {
   const s = (Number(v) / 10 ** t.decimals).toLocaleString('en-US', { maximumFractionDigits: 2 });
   return `${s} ${t.symbol}`;
@@ -228,6 +256,24 @@ function keepNote(made: MadeNote, net: MoneyNetwork, id: string, owner: Address,
     status: 'open',
     source: 'local',
     ...extra,
+  };
+}
+
+/** The phone's own record of a payment or cash out that landed: history only, no secret, never counted. */
+export function sentRecord(kind: 'pay' | 'out', net: MoneyNetwork, token: MoneyToken, amountWei: bigint, to: string, hash: Hex, commitment: string, now = Date.now()): PhoneNote {
+  return {
+    id: `${kind}-${now}`,
+    chainId: net.chainId,
+    pool: net.pool,
+    asset: token.address,
+    amountWei: amountWei.toString(),
+    commitment,
+    secret: '0x',
+    createdAt: now,
+    status: 'recovered',
+    source: 'local',
+    txHash: hash,
+    sent: { kind: kind === 'pay' ? 'out' : 'cashout', to },
   };
 }
 
@@ -323,6 +369,20 @@ export type SpendDeps = {
   sleep?: (ms: number) => Promise<void>;
 };
 
+/**
+ * Posts to the relay. When it refuses outright, nothing was sent, so the notes
+ * saved for it leave the phone again; when the answer was lost on the way
+ * (no connection), they stay, since the payment may still land.
+ */
+async function postOrUndo(relay: RelayServer, body: RelayBody, deps: SpendDeps, saved: PhoneNote[]): Promise<RelayReply> {
+  try {
+    return await relay.post(body);
+  } catch (e) {
+    if (e instanceof RelayError && e.code !== 'network') for (const n of saved) await deps.store.remove(n.id).catch(() => undefined);
+    throw e;
+  }
+}
+
 /** Saves notes a spend makes before anything is sent: sealed on the phone, then in the backup. If the backup refuses, nothing is sent. */
 async function saveFirst(deps: SpendDeps, notes: PhoneNote[]) {
   if (!notes.length) return;
@@ -356,10 +416,11 @@ export async function executeSend(plan: SendPlan, deps: SpendDeps): Promise<{ ha
   const client = deps.client ?? clientFor(plan.net);
   const pending = plan.change ? [{ ...plan.change, sweepPending: true }] : [];
   await saveFirst(deps, pending);
-  const reply = await relay.post(plan.proof.relay);
+  const reply = await postOrUndo(relay, plan.proof.relay, deps, pending);
   await waitLanded(client, reply.hash, 'payment');
   if (plan.change) await deps.store.update(plan.change.id, { sweepPending: false, txHash: reply.hash });
   await deps.store.update(plan.spends.id, { status: 'recovered' });
+  await deps.store.add([sentRecord('pay', plan.net, plan.token, plan.amountWei, plan.payee.label.startsWith('@') ? plan.payee.label : plan.payee.tag, reply.hash, plan.proof.paymentCommitment)]).catch(() => 0);
   if (plan.proof.memo) {
     // The payment already landed; a failed heads-up leaves it findable from the payee's side later.
     await postMemo(relay, { chainId: plan.net.chainId, paymentCommitment: plan.proof.paymentCommitment, memo: plan.proof.memo, ...(reply.memoTicket ? { ticket: reply.memoTicket } : {}) }, deps.sleep).catch(() => undefined);
@@ -458,8 +519,9 @@ export async function executeCashOut(plan: CashOutPlan, owner: Address, deps: Sp
   if (plan.split) {
     const { proof, piece, change } = plan.split;
     // Both new notes are this account's: saved before the relay gets the split.
-    await saveFirst(deps, [{ ...piece, sweepPending: true }, ...(change ? [{ ...change, sweepPending: true }] : [])]);
-    const reply = await relay.post(proof.relay);
+    const pending = [{ ...piece, sweepPending: true }, ...(change ? [{ ...change, sweepPending: true }] : [])];
+    await saveFirst(deps, pending);
+    const reply = await postOrUndo(relay, proof.relay, deps, pending);
     await waitLanded(client, reply.hash, 'split');
     await deps.store.update(plan.spends.id, { status: 'recovered' });
     if (change) await deps.store.update(change.id, { sweepPending: false, txHash: reply.hash });
@@ -475,6 +537,7 @@ export async function executeCashOut(plan: CashOutPlan, owner: Address, deps: Sp
   const reply = await relay.post(unshield.relay);
   await waitLanded(client, reply.hash, 'cash out');
   await deps.store.update(spent.id, { status: 'recovered' });
+  await deps.store.add([sentRecord('out', plan.net, plan.token, plan.amountWei, plan.to, reply.hash, reply.hash)]).catch(() => 0);
   return { hash: reply.hash };
 }
 
@@ -500,10 +563,35 @@ export async function executeSecure(plan: SecurePlan, deps: SpendDeps): Promise<
   if (!plan.dryRun.ok) throw new SpendRefused(plan.dryRun.detail ?? 'Securing it would fail.');
   const relay = deps.relay ?? relayServer;
   const client = deps.client ?? clientFor(plan.net);
-  await saveFirst(deps, [{ ...plan.fresh, sweepPending: true }]);
-  const reply = await relay.post(plan.proof.relay);
+  const pending = [{ ...plan.fresh, sweepPending: true }];
+  await saveFirst(deps, pending);
+  const reply = await postOrUndo(relay, plan.proof.relay, deps, pending);
   await waitLanded(client, reply.hash, 'move');
   await deps.store.update(plan.fresh.id, { sweepPending: false, txHash: reply.hash });
   await deps.store.update(plan.received.id, { status: 'recovered', secured: true });
   return { hash: reply.hash };
+}
+
+/**
+ * Secures every received payment still waiting (web auto-receive): one at a
+ * time, skipping any the vault already shows spent (secured elsewhere, or taken
+ * back by the payer). Only with sending on. Returns how many moved.
+ */
+export async function secureReceived(notes: PhoneNote[], owner: Address, deps: SpendDeps & { engine: SpendEngine }): Promise<number> {
+  if (!MONEY_SEND_LIVE) return 0;
+  let moved = 0;
+  for (const received of notes.filter((n) => needsSecuring(n) && !n.sweepPending)) {
+    const net = MONEY_NETWORKS.find((x) => x.chainId === received.chainId && x.pool.toLowerCase() === received.pool.toLowerCase());
+    if (!net) continue;
+    try {
+      if ((await spentOnChain(net, [received])).has(received.id)) continue;
+      const plan = await planSecure({ received, net, owner, engine: deps.engine, client: deps.client });
+      if (!plan.dryRun.ok) continue;
+      await executeSecure(plan, deps);
+      moved++;
+    } catch {
+      // Left for the next pass.
+    }
+  }
+  return moved;
 }

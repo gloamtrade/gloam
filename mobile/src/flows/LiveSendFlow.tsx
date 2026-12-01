@@ -1,0 +1,495 @@
+/**
+ * Sending and cashing out with real money on. The phone picks the note, makes
+ * the proof and dry-runs the vault call before the review shows anything, so
+ * the review says whether it goes through. Sending happens only with
+ * MONEY_SEND_LIVE on; otherwise the flow ends saying it checked out and nothing
+ * moved.
+ *
+ * Send: to an @name or a Gloam address, privately, no Gloam fee.
+ * Cash out: to a wallet address, with the vault's fee read live.
+ */
+import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
+import { useEffect, useState } from 'react';
+import { ScrollView, TextInput, View } from 'react-native';
+import { formatUnits, isAddress, parseUnits } from 'viem';
+
+import { Button } from '@/components/Button';
+import { Icon } from '@/components/Icon';
+import { Keypad, nextAmount, TypedAmount } from '@/components/Keypad';
+import { DotMatrix, Orbit } from '@/components/Loaders';
+import { Press } from '@/components/Press';
+import { Seal } from '@/components/Sealing';
+import { SlideToConfirm } from '@/components/Slide';
+import { T } from '@/components/T';
+import { Tray } from '@/components/Tray';
+import { MONEY_SEND_LIVE } from '@/data/flags';
+import { coinLogo } from '@/data/mock';
+import { networkNamed } from '@/data/networks';
+import { useActivity } from '@/activity';
+import { coinFamily } from '@/money/history';
+import { useMoney } from '@/money/MoneyProvider';
+import { classifyRecipient, feePercent, type CashOutPlan, type Pot, type SendPlan } from '@/money/spend';
+import { personLabel, usePeople } from '@/people';
+import { confirmWithBiometrics } from '@/security/biometrics';
+import { useSession } from '@/session';
+import { font, usePalette } from '@/theme';
+
+import { Face } from './SendFlow';
+
+type Mode = 'send' | 'cashout';
+type Step = 'amount' | 'to' | 'checking' | 'review' | 'sending' | 'checked' | 'done';
+
+const COPY = {
+  send: { title: 'Send', placeholder: '@name or Gloam address', slide: 'Slide to send', confirm: 'Confirm this payment', sending: 'Sending privately', done: 'Sent' },
+  cashout: { title: 'Cash out', placeholder: 'Wallet address', slide: 'Slide to cash out', confirm: 'Confirm this cash out', sending: 'On its way', done: 'On its way' },
+};
+
+/** A token amount, two decimals, cut down; dust shows as <0.01. */
+function two(v: bigint, decimals: number): string {
+  if (v > 0n && v * 100n < 10n ** BigInt(decimals)) return '<0.01';
+  const [whole, frac = ''] = formatUnits(v, decimals).split('.');
+  const cut = frac.slice(0, 2).replace(/0+$/, '');
+  return cut ? `${whole}.${cut}` : whole;
+}
+
+const logoOf = (symbol: string) => {
+  const fam = coinFamily(symbol);
+  return fam ? coinLogo[fam] : undefined;
+};
+
+const short = (a: string) => (a.length > 14 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
+
+export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => void }) {
+  const p = usePalette();
+  const c = COPY[mode];
+  const money = useMoney();
+  const { prefs, hidden } = useSession();
+  const { moves } = useActivity();
+  const people = usePeople();
+  const [step, setStep] = useState<Step>('amount');
+  const [pots, setPots] = useState<Pot[] | null>(null);
+  const [readError, setReadError] = useState(false);
+  const [at, setAt] = useState(0);
+  const [typed, setTyped] = useState('0');
+  const [shake, setShake] = useState(0);
+  const [to, setTo] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const [plan, setPlan] = useState<SendPlan | CashOutPlan | null>(null);
+  const [denied, setDenied] = useState(0);
+  const [savedNow, setSavedNow] = useState(false);
+  const { pots: readPots, planSend, planCashOut, send, cashOut } = money;
+
+  // What there is to spend, read once when the flow opens.
+  useEffect(() => {
+    if (!readPots) return;
+    let live = true;
+    readPots().then(
+      (list) => {
+        if (!live) return;
+        const usable = list.filter((x) => x.largestWei > 0n);
+        setPots(usable);
+        // Starts on your default network when there is money there.
+        const i = usable.findIndex((x) => x.net.name === prefs.defaultNetwork);
+        setAt(Math.max(0, i));
+      },
+      () => live && setReadError(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [readPots, prefs.defaultNetwork]);
+
+  const pot = pots?.[at] ?? null;
+  const amount = (() => {
+    if (!pot) return 0n;
+    try {
+      return parseUnits(typed, pot.token.decimals);
+    } catch {
+      return 0n;
+    }
+  })();
+
+  // Proving and the dry run happen once per "Next".
+  useEffect(() => {
+    if (step !== 'checking' || !pot) return;
+    let live = true;
+    const q = { chainId: pot.net.chainId, symbol: pot.token.symbol, amountWei: amount, to: to.trim() };
+    const made = mode === 'send' ? planSend?.(q) : planCashOut?.(q);
+    if (!made) return;
+    made.then(
+      (pl) => {
+        if (!live) return;
+        setPlan(pl);
+        setProblem(pl.dryRun.ok ? null : (pl.dryRun.detail ?? 'The network says this would fail.'));
+        setStep('review');
+      },
+      (e) => {
+        if (!live) return;
+        setProblem(e instanceof Error ? e.message : String(e));
+        setStep('to');
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (step !== 'sending' || !plan) return;
+    let live = true;
+    const going = mode === 'send' ? send?.(plan as SendPlan) : cashOut?.(plan as CashOutPlan);
+    if (!going) return;
+    going.then(
+      () => {
+        if (!live) return;
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        setStep('done');
+      },
+      (e) => {
+        if (!live) return;
+        setProblem(e instanceof Error ? e.message : String(e));
+        setStep('review');
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!pots || !pot) {
+    return (
+      <Tray title={c.title} stepKey="loading" onClose={onClose}>
+        {!pots && !readError ? (
+          <View style={{ alignItems: 'center', paddingVertical: 32 }}>
+            <Orbit size={36} />
+          </View>
+        ) : readError ? (
+          <T size={14} tone="danger" style={{ marginTop: 16 }}>
+            {"Couldn't read your balance. Check your connection and try again."}
+          </T>
+        ) : (
+          <View style={{ marginTop: 16, padding: 16, borderRadius: 18, backgroundColor: p.surface, gap: 4 }}>
+            <T size={16} weight="medium">
+              Nothing private to {mode === 'send' ? 'send' : 'cash out'} yet
+            </T>
+            <T size={14} tone="soft">
+              Add money first, then come back here.
+            </T>
+          </View>
+        )}
+      </Tray>
+    );
+  }
+
+  const sym = pot.token.symbol;
+  const logo = logoOf(sym);
+
+  if (step === 'amount') {
+    const over = amount > pot.largestWei;
+    const overText = amount > pot.totalWei ? 'More than your balance' : `Up to ${two(pot.largestWei, pot.token.decimals)} in one ${mode === 'send' ? 'send' : 'cash out'}`;
+    return (
+      <Tray title={c.title} stepKey="amount" onClose={onClose}>
+        <View style={{ paddingTop: 18 }}>
+          <TypedAmount value={typed} shakeKey={shake} prefix={pot.stable ? '$' : ''} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 6 }}>
+            <Press
+              haptic="select"
+              disabled={pots.length < 2}
+              onPress={() => setAt((i) => (i + 1) % pots.length)}
+              accessibilityLabel={`${sym} on ${pot.net.name}`}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 4, paddingRight: 10, height: 32, borderRadius: 16, backgroundColor: p.surface }}>
+              <View>
+                {logo ? <Image source={logo} style={{ width: 24, height: 24, borderRadius: 12 }} /> : <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: p.line }} />}
+                <Image source={networkNamed(pot.net.name).logo} style={{ position: 'absolute', right: -3, bottom: -3, width: 12, height: 12, borderRadius: 4, borderWidth: 1, borderColor: p.surface }} />
+              </View>
+              <T size={14} weight="medium">
+                {sym}
+              </T>
+            </Press>
+            <T size={14} tone={over ? 'danger' : 'faint'}>
+              {over ? overText : hidden ? 'Balance hidden' : `${two(pot.largestWei, pot.token.decimals)} on ${pot.net.name}`}
+            </T>
+            <Press
+              haptic="select"
+              onPress={() => setTyped(two(pot.largestWei, pot.token.decimals).replace('<0.01', '0'))}
+              style={{ paddingHorizontal: 10, height: 28, borderRadius: 14, justifyContent: 'center', backgroundColor: p.surface }}>
+              <T size={12} weight="medium">
+                Max
+              </T>
+            </Press>
+          </View>
+          <Keypad
+            onKey={(k) => {
+              const n = nextAmount(typed, k);
+              if (n === null) {
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                setShake((s) => s + 1);
+              } else setTyped(n);
+            }}
+          />
+          <View style={{ marginTop: 10 }}>
+            <Button
+              label="Next"
+              onPress={() => {
+                if (amount <= 0n || over) {
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                  setShake((s) => s + 1);
+                  return;
+                }
+                setProblem(null);
+                setStep('to');
+              }}
+            />
+          </View>
+        </View>
+      </Tray>
+    );
+  }
+
+  const shown = `${pot.stable ? '$' : ''}${two(amount, pot.token.decimals)}${pot.stable ? '' : ` ${sym}`}`;
+  const raw = to.trim();
+
+  if (step === 'to' || step === 'checking') {
+    // What the field holds, checked as you type: a wallet address belongs in Cash out, and the reverse.
+    const r = mode === 'send' ? classifyRecipient(raw) : null;
+    const hint =
+      mode === 'send'
+        ? r?.kind === 'address'
+          ? 'That is a wallet address. Sending there is a cash out, which is public.'
+          : r?.kind === 'bad' && raw.length > 3
+            ? r.why
+            : null
+        : raw && !isAddress(raw) && raw.length >= 42
+          ? "That address doesn't check out. Copy it again."
+          : raw.startsWith('gloamr1') || raw.startsWith('@')
+            ? 'That is a Gloam address. Use Send to pay it privately.'
+            : null;
+    const ready = mode === 'send' ? r?.kind === 'gloam' || r?.kind === 'name' : isAddress(raw);
+    const recent: string[] = [];
+    for (const m of moves) {
+      if (recent.length >= 5) break;
+      if (m.kind !== 'out' || !m.to?.startsWith('@')) continue;
+      if (!people.has(m.to) && !recent.some((x) => x.toLowerCase() === m.to!.toLowerCase())) recent.push(m.to);
+    }
+    const checking = step === 'checking';
+    return (
+      <Tray title={`${c.title} ${shown} to`} stepKey="to" onClose={onClose} onBack={checking ? undefined : () => setStep('amount')} locked={checking}>
+        <View style={{ paddingTop: 16, gap: 18 }}>
+          <View style={{ height: 52, borderRadius: 18, backgroundColor: p.surface, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 10 }}>
+            <TextInput
+              value={to}
+              editable={!checking}
+              onChangeText={(v) => {
+                setTo(v);
+                setProblem(null);
+              }}
+              placeholder={c.placeholder}
+              placeholderTextColor={p.textFaint}
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={{ flex: 1, fontFamily: font.regular, fontSize: 16, color: p.text }}
+            />
+          </View>
+          {problem || hint ? (
+            <T size={14} tone="danger">
+              {problem ?? hint}
+            </T>
+          ) : null}
+          {mode === 'send' && !checking ? (
+            <>
+              <People title="Saved" list={people.saved} chosen={raw} onPick={setTo} />
+              <People title="Recent" list={recent} chosen={raw} onPick={setTo} />
+            </>
+          ) : mode === 'cashout' ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 52, borderRadius: 16, paddingHorizontal: 14, backgroundColor: p.surface }}>
+              <Image source={networkNamed(pot.net.name).logo} style={{ width: 24, height: 24, borderRadius: 7 }} />
+              <T size={14} tone="soft" style={{ flex: 1 }}>
+                Lands on {pot.net.name} as
+              </T>
+              {logo ? <Image source={logo} style={{ width: 20, height: 20, borderRadius: 10 }} /> : null}
+              <T size={16} weight="medium">
+                {sym}
+              </T>
+            </View>
+          ) : null}
+          {checking ? (
+            <View style={{ alignItems: 'center', gap: 8, paddingVertical: 6 }}>
+              <DotMatrix size={40} />
+              <T size={14} tone="soft">
+                Sealing it on your phone
+              </T>
+            </View>
+          ) : (
+            <Button
+              label="Next"
+              kind={ready ? 'primary' : 'secondary'}
+              onPress={() => {
+                if (!ready) return;
+                setProblem(null);
+                setStep('checking');
+              }}
+            />
+          )}
+        </View>
+      </Tray>
+    );
+  }
+
+  if (!plan) return null;
+  const who = 'payee' in plan ? plan.payee.label : short(plan.to);
+
+  if (step === 'review' || step === 'sending') {
+    const cash = 'fee' in plan ? plan : null;
+    return (
+      <Tray title="Review" stepKey="review" onClose={onClose} onBack={step === 'sending' ? undefined : () => setStep('to')} locked={step === 'sending'}>
+        <View style={{ paddingTop: 22, alignItems: 'center' }}>
+          <T size={44} weight="light">
+            {shown}
+          </T>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
+            {logo ? <Image source={logo} style={{ width: 20, height: 20, borderRadius: 10 }} /> : null}
+            <T size={16} tone="soft">
+              {sym} to {who}
+            </T>
+          </View>
+        </View>
+        <View style={{ marginTop: 22, borderRadius: 20, backgroundColor: p.surface, paddingHorizontal: 16 }}>
+          <Line label="Fee" value={cash ? `${two(cash.fee.fee, pot.token.decimals)} ${sym} (${feePercent(cash.fee.bps)})` : 'Free'} />
+          {cash ? <Line label="They get" value={`${two(cash.fee.receives, pot.token.decimals)} ${sym}`} /> : null}
+          <Line label="Checked" value={plan.dryRun.ok ? `Goes through on ${pot.net.name}` : 'Would fail'} last />
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center', marginVertical: 16 }}>
+          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p.seal }} />
+          <T size={14} tone="seal">
+            {cash ? 'The amount and address are public. That it came from you is not.' : `Only you and ${who} can see this payment`}
+          </T>
+        </View>
+        {problem ? (
+          <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
+            {problem}
+          </T>
+        ) : denied > 0 ? (
+          <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
+            {"Face ID didn't match. Slide again to try once more."}
+          </T>
+        ) : null}
+        {step === 'sending' ? (
+          <View style={{ alignItems: 'center', gap: 8, paddingVertical: 8 }}>
+            <DotMatrix size={40} />
+            <T size={14} tone="soft">
+              {c.sending}
+            </T>
+          </View>
+        ) : plan.dryRun.ok ? (
+          <SlideToConfirm
+            key={denied}
+            label={c.slide}
+            onDone={async () => {
+              if (prefs.faceId && !(await confirmWithBiometrics(c.confirm))) {
+                setDenied((d) => d + 1);
+                return;
+              }
+              setProblem(null);
+              setStep(MONEY_SEND_LIVE ? 'sending' : 'checked');
+            }}
+          />
+        ) : (
+          <Button label="Back" kind="secondary" onPress={() => setStep('to')} />
+        )}
+      </Tray>
+    );
+  }
+
+  if (step === 'checked') {
+    return (
+      <Tray title="" stepKey="checked" onClose={onClose}>
+        <View style={{ alignItems: 'center', paddingTop: 18, gap: 10 }}>
+          <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="check" size={28} color={p.text} />
+          </View>
+          <T size={20} weight="bold">
+            Checked, not sent
+          </T>
+          <T size={14} tone="soft" style={{ textAlign: 'center', paddingHorizontal: 12 }}>
+            {`The proof was made on this phone and ${pot.net.name} accepted it in a dry run. Sending is off in this build, so nothing moved.`}
+          </T>
+        </View>
+        <View style={{ marginTop: 18 }}>
+          <Button label="Done" onPress={onClose} />
+        </View>
+      </Tray>
+    );
+  }
+
+  const canSave = mode === 'send' && who.startsWith('@') && (savedNow || !people.has(who));
+  return (
+    <Tray title="" stepKey="done" onClose={onClose}>
+      <View style={{ alignItems: 'center', paddingTop: 18, gap: 12 }}>
+        <Seal done size={76} />
+        <T size={14} tone="soft">
+          {c.done}
+        </T>
+        <T size={44} weight="light">
+          {hidden ? '••••' : shown}
+        </T>
+        <T size={14} tone="soft">
+          {'fee' in plan ? `To ${who}, after the fee` : `To ${who}, privately`}
+        </T>
+      </View>
+      {canSave ? (
+        <Press
+          haptic="select"
+          disabled={savedNow}
+          onPress={() => {
+            people.add(who);
+            setSavedNow(true);
+          }}
+          style={{ alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 14, paddingVertical: 8, paddingHorizontal: 12 }}>
+          <Icon name={savedNow ? 'check' : 'plus'} size={16} color={p.textSoft} />
+          <T size={14} weight="medium" tone="soft">
+            {savedNow ? 'Saved' : `Save ${who}`}
+          </T>
+        </Press>
+      ) : null}
+      <View style={{ marginTop: canSave ? 8 : 22 }}>
+        <Button label="Done" onPress={onClose} />
+      </View>
+    </Tray>
+  );
+}
+
+function People({ title, list, chosen, onPick }: { title: string; list: string[]; chosen: string; onPick: (to: string) => void }) {
+  if (list.length === 0) return null;
+  return (
+    <View style={{ gap: 10 }}>
+      <T size={12} weight="medium" tone="faint">
+        {title}
+      </T>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14 }}>
+        {list.map((r) => (
+          <Press key={r} haptic="select" onPress={() => onPick(r)} accessibilityLabel={`Pay ${personLabel(r)}`} style={{ alignItems: 'center', gap: 6, width: 60 }}>
+            <Face to={r} selected={chosen.toLowerCase() === r.toLowerCase()} size={48} />
+            <T size={12} tone="soft" numberOfLines={1}>
+              {personLabel(r)}
+            </T>
+          </Press>
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
+function Line({ label, value, last }: { label: string; value: string; last?: boolean }) {
+  const p = usePalette();
+  return (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 14, borderBottomWidth: last ? 0 : 1, borderBottomColor: p.line }}>
+      <T size={14} tone="soft">
+        {label}
+      </T>
+      <T size={14} style={{ flexShrink: 1, textAlign: 'right' }}>
+        {value}
+      </T>
+    </View>
+  );
+}

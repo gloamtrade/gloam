@@ -66,3 +66,36 @@ export function movesFromNotes(notes: (BackupNote & { source?: string })[], pric
   }
   return out.sort((a, b) => b.at - a.at);
 }
+
+const shortAddress = (a: string) => (a.length > 14 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
+
+/** Payments sent and cash outs made from this phone (its own sealed records), newest first. */
+export function sentMoves(notes: (BackupNote & { sent?: { kind: 'out' | 'cashout'; to: string } })[], prices: Record<string, number>): Move[] {
+  const out: Move[] = [];
+  for (const n of notes) {
+    if (!n?.sent || !/^(pay|out)-\d+$/.test(n.id)) continue;
+    const net = MONEY_NETWORKS.find((x) => x.chainId === n.chainId && x.pool.toLowerCase() === (n.pool ?? '').toLowerCase());
+    if (!net) continue;
+    let wei: bigint;
+    try {
+      wei = BigInt(n.amountWei || '0');
+    } catch {
+      continue;
+    }
+    const value = usdOf(net, n.asset, wei, prices);
+    if (!value || wei <= 0n) continue;
+    const cash = n.sent.kind === 'cashout';
+    out.push({
+      id: n.id,
+      kind: cash ? 'cashout' : 'out',
+      who: cash ? `To ${shortAddress(n.sent.to)}` : n.sent.to.startsWith('@') ? n.sent.to : shortAddress(n.sent.to),
+      at: n.createdAt,
+      usd: value.usd,
+      coin: coinFamily(value.symbol) ?? 'USDC',
+      symbol: value.symbol,
+      network: net.name,
+      to: n.sent.to,
+    });
+  }
+  return out.sort((a, b) => b.at - a.at);
+}

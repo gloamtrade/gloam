@@ -44,7 +44,8 @@ export function Keypad({ onKey }: { onKey: (k: string) => void }) {
 }
 
 /** The amount being typed: each new figure rises into place; a refused key shakes it. */
-export function TypedAmount({ value, shakeKey }: { value: string; shakeKey: number }) {
+/** The amount being typed. `prefix` is "$" for dollars; an empty prefix is for a coin shown by its symbol. */
+export function TypedAmount({ value, shakeKey, prefix = '$' }: { value: string; shakeKey: number; prefix?: string }) {
   const x = useSharedValue(0);
   // Shake when the key count changes (not on first show), outside render.
   useEffect(() => {
@@ -55,9 +56,11 @@ export function TypedAmount({ value, shakeKey }: { value: string; shakeKey: numb
   const size = value.length > 7 ? 44 : 48;
   return (
     <Animated.View style={[{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', height: 62 }, anim]}>
-      <T size={size} weight="light" tone="soft" tight tnum={false}>
-        $
-      </T>
+      {prefix ? (
+        <T size={size} weight="light" tone="soft" tight tnum={false}>
+          {prefix}
+        </T>
+      ) : null}
       {value.split('').map((c, i) => (
         <Animated.View key={`${i}-${c}`} entering={FadeInDown.duration(160)}>
           <T size={size} weight="light" tight tnum={false}>
