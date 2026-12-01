@@ -14,7 +14,12 @@
       "usesAppleSignIn": true,
       "associatedDomains": [
         "webcredentials:gloam.trade"
-      ]
+      ],
+      "entitlements": {
+        "com.apple.developer.applesignin": [
+          "Default"
+        ]
+      }
     },
     "android": {
       "adaptiveIcon": {
