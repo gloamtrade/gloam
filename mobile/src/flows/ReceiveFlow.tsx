@@ -188,7 +188,7 @@ function FromOwnWallet({ onPress }: { onPress: () => void }) {
     <Press haptic="select" onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12, padding: 14, borderRadius: 18, backgroundColor: p.surface }}>
       <Icon name="wallet" size={20} color={p.text} />
       <T size={16} weight="medium" style={{ flex: 1 }}>
-        From your own wallet or exchange
+        From a wallet or exchange
       </T>
       <Icon name="chevron" size={14} color={p.textSoft} />
     </Press>
