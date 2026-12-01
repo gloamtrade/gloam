@@ -45,6 +45,10 @@ export const engine = {
   warm: () => ask({ op: 'warm', files: [CIRCUITS.transfer.wasm, CIRCUITS.transfer.zkey, CIRCUITS.shield.wasm, CIRCUITS.shield.zkey, CIRCUITS.unshield.wasm, CIRCUITS.unshield.zkey] }),
   /** A pasted claim link, read back (short links; older long ones open on gloam.trade). */
   readClaim: (text: string) => ask({ op: 'readClaim', text }),
+  /** A payment request link's body (gloam.trade/r#<body>). */
+  requestLink: (r: { to: string; chainId: number; asset: string; decimals: number; amount?: string; note?: string }) => ask({ op: 'requestLink', ...r }),
+  /** A pasted request link, read back. */
+  readRequest: (text: string, tokens: { chainId: number; asset: string; decimals: number }[]) => ask({ op: 'readRequest', text, tokens }),
   /** Whether a commitment is in the vault's tree yet. */
   leafOf: (pool: PoolRef, commitment: string) => ask({ op: 'leafOf', ...pool, commitment }),
 };

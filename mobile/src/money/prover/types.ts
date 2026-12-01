@@ -26,6 +26,10 @@ export type EngineRequest =
   | ({ op: 'leafOf'; commitment: string } & PoolRef)
   /** A pasted claim link, read back: the payment it holds, with its commitment and nullifier. */
   | { op: 'readClaim'; text: string }
+  /** A payment request's short link body, for this account's Gloam address. */
+  | { op: 'requestLink'; to: string; chainId: number; asset: string; decimals: number; amount?: string; note?: string }
+  /** A pasted request link, read back; `tokens` gives the decimals of the coins the app knows. */
+  | { op: 'readRequest'; text: string; tokens: { chainId: number; asset: string; decimals: number }[] }
   /** Fetches and checks circuit files ahead of time, so the first proof doesn't wait for them. */
   | { op: 'warm'; files: ProveFile[] };
 
@@ -72,6 +76,8 @@ export type EngineAnswer = {
   cashOutCheck: { problem: string | null };
   leafOf: { found: boolean };
   warm: { loaded: number };
+  requestLink: { body: string };
+  readRequest: { to: string; chainId: number; asset: Hex; amount?: string; note?: string; name?: string; partnerCode?: string };
   readClaim: { chainId: number; pool: Hex; asset: Hex; amountWei: string; secret: Hex; commitment: Hex; nullifier: Hex; note?: string; seed?: Hex };
 };
 

@@ -44,6 +44,8 @@ import {
   planSend,
   potsOf,
   readClaimLink,
+  makeRequestLink,
+  readRequestLink,
   secureReceived,
   sentLinkState,
   type CashOutPlan,
@@ -52,6 +54,7 @@ import {
   type SecurePlan,
   type SendPlan,
   type SentLink,
+  type PaymentRequestInfo,
 } from './spend';
 import { fetchBackup, keysFromSecret, openBackup, receiveTagOf, recoveryMessageV2, secretFromSignature, type BackupIdentity, type BackupNote, type RecoveryKeys } from './recovery';
 import { createNoteStore, noteKey, type NoteStore } from './vault/notes';
@@ -103,6 +106,10 @@ export type Money = {
   sentLink: ((moveId: string) => Promise<SentLink | null>) | null;
   /** Proves taking back a sent link nobody claimed, and dry-runs it, read only. */
   planTakeBack: ((link: SentLink) => Promise<SecurePlan>) | null;
+  /** A payment request link for this account's Gloam address. */
+  makeRequest: ((r: { network: string; symbol?: string; amount?: string; note?: string }) => Promise<string>) | null;
+  /** A pasted request link, read back for Send. */
+  readRequest: ((text: string) => Promise<PaymentRequestInfo>) | null;
 };
 
 const OFF: Money = {
@@ -128,6 +135,8 @@ const OFF: Money = {
   claim: null,
   sentLink: null,
   planTakeBack: null,
+  makeRequest: null,
+  readRequest: null,
 };
 
 /** The backup's notes, then the phone's own that the backup doesn't hold yet. */
@@ -147,7 +156,7 @@ const Ctx = createContext<Money>(OFF);
 /** How often an open app reads the vaults again. */
 const EVERY_MS = 60_000;
 
-type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd' | 'pots' | 'planSend' | 'planLink' | 'send' | 'planCashOut' | 'cashOut' | 'readClaim' | 'planClaim' | 'claim' | 'sentLink' | 'planTakeBack'> & { history: Move[] };
+type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd' | 'pots' | 'planSend' | 'planLink' | 'send' | 'planCashOut' | 'cashOut' | 'readClaim' | 'planClaim' | 'claim' | 'sentLink' | 'planTakeBack' | 'makeRequest' | 'readRequest'> & { history: Move[] };
 
 /** A payment on its way as a row: no amount until it is secured and opened. */
 function arrivingMove(i: Incoming): Move {
@@ -416,6 +425,17 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
         }
       : null;
     const planTakeBackFn = ready ? (link: SentLink) => planTakeBack(link, address, engine) : null;
+    const tag = state.receiveTag;
+    const makeRequest =
+      ready && tag
+        ? async (r: { network: string; symbol?: string; amount?: string; note?: string }) => {
+            const net = MONEY_NETWORKS.find((n) => n.name === r.network) ?? MONEY_NETWORKS.find((n) => n.chainId === 8453)!;
+            const token = net.stables.find((t) => t.symbol === r.symbol) ?? net.stables[0];
+            if (!token) throw new Error(`No stablecoin listed on ${net.name}`);
+            return makeRequestLink({ to: tag, net, token, amount: r.amount, note: r.note }, engine);
+          }
+        : null;
+    const readRequest = ready ? (text: string) => readRequestLink(text, engine) : null;
     return {
       ...rest,
       moves,
@@ -435,6 +455,8 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
       claim,
       sentLink,
       planTakeBack: planTakeBackFn,
+      makeRequest,
+      readRequest,
     };
   }, [on, state, incoming, name, auth.address, refresh, sendTx, sponsorTx, storeFor]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

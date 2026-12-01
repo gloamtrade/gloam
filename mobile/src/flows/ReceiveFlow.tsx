@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Share, View } from 'react-native';
 
 import { Button } from '@/components/Button';
@@ -16,6 +16,7 @@ import { networkNamed } from '@/data/networks';
 import { NetworkList } from '@/flows/NetworkTray';
 import { useSession } from '@/session';
 import { MONEY_LIVE, PREVIEW_MONEY } from '@/data/mode';
+import { useMoney } from '@/money/MoneyProvider';
 import { useReceiveAddress } from '@/money/addresses';
 import { PreviewNotice } from '@/components/PreviewNotice';
 import { usePalette } from '@/theme';
@@ -99,10 +100,9 @@ export function ReceiveFlow({ onClose, onAdd, onClaim }: { onClose: () => void; 
           </Press>
         </View>
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 20 }}>
-          {MONEY_LIVE ? null : <Button label="Request" kind="secondary" flex onPress={() => setStep('request')} />}
+          <Button label="Request" kind="secondary" flex onPress={() => setStep('request')} />
           <Button label="Share" icon="share" flex onPress={() => Share.share({ message: payMe }).catch(() => {})} />
         </View>
-        {MONEY_LIVE ? <PreviewNotice title="Payment requests open soon" sub="You can make one on gloam.trade today." /> : null}
         <FromOwnWallet onPress={onAdd} />
         {MONEY_LIVE && onClaim ? <ClaimRow onPress={onClaim} /> : null}
       </Tray>
@@ -157,6 +157,8 @@ export function ReceiveFlow({ onClose, onAdd, onClaim }: { onClose: () => void; 
     );
   }
 
+  if (MONEY_LIVE) return <LiveRequestLink network={net.name} symbol={net.asset} amount={typed} value={value} onClose={onClose} onBack={() => setStep('request')} />;
+
   // The web app's short request link: gloam.trade/r#<letters and digits>, amount inside.
   const reqLink = `gloam.trade/r#${sampleCode(`req:${address}:${value}`, 28)}`;
   return (
@@ -184,6 +186,71 @@ export function ReceiveFlow({ onClose, onAdd, onClaim }: { onClose: () => void; 
 }
 
 /** Moving your own money in from a wallet or exchange lives here too, so Home needs one button for it. */
+/** A real request link (gloam.trade/r#...) for this account's Gloam address, made by the money engine. */
+function LiveRequestLink({ network, symbol, amount, value, onClose, onBack }: { network: string; symbol: string; amount: string; value: number; onClose: () => void; onBack: () => void }) {
+  const p = usePalette();
+  const { makeRequest } = useMoney();
+  const [link, setLink] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!makeRequest) return;
+    let live = true;
+    makeRequest({ network, symbol, amount: value > 0 ? amount : undefined }).then(
+      (l) => live && setLink(l),
+      (e) => live && setProblem(e instanceof Error ? e.message : String(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [makeRequest, network, symbol, amount, value]);
+  const shown = link ? link.slice(link.indexOf('//') + 2) : '';
+  return (
+    <Tray title="" stepKey="link" onClose={onClose} onBack={onBack}>
+      <View style={{ alignItems: 'center', paddingTop: 6, gap: 6 }}>
+        <Seal done={Boolean(link)} size={64} />
+        <T size={14} tone="soft" style={{ marginTop: 10 }}>
+          {link ? 'Request ready' : problem ? "Couldn't make the request" : 'Making the request'}
+        </T>
+        <T size={44} weight="medium" tight>
+          ${usd(value).whole}.{usd(value).cents}
+        </T>
+        <T size={14} tone="soft">
+          {`In ${symbol} on ${network}`}
+        </T>
+        {problem ? (
+          <T size={14} tone="danger" style={{ textAlign: 'center', marginTop: 8 }}>
+            {problem}
+          </T>
+        ) : link ? (
+          <Press
+            haptic="none"
+            onPress={async () => {
+              await Clipboard.setStringAsync(link);
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              setCopied(true);
+            }}
+            accessibilityLabel="Copy the request link"
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 14, backgroundColor: p.surface, maxWidth: '100%' }}>
+            <Icon name={copied ? 'check' : 'link'} size={16} color={p.textSoft} />
+            <T size={14} tone="soft" numberOfLines={1} style={{ flexShrink: 1 }}>
+              {copied ? 'Copied' : shown}
+            </T>
+          </Press>
+        ) : null}
+      </View>
+      <View style={{ marginTop: 22 }}>
+        <Button
+          label="Share link"
+          icon="share"
+          kind={link ? 'primary' : 'secondary'}
+          onPress={() => link && Share.share({ message: `Pay me $${usd(value).whole}.${usd(value).cents} privately on Gloam: ${link}` }).catch(() => {})}
+        />
+      </View>
+    </Tray>
+  );
+}
+
 /** Claiming a link someone sent: it lands in the private balance. */
 function ClaimRow({ onPress }: { onPress: () => void }) {
   const p = usePalette();

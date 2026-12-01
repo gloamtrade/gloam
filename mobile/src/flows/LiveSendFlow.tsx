@@ -82,7 +82,9 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
   const [savedNow, setSavedNow] = useState(false);
   const [asLink, setAsLink] = useState(false);
   const [copied, setCopied] = useState(false);
-  const { pots: readPots, planSend, planLink, planCashOut, send, cashOut } = money;
+  const [payNote, setPayNote] = useState<string | undefined>(undefined);
+  const [readingRequest, setReadingRequest] = useState(false);
+  const { pots: readPots, planSend, planLink, planCashOut, send, cashOut, readRequest } = money;
 
   // What there is to spend, read once when the flow opens.
   useEffect(() => {
@@ -118,7 +120,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
   useEffect(() => {
     if (step !== 'checking' || !pot) return;
     let live = true;
-    const q = { chainId: pot.net.chainId, symbol: pot.token.symbol, amountWei: amount, to: to.trim() };
+    const q = { chainId: pot.net.chainId, symbol: pot.token.symbol, amountWei: amount, to: to.trim(), ...(payNote ? { payNote } : {}) };
     const made = mode === 'cashout' ? planCashOut?.(q) : asLink ? planLink?.(q) : planSend?.(q);
     if (!made) return;
     made.then(
@@ -269,7 +271,31 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
           : raw.startsWith('gloamr1') || raw.startsWith('@')
             ? 'That is a Gloam address. Use Send to pay it privately.'
             : null;
-    const ready = mode === 'send' ? asLink || r?.kind === 'gloam' || r?.kind === 'name' : isAddress(raw);
+    // A payment request link (gloam.trade/r#...) pasted here fills in who, the coin and the amount.
+    const isRequest = mode === 'send' && /\/r(#|%23)[0-9A-Za-z]{8,}/.test(raw);
+    const ready = mode === 'send' ? asLink || isRequest || r?.kind === 'gloam' || r?.kind === 'name' : isAddress(raw);
+    const fillFromRequest = async () => {
+      if (!readRequest || !pots) return;
+      setProblem(null);
+      setReadingRequest(true);
+      try {
+        const info = await readRequest(raw);
+        const i = pots.findIndex((x) => x.net.chainId === info.net.chainId && x.token.address.toLowerCase() === info.token.address.toLowerCase());
+        if (i < 0) throw new Error(`This request is for ${info.token.symbol} on ${info.net.name}, and you have no private ${info.token.symbol} there.`);
+        if (info.amountWei !== null && info.amountWei > pots[i].largestWei) {
+          throw new Error(`This request asks for ${two(info.amountWei, info.token.decimals)} ${info.token.symbol}, more than one send can take from your ${info.net.name} balance.`);
+        }
+        setAt(i);
+        if (info.amountWei !== null) setTyped(two(info.amountWei, info.token.decimals));
+        setTo(info.to);
+        setPayNote(info.note);
+        setStep('checking');
+      } catch (e) {
+        setProblem(e instanceof Error ? e.message : String(e));
+      } finally {
+        setReadingRequest(false);
+      }
+    };
     const recent: string[] = [];
     for (const m of moves) {
       if (recent.length >= 5) break;
@@ -287,6 +313,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
               onChangeText={(v) => {
                 setTo(v);
                 setAsLink(false);
+                setPayNote(undefined);
                 setProblem(null);
               }}
               placeholder={c.placeholder}
@@ -338,11 +365,16 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
               </T>
             </View>
           ) : null}
-          {checking ? (
+          {isRequest && !problem && !checking ? (
+            <T size={14} tone="soft">
+              A payment request. Next fills in who, the coin and the amount.
+            </T>
+          ) : null}
+          {checking || readingRequest ? (
             <View style={{ alignItems: 'center', gap: 8, paddingVertical: 6 }}>
               <DotMatrix size={40} />
               <T size={14} tone="soft">
-                Sealing it on your phone
+                {readingRequest ? 'Reading the request' : 'Sealing it on your phone'}
               </T>
             </View>
           ) : (
@@ -351,6 +383,10 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
               kind={ready ? 'primary' : 'secondary'}
               onPress={() => {
                 if (!ready) return;
+                if (isRequest) {
+                  void fillFromRequest();
+                  return;
+                }
                 setProblem(null);
                 setStep('checking');
               }}

@@ -38,6 +38,7 @@ import {
   relayBodyFor,
   readShortClaim,
   encodeNotePackage,
+  decodeShortRequest,
   type GloamIntent,
 } from '@gloamtrade/sdk';
 import { createPublicClient, encodeFunctionData, fallback, http, type Address, type Hex } from 'viem';
@@ -71,6 +72,8 @@ import {
   planClaim,
   sentLinkState,
   planTakeBack,
+  makeRequestLink,
+  readRequestLink,
   planCashOut,
   planSecure,
   planSend,
@@ -153,6 +156,8 @@ const testEngine: SpendEngine = {
   cashOutCheck: (pr, to, extra = {}) => ask({ op: 'cashOutCheck', ...pr, to, ...extra }),
   leafOf: async () => ({ found: true }),
   readClaim: (text: string) => ask({ op: 'readClaim', text }),
+  requestLink: (r) => ask({ op: 'requestLink', ...r }),
+  readRequest: (text, tokens) => ask({ op: 'readRequest', text, tokens }),
 };
 
 const verifierAbi = [
@@ -396,6 +401,19 @@ await throwsWith(() => planTakeBack({ ...sentState!, state: 'claimed' }, owner, 
 const mineLink = { ...info.received, id: 'pay-30', link: linkUrl, sent: { kind: 'out' as const, to: 'Claim link' } };
 const back = await planTakeBack({ note: mineLink, net, url: linkUrl, state: 'open' }, owner, claimEngine, client, 31);
 ok(back.fresh.id === 'swp-31' && back.fresh.amountWei === '1500000' && back.received.id === 'pay-30', 'taking back moves all of it to a fresh note');
+
+// ---------------------------------------------------------------- 12. payment requests
+const reqUrl = await makeRequestLink({ to: key.tag, net, token: usdc, amount: '12.5', note: 'Invoice 9' }, testEngine);
+ok(/\/r#[0-9A-Za-z]{20,}$/.test(reqUrl), `a short request link (${reqUrl.slice(0, 40)}…)`);
+const sdkReads = decodeShortRequest(reqUrl.split('#')[1]!, () => 6);
+ok(sdkReads.to === key.tag && sdkReads.chainId === 8453 && sdkReads.asset.toLowerCase() === usdc.address.toLowerCase() && sdkReads.amount === '12.5' && sdkReads.note === 'Invoice 9', 'the SDK reads it back: to, chain, coin, amount, note');
+const reqInfo = await readRequestLink(`Pay me: ${reqUrl}`, testEngine);
+ok(reqInfo.to === key.tag && reqInfo.net.chainId === 8453 && reqInfo.token.symbol === 'USDC' && reqInfo.amountWei === 12_500_000n && reqInfo.note === 'Invoice 9', 'Send reads a pasted request: who, coin, 12.5 USDC, note');
+const open = await readRequestLink(await makeRequestLink({ to: key.tag, net, token: usdc }, testEngine), testEngine);
+ok(open.amountWei === null, 'a request with no amount leaves it to the payer');
+await throwsWith(() => makeRequestLink({ to: 'gloamr1.short', net, token: usdc }, testEngine), /still opening/, 'no request without a whole Gloam address');
+await throwsWith(() => readRequestLink('https://www.gloam.trade/r#abcdefghij', testEngine), /cut off or damaged/, 'a damaged request says so');
+await throwsWith(() => readRequestLink('hello', testEngine), /isn't a Gloam request link/, 'not a request link');
 
 console.log(`selftest-spend: ${checks} checks passed`);
 process.exit(0);

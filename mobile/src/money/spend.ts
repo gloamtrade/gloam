@@ -19,7 +19,7 @@
  * the gas; lib/relay/server "The only fee on mainnet is the pool's on a cash
  * out"); a cash out pays the vault's fee, read live (withdrawFeeBps, 0.5%).
  */
-import { encodeFunctionData, getAddress, isAddress, type Address, type Hex, type PublicClient } from 'viem';
+import { encodeFunctionData, getAddress, isAddress, parseUnits, type Address, type Hex, type PublicClient } from 'viem';
 
 import { MONEY_SEND_LIVE } from '@/data/flags';
 
@@ -237,6 +237,8 @@ export type SpendEngine = {
   cashOutCheck: (pool: PoolRef, to: string, extra?: { tokens?: string[]; payMemo?: string | null }) => Promise<EngineAnswer['cashOutCheck']>;
   leafOf: (pool: PoolRef, commitment: string) => Promise<EngineAnswer['leafOf']>;
   readClaim?: (text: string) => Promise<EngineAnswer['readClaim']>;
+  requestLink?: (r: { to: string; chainId: number; asset: string; decimals: number; amount?: string; note?: string }) => Promise<EngineAnswer['requestLink']>;
+  readRequest?: (text: string, tokens: { chainId: number; asset: string; decimals: number }[]) => Promise<EngineAnswer['readRequest']>;
 };
 
 /** A note a spend made, kept the way the web keeps it (LocalNote). */
@@ -753,4 +755,57 @@ export async function planTakeBack(link: SentLink, owner: Address, engine: Spend
   if (link.state === 'taken') throw new SpendRefused('You already took this link back.');
   if (link.state === 'pending') throw new SpendRefused("This link's payment hasn't landed yet. Try again in a minute.");
   return planSecure({ received: link.note, net: link.net, owner, engine, client, now });
+}
+
+// ---------------------------------------------------------------- payment requests (web lib/paymentRequest)
+
+/** The short request link for a body: gloam.trade/r#<body>. */
+export const requestUrl = (body: string) => `${GLOAM_ORIGIN.replace(/\/+$/, '')}/r#${body}`;
+
+/** Every coin the app lists, with its decimals, so a request's amount reads back exactly. */
+export const knownTokens = () => MONEY_NETWORKS.flatMap((n) => [...n.stables, ...n.priced].map((t) => ({ chainId: n.chainId, asset: t.address, decimals: t.decimals })));
+
+/** A request link for this account's Gloam address: the coin on a network, and an amount when one is set. */
+export async function makeRequestLink(p: { to: string; net: MoneyNetwork; token: MoneyToken; amount?: string; note?: string }, engine: SpendEngine): Promise<string> {
+  if (!engine.requestLink) throw new SpendRefused('Requests are not available in this build.');
+  if (!tagPoint(p.to)) throw new SpendRefused('Your private address is still opening.');
+  const amount = p.amount && Number(p.amount) > 0 ? p.amount : undefined;
+  const { body } = await engine.requestLink({ to: p.to, chainId: p.net.chainId, asset: p.token.address, decimals: p.token.decimals, ...(amount ? { amount } : {}), ...(p.note ? { note: p.note } : {}) });
+  return requestUrl(body);
+}
+
+export type PaymentRequestInfo = {
+  /** The Gloam address to pay. */
+  to: string;
+  net: MoneyNetwork;
+  token: MoneyToken;
+  /** The amount asked for, when the request names one. */
+  amountWei: bigint | null;
+  amount?: string;
+  note?: string;
+};
+
+/** A pasted request link read back for Send: who, which coin on which network, and how much. */
+export async function readRequestLink(text: string, engine: SpendEngine): Promise<PaymentRequestInfo> {
+  if (!engine.readRequest) throw new SpendRefused('Requests are not available in this build.');
+  let r: EngineAnswer['readRequest'];
+  try {
+    r = await engine.readRequest(text, knownTokens());
+  } catch (e) {
+    throw new SpendRefused(e instanceof Error ? e.message : String(e));
+  }
+  if (!tagPoint(r.to)) throw new SpendRefused('This request asks to be paid to a wallet address. Use Cash out for that.');
+  const net = MONEY_NETWORKS.find((n) => n.chainId === r.chainId);
+  if (!net) throw new SpendRefused("This request is for a network the app doesn't have yet. Pay it on gloam.trade.");
+  const token = [...net.stables, ...net.priced].find((t) => t.address.toLowerCase() === r.asset.toLowerCase());
+  if (!token) throw new SpendRefused("This request asks for a coin the app doesn't list. Pay it on gloam.trade.");
+  let amountWei: bigint | null = null;
+  if (r.amount) {
+    try {
+      amountWei = parseUnits(r.amount, token.decimals);
+    } catch {
+      amountWei = null;
+    }
+  }
+  return { to: r.to, net, token, amountWei, ...(r.amount ? { amount: r.amount } : {}), ...(r.note ? { note: r.note } : {}) };
 }

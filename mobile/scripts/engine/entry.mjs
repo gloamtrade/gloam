@@ -22,6 +22,8 @@ import {
   decodeNotePackage,
   encodeShortClaim,
   decodeShortClaim,
+  encodeShortRequest,
+  decodeShortRequest,
   shortClaimBodyIn,
   fieldToHex,
   gloamLeafSeed,
@@ -331,6 +333,43 @@ async function readShort(body) {
   return { ...f, nullifier };
 }
 
+/** A payment request's short link body (web lib/paymentRequest buildShortPaymentRequestLink, SDK encodeShortRequest). */
+function requestLink(req) {
+  need(typeof req.to === 'string' && req.to.startsWith('gloamr1.'), 'Gloam address');
+  need(Number.isInteger(req.chainId) && req.chainId > 0 && ADDR.test(req.asset) && Number.isInteger(req.decimals), 'coin');
+  if (req.amount != null) need(/^\d+(\.\d+)?$/.test(req.amount), 'amount');
+  const note = typeof req.note === 'string' ? cleanPaymentNote(req.note) : '';
+  const body = encodeShortRequest({
+    to: req.to,
+    chainId: req.chainId,
+    asset: req.asset,
+    decimals: req.decimals,
+    ...(req.amount ? { amount: req.amount } : {}),
+    ...(note ? { note } : {}),
+  });
+  if (!body) throw new Error('This request cannot be put in a short link.');
+  return { body };
+}
+
+/**
+ * A pasted request link (gloam.trade/r#<body>) read back: who to pay, the
+ * coin, and the amount in whole units when the app knows the coin's decimals.
+ */
+function readRequest(req) {
+  need(typeof req.text === 'string' && req.text.length < 4000, 'link');
+  const m = req.text.match(/\/r(?:#|%23)([0-9A-Za-z]{8,})/);
+  if (!m) throw new Error("That isn't a Gloam request link.");
+  const known = Array.isArray(req.tokens) ? req.tokens : [];
+  try {
+    return decodeShortRequest(m[1], (chainId, asset) => {
+      const t = known.find((k) => k.chainId === chainId && String(k.asset).toLowerCase() === String(asset).toLowerCase());
+      return t ? t.decimals : null;
+    });
+  } catch {
+    throw new Error('This request link is cut off or damaged. Ask for it again.');
+  }
+}
+
 /** A code as a link wrote it, back to the code (web lib/claimLink codeFromLinkText). */
 function codeFromLinkText(s) {
   const unescape = { 1: '-', 2: '_', 3: '.' };
@@ -347,6 +386,8 @@ const OPS = {
   proveSend,
   proveCashOut,
   readClaim,
+  requestLink: async (req) => requestLink(req),
+  readRequest: async (req) => readRequest(req),
   cashOutCheck: async (req) => ({ problem: cashOutProblem(req) }),
   /** Whether a commitment is a leaf yet (a payment or split that just landed), read from the tree. */
   leafOf: async (req) => {
