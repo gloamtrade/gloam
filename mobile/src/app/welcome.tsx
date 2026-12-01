@@ -1,0 +1,390 @@
+import * as Haptics from 'expo-haptics';
+import { router } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { TextInput, View } from 'react-native';
+import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { AppleLogo, GoogleLogo } from '@/components/Brands';
+import { Button } from '@/components/Button';
+import { Icon, type IconName } from '@/components/Icon';
+import { DotMatrix } from '@/components/Loaders';
+import { Mark } from '@/components/Mark';
+import { Press } from '@/components/Press';
+import { Seal } from '@/components/Sealing';
+import { T } from '@/components/T';
+import { Tray } from '@/components/Tray';
+import { useSession } from '@/session';
+import { font, usePalette } from '@/theme';
+
+type Step =
+  | 'start'
+  | 'email'
+  | 'code'
+  | 'creating'
+  | 'backup'
+  | 'saving'
+  | 'words'
+  | 'saved'
+  | 'import'
+  | 'phrase'
+  | 'connect'
+  | 'finding';
+
+type Backup = 'passkey' | 'email' | 'phrase';
+
+const WORDS = ['orbit', 'linen', 'quiet', 'harbor', 'velvet', 'ember', 'cobalt', 'meadow', 'signal', 'pocket', 'lantern', 'thistle'];
+
+/**
+ * First run. Make a wallet in one tap with Apple, Google or email (the keys
+ * are made on the phone, never held by Gloam), back it up, and land home.
+ * People leaving an exchange or another wallet can bring theirs instead.
+ */
+export default function Welcome() {
+  const p = usePalette();
+  const insets = useSafeAreaInsets();
+  const { finish } = useSession();
+  const [step, setStep] = useState<Step>('start');
+  const [via, setVia] = useState<'Apple' | 'Google' | 'email'>('Apple');
+  const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
+  const [backup, setBackup] = useState<Backup>('passkey');
+  const [phrase, setPhrase] = useState('');
+
+  const done = (fresh: boolean, backedUp: boolean) => {
+    finish({ fresh, backedUp });
+    router.replace('/');
+  };
+
+  // Timed steps stand in for the real work (making keys, saving a backup, scanning chains).
+  useEffect(() => {
+    const next: Partial<Record<Step, [Step | 'home' | 'home-import', number]>> = {
+      creating: ['backup', 2200],
+      saving: ['saved', 1800],
+      finding: ['home-import', 2400],
+    };
+    const n = next[step];
+    if (!n) return;
+    const t = setTimeout(() => {
+      if (n[0] === 'home-import') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        done(false, true);
+      } else {
+        if (n[0] === 'saved' || n[0] === 'backup') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        setStep(n[0] as Step);
+      }
+    }, n[1]);
+    return () => clearTimeout(t);
+  }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const close = () => setStep('start');
+
+  return (
+    <View style={{ flex: 1, backgroundColor: p.bg, paddingTop: insets.top + 12, paddingBottom: Math.max(insets.bottom, 16), paddingHorizontal: 22 }}>
+      <Mark size={30} ink={p.ink} paper={p.bg} />
+
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+        <DotMatrix size={210} n={9} tone="ink" period={2800} />
+      </View>
+
+      <Animated.View entering={FadeInDown.delay(100).duration(500)}>
+        <T size={40} weight="bold" tight style={{ letterSpacing: -1.6 }}>
+          Private money on public chains.
+        </T>
+        <T size={17} tone="soft" style={{ marginTop: 14, marginBottom: 28 }}>
+          Your own wallet, private by default. Only you hold the keys.
+        </T>
+      </Animated.View>
+
+      <View style={{ gap: 10 }}>
+        <Button
+          label="Continue with Apple"
+          leading={<AppleLogo size={19} color={p.onInk} />}
+          onPress={() => {
+            setVia('Apple');
+            setStep('creating');
+          }}
+        />
+        <Button
+          label="Continue with Google"
+          kind="secondary"
+          leading={<GoogleLogo size={18} />}
+          onPress={() => {
+            setVia('Google');
+            setStep('creating');
+          }}
+        />
+        <Button
+          label="Continue with email"
+          kind="quiet"
+          onPress={() => {
+            setVia('email');
+            setStep('email');
+          }}
+        />
+      </View>
+
+      <Press haptic="select" onPress={() => setStep('import')} style={{ alignSelf: 'center', paddingVertical: 12, marginTop: 4 }}>
+        <T size={15} weight="medium" tone="soft">
+          I already have a wallet
+        </T>
+      </Press>
+
+      {step === 'email' ? (
+        <Tray title="Your email" stepKey="email" onClose={close}>
+          <View style={{ paddingTop: 14, gap: 14 }}>
+            <Field value={email} onChange={setEmail} placeholder="name@email.com" keyboard="email-address" />
+            <T size={14} tone="soft">
+              We send a code to sign you in. Your email never touches the chain.
+            </T>
+            <Button label="Send code" kind={email.includes('@') ? 'primary' : 'secondary'} onPress={() => email.includes('@') && setStep('code')} />
+          </View>
+        </Tray>
+      ) : null}
+
+      {step === 'code' ? (
+        <Tray title="Enter the code" stepKey="code" onClose={close} onBack={() => setStep('email')}>
+          <View style={{ paddingTop: 14, gap: 14 }}>
+            <T size={15} tone="soft">
+              Sent to {email}
+            </T>
+            <CodeBoxes value={code} onChange={setCode} />
+            <Button label="Continue" kind={code.length === 6 ? 'primary' : 'secondary'} onPress={() => code.length === 6 && setStep('creating')} />
+          </View>
+        </Tray>
+      ) : null}
+
+      {step === 'creating' ? (
+        <Tray title="" stepKey="creating" onClose={close}>
+          <Working title="Making your wallet" sub={via === 'email' ? 'Keys made on this phone' : `Signed in with ${via}. Keys made on this phone.`} />
+        </Tray>
+      ) : null}
+
+      {step === 'backup' ? (
+        <Tray title="Back it up" stepKey="backup" onClose={() => done(true, false)}>
+          <View style={{ paddingTop: 10, gap: 10 }}>
+            <T size={15} tone="soft" style={{ marginBottom: 4 }}>
+              So a lost phone never means lost money.
+            </T>
+            <Choice icon="key" title="Passkey" sub="Saved to iCloud Keychain on this phone" picked={backup === 'passkey'} tag="Recommended" onPress={() => setBackup('passkey')} />
+            <Choice icon="mail" title="Email backup" sub="Encrypted, only you can open it" picked={backup === 'email'} onPress={() => setBackup('email')} />
+            <Choice icon="words" title="Recovery phrase" sub="12 words you write down" picked={backup === 'phrase'} onPress={() => setBackup('phrase')} />
+            <View style={{ marginTop: 6 }}>
+              <Button label="Back up now" onPress={() => setStep(backup === 'phrase' ? 'words' : 'saving')} />
+            </View>
+            <Press haptic="select" onPress={() => done(true, false)} style={{ alignSelf: 'center', paddingVertical: 8 }}>
+              <T size={15} tone="soft">
+                Later
+              </T>
+            </Press>
+          </View>
+        </Tray>
+      ) : null}
+
+      {step === 'words' ? (
+        <Tray title="Your recovery phrase" stepKey="words" onClose={close} onBack={() => setStep('backup')}>
+          <View style={{ paddingTop: 12 }}>
+            <T size={15} tone="soft">
+              Write these down in order. Anyone with them can take your money.
+            </T>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 16, rowGap: 8, columnGap: 8 }}>
+              {WORDS.map((w, i) => (
+                <Animated.View key={w} entering={FadeIn.delay(i * 40)} style={{ width: '31.5%', flexDirection: 'row', gap: 6, alignItems: 'center', paddingVertical: 11, paddingHorizontal: 10, borderRadius: 14, backgroundColor: p.surface }}>
+                  <T size={12} tone="faint">
+                    {i + 1}
+                  </T>
+                  <T size={15} weight="medium">
+                    {w}
+                  </T>
+                </Animated.View>
+              ))}
+            </View>
+            <View style={{ marginTop: 18 }}>
+              <Button label="I wrote them down" onPress={() => setStep('saved')} />
+            </View>
+          </View>
+        </Tray>
+      ) : null}
+
+      {step === 'saving' ? (
+        <Tray title="" stepKey="saving" onClose={close}>
+          <Working title={backup === 'passkey' ? 'Saving your passkey' : 'Sealing your backup'} sub={backup === 'passkey' ? 'To your iCloud Keychain' : 'Encrypted before it leaves this phone'} />
+        </Tray>
+      ) : null}
+
+      {step === 'saved' ? (
+        <Tray title="" stepKey="saved" onClose={() => done(true, true)}>
+          <View style={{ alignItems: 'center', paddingVertical: 22, gap: 16 }}>
+            <Seal done />
+            <View style={{ alignItems: 'center', gap: 4 }}>
+              <T size={22} weight="bold">
+                You're backed up
+              </T>
+              <T size={15} tone="soft">
+                {backup === 'passkey' ? 'Your passkey brings it all back' : backup === 'email' ? 'Your email and this passkey bring it back' : 'Your 12 words bring it all back'}
+              </T>
+            </View>
+          </View>
+          <Button label="Go to my wallet" onPress={() => done(true, true)} />
+        </Tray>
+      ) : null}
+
+      {step === 'import' ? (
+        <Tray title="Bring your wallet" stepKey="import" onClose={close}>
+          <View style={{ paddingTop: 12, gap: 10 }}>
+            <Choice icon="words" title="Recovery phrase" sub="12 or 24 words" onPress={() => setStep('phrase')} />
+            <Choice icon="key" title="Private key" sub="From any EVM or Solana wallet" onPress={() => setStep('phrase')} />
+            <Choice icon="wallet" title="Connect a wallet" sub="MetaMask, Phantom and more" onPress={() => setStep('connect')} />
+          </View>
+        </Tray>
+      ) : null}
+
+      {step === 'phrase' ? (
+        <Tray title="Recovery phrase" stepKey="phrase" onClose={close} onBack={() => setStep('import')}>
+          <View style={{ paddingTop: 14, gap: 14 }}>
+            <TextInput
+              value={phrase}
+              onChangeText={setPhrase}
+              placeholder="Type or paste your words"
+              placeholderTextColor={p.textFaint}
+              multiline
+              autoCapitalize="none"
+              autoCorrect={false}
+              secureTextEntry={false}
+              style={{ minHeight: 120, borderRadius: 18, backgroundColor: p.surface, padding: 16, fontFamily: font.regular, fontSize: 17, color: p.text, textAlignVertical: 'top' }}
+            />
+            <T size={14} tone="soft">
+              Your words stay on this phone. Gloam never sees them.
+            </T>
+            <Button label="Continue" onPress={() => setStep('finding')} />
+          </View>
+        </Tray>
+      ) : null}
+
+      {step === 'connect' ? (
+        <Tray title="Connect a wallet" stepKey="connect" onClose={close} onBack={() => setStep('import')}>
+          <View style={{ paddingTop: 12, gap: 10 }}>
+            {['MetaMask', 'Phantom', 'Rabby', 'Coinbase Wallet', 'Another wallet'].map((w) => (
+              <Press
+                key={w}
+                haptic="select"
+                onPress={() => setStep('finding')}
+                style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 14, paddingHorizontal: 16, borderRadius: 18, backgroundColor: p.surface }}>
+                <T size={16} weight="medium">
+                  {w}
+                </T>
+                <Icon name="chevron" size={16} color={p.textFaint} />
+              </Press>
+            ))}
+          </View>
+        </Tray>
+      ) : null}
+
+      {step === 'finding' ? (
+        <Tray title="" stepKey="finding" onClose={close}>
+          <Working title="Finding your money" sub="Looking across all 7 networks" />
+        </Tray>
+      ) : null}
+    </View>
+  );
+}
+
+function Working({ title, sub }: { title: string; sub: string }) {
+  return (
+    <View style={{ alignItems: 'center', paddingVertical: 26, gap: 18 }}>
+      <DotMatrix size={84} />
+      <View style={{ alignItems: 'center', gap: 4 }}>
+        <T size={22} weight="bold">
+          {title}
+        </T>
+        <T size={15} tone="soft" style={{ textAlign: 'center' }}>
+          {sub}
+        </T>
+      </View>
+    </View>
+  );
+}
+
+function Choice({ icon, title, sub, onPress, picked, tag }: { icon: IconName; title: string; sub: string; onPress: () => void; picked?: boolean; tag?: string }) {
+  const p = usePalette();
+  return (
+    <Press
+      haptic="select"
+      onPress={onPress}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 14,
+        padding: 14,
+        borderRadius: 20,
+        backgroundColor: p.surface,
+        borderWidth: 1.5,
+        borderColor: picked ? p.ink : p.surface,
+      }}>
+      <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: p.surfaceRaised, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name={icon} size={21} color={p.text} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <T size={16} weight="medium">
+            {title}
+          </T>
+          {tag ? (
+            <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, backgroundColor: p.ink }}>
+              <T size={11} weight="medium" tone="onInk">
+                {tag}
+              </T>
+            </View>
+          ) : null}
+        </View>
+        <T size={14} tone="soft">
+          {sub}
+        </T>
+      </View>
+      {picked === undefined ? <Icon name="chevron" size={16} color={p.textFaint} /> : null}
+    </Press>
+  );
+}
+
+function Field({ value, onChange, placeholder, keyboard }: { value: string; onChange: (v: string) => void; placeholder: string; keyboard?: 'email-address' | 'default' }) {
+  const p = usePalette();
+  return (
+    <TextInput
+      value={value}
+      onChangeText={onChange}
+      placeholder={placeholder}
+      placeholderTextColor={p.textFaint}
+      autoCapitalize="none"
+      autoCorrect={false}
+      keyboardType={keyboard}
+      style={{ height: 56, borderRadius: 18, backgroundColor: p.surface, paddingHorizontal: 16, fontFamily: font.regular, fontSize: 17, color: p.text }}
+    />
+  );
+}
+
+/** Six boxes over one hidden field, so the system can fill the code from a text. */
+function CodeBoxes({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const p = usePalette();
+  return (
+    <View>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        {Array.from({ length: 6 }).map((_, i) => (
+          <View key={i} style={{ flex: 1, height: 58, borderRadius: 16, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: i === value.length ? p.ink : p.surface }}>
+            <T size={24} weight="medium">
+              {value[i] ?? ''}
+            </T>
+          </View>
+        ))}
+      </View>
+      <TextInput
+        value={value}
+        onChangeText={(v) => onChange(v.replace(/\D/g, '').slice(0, 6))}
+        keyboardType="number-pad"
+        textContentType="oneTimeCode"
+        autoComplete="one-time-code"
+        autoFocus
+        style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, opacity: 0.02, color: 'transparent' }}
+      />
+    </View>
+  );
+}

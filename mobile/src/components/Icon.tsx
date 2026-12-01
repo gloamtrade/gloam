@@ -18,7 +18,11 @@ export type IconName =
   | 'exchange'
   | 'chevron'
   | 'delete'
-  | 'seal';
+  | 'seal'
+  | 'key'
+  | 'mail'
+  | 'words'
+  | 'phone';
 
 /** A small line icon set drawn for Gloam: 24 grid, 1.75 stroke, round ends. */
 export function Icon({ name, size = 22, color }: { name: IconName; size?: number; color: string }) {
@@ -61,6 +65,25 @@ export function Icon({ name, size = 22, color }: { name: IconName; size?: number
       )}
       {name === 'exchange' && <Path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5" {...s} />}
       {name === 'delete' && <Path d="M9 6h10.5A1.5 1.5 0 0 1 21 7.5v9a1.5 1.5 0 0 1-1.5 1.5H9l-6-6 6-6ZM12 9.5l5 5M17 9.5l-5 5" {...s} />}
+      {name === 'key' && (
+        <>
+          <Circle cx="8" cy="15" r="4" {...s} />
+          <Path d="M11 12l8-8M16 7l2.5 2.5M14 9l2 2" {...s} />
+        </>
+      )}
+      {name === 'mail' && (
+        <>
+          <Rect x="3.5" y="5.5" width="17" height="13" rx="3" {...s} />
+          <Path d="M4.5 7.5l7.5 5.5 7.5-5.5" {...s} />
+        </>
+      )}
+      {name === 'words' && <Path d="M5 7h14M5 12h14M5 17h9" {...s} />}
+      {name === 'phone' && (
+        <>
+          <Rect x="6.5" y="2.5" width="11" height="19" rx="3" {...s} />
+          <Path d="M10.5 18.5h3" {...s} />
+        </>
+      )}
       {name === 'seal' && (
         <>
           <Circle cx="12" cy="12" r="8" {...s} />

@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { useRef } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming, Easing } from 'react-native-reanimated';
 
@@ -13,12 +13,14 @@ export function Button({
   onPress,
   kind = 'primary',
   icon,
+  leading,
   flex,
 }: {
   label: string;
   onPress: () => void;
   kind?: 'primary' | 'secondary' | 'quiet';
   icon?: IconName;
+  leading?: ReactNode;
   flex?: boolean;
 }) {
   const p = usePalette();
@@ -40,7 +42,7 @@ export function Button({
         gap: 8,
         paddingHorizontal: 22,
       }}>
-      {icon ? <Icon name={icon} size={20} color={kind === 'primary' ? p.onInk : p.text} /> : null}
+      {leading ?? (icon ? <Icon name={icon} size={20} color={kind === 'primary' ? p.onInk : p.text} /> : null)}
       <T size={17} weight="medium" tone={tone}>
         {label}
       </T>

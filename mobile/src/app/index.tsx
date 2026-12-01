@@ -1,4 +1,5 @@
 import * as Haptics from 'expo-haptics';
+import { Redirect } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { AppState, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, LinearTransition } from 'react-native-reanimated';
@@ -19,6 +20,7 @@ import { AddFlow } from '@/flows/AddFlow';
 import { BalanceTray } from '@/flows/BalanceTray';
 import { ReceiveFlow } from '@/flows/ReceiveFlow';
 import { Avatar, SendFlow } from '@/flows/SendFlow';
+import { useSession } from '@/session';
 import { usePalette, useTheme, type Appearance } from '@/theme';
 
 type Open = null | 'send' | 'receive' | 'add' | 'balance' | 'cashout' | 'settings';
@@ -26,10 +28,11 @@ type Open = null | 'send' | 'receive' | 'add' | 'balance' | 'cashout' | 'setting
 export default function Home() {
   const p = usePalette();
   const insets = useSafeAreaInsets();
+  const session = useSession();
   const [open, setOpen] = useState<Open>(null);
   const [sealed, setSealed] = useState(false);
-  const [moves, setMoves] = useState<Move[]>(seed);
-  const [balance, setBalance] = useState(start);
+  const [moves, setMoves] = useState<Move[]>(session.fresh ? [] : seed);
+  const [balance, setBalance] = useState(session.fresh ? 0 : start);
   const [covered, setCovered] = useState(false);
 
   // Nothing private shows in the app switcher.
@@ -41,6 +44,8 @@ export default function Home() {
 
   const arriving = moves.find((m) => m.state === 'arriving');
   const settled = moves.filter((m) => m.state !== 'arriving');
+
+  if (!session.onboarded) return <Redirect href="/welcome" />;
 
   return (
     <View style={{ flex: 1, backgroundColor: p.bg }}>
@@ -91,9 +96,39 @@ export default function Home() {
           </Animated.View>
         ) : null}
 
+        {!session.backedUp ? (
+          <Press haptic="select" onPress={() => setOpen('settings')} style={{ marginTop: 28, flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 22, borderWidth: 1.5, borderColor: p.line }}>
+            <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="key" size={20} color={p.text} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <T size={16} weight="medium">
+                Back up your wallet
+              </T>
+              <T size={14} tone="soft">
+                Takes a few seconds
+              </T>
+            </View>
+            <Icon name="chevron" size={16} color={p.textFaint} />
+          </Press>
+        ) : null}
+
         <T size={19} weight="bold" style={{ marginTop: 38, marginBottom: 8 }}>
           Activity
         </T>
+        {settled.length === 0 ? (
+          <View style={{ alignItems: 'center', paddingVertical: 36, gap: 6 }}>
+            <T size={17} weight="medium">
+              No payments yet
+            </T>
+            <T size={15} tone="soft" style={{ textAlign: 'center' }}>
+              Add money from any wallet or exchange. Only you will see it here.
+            </T>
+            <View style={{ marginTop: 14 }}>
+              <Button label="Add money" icon="plus" kind="secondary" onPress={() => setOpen('add')} />
+            </View>
+          </View>
+        ) : null}
         <Animated.View layout={LinearTransition.springify().damping(30)}>
           {settled.map((m, i) => (
             <Animated.View key={m.id} entering={FadeIn.duration(260)} layout={LinearTransition.springify().damping(30)}>
@@ -159,8 +194,6 @@ const KIND: Record<Move['kind'], { icon: IconName; sign: '+' | '−' }> = {
   cashout: { icon: 'bank', sign: '−' },
 };
 
-const VERB: Record<Move['kind'], string> = { in: 'Received', out: 'Sent', add: 'Added', cashout: 'Cashed out' };
-
 /** One line per payment: who (or what) first, then what happened and when. */
 function Row({ move, sealed }: { move: Move; sealed: boolean; first: boolean }) {
   const p = usePalette();
@@ -168,16 +201,24 @@ function Row({ move, sealed }: { move: Move; sealed: boolean; first: boolean }) 
   const person = move.who.startsWith('@');
   const link = move.who === 'Claim link';
   const title = person || link ? move.who : move.kind === 'cashout' ? 'Cash out' : move.who.replace(/^From /, '');
-  const sub = move.kind === 'cashout' ? `${move.who} · ${move.when}` : `${VERB[move.kind]} · ${move.when}`;
+  const sub = move.kind === 'cashout' ? `${move.who.replace(/^To /, '')} · ${move.when}` : move.when;
+  const dir: IconName = move.kind === 'in' || move.kind === 'add' ? 'down' : 'up';
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 13 }}>
-      {person ? (
-        <Avatar name={move.who.slice(1)} size={48} />
-      ) : (
-        <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name={link ? 'link' : k.icon} size={20} color={p.text} />
+      <View>
+        {person ? (
+          <Avatar name={move.who.slice(1)} size={48} />
+        ) : (
+          <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name={link ? 'link' : k.icon} size={20} color={p.text} />
+          </View>
+        )}
+        <View style={{ position: 'absolute', right: -3, bottom: -3, width: 22, height: 22, borderRadius: 11, backgroundColor: p.bg, alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: p.ink, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name={dir} size={11} color={p.onInk} />
+          </View>
         </View>
-      )}
+      </View>
       <View style={{ flex: 1, gap: 3 }}>
         <T size={17} weight="medium">
           {title}
@@ -194,9 +235,10 @@ function Row({ move, sealed }: { move: Move; sealed: boolean; first: boolean }) 
 function SettingsTray({ onClose }: { onClose: () => void }) {
   const p = usePalette();
   const { appearance, setAppearance } = useTheme();
+  const { backedUp, setBackedUp, signOut } = useSession();
   const rows: [string, string][] = [
     ['Face ID', 'To open the app and to send'],
-    ['Backup', 'Passkey, turned on'],
+    ['Backup', backedUp ? 'Passkey, turned on' : 'Not yet. Tap to back up'],
     ['Notifications', 'Say a payment came in, never how much'],
     ['Hide amounts on open', 'Off'],
   ];
@@ -220,7 +262,10 @@ function SettingsTray({ onClose }: { onClose: () => void }) {
           <Press
             key={a}
             haptic="select"
-            onPress={() => Haptics.selectionAsync()}
+            onPress={() => {
+              Haptics.selectionAsync();
+              if (a === 'Backup' && !backedUp) setBackedUp(true);
+            }}
             style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: p.line }}>
             <View style={{ flex: 1 }}>
               <T size={16}>{a}</T>
@@ -231,7 +276,12 @@ function SettingsTray({ onClose }: { onClose: () => void }) {
             <Icon name="chevron" size={16} color={p.textFaint} />
           </Press>
         ))}
-        <T size={13} tone="faint" style={{ marginTop: 14 }}>
+        <Press haptic="select" onPress={signOut} style={{ paddingVertical: 14, borderTopWidth: 1, borderTopColor: p.line }}>
+          <T size={16} tone="danger">
+            Sign out
+          </T>
+        </Press>
+        <T size={13} tone="faint" style={{ marginTop: 6 }}>
           Payroll, proofs and partner tools live on gloam.trade.
         </T>
       </View>

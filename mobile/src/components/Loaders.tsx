@@ -13,10 +13,8 @@ import { usePalette } from '@/theme';
  *  - minutes (money crossing chains): Orbit with an Elapsed clock.
  */
 
-const N = 5;
-
-function MatrixDot({ t, i, j, size, on, off }: { t: SharedValue<number>; i: number; j: number; size: number; on: string; off: string }) {
-  const c = (N - 1) / 2;
+function MatrixDot({ t, i, j, n, size, on, off }: { t: SharedValue<number>; i: number; j: number; n: number; size: number; on: string; off: string }) {
+  const c = (n - 1) / 2;
   const d = Math.hypot(i - c, j - c) / Math.hypot(c, c); // 0 at centre, 1 at the corners
   const s = useAnimatedStyle(() => {
     const phase = (t.value - d * 0.55 + 1) % 1;
@@ -27,12 +25,13 @@ function MatrixDot({ t, i, j, size, on, off }: { t: SharedValue<number>; i: numb
 }
 
 /** A 5 x 5 grid of dots with a ripple running out from the centre: Gloam's dots, at work. */
-export function DotMatrix({ size = 88 }: { size?: number }) {
+export function DotMatrix({ size = 88, n = 5, tone = 'seal', period = 1300 }: { size?: number; n?: number; tone?: 'seal' | 'ink'; period?: number }) {
   const p = usePalette();
+  const N = n;
   const t = useSharedValue(0);
   useEffect(() => {
-    t.value = withRepeat(withTiming(1, { duration: 1300, easing: Easing.linear }), -1);
-  }, [t]);
+    t.value = withRepeat(withTiming(1, { duration: period, easing: Easing.linear }), -1);
+  }, [t, period]);
   const dot = size / (N * 1.9);
   const gap = (size - dot * N) / (N - 1);
   return (
@@ -40,7 +39,7 @@ export function DotMatrix({ size = 88 }: { size?: number }) {
       {Array.from({ length: N }).map((_, i) => (
         <View key={i} style={{ flexDirection: 'row', gap }}>
           {Array.from({ length: N }).map((__, j) => (
-            <MatrixDot key={j} t={t} i={i} j={j} size={dot} on={p.seal} off={p.text} />
+            <MatrixDot key={j} t={t} i={i} j={j} n={N} size={dot} on={tone === 'seal' ? p.seal : p.text} off={p.text} />
           ))}
         </View>
       ))}
