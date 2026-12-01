@@ -23,7 +23,7 @@ import { Image } from 'expo-image';
 
 type Step = 'show' | 'network' | 'request' | 'link';
 
-export function ReceiveFlow({ onClose }: { onClose: () => void }) {
+export function ReceiveFlow({ onClose, onAdd }: { onClose: () => void; onAdd: () => void }) {
   const p = usePalette();
   const [step, setStep] = useState<Step>('show');
   const [typed, setTyped] = useState('0');
@@ -60,6 +60,7 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
         ) : (
           <PreviewNotice title="Receiving opens soon" sub="Your private address shows here once payments are switched on in the app." />
         )}
+        <FromOwnWallet onPress={onAdd} />
       </Tray>
     );
   }
@@ -100,6 +101,7 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
           <Button label="Request" kind="secondary" flex onPress={() => setStep('request')} />
           <Button label="Share" icon="share" flex onPress={() => Share.share({ message: payMe }).catch(() => {})} />
         </View>
+        <FromOwnWallet onPress={onAdd} />
       </Tray>
     );
   }
@@ -175,5 +177,19 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
         <Button label="Share link" icon="share" onPress={() => Share.share({ message: `Pay me $${usd(value).whole}.${usd(value).cents} privately on Gloam: https://${reqLink}` }).catch(() => {})} />
       </View>
     </Tray>
+  );
+}
+
+/** Moving your own money in from a wallet or exchange lives here too, so Home needs one button for it. */
+function FromOwnWallet({ onPress }: { onPress: () => void }) {
+  const p = usePalette();
+  return (
+    <Press haptic="select" onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12, padding: 14, borderRadius: 18, backgroundColor: p.surface }}>
+      <Icon name="wallet" size={20} color={p.text} />
+      <T size={16} weight="medium" style={{ flex: 1 }}>
+        From your own wallet or exchange
+      </T>
+      <Icon name="chevron" size={14} color={p.textSoft} />
+    </Press>
   );
 }

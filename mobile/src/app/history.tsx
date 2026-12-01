@@ -1,10 +1,10 @@
-import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ScrollView, SectionList, TextInput, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useActivity } from '@/activity';
+import { useBarSpace } from '@/components/TabBar';
 import { GlassFill } from '@/components/Glass';
 import { Icon } from '@/components/Icon';
 import { MoveRow } from '@/components/MoveRow';
@@ -28,6 +28,7 @@ const FILTERS: { value: Filter; label: string }[] = [
 
 /** Every payment, newest first, a section per day. Tap one for its receipt. */
 export default function History() {
+  const barSpace = useBarSpace();
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const { moves } = useActivity();
@@ -55,14 +56,8 @@ export default function History() {
   return (
     <View style={{ flex: 1, backgroundColor: p.bg, paddingTop: insets.top + 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 22, height: 44 }}>
-        <Press haptic="select" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} accessibilityLabel="Back" style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-          <GlassFill radius={20} interactive />
-          <View>
-            <Icon name="back" size={20} color={p.text} />
-          </View>
-        </Press>
-        <T size={18} weight="bold">
-          History
+        <T size={20} weight="bold">
+          Activity
         </T>
         <Press haptic="select" onPress={() => setHidden(!hidden)} accessibilityLabel={hidden ? 'Show amounts' : 'Hide amounts'} style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
           <GlassFill radius={20} interactive />
@@ -118,7 +113,7 @@ export default function History() {
         keyExtractor={(m) => m.id}
         stickySectionHeadersEnabled={false}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: 22, paddingBottom: insets.bottom + 40 }}
+        contentContainerStyle={{ paddingHorizontal: 22, paddingBottom: barSpace }}
         renderSectionHeader={({ section }) => (
           <T size={14} weight="medium" tone="soft" style={{ marginTop: 14, marginBottom: 2 }}>
             {section.title}

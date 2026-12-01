@@ -8,6 +8,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ActivityProvider } from '@/activity';
 import { AuthProvider } from '@/auth/Auth';
 import { AuthSync } from '@/auth/AuthSync';
+import { TabBar } from '@/components/TabBar';
 import { MoneyProvider } from '@/money/MoneyProvider';
 import { ProverHost } from '@/money/prover/ProverHost';
 import { PeopleProvider } from '@/people';
@@ -29,6 +30,7 @@ function Shell() {
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <AuthSync />
       <Stack screenOptions={{ headerShown: false, animation: 'fade', contentStyle: { backgroundColor: p.bg } }} />
+      <TabBar />
       <ProverHost />
     </>
   );
