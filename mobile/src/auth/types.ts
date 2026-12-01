@@ -39,8 +39,11 @@ export type AuthApi = {
 
 /** A message fit to show, from whatever the sign-in threw. */
 export function authMessage(e: unknown): string {
-  const raw = e instanceof Error ? e.message : String(e ?? '');
-  if (/cancel/i.test(raw)) return 'Sign-in was cancelled.';
+  // Turnkey wraps errors, so read the whole chain of causes.
+  const parts: string[] = [];
+  for (let x: unknown = e, i = 0; x && i < 5; x = (x as { cause?: unknown }).cause, i++) parts.push(x instanceof Error ? x.message : String(x));
+  const raw = parts.join(' | ');
+  if (/cancel|did not complete|dismiss/i.test(raw)) return 'Sign-in was closed before it finished.';
   if (/otp|code|verification/i.test(raw)) return "That code didn't work. Check it and try again.";
   if (/network|fetch|timeout/i.test(raw)) return "Couldn't reach the network. Try again.";
   return 'Sign-in didn\'t finish. Try again.';

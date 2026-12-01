@@ -233,7 +233,7 @@ export default function Welcome() {
       case 'creating':
         return (
         <Tray title="" stepKey="creating" onClose={close} locked>
-          <Working title="Opening your wallet" sub={via === 'email' ? 'Only you can use it, not even Gloam' : `Signed in with ${via}. Only you can use it.`} />
+          <Working title="Opening your wallet" sub={via === 'email' ? 'Only you can use it, not even Gloam' : `Finish with ${via}, then it opens. Only you can use it.`} />
         </Tray>
         );
       case 'look':
