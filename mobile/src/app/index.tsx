@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { Redirect } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { AppState, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, LinearTransition } from 'react-native-reanimated';
@@ -15,10 +15,9 @@ import { Press } from '@/components/Press';
 import { Segmented } from '@/components/Segmented';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
-import { Image } from 'expo-image';
-
+import { GlassFill } from '@/components/Glass';
 import { Glow } from '@/components/Glow';
-import { activity as seed, balance as start, holdings, me, type Move } from '@/data/mock';
+import { activity as seed, balance as start, me, type Move } from '@/data/mock';
 import { AddFlow } from '@/flows/AddFlow';
 import { BalanceTray } from '@/flows/BalanceTray';
 import { ReceiveFlow } from '@/flows/ReceiveFlow';
@@ -61,8 +60,11 @@ export default function Home() {
               haptic="select"
               onPress={() => setSealed((v) => !v)}
               accessibilityLabel={sealed ? 'Show amounts' : 'Hide amounts'}
-              style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: p.surface }}>
-              <Icon name={sealed ? 'eyeOff' : 'eye'} size={20} color={p.text} />
+              style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+              <GlassFill radius={20} interactive />
+              <View>
+                <Icon name={sealed ? 'eyeOff' : 'eye'} size={20} color={p.text} />
+              </View>
             </Press>
             <Press haptic="select" onPress={() => setOpen('settings')} accessibilityLabel="Settings">
               <Avatar name={me.name} size={40} source={session.avatar ?? undefined} />
@@ -80,23 +82,9 @@ export default function Home() {
           <View style={{ marginTop: 12, minHeight: 70, justifyContent: 'center' }}>
             <Amount key={sealed ? 's' : 'o'} value={balance} size={64} sealed={sealed} />
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }}>
-            <View style={{ flexDirection: 'row' }}>
-              {holdings.map((h, i) => (
-                <Image
-                  key={h.symbol}
-                  source={h.logo}
-                  style={{ width: 22, height: 22, borderRadius: 11, marginLeft: i === 0 ? 0 : -7, borderWidth: 2, borderColor: p.bg }}
-                />
-              ))}
-            </View>
-            <T size={15} tone="soft">
-              USDC, USDT, USDG
-            </T>
-            <T size={15} tone="faint">
-              ·  @{me.name}
-            </T>
-          </View>
+          <T size={15} tone="faint" style={{ marginTop: 6 }}>
+            @{me.name}
+          </T>
         </Press>
 
         {arriving ? (
@@ -104,13 +92,13 @@ export default function Home() {
             <Orbit size={40} />
             <View style={{ flex: 1 }}>
               <T size={16} weight="medium">
-                Arriving from Coinbase
+                From Coinbase
               </T>
               <T size={14} tone="soft">
-                Private in about 2 min
+                Arriving, private in 2 min
               </T>
             </View>
-            <SmallAmount value={arriving.usd} sealed={sealed} sign="+" />
+            <SmallAmount value={arriving.usd} sealed={sealed} sign="+" coin={arriving.coin} />
           </Animated.View>
         ) : null}
 
@@ -172,10 +160,13 @@ export default function Home() {
         <Press
           onPress={() => setOpen('add')}
           accessibilityLabel="Add money"
-          style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name="plus" size={24} color={p.text} />
+          style={{ width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+          <GlassFill radius={28} interactive />
+          <View>
+            <Icon name="plus" size={24} color={p.text} />
+          </View>
         </Press>
-        <Button label="Receive" kind="secondary" flex onPress={() => setOpen('receive')} />
+        <Button label="Receive" kind="secondary" glass flex onPress={() => setOpen('receive')} />
         <Button label="Send" flex onPress={() => setOpen('send')} />
       </View>
 
@@ -245,7 +236,7 @@ function Row({ move, sealed }: { move: Move; sealed: boolean; first: boolean }) 
           {sub}
         </T>
       </View>
-      <SmallAmount value={move.usd} sealed={sealed} sign={k.sign} />
+      <SmallAmount value={move.usd} sealed={sealed} sign={k.sign} coin={move.coin} />
     </View>
   );
 }
@@ -294,6 +285,21 @@ function SettingsTray({ onClose }: { onClose: () => void }) {
             <Icon name="chevron" size={16} color={p.textFaint} />
           </Press>
         ))}
+        <Press
+          haptic="select"
+          onPress={() => {
+            onClose();
+            router.push('/live');
+          }}
+          style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, borderTopWidth: 1, borderTopColor: p.line }}>
+          <View style={{ flex: 1 }}>
+            <T size={16}>Lock Screen and Dynamic Island</T>
+            <T size={14} tone="soft">
+              See money arriving, without the amount
+            </T>
+          </View>
+          <Icon name="chevron" size={16} color={p.textFaint} />
+        </Press>
         <Press haptic="select" onPress={signOut} style={{ paddingVertical: 14, borderTopWidth: 1, borderTopColor: p.line }}>
           <T size={16} tone="danger">
             Sign out

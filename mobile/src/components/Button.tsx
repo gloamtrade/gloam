@@ -3,6 +3,7 @@ import { useRef, type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming, Easing } from 'react-native-reanimated';
 
+import { GlassFill, hasLiquidGlass } from '@/components/Glass';
 import { Icon, type IconName } from '@/components/Icon';
 import { Press } from '@/components/Press';
 import { T } from '@/components/T';
@@ -15,6 +16,7 @@ export function Button({
   icon,
   leading,
   flex,
+  glass,
 }: {
   label: string;
   onPress: () => void;
@@ -22,9 +24,11 @@ export function Button({
   icon?: IconName;
   leading?: ReactNode;
   flex?: boolean;
+  glass?: boolean;
 }) {
   const p = usePalette();
-  const bg = kind === 'primary' ? p.ink : kind === 'secondary' ? p.surface : 'transparent';
+  const onGlass = glass && hasLiquidGlass;
+  const bg = onGlass ? 'transparent' : kind === 'primary' ? p.ink : kind === 'secondary' ? p.surface : 'transparent';
   const tone = kind === 'primary' ? 'onInk' : 'text';
   return (
     <Press
@@ -41,8 +45,10 @@ export function Button({
         justifyContent: 'center',
         gap: 8,
         paddingHorizontal: 22,
+        overflow: onGlass ? 'hidden' : undefined,
       }}>
-      {leading ?? (icon ? <Icon name={icon} size={20} color={kind === 'primary' ? p.onInk : p.text} /> : null)}
+      {onGlass ? <GlassFill radius={28} interactive /> : null}
+      {leading || icon ? <View>{leading ?? (icon ? <Icon name={icon} size={20} color={kind === 'primary' ? p.onInk : p.text} /> : null)}</View> : null}
       <T size={17} weight="medium" tone={tone}>
         {label}
       </T>

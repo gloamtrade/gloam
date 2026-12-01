@@ -78,6 +78,7 @@ export function SendFlow({ mode, balance, onClose, onDone }: { mode: Mode; balan
         who: asLink ? 'Claim link' : mode === 'cashout' ? `To ${short(to)}` : who,
         when: 'Now',
         usd: value,
+        coin: holdings[coin].symbol as 'USDC' | 'USDT' | 'USDG',
       });
     }, 1500);
     return () => clearTimeout(t);

@@ -8,6 +8,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import { Button } from '@/components/Button';
 import { Icon, type IconName } from '@/components/Icon';
 import { Elapsed, Orbit } from '@/components/Loaders';
+import { endArriving, startArriving, updateArriving } from '@/live/arriving';
 import { Press } from '@/components/Press';
 import { QR } from '@/components/QR';
 import { T } from '@/components/T';
@@ -157,11 +158,18 @@ function Tracking({ chain, onClose }: { chain: Chain; onClose: () => void }) {
   const [since] = useState(Date.now());
   const stages = [`Deposit seen on ${chain.name}`, 'Bringing it over', 'Making it private'];
 
+  // The same trip on the Lock Screen and in the Dynamic Island, without the amount.
+  useEffect(() => {
+    startArriving({ title: `Arriving from ${chain.name}`, detail: stages[0], progress: 0.2, eta: 'About 2 min' });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (stage >= stages.length) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      endArriving({ title: `Arrived from ${chain.name}`, detail: 'Private now', progress: 1, eta: 'Done' });
       return;
     }
+    if (stage > 0) updateArriving({ title: `Arriving from ${chain.name}`, detail: stages[stage], progress: 0.2 + stage * 0.3, eta: stage === 1 ? 'About 1 min' : 'Seconds' });
     const t = setTimeout(() => setStage((s) => s + 1), stage === 0 ? 1800 : 2600);
     return () => clearTimeout(t);
   }, [stage, stages.length]);

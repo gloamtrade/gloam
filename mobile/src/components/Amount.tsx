@@ -2,7 +2,9 @@ import { View } from 'react-native';
 import Animated, { FadeIn, FadeOut, ZoomIn } from 'react-native-reanimated';
 
 import { T } from '@/components/T';
-import { usd } from '@/data/mock';
+import { Image } from 'expo-image';
+
+import { coinLogo, usd, type Coin } from '@/data/mock';
 import { usePalette } from '@/theme';
 
 /**
@@ -61,7 +63,7 @@ export function Amount({
 }
 
 /** The small inline form for list rows. */
-export function SmallAmount({ value, sealed, sign }: { value: number; sealed?: boolean; sign?: '+' | '−' }) {
+export function SmallAmount({ value, sealed, sign, coin }: { value: number; sealed?: boolean; sign?: '+' | '−'; coin?: Coin }) {
   const p = usePalette();
   if (sealed) {
     return (
@@ -74,8 +76,11 @@ export function SmallAmount({ value, sealed, sign }: { value: number; sealed?: b
   }
   const { whole, cents } = usd(value);
   return (
-    <T size={16} weight="medium" tone={sign === '+' ? 'text' : 'soft'}>
-      {sign ?? ''}${whole}.{cents}
-    </T>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+      {coin ? <Image source={coinLogo[coin]} style={{ width: 18, height: 18, borderRadius: 9 }} accessibilityLabel={coin} /> : null}
+      <T size={16} weight="medium" tone={sign === '+' ? 'text' : 'soft'}>
+        {sign ?? ''}${whole}.{cents}
+      </T>
+    </View>
   );
 }
