@@ -9,6 +9,10 @@ import { STARKNET_CASHOUT_SOLANA, STARKNET_ENABLED, starknetConfig } from "@/lib
 import { PAYROLL_MAX_ROWS, PAYROLL_PROOF_MAX } from "@/lib/starknetPrivacy/payroll";
 import { STARKNET_DOCS_NAME } from "./starknetDocs";
 
+/** The relay's free first add (lib/starknetPrivacy/server firstAddRule): shown only while it is on. */
+const FIRST_ADD_FREE = Number(process.env.STARKNET_FIRST_ADD_FREE_PER_DAY ?? 0) > 0;
+const FIRST_ADD_MIN = /^\d+(\.\d+)?$/.test((process.env.STARKNET_FIRST_ADD_MIN_USDC ?? "").trim()) ? process.env.STARKNET_FIRST_ADD_MIN_USDC!.trim() : "5";
+
 export const metadata: Metadata = {
   title: "Starknet",
   description:
@@ -148,6 +152,14 @@ export default function DocsStarknetPage() {
           nothing is sent and the app asks again.
         </li>
         <li>Opening an account is free, with a daily cap.</li>
+        {FIRST_ADD_FREE ? (
+          <li>
+            Your first private deposit on Starknet is on us: an account&apos;s
+            first add pays no relay fee when it moves at least {FIRST_ADD_MIN}{" "}
+            USDC, while the day&apos;s free deposits last. The add screen shows
+            Free when it applies.
+          </li>
+        ) : null}
         <li>
           Bringing USDC in from another network adds Gloam&apos;s fee for
           receiving it on Starknet, shown before you sign. Cashing out to
