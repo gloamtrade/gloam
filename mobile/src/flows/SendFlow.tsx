@@ -10,7 +10,6 @@ import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
 import { Keypad, nextAmount, TypedAmount } from '@/components/Keypad';
 import { Press } from '@/components/Press';
-import { PreviewNotice } from '@/components/PreviewNotice';
 import { DotMatrix } from '@/components/Loaders';
 import { Seal } from '@/components/Sealing';
 import { SlideToConfirm } from '@/components/Slide';
@@ -223,38 +222,33 @@ function SampleSendFlow({ mode, onClose, onDone, onReceipt }: SendProps) {
             <>
               <People title="Saved" list={people.saved} chosen={raw} onPick={pick} />
               <People title="Recent" list={recent} chosen={raw} onPick={pick} />
-              {MONEY_LIVE ? (
-                // A claim link made from sample data would hold no money: real links come with spending.
-                <PreviewNotice title="Claim links open soon" sub="You can send one from gloam.trade today." />
-              ) : (
-                <Press
-                  haptic="select"
-                  onPress={() => {
-                    setTo('');
-                    setAsLink(true);
-                  }}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 14,
-                    padding: 14,
-                    borderRadius: 18,
-                    borderWidth: 1.5,
-                    borderColor: asLink ? p.ink : p.line,
-                  }}>
-                  <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
-                    <Icon name="link" size={20} color={p.text} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <T size={16} weight="medium">
-                      Send as a link
-                    </T>
-                    <T size={14} tone="soft">
-                      Anyone can claim it, no app needed
-                    </T>
-                  </View>
-                </Press>
-              )}
+              <Press
+                haptic="select"
+                onPress={() => {
+                  setTo('');
+                  setAsLink(true);
+                }}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 14,
+                  padding: 14,
+                  borderRadius: 18,
+                  borderWidth: 1.5,
+                  borderColor: asLink ? p.ink : p.line,
+                }}>
+                <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
+                  <Icon name="link" size={20} color={p.text} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <T size={16} weight="medium">
+                    Send as a link
+                  </T>
+                  <T size={14} tone="soft">
+                    Anyone can claim it, no app needed
+                  </T>
+                </View>
+              </Press>
             </>
           ) : (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 52, borderRadius: 16, paddingHorizontal: 14, backgroundColor: p.surface }}>
