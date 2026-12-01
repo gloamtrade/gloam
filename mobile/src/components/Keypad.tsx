@@ -1,4 +1,5 @@
 import * as Haptics from 'expo-haptics';
+import { useEffect } from 'react';
 import { View } from 'react-native';
 import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 
@@ -45,11 +46,11 @@ export function Keypad({ onKey }: { onKey: (k: string) => void }) {
 /** The amount being typed: each new figure rises into place; a refused key shakes it. */
 export function TypedAmount({ value, shakeKey }: { value: string; shakeKey: number }) {
   const x = useSharedValue(0);
-  const last = useSharedValue(shakeKey);
-  if (last.value !== shakeKey) {
-    last.set(shakeKey);
+  // Shake when the key count changes (not on first show), outside render.
+  useEffect(() => {
+    if (shakeKey === 0) return;
     x.set(withSequence(withTiming(-8, { duration: 50 }), withTiming(8, { duration: 50 }), withTiming(-5, { duration: 50 }), withTiming(0, { duration: 50 })));
-  }
+  }, [shakeKey, x]);
   const anim = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
   const size = value.length > 7 ? 40 : 52;
   return (
