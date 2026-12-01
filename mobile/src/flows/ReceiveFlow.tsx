@@ -10,12 +10,13 @@ import { Press } from '@/components/Press';
 import { QR } from '@/components/QR';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
-import { me, sampleCode, usd } from '@/data/mock';
+import { sampleCode, usd } from '@/data/mock';
 import { Seal } from '@/components/Sealing';
 import { networkNamed } from '@/data/networks';
 import { NetworkList } from '@/flows/NetworkTray';
 import { useSession } from '@/session';
-import { PREVIEW_MONEY } from '@/data/mode';
+import { MONEY_LIVE, PREVIEW_MONEY } from '@/data/mode';
+import { useReceiveAddress } from '@/money/addresses';
 import { PreviewNotice } from '@/components/PreviewNotice';
 import { usePalette } from '@/theme';
 import { Image } from 'expo-image';
@@ -32,9 +33,11 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
   // Which network you'd like to be paid on; starts on your default.
   const [netName, setNetName] = useState(prefs.defaultNetwork);
   const net = networkNamed(netName);
+  const { tag, name } = useReceiveAddress();
+  const address = tag ?? '';
 
   // What the QR and Share hand over: the private receive address, which any Gloam app reads.
-  const payMe = `Pay me privately on Gloam, on ${net.name}.\n@${me.name}\n${me.address}`;
+  const payMe = [`Pay me privately on Gloam, on ${net.name}.`, ...(name ? [`@${name}`] : []), address].join('\n');
   const value = Number(typed) || 0;
 
   const copy = async (text: string) => {
@@ -44,13 +47,19 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
     setTimeout(() => setCopied(false), 1200);
   };
 
-  if (step === 'show' && PREVIEW_MONEY) {
+  if (step === 'show' && (PREVIEW_MONEY || !tag)) {
     return (
       <Tray title="Receive" stepKey="show" onClose={onClose}>
-        <T size={20} weight="medium" style={{ marginTop: 10 }}>
-          @{me.name}
-        </T>
-        <PreviewNotice title="Receiving opens soon" sub="Your private address shows here once payments are switched on in the app." />
+        {name ? (
+          <T size={20} weight="medium" style={{ marginTop: 10 }}>
+            @{name}
+          </T>
+        ) : null}
+        {MONEY_LIVE ? (
+          <PreviewNotice title="Your private address isn't here yet" sub="It shows once your private balance is open on this phone." />
+        ) : (
+          <PreviewNotice title="Receiving opens soon" sub="Your private address shows here once payments are switched on in the app." />
+        )}
       </Tray>
     );
   }
@@ -59,15 +68,17 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
     return (
       <Tray title="Receive" stepKey="show" onClose={onClose}>
         <View style={{ alignItems: 'center', paddingTop: 18 }}>
-          <Press haptic="none" onLongPress={() => copy(me.address)} style={{ padding: 18, borderRadius: 28, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: p.line }}>
-            <QR value={me.address} size={208} ink="#0B0C0E" paper="#FFFFFF" />
+          <Press haptic="none" onLongPress={() => copy(address)} style={{ padding: 18, borderRadius: 28, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: p.line }}>
+            <QR value={address} size={208} ink="#0B0C0E" paper="#FFFFFF" />
           </Press>
-          <T size={20} weight="medium" style={{ marginTop: 16 }}>
-            @{me.name}
-          </T>
-          <Press haptic="none" onPress={() => copy(me.address)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4, padding: 4 }}>
+          {name ? (
+            <T size={20} weight="medium" style={{ marginTop: 16 }}>
+              @{name}
+            </T>
+          ) : null}
+          <Press haptic="none" onPress={() => copy(address)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: name ? 4 : 16, padding: 4 }}>
             <T size={14} tone="soft">
-              {copied ? 'Copied' : `${me.address.slice(0, 10)}…${me.address.slice(-6)}`}
+              {copied ? 'Copied' : `${address.slice(0, 10)}…${address.slice(-6)}`}
             </T>
             <Icon name={copied ? 'check' : 'copy'} size={15} color={p.textSoft} />
           </Press>
@@ -142,7 +153,7 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
   }
 
   // The web app's short request link: gloam.trade/r#<letters and digits>, amount inside.
-  const reqLink = `gloam.trade/r#${sampleCode(`req:${me.address}:${value}`, 28)}`;
+  const reqLink = `gloam.trade/r#${sampleCode(`req:${address}:${value}`, 28)}`;
   return (
     <Tray title="" stepKey="link" onClose={onClose} onBack={() => setStep('request')}>
       <View style={{ alignItems: 'center', paddingTop: 6, gap: 6 }}>

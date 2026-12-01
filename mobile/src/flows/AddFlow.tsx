@@ -11,7 +11,8 @@ import { Icon, type IconName } from '@/components/Icon';
 import { Elapsed, Orbit } from '@/components/Loaders';
 import { Seal } from '@/components/Sealing';
 import { NETWORKS } from '@/data/networks';
-import { PREVIEW_MONEY } from '@/data/mode';
+import { MONEY_LIVE, PREVIEW_MONEY } from '@/data/mode';
+import { useDepositAddress } from '@/money/addresses';
 import { notifyArrived } from '@/notify';
 import { useSession } from '@/session';
 import { useActivity } from '@/activity';
@@ -127,8 +128,9 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
       <Tray title={step === 'exchange' ? 'From an exchange' : 'From a wallet'} stepKey={step} onClose={onClose} onBack={() => setStep('choose')}>
         <View style={{ paddingTop: 14 }}>
           <Picker chain={c} label="Network" onPress={() => setStep('network')} />
-          <Deposit address={DEPOSIT} note={`Send ${c.asset} on ${c.name}. The deposit is public; once it lands, where it goes next is not.`} />
-          {PREVIEW_MONEY ? null : (
+          <Deposit network={c.name} sample={DEPOSIT} note={`Send ${c.asset} on ${c.name}. The deposit is public; once it lands, where it goes next is not.`} />
+          {/* With real money the balance updates by itself; the sample walks through the wait. */}
+          {PREVIEW_MONEY || MONEY_LIVE ? null : (
             <View style={{ marginTop: 10 }}>
               <Button
                 label="I've sent it"
@@ -152,10 +154,12 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
         <View style={{ paddingTop: 14 }}>
           <Picker chain={c} label="Chain" onPress={() => setStep('chain')} />
           <Deposit
-            address={c.name === 'Bitcoin' ? 'bc1q9h7k4m2x8v3t5p0s6d2f8j4l1z7c3n9b6v2x5' : c.name === 'Zcash' ? 't1Rm5a8fK2Lq9vX3nB7cD4eG6hJ1kP0sTu' : DEPOSIT}
+            // Bringing money over from another chain isn't wired to real money yet: no address shows for it.
+            network={MONEY_LIVE ? '' : c.name}
+            sample={c.name === 'Bitcoin' ? 'bc1q9h7k4m2x8v3t5p0s6d2f8j4l1z7c3n9b6v2x5' : c.name === 'Zcash' ? 't1Rm5a8fK2Lq9vX3nB7cD4eG6hJ1kP0sTu' : DEPOSIT}
             note={`Send ${c.asset} from ${c.name}. It's brought over, then made private, usually within a few minutes.`}
           />
-          {PREVIEW_MONEY ? null : (
+          {PREVIEW_MONEY || MONEY_LIVE ? null : (
             <View style={{ marginTop: 10 }}>
               <Button
                 label="I've sent it"
@@ -278,11 +282,13 @@ function Picker({ chain, label, onPress }: { chain: Chain; label: string; onPres
   );
 }
 
-function Deposit({ address, note }: { address: string; note: string }) {
+function Deposit({ network, sample, note }: { network: string; sample: string; note: string }) {
   const p = usePalette();
   const [copied, setCopied] = useState(false);
+  const address = useDepositAddress(network, sample);
   // A sample address must never reach someone signed in for real: they could send money to it.
   if (PREVIEW_MONEY) return <PreviewNotice title="Deposits open soon" sub="This build signs you in for real, but balances are samples. Don't send money to it yet." />;
+  if (!address) return <PreviewNotice title="Not on this network yet" sub="Adding from here comes to the app soon. Use gloam.trade for it today." />;
   return (
     <>
       <View style={{ alignItems: 'center', marginTop: 18 }}>
