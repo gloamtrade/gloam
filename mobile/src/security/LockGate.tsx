@@ -15,15 +15,16 @@ import { confirmWithBiometrics } from './biometrics';
 const AFTER: Record<Prefs['autoLock'], number> = { now: 0, '1m': 60_000, '5m': 300_000 };
 
 /**
- * With Face ID on, the app locks again after the chosen time in the
- * background. Nothing behind it shows until it opens.
+ * With Face ID on, the app opens locked and locks again after the chosen time
+ * in the background. Nothing behind it shows until it opens.
  */
 export function LockGate({ children }: { children: ReactNode }) {
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const { onboarded, prefs } = useSession();
   const guard = Platform.OS !== 'web' && onboarded && prefs.faceId;
-  const [locked, setLocked] = useState(false);
+  // A cold start with Face ID on opens locked.
+  const [locked, setLocked] = useState(guard);
   const [asking, setAsking] = useState(false);
   const away = useRef<number | null>(null);
   const after = AFTER[prefs.autoLock];

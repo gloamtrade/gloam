@@ -16,6 +16,10 @@ SplashScreen.preventAutoHideAsync();
 function Shell() {
   const p = usePalette();
   const { scheme } = useTheme();
+  // Shown only once fonts, theme and the saved session are all back: then the splash can go.
+  useEffect(() => {
+    SplashScreen.hideAsync();
+  }, []);
   return (
     <>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
@@ -26,10 +30,6 @@ function Shell() {
 
 export default function RootLayout() {
   const [loaded] = useFonts(fontFiles);
-
-  useEffect(() => {
-    if (loaded) SplashScreen.hideAsync();
-  }, [loaded]);
 
   if (!loaded) return null;
 

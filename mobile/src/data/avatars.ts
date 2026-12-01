@@ -24,6 +24,21 @@ export const FEMALE: number[] = [
   require('../../assets/avatars/pool/f8.png'),
 ];
 
+/** A face as a short name (m3, f0) that stays the same across app builds, for saving. */
+export function faceKey(face: number | null): string | null {
+  if (face === null) return null;
+  const m = MALE.indexOf(face);
+  if (m >= 0) return `m${m}`;
+  const f = FEMALE.indexOf(face);
+  return f >= 0 ? `f${f}` : null;
+}
+
+export function faceFrom(key: string | null | undefined): number | null {
+  const hit = /^([mf])(\d+)$/.exec(key ?? '');
+  if (!hit) return null;
+  return (hit[1] === 'm' ? MALE : FEMALE)[Number(hit[2])] ?? null;
+}
+
 /** The sample contacts' faces. */
 export const avatars: Record<string, number> = {
   duke: MALE[0],

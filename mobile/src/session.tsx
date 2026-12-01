@@ -1,8 +1,12 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+
+import { faceFrom, faceKey } from '@/data/avatars';
+import { load, save } from '@/storage';
 
 /**
- * Who is signed in, for the sample build. Kept in memory only: a real build
- * keeps keys in the Keychain or Keystore and never here.
+ * Who is signed in, and their settings. Saved on the phone so the app opens
+ * where it was left. Keys never live here: Turnkey keeps its own session in the
+ * Keychain or Keystore.
  */
 type Session = {
   onboarded: boolean;
@@ -38,6 +42,9 @@ export type Prefs = {
 
 const PREFS: Prefs = { faceId: true, hideOnOpen: false, notify: true, autoLock: '1m' };
 
+const KEY = 'gloam.session.v1';
+type Saved = { onboarded: boolean; fresh: boolean; backedUp: boolean; face: string | null; introSeen: boolean; prefs: Prefs };
+
 const Ctx = createContext<Session>({
   onboarded: false,
   fresh: false,
@@ -63,6 +70,28 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [introSeen, setIntroSeen] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [prefs, setPrefs] = useState<Prefs>(PREFS);
+  const [ready, setReady] = useState(false);
+
+  // Open where it was left: signed in, same face, same settings.
+  useEffect(() => {
+    load<Saved>(KEY).then((s) => {
+      if (s) {
+        const p = { ...PREFS, ...s.prefs };
+        setOnboarded(!!s.onboarded);
+        setFresh(!!s.fresh);
+        setBackedUp(!!s.backedUp);
+        setAvatar(faceFrom(s.face));
+        setIntroSeen(!!s.introSeen);
+        setPrefs(p);
+        setHidden(p.hideOnOpen);
+      }
+      setReady(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (ready) save(KEY, { onboarded, fresh, backedUp, face: faceKey(avatar), introSeen, prefs } satisfies Saved);
+  }, [ready, onboarded, fresh, backedUp, avatar, introSeen, prefs]);
   const value = useMemo<Session>(
     () => ({
       onboarded,
@@ -95,6 +124,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }),
     [onboarded, fresh, backedUp, avatar, introSeen, hidden, prefs],
   );
+  // Nothing renders until the saved state is back, so the app never flashes the wrong screen.
+  if (!ready) return null;
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

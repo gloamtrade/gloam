@@ -1,5 +1,7 @@
-import { createContext, createElement, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, createElement, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useColorScheme } from 'react-native';
+
+import { load, save } from '@/storage';
 
 /**
  * Gloam mobile tokens. Monochrome ink and paper with cool greys; green is
@@ -50,10 +52,28 @@ const ThemeContext = createContext<ThemeState>({ appearance: 'system', setAppear
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const system = useColorScheme() === 'dark' ? 'dark' : 'light';
   const [appearance, setAppearance] = useState<Appearance>('system');
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    load<Appearance>('gloam.appearance').then((a) => {
+      if (a === 'light' || a === 'dark' || a === 'system') setAppearance(a);
+      setReady(true);
+    });
+  }, []);
+
   const value = useMemo(
-    () => ({ appearance, setAppearance, scheme: appearance === 'system' ? system : appearance }),
+    () => ({
+      appearance,
+      setAppearance: (a: Appearance) => {
+        setAppearance(a);
+        save('gloam.appearance', a);
+      },
+      scheme: appearance === 'system' ? system : appearance,
+    }),
     [appearance, system],
   );
+  // Wait for the saved choice so a dark-mode person never sees a white flash.
+  if (!ready) return null;
   return createElement(ThemeContext.Provider, { value }, children);
 }
 
