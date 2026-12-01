@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/Button';
 import { T } from '@/components/T';
+import { engine } from '@/money/engine';
 import { prove } from '@/money/prover';
 import { UNSHIELD_EXPECTED, UNSHIELD_FIXTURE } from '@/money/prover/fixture';
 import { usePalette } from '@/theme';
@@ -21,6 +22,7 @@ export default function DevProve() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [engineLine, setEngineLine] = useState<string | null>(null);
 
   if (!__DEV__) return <Redirect href="/" />;
 
@@ -38,6 +40,25 @@ export default function DevProve() {
     }
   };
 
+  // The money engine on this device: a note for 1 USDC on Base, opened again, and its deposit proof.
+  const checkEngine = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const usdc = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+      const pong = await engine.ping();
+      const note = await engine.makeNote(1_000_000n, usdc);
+      const again = await engine.openNote(note.secret, 1_000_000n, usdc);
+      const proof = await engine.proveShield(note, 1_000_000n, usdc);
+      const fits = again.commitment === note.commitment && proof.publicSignals[0] === BigInt(note.commitment).toString();
+      setEngineLine(`SDK ${pong.sdk}: note ${fits ? 'opens and proves' : 'does not match'}, files ${proof.loadMs} ms, proof ${proof.proveMs} ms`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <ScrollView style={{ flex: 1, backgroundColor: p.bg }} contentContainerStyle={{ padding: 20, paddingTop: insets.top + 20, gap: 16 }}>
       <T size={20} weight="bold">
@@ -47,6 +68,12 @@ export default function DevProve() {
         A real cash-out proof with made-up inputs. The first run fetches the circuit files.
       </T>
       <Button label={busy ? 'Proving' : 'Make a proof'} busy={busy} onPress={go} />
+      <Button label="Check the money engine" kind="secondary" busy={busy} onPress={checkEngine} />
+      {engineLine ? (
+        <T size={14} testID="engine-line">
+          {engineLine}
+        </T>
+      ) : null}
       {runs.map((r) => (
         <View key={r.n} testID={`run-${r.n}`} style={{ padding: 14, borderRadius: 16, backgroundColor: p.surface, gap: 4 }}>
           <T size={14}>{`Run ${r.n}: ${r.ok ? 'proof checks out' : 'wrong public signals'}`}</T>
