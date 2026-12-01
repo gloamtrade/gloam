@@ -18,6 +18,10 @@
  *    last send may still land is refused: one the node still holds, or something at its
  *    nonce in the node's pool, with or without a hash. One that landed, was dropped or
  *    was replaced is settled, and the spent check does the rest. A failed read sends nothing
+ *  - R5 (1 December 2026 report): a new swap goes only while its refund note fits the
+ *    vault's deposit limit for the asset as it stands, counted after the note has left,
+ *    for any caller, before the dry run. Limits off: no limit read. A limit read that
+ *    fails sends nothing. A refund being finished is left to the dry run (the app holds it)
  *
  * fetch is stubbed: the relay talks to an in-process fake chain, and the relay key is a
  * throwaway made here. Nothing reaches any host.
@@ -82,7 +86,11 @@ const SEL = {
   commitmentSeen: toFunctionSelector("commitmentSeen(bytes32)"),
   fee: toFunctionSelector("withdrawFeeBps()"),
   balanceOf: toFunctionSelector("balanceOf(address)"),
+  limitsOn: toFunctionSelector("depositLimitsOn()"),
+  depositLimit: toFunctionSelector("depositLimit(address)"),
+  deposited: toFunctionSelector("deposited(address)"),
 };
+const MAX128 = (1n << 128n) - 1n;
 const word = (v: bigint | number | boolean) => `0x${BigInt(v).toString(16).padStart(64, "0")}`;
 const Z32 = `0x${"00".repeat(32)}`;
 const BLOCK = {
@@ -116,6 +124,13 @@ const chain = {
   txReadFails: false,
   /** The next raw send gets "already known": the node may hold it, and no hash comes back. */
   sendMaybe: false,
+  /** The vault's deposit limits: on or off, one limit for every asset, and what it holds of each. */
+  limitsOn: true,
+  perDeposit: MAX128,
+  total: MAX128,
+  deposited: 0n,
+  /** The limit reads fail. */
+  limitsDown: false,
 };
 /** The vault's payments to escrows the fake chain knows, by transaction hash. */
 const paidTxs = new Map<string, { address: string; topics: string[]; data: string }[]>();
@@ -196,6 +211,12 @@ function answer(r: RpcReq, chainId: number): unknown {
         return word(chain.feeBps);
       }
       if (sel === SEL.balanceOf) return word(chain.held);
+      if (sel === SEL.limitsOn || sel === SEL.depositLimit || sel === SEL.deposited) {
+        if (chain.limitsDown) throw new Error("fake chain: limit read failed");
+        if (sel === SEL.limitsOn) return word(chain.limitsOn);
+        if (sel === SEL.deposited) return word(chain.deposited);
+        return `${word(chain.perDeposit)}${word(chain.total).slice(2)}`;
+      }
       throw new Error(`fake chain: eth_call ${sel}`);
     }
     default:
@@ -233,6 +254,11 @@ function fresh() {
   chain.nodeHas = true;
   chain.txReadFails = false;
   chain.sendMaybe = false;
+  chain.limitsOn = true;
+  chain.perDeposit = MAX128;
+  chain.total = MAX128;
+  chain.deposited = 0n;
+  chain.limitsDown = false;
   paidTxs.clear();
   resetSwapFloorReads();
   for (const k of Object.keys(process.env)) if (k.startsWith("GLOAM_RELAY_")) delete process.env[k];
@@ -647,6 +673,72 @@ await test("R4: on a chain with no ceiling the same record holds a swap that is 
   expireLocks(4663);
   chain.pooled = (await nonceOf(4663, swap.spend.nullifier)) + 1;
   await assert.rejects(relayVaultSwap(rh, swap), isCode("in_flight"));
+  assert.equal(sends.length, 1);
+});
+
+// ---------------------------------------------------------------- R5
+
+const limitReads = () => reads.filter((d) => d.startsWith(SEL.depositLimit) || d.startsWith(SEL.deposited)).length;
+
+await test("R5: a new swap whose refund note would not fit the per-deposit limit is refused before the dry run", async () => {
+  fresh();
+  const amount = 20_000_000n;
+  const back = refundAmountFor(amount);
+  chain.perDeposit = back - 1n;
+  const refused = (e: unknown) => isCode("refund_wont_fit")(e) && (e as { status?: number }).status === 409;
+  await assert.rejects(relayVaultSwap(rh, rhSwap(amount)), refused);
+  assert.equal(sends.length, 0, "nothing sent");
+  chain.perDeposit = back;
+  assert.equal(typeof (await relayVaultSwap(rh, rhSwap(amount))), "string", "a refund note exactly at the limit goes");
+  assert.equal(sends.length, 1);
+});
+
+await test("R5: the total counts the note leaving first, then its refund note coming back", async () => {
+  fresh();
+  const amount = 20_000_000n;
+  const back = refundAmountFor(amount);
+  // a lowered total, under what the vault holds now: deposited - amount + back is one over
+  chain.deposited = 1_000_000_000n;
+  chain.total = chain.deposited - amount + back - 1n;
+  await assert.rejects(relayVaultSwap(rh, rhSwap(amount)), isCode("refund_wont_fit"));
+  assert.equal(sends.length, 0);
+  chain.total += 1n;
+  assert.equal(typeof (await relayVaultSwap(rh, rhSwap(amount))), "string", "fits exactly: goes");
+  // the same on v3 (Base), with the fee in the refund note
+  chain.feeBps = 50;
+  const big = 100_000_000n;
+  chain.total = chain.deposited - big + refundAmountFor(big, 50) - 1n;
+  await assert.rejects(relayVaultSwap(base, baseSwap(big)), isCode("refund_wont_fit"));
+  assert.equal(sends.length, 1);
+});
+
+await test("R5: limits off reads no limit; a limit read that fails sends nothing", async () => {
+  fresh();
+  chain.limitsOn = false;
+  chain.perDeposit = 0n;
+  chain.total = 0n;
+  assert.equal(typeof (await relayVaultSwap(rh, rhSwap())), "string");
+  assert.equal(limitReads(), 0, "only depositLimitsOn was read");
+  assert.ok(reads.some((d) => d.startsWith(SEL.limitsOn)));
+  fresh();
+  chain.limitsDown = true;
+  await assert.rejects(relayVaultSwap(rh, rhSwap()), isCode("check_failed"));
+  assert.equal(sends.length, 0);
+});
+
+await test("R5: a refund being finished is not stopped here; the dry run decides", async () => {
+  fresh();
+  const amount = 100_000_000n;
+  chain.feeBps = 30;
+  const swap = baseSwap(amount, { refund: refundAmountFor(amount, 30) });
+  const escrow = escrowOf(swap, VAULT_SWAP_V3_ADDRESS[8453]!, baseRoute);
+  chain.spent.add(swap.spend.nullifier.toLowerCase());
+  chain.held = amount - vaultFeeOf(amount, 30);
+  const unshieldTx = vaultPaid(swap.spend.nullifier, B_USDC, escrow, amount, base.pool!);
+  chain.perDeposit = 0n;
+  chain.total = 0n;
+  assert.equal(typeof (await relayVaultSwap(base, { ...swap, unshieldTx })), "string");
+  assert.equal(limitReads(), 0, "no limit read for a refund");
   assert.equal(sends.length, 1);
 });
 

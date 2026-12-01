@@ -1615,6 +1615,7 @@ export async function relayVaultSwap(net: GloamNetwork, body: Record<string, unk
       }
       await assertNoteMayRetry(net, spend.nullifier);
       await assertSwapWorthSending(net, spend, route.length);
+      await assertRefundRoom(pub, net, spend.asset, spend.amount, refund.amount, SWAP_REFUND_ROOM_MESSAGE);
       return;
     }
     // spent: only worth a send if this swap's money is waiting at its escrow (the refund)
@@ -1699,6 +1700,7 @@ export async function relayNameClaim(net: GloamNetwork, body: Record<string, unk
     if (!spent) {
       if (!known) throw new RelayError(REVERT_MESSAGES.UnknownRoot, 409, "UnknownRoot");
       await assertNoteMayRetry(net, spend.nullifier);
+      await assertRefundRoom(pub, net, GLOAM_TOKEN, spend.amount, refund.amount, NAME_REFUND_ROOM_MESSAGE);
       return;
     }
     // spent: only worth a send if this claim's money is waiting at its escrow (the refund)
@@ -1748,6 +1750,63 @@ async function assertRefundRule(net: GloamNetwork, version: 1 | 2 | 3, amount: b
     most = refunding ? amount - vaultFeeOf(amount, feeBps) : refundAmountFor(amount, feeBps);
   }
   if (refundAmount > most) throw new RelayError("Invalid refund note.");
+}
+
+export const SWAP_REFUND_ROOM_MESSAGE = "The vault's limit for this asset is too low right now for this swap's refund note to fit. Swap a smaller amount.";
+export const NAME_REFUND_ROOM_MESSAGE = "The vault is not taking that much GLOAM back right now, so this claim could not be refunded if it had to be. Try again later.";
+
+const depositRoomAbi = [
+  { type: "function", name: "depositLimitsOn", stateMutability: "view", inputs: [], outputs: [{ type: "bool" }] },
+  {
+    type: "function",
+    name: "depositLimit",
+    stateMutability: "view",
+    inputs: [{ name: "asset", type: "address" }],
+    outputs: [
+      { name: "perDeposit", type: "uint128" },
+      { name: "total", type: "uint128" },
+    ],
+  },
+  { type: "function", name: "deposited", stateMutability: "view", inputs: [{ name: "asset", type: "address" }], outputs: [{ type: "uint256" }] },
+] as const;
+
+/**
+ * A swap's or a name claim's refund note is a deposit, so it needs room under the
+ * vault's limit for the asset. That limit can come down at any time
+ * (ShieldPoolCore.lowerDepositLimit: instant, lower only; a raise waits on the
+ * timelock), and a refund that doesn't fit waits at its escrow until there is room.
+ * So a new one is sent only while its refund note would fit as the vault stands now,
+ * counted after the note itself has left: lib/vaultSwap refundFits, the app's own
+ * rule, held here for every caller (the SDK, the API, a partner). It says nothing
+ * of a limit lowered after the send; the exit (v3) is the way out for that. A
+ * refund being finished is left to the dry run, whose OverDepositLimit the app
+ * reads as "held" and tries again (lib/claimSweep). Limits off: nothing to check.
+ * A read that fails sends nothing.
+ */
+async function assertRefundRoom(
+  pub: Pick<PublicClient, "readContract">,
+  net: GloamNetwork,
+  asset: Address,
+  amountIn: bigint,
+  refundAmount: bigint,
+  message: string
+): Promise<void> {
+  let room: { perDeposit: bigint; total: bigint; deposited: bigint };
+  try {
+    const on = await pub.readContract({ address: net.pool!, abi: depositRoomAbi, functionName: "depositLimitsOn" });
+    if (!on) return;
+    const [limit, deposited] = await Promise.all([
+      pub.readContract({ address: net.pool!, abi: depositRoomAbi, functionName: "depositLimit", args: [asset] }),
+      pub.readContract({ address: net.pool!, abi: depositRoomAbi, functionName: "deposited", args: [asset] }),
+    ]);
+    room = { perDeposit: limit[0], total: limit[1], deposited };
+  } catch {
+    throw new RelayError("Could not read the vault's deposit limits. Try again shortly.", 503, "check_failed");
+  }
+  if (refundAmount > room.perDeposit || room.deposited - amountIn + refundAmount > room.total) {
+    // the quote's and the SDK's own word for it (lib/swapQuote refund_wont_fit)
+    throw new RelayError(message, 409, "refund_wont_fit");
+  }
 }
 
 /** The vault's cash-out fee, kept a minute per chain. A fee that can't be read refuses the swap: nothing is sent. */

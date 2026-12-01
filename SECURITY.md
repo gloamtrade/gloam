@@ -52,6 +52,13 @@ Thank you for looking. Please report privately; don't open a public issue or pos
 - **Fixed:** the checks now read "Balance was in the vault" and "Payment landed in the vault" and say what they don't show. Results carry `unspent` (true or false for a proof of funds, null for the others) and `checkedAt`. A proof of funds returns `claims.nullifiers`. `expectVerifier` fails a proof made for another reader. The docs explain that every proof is a snapshot, never a hold: [gloam.trade/docs/proofs#snapshot](https://gloam.trade/docs/proofs#snapshot).
 - **What to do:** never treat a passing check as settlement. To rely on money, take it into your own Gloam balance first or use an escrow. Check a proof of funds right before you act on it.
 
+### A swap's refund could wait behind a lowered deposit limit (1 December 2026, Low)
+
+- **Affected:** private swaps on Robinhood Chain and Tempo, through routers with no exit. Only a swap whose unshield was sent on its own, and only while its asset's deposit limit was too low for the refund. No funds could be taken, and nothing could be lost.
+- **What went wrong:** a swap's refund note is a deposit, so it needs room under the vault's limit for the asset. The vault's owner (the team's 2-of-3 Safe, through the owner guard) can lower a limit at once, while raising it waits on a 3-day timelock. A refund that didn't fit waited at the swap's escrow until the limit had room again. The app and the SDK checked that a refund fits before making a swap, but the relay did not, so a caller going to the API directly could start a swap whose refund already didn't fit.
+- **Fixed:** the relay now sends a new swap or name claim only while its refund note fits the vault's limit as it stands, counted after the note has left. A limit lowered after a swap is sent can still hold its refund. The app shows that refund as held and lands it once there is room. The next routers, not live yet, add an exit for that case.
+- **What to do:** nothing. A held refund lands by itself once the vault has room.
+
 ### A gloam-cashout payment could match another open quote (16 November 2026, Medium)
 
 - **Affected:** `@gloamtrade/sdk` 0.6.0 to 0.7.0, for gateways that take x402 `gloam-cashout` payments with `verifyGloamCashout` and keep more than one quote open to the same `payTo`. No gateway run by Gloam uses the scheme, and no funds in Gloam's vaults were at risk.
