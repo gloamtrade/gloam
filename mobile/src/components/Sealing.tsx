@@ -16,8 +16,8 @@ export function Seal({ done, size = 88 }: { done: boolean; size?: number }) {
   const a = useSharedValue(0);
   const b = useSharedValue(0);
   useEffect(() => {
-    a.value = withRepeat(withTiming(360, { duration: 1800, easing: Easing.linear }), -1);
-    b.value = withRepeat(withTiming(-360, { duration: 2600, easing: Easing.linear }), -1);
+    a.set(withRepeat(withTiming(360, { duration: 1800, easing: Easing.linear }), -1));
+    b.set(withRepeat(withTiming(-360, { duration: 2600, easing: Easing.linear }), -1));
   }, [a, b]);
   const ra = useAnimatedStyle(() => ({ transform: [{ rotate: `${a.value}deg` }] }));
   const rb = useAnimatedStyle(() => ({ transform: [{ rotate: `${b.value}deg` }] }));

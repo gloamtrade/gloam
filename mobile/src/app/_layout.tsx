@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { ActivityProvider } from '@/activity';
 import { SessionProvider } from '@/session';
 import { fontFiles, ThemeProvider, usePalette, useTheme } from '@/theme';
 
@@ -34,7 +35,9 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ThemeProvider>
         <SessionProvider>
-          <Shell />
+          <ActivityProvider>
+            <Shell />
+          </ActivityProvider>
         </SessionProvider>
       </ThemeProvider>
     </SafeAreaProvider>

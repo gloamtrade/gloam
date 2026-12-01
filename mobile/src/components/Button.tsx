@@ -49,7 +49,7 @@ export function Button({
       }}>
       {onGlass ? <GlassFill radius={25} interactive /> : null}
       {leading || icon ? <View>{leading ?? (icon ? <Icon name={icon} size={18} color={kind === 'primary' ? p.onInk : p.text} /> : null)}</View> : null}
-      <T size={15} weight="medium" tone={tone}>
+      <T size={16} weight="medium" tone={tone}>
         {label}
       </T>
     </Press>
@@ -88,21 +88,21 @@ export function HoldButton({ label, onDone }: { label: string; onDone: () => voi
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      onLayout={(e) => (width.value = e.nativeEvent.layout.width)}
+      onLayout={(e) => width.set(e.nativeEvent.layout.width)}
       onPressIn={() => {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        scale.value = withSpring(0.97, spring);
-        fill.value = withTiming(1, { duration: HOLD_MS, easing: Easing.out(Easing.quad) });
+        scale.set(withSpring(0.97, spring));
+        fill.set(withTiming(1, { duration: HOLD_MS, easing: Easing.out(Easing.quad) }));
         timer.current = setTimeout(() => {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          scale.value = withSpring(1, spring);
+          scale.set(withSpring(1, spring));
           onDone();
         }, HOLD_MS);
       }}
       onPressOut={() => {
         if (timer.current) clearTimeout(timer.current);
-        scale.value = withSpring(1, spring);
-        fill.value = withTiming(0, { duration: 220 });
+        scale.set(withSpring(1, spring));
+        fill.set(withTiming(0, { duration: 220 }));
       }}>
       <Animated.View style={[{ height: 50, borderRadius: 25, backgroundColor: p.surface, overflow: 'hidden', justifyContent: 'center' }, press]}>
         <HoldLabel label={label} color={p.text} seal={p.seal} />

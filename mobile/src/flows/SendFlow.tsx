@@ -1,7 +1,8 @@
+import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
-import { ScrollView, TextInput, View } from 'react-native';
+import { ScrollView, Share, TextInput, View } from 'react-native';
 
 import { Amount } from '@/components/Amount';
 import { Button } from '@/components/Button';
@@ -41,7 +42,20 @@ const COPY = {
   },
 };
 
-export function SendFlow({ mode, balance, onClose, onDone }: { mode: Mode; balance: number; onClose: () => void; onDone: (m: Move) => void }) {
+export function SendFlow({
+  mode,
+  balance,
+  onClose,
+  onDone,
+  onReceipt,
+}: {
+  mode: Mode;
+  balance: number;
+  onClose: () => void;
+  /** Called once, when the payment lands. */
+  onDone: (m: Move) => void;
+  onReceipt: (m: Move) => void;
+}) {
   const p = usePalette();
   const c = COPY[mode];
   const [step, setStep] = useState<Step>('amount');
@@ -51,38 +65,45 @@ export function SendFlow({ mode, balance, onClose, onDone }: { mode: Mode; balan
   const [asLink, setAsLink] = useState(false);
   const [phase, setPhase] = useState<'proof' | 'send'>('proof');
   const [coin, setCoin] = useState(0);
+  const [made, setMade] = useState<Move | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const value = Number(typed) || 0;
   const over = value > balance;
-  const who = asLink ? 'a claim link' : to.startsWith('@') || mode === 'cashout' ? to : `@${to}`;
+  const raw = to.trim();
+  const address = /^(0x|gloamr1)/i.test(raw);
+  const who = asLink ? 'a claim link' : mode === 'cashout' || address ? short(raw) : raw.startsWith('@') ? raw : `@${raw}`;
+  const link = made ? `https://gloam.trade/c#gloam1=${made.id}k${Math.round(value * 100)}` : '';
 
   useEffect(() => {
     if (step !== 'sealing') return;
     const t1 = setTimeout(() => setPhase('send'), 1300);
+    // The payment lands once: record it, then the success screen stays until you leave it.
     const t2 = setTimeout(() => {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      const m: Move = {
+        id: String(Date.now()),
+        kind: mode === 'cashout' ? 'cashout' : 'out',
+        who: asLink ? 'Claim link' : mode === 'cashout' ? `To ${short(raw)}` : who,
+        at: Date.now(),
+        usd: value,
+        coin: holdings[coin].symbol as 'USDC' | 'USDT' | 'USDG',
+      };
+      setMade(m);
+      onDone(m);
       setStep('done');
     }, 2300);
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
     };
-  }, [step]);
+  }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (step !== 'done') return;
-    const t = setTimeout(() => {
-      onDone({
-        id: String(Date.now()),
-        kind: mode === 'cashout' ? 'cashout' : 'out',
-        who: asLink ? 'Claim link' : mode === 'cashout' ? `To ${short(to)}` : who,
-        when: 'Now',
-        usd: value,
-        coin: holdings[coin].symbol as 'USDC' | 'USDT' | 'USDG',
-      });
-    }, 1500);
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1600);
     return () => clearTimeout(t);
-  }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [copied]);
 
   if (step === 'amount') {
     return (
@@ -138,7 +159,7 @@ export function SendFlow({ mode, balance, onClose, onDone }: { mode: Mode; balan
         <View style={{ paddingTop: 16, gap: 18 }}>
           <View
             style={{
-              height: 56,
+              height: 52,
               borderRadius: 18,
               backgroundColor: p.surface,
               flexDirection: 'row',
@@ -156,7 +177,7 @@ export function SendFlow({ mode, balance, onClose, onDone }: { mode: Mode; balan
               placeholderTextColor={p.textFaint}
               autoCapitalize="none"
               autoCorrect={false}
-              style={{ flex: 1, fontFamily: font.regular, fontSize: 17, color: p.text }}
+              style={{ flex: 1, fontFamily: font.regular, fontSize: 16, color: p.text }}
             />
             <Icon name="scan" size={22} color={p.textSoft} />
           </View>
@@ -235,7 +256,7 @@ export function SendFlow({ mode, balance, onClose, onDone }: { mode: Mode; balan
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
             <Image source={holdings[coin].logo} style={{ width: 20, height: 20, borderRadius: 10 }} />
             <T size={16} tone="soft">
-              {holdings[coin].symbol} {mode === 'cashout' ? `to ${short(to)}` : `to ${who}`}
+              {holdings[coin].symbol} to {who}
             </T>
           </View>
         </View>
@@ -258,24 +279,66 @@ export function SendFlow({ mode, balance, onClose, onDone }: { mode: Mode; balan
     );
   }
 
+  if (step === 'done') {
+    return (
+      <Tray title="" stepKey="done" onClose={onClose}>
+        <View style={{ alignItems: 'center', paddingTop: 18, gap: 16 }}>
+          <Seal done size={76} />
+          <View style={{ alignItems: 'center', gap: 4 }}>
+            <T size={15} tone="soft">
+              {mode === 'cashout' ? 'On its way' : asLink ? 'Link ready' : 'Sent'}
+            </T>
+            <Amount value={value} size={40} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+              <Image source={holdings[coin].logo} style={{ width: 18, height: 18, borderRadius: 9 }} />
+              <T size={15} tone="soft">
+                {mode === 'cashout' ? `To ${short(raw)}, in about a minute` : asLink ? 'Anyone with the link can claim it' : `To ${who}, privately`}
+              </T>
+            </View>
+          </View>
+        </View>
+        {asLink && made ? (
+          <View style={{ marginTop: 18, gap: 10 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 16, backgroundColor: p.surface }}>
+              <Icon name="link" size={18} color={p.textSoft} />
+              <T size={14} tone="soft" numberOfLines={1} style={{ flex: 1 }}>
+                {link.replace('https://', '')}
+              </T>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <Button
+                label={copied ? 'Copied' : 'Copy'}
+                kind="secondary"
+                icon={copied ? 'check' : 'copy'}
+                flex
+                onPress={async () => {
+                  await Clipboard.setStringAsync(link);
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                  setCopied(true);
+                }}
+              />
+              <Button label="Share" icon="share" flex onPress={() => Share.share({ message: link }).catch(() => {})} />
+            </View>
+          </View>
+        ) : null}
+        <View style={{ flexDirection: 'row', gap: 10, marginTop: asLink ? 10 : 22 }}>
+          <Button label="Receipt" kind="secondary" flex onPress={() => made && onReceipt(made)} />
+          <Button label="Done" kind={asLink ? 'secondary' : 'primary'} flex onPress={onClose} />
+        </View>
+      </Tray>
+    );
+  }
+
   return (
-    <Tray title={step === 'done' ? '' : c.title} stepKey={step} onClose={onClose}>
+    <Tray title={c.title} stepKey={step} onClose={onClose}>
       <View style={{ alignItems: 'center', paddingVertical: 26, gap: 18 }}>
-        {step === 'done' ? <Seal done /> : <DotMatrix size={84} />}
+        <DotMatrix size={84} />
         <View style={{ alignItems: 'center', gap: 4 }}>
           <T size={20} weight="bold">
-            {step === 'done' ? `${c.done} $${usd(value).whole}.${usd(value).cents}` : phase === 'proof' ? c.sealing : c.sending}
+            {phase === 'proof' ? c.sealing : c.sending}
           </T>
           <T size={15} tone="soft">
-            {step === 'done'
-              ? mode === 'cashout'
-                ? `To ${short(to)}`
-                : asLink
-                  ? 'Link copied. Share it with anyone.'
-                  : `To ${who}`
-              : phase === 'proof'
-                ? 'On your phone, nowhere else'
-                : 'Almost there'}
+            {phase === 'proof' ? 'On your phone, nowhere else' : 'Almost there'}
           </T>
         </View>
       </View>

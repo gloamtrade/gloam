@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { PanResponder, View } from 'react-native';
 import Animated, { interpolate, useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 
@@ -23,43 +23,44 @@ export function SlideToConfirm({ label, onDone }: { label: string; onDone: () =>
   const shake = useSharedValue(0);
   const [w, setW] = useState(0);
   const max = Math.max(1, w - KNOB - PAD * 2);
-  const done = useRef(false);
-  const crossed = useRef(false);
+  // Shared values, not refs: read inside the pan callbacks without touching render.
+  const done = useSharedValue(false);
+  const crossed = useSharedValue(false);
 
   const responder = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => !done.current,
-        onMoveShouldSetPanResponder: () => !done.current,
+        onStartShouldSetPanResponder: () => !done.get(),
+        onMoveShouldSetPanResponder: () => !done.get(),
         onPanResponderGrant: () => {
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          crossed.current = false;
+          crossed.set(false);
         },
         onPanResponderMove: (_, g) => {
           const v = Math.min(max, Math.max(0, g.dx));
-          x.value = v;
+          x.set(v);
           const past = v > max * 0.9;
-          if (past !== crossed.current) {
-            crossed.current = past;
+          if (past !== crossed.get()) {
+            crossed.set(past);
             Haptics.selectionAsync();
           }
         },
         onPanResponderRelease: (_, g) => {
           if (g.dx > max * 0.9) {
-            done.current = true;
-            x.value = withSpring(max, spring);
+            done.set(true);
+            x.set(withSpring(max, spring));
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             setTimeout(onDone, 180);
           } else {
-            x.value = withSpring(0, spring);
-            if (g.dx > 12) shake.value = withSequence(withTiming(-5, { duration: 50 }), withTiming(5, { duration: 50 }), withTiming(0, { duration: 50 }));
+            x.set(withSpring(0, spring));
+            if (g.dx > 12) shake.set(withSequence(withTiming(-5, { duration: 50 }), withTiming(5, { duration: 50 }), withTiming(0, { duration: 50 })));
           }
         },
         onPanResponderTerminate: () => {
-          x.value = withSpring(0, spring);
+          x.set(withSpring(0, spring));
         },
       }),
-    [max, onDone, x, shake],
+    [max, onDone, x, shake, done, crossed],
   );
 
   const knob = useAnimatedStyle(() => ({ transform: [{ translateX: x.value + shake.value }] }));
@@ -73,13 +74,13 @@ export function SlideToConfirm({ label, onDone }: { label: string; onDone: () =>
       accessibilityLabel={label}
       accessibilityActions={[{ name: 'activate' }]}
       onAccessibilityAction={() => {
-        done.current = true;
+        done.set(true);
         onDone();
       }}
       style={{ height: H, borderRadius: H / 2, backgroundColor: p.surface, justifyContent: 'center', overflow: 'hidden' }}>
       <Animated.View style={[{ position: 'absolute', left: 0, top: 0, bottom: 0, borderRadius: H / 2, backgroundColor: p.sealSoft }, fill]} />
       <Animated.View style={[{ position: 'absolute', left: 0, right: 0, alignItems: 'center' }, text]} pointerEvents="none">
-        <T size={15} weight="medium" tone="soft">
+        <T size={16} weight="medium" tone="soft">
           {label}
         </T>
       </Animated.View>

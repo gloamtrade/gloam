@@ -1,0 +1,250 @@
+import * as Clipboard from 'expo-clipboard';
+import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Share, View } from 'react-native';
+
+import { Amount } from '@/components/Amount';
+import { Button } from '@/components/Button';
+import { Icon, type IconName } from '@/components/Icon';
+import { DotMatrix, Orbit } from '@/components/Loaders';
+import { KIND } from '@/components/MoveRow';
+import { Press } from '@/components/Press';
+import { Seal } from '@/components/Sealing';
+import { T } from '@/components/T';
+import { Tray } from '@/components/Tray';
+import { coinLogo, type Move } from '@/data/mock';
+import { COIN_NETWORK, NETWORKS } from '@/data/networks';
+import { fullDate, receiptNo } from '@/data/time';
+import { Avatar } from '@/flows/SendFlow';
+import { usePalette } from '@/theme';
+
+type Step = 'receipt' | 'prove' | 'proving' | 'proved';
+
+/** Only a payment between two people (or a link) can be proved; adds and cash outs are on the chain already. */
+export function canProve(m: Move) {
+  return (m.kind === 'in' || m.kind === 'out') && m.state !== 'arriving';
+}
+
+function headline(m: Move) {
+  if (m.state === 'arriving') return `Arriving ${m.who.toLowerCase()}`;
+  if (m.who === 'Claim link') return 'Sent as a claim link';
+  if (m.kind === 'in') return `Received from ${m.who}`;
+  if (m.kind === 'out') return `Sent to ${m.who}`;
+  if (m.kind === 'add') return `Added ${m.who.replace(/^From /, 'from ')}`;
+  return `Cashed out ${m.who.replace(/^To /, 'to ')}`;
+}
+
+function whoSees(m: Move) {
+  if (m.who === 'Claim link') return 'Only you and whoever opened the link can see it.';
+  if (m.kind === 'in' || m.kind === 'out') return `Only you and ${m.who} can see this payment.`;
+  if (m.kind === 'add') return 'The deposit into Gloam is public. Where it went after is not.';
+  return 'The amount and the address are public. That it came from you is not.';
+}
+
+/**
+ * A receipt for one payment, and a way to prove it to someone else: a link
+ * that shows that payment and nothing more.
+ */
+export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boolean; onClose: () => void }) {
+  const p = usePalette();
+  const [step, setStep] = useState<Step>('receipt');
+  const [copied, setCopied] = useState<'ref' | 'link' | null>(null);
+  const k = KIND[move.kind];
+  const net = NETWORKS.find((n) => n.name === COIN_NETWORK[move.coin]);
+  const ref = receiptNo(move.id);
+  const link = `https://gloam.trade/verify#p=${ref.replace(/-/g, '').toLowerCase()}${move.id}`;
+  const person = move.who.startsWith('@');
+
+  useEffect(() => {
+    if (step !== 'proving') return;
+    const t = setTimeout(() => {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setStep('proved');
+    }, 2600);
+    return () => clearTimeout(t);
+  }, [step]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(null), 1600);
+    return () => clearTimeout(t);
+  }, [copied]);
+
+  const copy = async (what: 'ref' | 'link') => {
+    await Clipboard.setStringAsync(what === 'ref' ? ref : link);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setCopied(what);
+  };
+
+  if (step === 'prove') {
+    return (
+      <Tray title="Prove this payment" stepKey="prove" onClose={onClose} onBack={() => setStep('receipt')}>
+        <View style={{ paddingTop: 10, gap: 16 }}>
+          <T size={15} tone="soft">
+            Make a link that proves this one payment. Anyone can check it, no account needed.
+          </T>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <List title="They see" icon="eye" items={['The amount', 'The date', person ? `You and ${move.who}` : 'You and the link']} />
+            <List title="They never see" icon="eyeOff" items={['Your balance', 'Other payments', 'Your address']} />
+          </View>
+          <T size={13} tone="faint">
+            {"Once you share it, it can't be taken back."}
+          </T>
+          <Button label="Make the proof" onPress={() => setStep('proving')} />
+        </View>
+      </Tray>
+    );
+  }
+
+  if (step === 'proving') {
+    return (
+      <Tray title="" stepKey="proving" onClose={onClose}>
+        <View style={{ alignItems: 'center', paddingVertical: 26, gap: 18 }}>
+          <DotMatrix size={84} />
+          <View style={{ alignItems: 'center', gap: 4 }}>
+            <T size={20} weight="bold">
+              Making the proof
+            </T>
+            <T size={15} tone="soft">
+              On this phone, a few seconds
+            </T>
+          </View>
+        </View>
+      </Tray>
+    );
+  }
+
+  if (step === 'proved') {
+    return (
+      <Tray title="" stepKey="proved" onClose={onClose}>
+        <View style={{ alignItems: 'center', paddingTop: 18, paddingBottom: 6, gap: 14 }}>
+          <Seal done size={72} />
+          <View style={{ alignItems: 'center', gap: 4 }}>
+            <T size={20} weight="bold">
+              Proof ready
+            </T>
+            <T size={15} tone="soft" style={{ textAlign: 'center' }}>
+              It shows this payment and nothing else.
+            </T>
+          </View>
+        </View>
+        <View style={{ marginTop: 14, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 16, backgroundColor: p.surface }}>
+          <Icon name="link" size={18} color={p.textSoft} />
+          <T size={14} tone="soft" numberOfLines={1} style={{ flex: 1 }}>
+            {link.replace('https://', '')}
+          </T>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+          <Button label={copied === 'link' ? 'Copied' : 'Copy'} kind="secondary" icon={copied === 'link' ? 'check' : 'copy'} flex onPress={() => copy('link')} />
+          <Button label="Share" icon="share" flex onPress={() => Share.share({ message: link }).catch(() => {})} />
+        </View>
+      </Tray>
+    );
+  }
+
+  return (
+    <Tray title="Receipt" stepKey="receipt" onClose={onClose}>
+      <View style={{ alignItems: 'center', paddingTop: 10 }}>
+        {person ? (
+          <Avatar name={move.who.slice(1)} size={56} />
+        ) : (
+          <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name={move.who === 'Claim link' ? 'link' : k.icon} size={24} color={p.text} />
+          </View>
+        )}
+        <T size={15} tone="soft" style={{ marginTop: 12 }}>
+          {headline(move)}
+        </T>
+        <View style={{ marginTop: 6 }}>
+          <Amount value={move.usd} size={40} sealed={sealed} />
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, paddingHorizontal: 12, height: 30, borderRadius: 15, backgroundColor: move.state === 'arriving' ? p.surface : p.sealSoft }}>
+          {move.state === 'arriving' ? <Orbit size={16} /> : <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p.seal }} />}
+          <T size={13} weight="medium" tone={move.state === 'arriving' ? 'soft' : 'seal'}>
+            {move.state === 'arriving' ? (move.eta ?? 'On its way') : 'Private'}
+          </T>
+        </View>
+      </View>
+
+      <View style={{ marginTop: 18, borderRadius: 20, backgroundColor: p.surface, paddingHorizontal: 16 }}>
+        <Line label="Date">
+          <T size={15}>{fullDate(move.at)}</T>
+        </Line>
+        <Line label="Coin">
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Image source={coinLogo[move.coin]} style={{ width: 18, height: 18, borderRadius: 9 }} />
+            <T size={15}>{move.coin}</T>
+            {net ? (
+              <>
+                <T size={15} tone="faint">
+                  on
+                </T>
+                <Image source={net.logo} style={{ width: 18, height: 18, borderRadius: 5 }} />
+                <T size={15}>{net.name}</T>
+              </>
+            ) : null}
+          </View>
+        </Line>
+        <Line label="Fee">
+          <T size={15}>Free</T>
+        </Line>
+        {move.note ? (
+          <Line label="Note">
+            <T size={15}>{move.note}</T>
+          </Line>
+        ) : null}
+        <Line label="Receipt" last>
+          <Press haptic="select" onPress={() => copy('ref')} accessibilityLabel="Copy receipt number" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <T size={15}>{ref}</T>
+            <Icon name={copied === 'ref' ? 'check' : 'copy'} size={15} color={p.textSoft} />
+          </Press>
+        </Line>
+      </View>
+
+      <View style={{ flexDirection: 'row', gap: 8, marginTop: 14, paddingHorizontal: 2 }}>
+        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p.seal, marginTop: 7 }} />
+        <T size={14} tone="seal" style={{ flex: 1 }}>
+          {whoSees(move)}
+        </T>
+      </View>
+
+      {canProve(move) ? (
+        <View style={{ marginTop: 16 }}>
+          <Button label="Prove this payment" kind="secondary" icon="seal" onPress={() => setStep('prove')} />
+        </View>
+      ) : null}
+    </Tray>
+  );
+}
+
+function Line({ label, children, last }: { label: string; children: ReactNode; last?: boolean }) {
+  const p = usePalette();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 13, borderBottomWidth: last ? 0 : 1, borderBottomColor: p.line }}>
+      <T size={15} tone="soft">
+        {label}
+      </T>
+      <View style={{ flexShrink: 1, alignItems: 'flex-end' }}>{children}</View>
+    </View>
+  );
+}
+
+function List({ title, icon, items }: { title: string; icon: IconName; items: string[] }) {
+  const p = usePalette();
+  return (
+    <View style={{ flex: 1, padding: 14, borderRadius: 18, backgroundColor: p.surface, gap: 8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <Icon name={icon} size={16} color={p.textSoft} />
+        <T size={13} weight="medium" tone="soft">
+          {title}
+        </T>
+      </View>
+      {items.map((i) => (
+        <T key={i} size={14}>
+          {i}
+        </T>
+      ))}
+    </View>
+  );
+}

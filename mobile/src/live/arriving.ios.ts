@@ -10,6 +10,7 @@ let current: Activity | null = null;
  */
 function load(): { start: (p: ArrivingProps, url: string) => Activity } | null {
   try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     return require('./ArrivingActivity').default;
   } catch {
     return null;

@@ -47,8 +47,8 @@ export function TypedAmount({ value, shakeKey }: { value: string; shakeKey: numb
   const x = useSharedValue(0);
   const last = useSharedValue(shakeKey);
   if (last.value !== shakeKey) {
-    last.value = shakeKey;
-    x.value = withSequence(withTiming(-8, { duration: 50 }), withTiming(8, { duration: 50 }), withTiming(-5, { duration: 50 }), withTiming(0, { duration: 50 }));
+    last.set(shakeKey);
+    x.set(withSequence(withTiming(-8, { duration: 50 }), withTiming(8, { duration: 50 }), withTiming(-5, { duration: 50 }), withTiming(0, { duration: 50 })));
   }
   const anim = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
   const size = value.length > 7 ? 40 : 52;

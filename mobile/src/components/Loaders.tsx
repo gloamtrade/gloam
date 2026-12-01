@@ -30,7 +30,7 @@ export function DotMatrix({ size = 88, n = 5, tone = 'seal', period = 1300 }: { 
   const N = n;
   const t = useSharedValue(0);
   useEffect(() => {
-    t.value = withRepeat(withTiming(1, { duration: period, easing: Easing.linear }), -1);
+    t.set(withRepeat(withTiming(1, { duration: period, easing: Easing.linear }), -1));
   }, [t, period]);
   const dot = size / (N * 1.9);
   const gap = (size - dot * N) / (N - 1);
@@ -52,7 +52,7 @@ export function Orbit({ size = 40 }: { size?: number }) {
   const p = usePalette();
   const r = useSharedValue(0);
   useEffect(() => {
-    r.value = withRepeat(withTiming(360, { duration: 1600, easing: Easing.inOut(Easing.cubic) }), -1);
+    r.set(withRepeat(withTiming(360, { duration: 1600, easing: Easing.inOut(Easing.cubic) }), -1));
   }, [r]);
   const spin = useAnimatedStyle(() => ({ transform: [{ rotate: `${r.value}deg` }] }));
   const rad = size / 2 - 3;
@@ -70,7 +70,7 @@ export function Orbit({ size = 40 }: { size?: number }) {
 
 /** Time since a wait began, ticking once a second, so a long wait never looks stuck. */
 export function Elapsed({ since }: { since: number }) {
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);

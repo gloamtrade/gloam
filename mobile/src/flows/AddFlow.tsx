@@ -148,7 +148,7 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
 function Tracking({ chain, onClose }: { chain: Chain; onClose: () => void }) {
   const p = usePalette();
   const [stage, setStage] = useState(0);
-  const [since] = useState(Date.now());
+  const [since] = useState(() => Date.now());
   const stages = [`Deposit seen on ${chain.name}`, 'Bringing it over', 'Making it private'];
 
   // The same trip on the Lock Screen and in the Dynamic Island, without the amount.
@@ -165,7 +165,7 @@ function Tracking({ chain, onClose }: { chain: Chain; onClose: () => void }) {
     if (stage > 0) updateArriving({ title: `Arriving from ${chain.name}`, detail: stages[stage], progress: 0.2 + stage * 0.3, eta: stage === 1 ? 'About 1 min' : 'Seconds' });
     const t = setTimeout(() => setStage((s) => s + 1), stage === 0 ? 1800 : 2600);
     return () => clearTimeout(t);
-  }, [stage, stages.length]);
+  }, [stage, stages.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const done = stage >= stages.length;
   return (
@@ -213,7 +213,7 @@ function Picker({ chain, label, onPress }: { chain: Chain; label: string; onPres
     <Press
       haptic="select"
       onPress={onPress}
-      style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 56, borderRadius: 18, paddingHorizontal: 14, backgroundColor: p.surface }}>
+      style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 52, borderRadius: 16, paddingHorizontal: 14, backgroundColor: p.surface }}>
       <T size={15} tone="soft">
         {label}
       </T>

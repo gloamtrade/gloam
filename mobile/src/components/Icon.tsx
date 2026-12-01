@@ -23,7 +23,14 @@ export type IconName =
   | 'mail'
   | 'words'
   | 'phone'
-  | 'bell';
+  | 'bell'
+  | 'search'
+  | 'lock'
+  | 'globe'
+  | 'help'
+  | 'doc'
+  | 'clock'
+  | 'sun';
 
 /** A small line icon set drawn for Gloam: 24 grid, 1.75 stroke, round ends. */
 export function Icon({ name, size = 22, color }: { name: IconName; size?: number; color: string }) {
@@ -86,6 +93,44 @@ export function Icon({ name, size = 22, color }: { name: IconName; size?: number
         </>
       )}
       {name === 'bell' && <Path d="M6 16v-5a6 6 0 1 1 12 0v5l1.5 2h-15L6 16ZM10 20.5a2 2 0 0 0 4 0" {...s} />}
+      {name === 'search' && (
+        <>
+          <Circle cx="11" cy="11" r="6.5" {...s} />
+          <Path d="M20 20l-4.2-4.2" {...s} />
+        </>
+      )}
+      {name === 'lock' && (
+        <>
+          <Rect x="5" y="10.5" width="14" height="10" rx="2.5" {...s} />
+          <Path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" {...s} />
+        </>
+      )}
+      {name === 'globe' && (
+        <>
+          <Circle cx="12" cy="12" r="8.5" {...s} />
+          <Path d="M3.5 12h17M12 3.5c2.4 2.4 3.5 5.2 3.5 8.5s-1.1 6.1-3.5 8.5c-2.4-2.4-3.5-5.2-3.5-8.5s1.1-6.1 3.5-8.5Z" {...s} />
+        </>
+      )}
+      {name === 'help' && (
+        <>
+          <Circle cx="12" cy="12" r="8.5" {...s} />
+          <Path d="M9.6 9.4a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.7" {...s} />
+          <Circle cx="12" cy="16.8" r="0.9" fill={color} />
+        </>
+      )}
+      {name === 'doc' && <Path d="M7 3.5h6.5L18 8v11a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19V5a1.5 1.5 0 0 1 1-1.5ZM13 3.5V8h5M9 12.5h6M9 16h6" {...s} />}
+      {name === 'clock' && (
+        <>
+          <Circle cx="12" cy="12" r="8.5" {...s} />
+          <Path d="M12 7.5V12l3 2" {...s} />
+        </>
+      )}
+      {name === 'sun' && (
+        <>
+          <Circle cx="12" cy="12" r="3.8" {...s} />
+          <Path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4" {...s} />
+        </>
+      )}
       {name === 'seal' && (
         <>
           <Circle cx="12" cy="12" r="8" {...s} />

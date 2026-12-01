@@ -60,7 +60,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
   const t = useSharedValue(0);
 
   useEffect(() => {
-    t.value = withTiming(1, { duration: DURATION, easing: Easing.linear });
+    t.set(withTiming(1, { duration: DURATION, easing: Easing.linear }));
     const taps = [
       setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft), DURATION * 0.3),
       setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Rigid), DURATION * 0.62),

@@ -23,21 +23,35 @@ export const coinLogo: Record<Coin, number> = {
 export type Move = {
   id: string;
   kind: 'in' | 'out' | 'add' | 'cashout';
+  /** @name for people, "From Coinbase" for adds, "To 0x…" for cash outs, "Claim link" for links. */
   who: string;
-  when: string;
+  /** When it happened (ms). */
+  at: number;
   usd: number;
   state?: 'arriving';
   eta?: string;
   coin: Coin;
+  note?: string;
 };
 
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+const t = Date.now();
+
 export const activity: Move[] = [
-  { id: '1', kind: 'add', who: 'From Coinbase', when: 'Now', usd: 500, state: 'arriving', eta: 'About 2 min', coin: 'USDC' },
-  { id: '2', kind: 'in', who: '@yomi', when: '2:14 PM', usd: 250, coin: 'USDC' },
-  { id: '3', kind: 'out', who: '@robin', when: 'Yesterday', usd: 120, coin: 'USDT' },
-  { id: '4', kind: 'in', who: '@kris', when: 'Mon', usd: 1400, coin: 'USDG' },
-  { id: '5', kind: 'cashout', who: 'To 0x7a3f…c21e', when: 'Mon', usd: 300, coin: 'USDC' },
-  { id: '6', kind: 'out', who: 'Claim link', when: 'Nov 28', usd: 40, coin: 'USDT' },
+  { id: '1', kind: 'add', who: 'From Coinbase', at: t, usd: 500, state: 'arriving', eta: 'About 2 min', coin: 'USDC' },
+  { id: '2', kind: 'in', who: '@yomi', at: t - 3 * HOUR, usd: 250, coin: 'USDC', note: 'Design work' },
+  { id: '3', kind: 'out', who: '@robin', at: t - DAY - 2 * HOUR, usd: 120, coin: 'USDT', note: 'Dinner' },
+  { id: '4', kind: 'in', who: '@kris', at: t - 3 * DAY, usd: 1400, coin: 'USDG' },
+  { id: '5', kind: 'cashout', who: 'To 0x7a3f…c21e', at: t - 3 * DAY - 4 * HOUR, usd: 300, coin: 'USDC' },
+  { id: '6', kind: 'out', who: 'Claim link', at: t - 5 * DAY, usd: 40, coin: 'USDT' },
+  { id: '7', kind: 'add', who: 'From Binance', at: t - 8 * DAY, usd: 1000, coin: 'USDT' },
+  { id: '8', kind: 'out', who: '@romeo', at: t - 9 * DAY - 5 * HOUR, usd: 75, coin: 'USDC', note: 'Tickets' },
+  { id: '9', kind: 'in', who: '@yomi', at: t - 12 * DAY, usd: 180, coin: 'USDC' },
+  { id: '10', kind: 'add', who: 'From MetaMask', at: t - 15 * DAY, usd: 2000, coin: 'USDC' },
+  { id: '11', kind: 'out', who: '@kris', at: t - 16 * DAY - 3 * HOUR, usd: 64.5, coin: 'USDG' },
+  { id: '12', kind: 'cashout', who: 'To 0x91be…07d4', at: t - 21 * DAY, usd: 150, coin: 'USDC' },
 ];
 
 export const contacts = ['yomi', 'robin', 'kris', 'romeo'];

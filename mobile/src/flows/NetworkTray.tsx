@@ -51,7 +51,7 @@ export function NetworkTray({ value, fresh, sealed, onPick, onClose }: { value: 
               <T size={16} weight={on ? 'medium' : 'regular'} style={{ flex: 1 }}>
                 {r.name}
               </T>
-              <SmallAmount value={amount} sealed={sealed && amount > 0} />
+              <SmallAmount value={amount} sealed={sealed} />
               <View style={{ width: 22, alignItems: 'flex-end' }}>{on ? <Icon name="check" size={18} color={p.text} /> : null}</View>
             </Press>
           );
