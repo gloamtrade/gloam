@@ -297,6 +297,7 @@ const SEL = {
   fee: toFunctionSelector("withdrawFeeBps()"),
   round: toFunctionSelector("latestRoundData()"),
   balanceOf: toFunctionSelector("balanceOf(address)"),
+  limitsOn: toFunctionSelector("depositLimitsOn()"),
 };
 const UNSHIELDED_TOPIC = toEventSelector(UNSHIELDED_EVENT);
 const word = (v: bigint | number | boolean) => `0x${BigInt(v).toString(16).padStart(64, "0")}`;
@@ -372,6 +373,7 @@ function answer(r: RpcReq, chainId: number): unknown {
       if (sel === SEL.commitmentSeen) return word(chain.seen);
       if (sel === SEL.fee) return word(25);
       if (sel === SEL.balanceOf) return word(chain.held);
+      if (sel === SEL.limitsOn) return word(false);
       if (sel === SEL.round) return `0x${[1, chain.ethUsd, chain.feedAt(), chain.feedAt(), 1].map((v) => word(BigInt(v)).slice(2)).join("")}`;
       throw new Error(`fake chain: eth_call ${sel}`);
     }

@@ -251,8 +251,11 @@ export default function DocsThreatModelPage() {
       <p>
         <strong>Limits and blocks.</strong> The new note and the refund note are deposits,
         so the deposit limits apply. If the vault is full for that token, a refund
-        waits at the escrow until there is room. The app shows it as held, outside the
-        balance, and keeps trying on each sync. If a token issuer blocks the treasury,
+        waits at the escrow until there is room. The vault&apos;s owner can lower a limit
+        at once (raising one waits on the timelock), so a lowered limit can hold a refund
+        too. The relay sends a new swap only while its refund note fits the limit as it
+        stands. The app shows a held refund as held, outside the balance, and keeps
+        trying on each sync. If a token issuer blocks the treasury,
         what it cannot take stays in the router; it never stops a swap or a refund.
       </p>
       {V3 && (
