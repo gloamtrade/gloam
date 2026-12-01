@@ -42,11 +42,12 @@ function headline(m: Move) {
   if (m.kind === 'in') return `Received from ${m.who}`;
   if (m.kind === 'out') return `Sent to ${m.who}`;
   if (m.kind === 'add') return `Added ${m.who.replace(/^From /, 'from ')}`;
+  if (m.kind === 'swap') return m.who === 'Swap refunded' ? 'Swap refunded' : `Swapped ${m.who}`;
   return `Cashed out ${m.who.replace(/^To /, 'to ')}`;
 }
 
 /** What the badge can honestly say: payments between people are private; an add is private once in; a cash out is simply done. */
-const BADGE: Record<Move['kind'], string> = { in: 'Private', out: 'Private', add: 'Private now', cashout: 'Done' };
+const BADGE: Record<Move['kind'], string> = { in: 'Private', out: 'Private', add: 'Private now', cashout: 'Done', swap: 'Private' };
 
 function whoSees(m: Move) {
   if (m.state === 'arriving' && m.who === UNKNOWN_PAYER) return 'It counts once it is secured. Open gloam.trade to secure it.';
@@ -54,6 +55,8 @@ function whoSees(m: Move) {
   if (m.kind === 'in' && m.who === UNKNOWN_PAYER) return 'Only you and whoever paid you can see this payment.';
   if (m.kind === 'in' || m.kind === 'out') return `Only you and ${m.who} can see this payment.`;
   if (m.kind === 'add') return 'The deposit into Gloam is public. Where it went after is not.';
+  // SDK SWAP_PUBLIC
+  if (m.kind === 'swap') return 'Nobody can see it was you. The coins and amounts are public, like any trade on the exchange it goes through.';
   return 'The amount and the address are public. That it came from you is not.';
 }
 
@@ -203,8 +206,13 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
             ) : null}
           </View>
         </Line>
+        {move.kind === 'swap' && move.gave ? (
+          <Line label="Gave">
+            <T size={14}>{sealed ? 'Hidden' : `${move.gave.amount} ${move.gave.symbol}`}</T>
+          </Line>
+        ) : null}
         <Line label="Fee">
-          <T size={14}>{move.kind === 'cashout' ? (sealed ? CASH_OUT_FEE_PERCENT : `$${usd(cashOutFee(move.usd)).whole}.${usd(cashOutFee(move.usd)).cents} (${CASH_OUT_FEE_PERCENT})`) : 'Free'}</T>
+          <T size={14}>{move.kind === 'swap' ? `${CASH_OUT_FEE_PERCENT} vault fee, plus the pool's` : move.kind === 'cashout' ? (sealed ? CASH_OUT_FEE_PERCENT : `$${usd(cashOutFee(move.usd)).whole}.${usd(cashOutFee(move.usd)).cents} (${CASH_OUT_FEE_PERCENT})`) : 'Free'}</T>
         </Line>
         {move.kind === 'cashout' && !sealed ? (
           <Line label="They got">

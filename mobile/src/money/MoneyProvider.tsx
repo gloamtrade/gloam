@@ -32,7 +32,7 @@ import { MONEY_NETWORKS, type MoneyToken } from './config';
 import type { SwapStop } from './prover/types';
 import { clientFor, depositTokens, executeDeposit, planDeposit, vaultAbi, type DepositPlan } from './deposit';
 import { engine } from './engine';
-import { coinFamily, movesFromNotes, sentMoves } from './history';
+import { coinFamily, movesFromNotes, sentMoves, swapMoves } from './history';
 import { resetIncoming, scanIncoming, type Incoming } from './incoming';
 import { findMyName } from './names';
 import { openIncomingPayment } from './receiveOpen';
@@ -287,6 +287,7 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
         const history = [
           ...movesFromNotes(all, prices).map((m) => (pendingIds.has(m.id) ? { ...m, state: 'arriving' as const, eta: 'Making it private' } : m)),
           ...sentMoves(mine, prices),
+          ...swapMoves(mine, prices),
         ].sort((a, b) => b.at - a.at);
         setState({ status: 'ready', holdings, receiveTag: tag, savedAt: payload.savedAt ?? remote.t, error: phoneProblem, history });
         // Payments received here move to a note only this account knows, as on the web (sending on only).

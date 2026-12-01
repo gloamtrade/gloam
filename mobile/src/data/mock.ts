@@ -22,7 +22,7 @@ export const coinLogo: Record<Coin, number> = {
 
 export type Move = {
   id: string;
-  kind: 'in' | 'out' | 'add' | 'cashout';
+  kind: 'in' | 'out' | 'add' | 'cashout' | 'swap';
   /** @name for people, "From Coinbase" for adds, "To 0x…" for cash outs, "Claim link" for links. */
   who: string;
   /** When it happened (ms). */
@@ -39,6 +39,8 @@ export type Move = {
   network?: string;
   /** The amount can't be shown yet (a payment on its way that only gloam.trade can open). */
   hiddenAmount?: boolean;
+  /** A swap: what it gave, two decimals ("100 USDG"); `usd`, `symbol` and `coin` are what came in. */
+  gave?: { symbol: string; amount: string };
 };
 
 const MIN = 60_000;

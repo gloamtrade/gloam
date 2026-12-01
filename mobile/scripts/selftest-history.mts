@@ -6,7 +6,7 @@
  */
 import { usdOf } from '../src/money/balance';
 import { MONEY_NETWORKS } from '../src/money/config';
-import { moneyInKind, movesFromNotes } from '../src/money/history';
+import { moneyInKind, movesFromNotes, swapMoves } from '../src/money/history';
 import type { BackupNote } from '../src/money/recovery';
 
 let checks = 0;
@@ -67,5 +67,29 @@ ok(movesFromNotes([note('vt-1', { asset: eurc.address })], {}).length === 0, 'no
 ok(usdOf(base, usdc.address, 1_500_000n, {})?.usd === 1.5, 'a stablecoin is a dollar a unit');
 ok(usdOf(base, eurc.address, 1_000_000n, {}) === null, 'a priced token with no price is left out');
 ok(usdOf(base, '0x0000000000000000000000000000000000000000', 10n ** 18n, { ethereum: 3000 })?.usd === 3000, 'native ETH at its price');
+
+// swaps made from the phone (swap- records): what came in, and what it gave
+const rh = MONEY_NETWORKS.find((n) => n.name === 'Robinhood Chain')!;
+const usdg = rh.stables[0];
+const gloam = rh.priced.find((t) => t.symbol === 'GLOAM')!;
+const swapNote = (id: string, swapped: { fromAsset: string; fromWei: string; toAsset: string; toWei: string; refunded?: boolean }, at: number) => ({
+  ...note(id, { chainId: rh.chainId, pool: rh.pool, asset: swapped.fromAsset, amountWei: swapped.fromWei, createdAt: at, secret: '0x', status: 'recovered' as const }),
+  swapped,
+});
+const swaps = swapMoves(
+  [
+    swapNote('swap-1', { fromAsset: usdg.address, fromWei: '100000000', toAsset: gloam.address, toWei: '261185883687240891072' }, 10),
+    swapNote('swap-2', { fromAsset: usdg.address, fromWei: '100000000', toAsset: gloam.address, toWei: '99000000', refunded: true }, 20),
+    swapNote('swap-3', { fromAsset: usdg.address, fromWei: '5000000', toAsset: gloam.address, toWei: '1' }, 30),
+    { ...note('sw-4'), swapped: { fromAsset: usdg.address, fromWei: '1', toAsset: gloam.address, toWei: '1' } },
+  ],
+  { gloam: 0.5 },
+);
+ok(swaps.length === 3 && swaps[0].id === 'swap-3', 'swap records only (swap-<ms>), newest first');
+const sw = swaps.find((m) => m.id === 'swap-1')!;
+ok(sw.kind === 'swap' && sw.who === 'USDG to GLOAM' && sw.symbol === 'GLOAM' && Math.abs(sw.usd - 130.59) < 0.01 && sw.gave?.amount === '100' && sw.gave.symbol === 'USDG', 'a swap: USDG to GLOAM, valued at what came in, gave 100 USDG');
+const back = swaps.find((m) => m.id === 'swap-2')!;
+ok(back.who === 'Swap refunded' && back.symbol === 'USDG' && back.usd === 99, 'a refunded swap is the refund, in the coin it gave');
+ok(swaps[0].gave?.amount === '5' && swapMoves([swapNote('swap-9', { fromAsset: usdg.address, fromWei: '1000000', toAsset: gloam.address, toWei: '1' }, 1)], {}).length === 0, 'no price for what came in, no row');
 
 console.log(`selftest-history: ok (${checks} checks)`);

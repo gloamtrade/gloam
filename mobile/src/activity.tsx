@@ -49,7 +49,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   const record = useCallback((m: Move) => {
     setBook((b) => {
       if (b.moves.some((x) => x.id === m.id)) return b;
-      const sign = m.kind === 'out' || m.kind === 'cashout' ? -1 : 1;
+      const sign = m.kind === 'out' || m.kind === 'cashout' ? -1 : m.kind === 'swap' ? 0 : 1;
       return { ...b, moves: [m, ...b.moves], delta: { ...b.delta, [m.coin]: (b.delta?.[m.coin] ?? 0) + sign * m.usd } };
     });
   }, []);

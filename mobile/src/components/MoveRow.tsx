@@ -9,11 +9,13 @@ import { time, whenLabel } from '@/data/time';
 import { Avatar } from '@/flows/SendFlow';
 import { usePalette } from '@/theme';
 
-export const KIND: Record<Move['kind'], { icon: IconName; sign: '+' | '−'; verb: string }> = {
+export const KIND: Record<Move['kind'], { icon: IconName; sign?: '+' | '−'; verb: string }> = {
   in: { icon: 'down', sign: '+', verb: 'Received' },
   out: { icon: 'up', sign: '−', verb: 'Sent' },
   add: { icon: 'plus', sign: '+', verb: 'Added' },
   cashout: { icon: 'bank', sign: '−', verb: 'Cashed out' },
+  // a swap moves value between coins: no sign, the amount is what came in
+  swap: { icon: 'exchange', verb: 'Swapped' },
 };
 
 const FAMILY: Record<string, Coin> = { USDC: 'USDC', 'USDC.e': 'USDC', USDT: 'USDT', USDT0: 'USDT', USDG: 'USDG' };
@@ -37,8 +39,15 @@ export function MoveRow({ move, sealed, onPress, clock }: { move: Move; sealed: 
   const person = move.who.startsWith('@');
   const link = move.who === 'Claim link';
   const when = move.state === 'arriving' ? 'Arriving' : clock ? time(move.at) : whenLabel(move.at);
-  const sub = move.kind === 'cashout' ? `${move.who.replace(/^To /, '')} · ${when}` : move.note ? `${when} · ${move.note}` : when;
-  const dir: IconName = move.kind === 'in' || move.kind === 'add' ? 'down' : 'up';
+  const sub =
+    move.kind === 'cashout'
+      ? `${move.who.replace(/^To /, '')} · ${when}`
+      : move.kind === 'swap' && move.gave
+        ? `${sealed ? 'Hidden' : `${move.gave.amount} ${move.gave.symbol}`} · ${when}`
+        : move.note
+          ? `${when} · ${move.note}`
+          : when;
+  const dir: IconName = move.kind === 'swap' ? 'exchange' : move.kind === 'in' || move.kind === 'add' ? 'down' : 'up';
   return (
     <Press
       haptic="select"

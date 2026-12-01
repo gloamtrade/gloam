@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/Button';
 import { T } from '@/components/T';
+import { MONEY_NETWORKS } from '@/money/config';
 import { engine } from '@/money/engine';
 import { prove } from '@/money/prover';
 import { UNSHIELD_EXPECTED, UNSHIELD_FIXTURE } from '@/money/prover/fixture';
@@ -23,6 +24,7 @@ export default function DevProve() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [engineLine, setEngineLine] = useState<string | null>(null);
+  const [swapLine, setSwapLine] = useState<string | null>(null);
 
   // Debug builds, or a test build made with EXPO_PUBLIC_DEV_TOOLS=1 (never a store build).
   if (!__DEV__ && process.env.EXPO_PUBLIC_DEV_TOOLS !== '1') return <Redirect href="/" />;
@@ -60,6 +62,27 @@ export default function DevProve() {
     }
   };
 
+  // Private swaps on this device, read only: the router's coins on Robinhood Chain and a live quote for 10 USDG.
+  const checkSwaps = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const rh = MONEY_NETWORKS.find((n) => n.chainId === 4663)!;
+      const usdg = rh.stables[0];
+      const gloam = rh.priced.find((t) => t.symbol === 'GLOAM')!;
+      const t0 = Date.now();
+      const { assets, routerVersion } = await engine.swapAssets(rh.chainId);
+      const known = [...rh.stables, ...rh.priced].filter((t) => assets.includes(t.address.toLowerCase())).map((t) => t.symbol);
+      const q = await engine.swapQuote({ chainId: rh.chainId, pool: rh.pool, rpc: rh.rpc }, usdg.address, gloam.address, 10_000_000n);
+      const said = 'id' in q && !q.stop ? `10 USDG gets about ${(Number(q.amountOut) / 1e18).toFixed(2)} GLOAM` : `stopped: ${'stop' in q && q.stop ? q.stop.message : 'no quote'}`;
+      setSwapLine(`Router v${routerVersion ?? '?'} on Robinhood Chain takes ${known.join(', ') || 'nothing the app knows'}; ${said} (${Date.now() - t0} ms)`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <ScrollView style={{ flex: 1, backgroundColor: p.bg }} contentContainerStyle={{ padding: 20, paddingTop: insets.top + 20, gap: 16 }}>
       <T size={20} weight="bold">
@@ -70,6 +93,12 @@ export default function DevProve() {
       </T>
       <Button label={busy ? 'Proving' : 'Make a proof'} busy={busy} onPress={go} />
       <Button label="Check the money engine" kind="secondary" busy={busy} onPress={checkEngine} />
+      <Button label="Check swaps" kind="secondary" busy={busy} onPress={checkSwaps} />
+      {swapLine ? (
+        <T size={14} testID="swap-line">
+          {swapLine}
+        </T>
+      ) : null}
       {engineLine ? (
         <T size={14} testID="engine-line">
           {engineLine}

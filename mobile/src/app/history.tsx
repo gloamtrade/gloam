@@ -24,6 +24,7 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: 'out', label: 'Sent' },
   { value: 'add', label: 'Added' },
   { value: 'cashout', label: 'Cashed out' },
+  { value: 'swap', label: 'Swapped' },
 ];
 
 /** Every payment, newest first, a section per day. Tap one for its receipt. */

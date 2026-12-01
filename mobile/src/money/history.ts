@@ -67,6 +67,54 @@ export function movesFromNotes(notes: (BackupNote & { source?: string })[], pric
   return out.sort((a, b) => b.at - a.at);
 }
 
+/** A token amount, two decimals, cut down; dust shows as <0.01. */
+function two(v: bigint, decimals: number): string {
+  if (v > 0n && v * 100n < 10n ** BigInt(decimals)) return '<0.01';
+  const s = v.toString().padStart(decimals + 1, '0');
+  const whole = s.slice(0, s.length - decimals);
+  const cut = s.slice(s.length - decimals, s.length - decimals + 2).replace(/0+$/, '');
+  return `${BigInt(whole).toLocaleString('en-US')}${cut ? `.${cut}` : ''}`;
+}
+
+/** Swaps made from this phone (its own sealed swap- records), newest first: what came in, and what it gave. */
+export function swapMoves(
+  notes: (BackupNote & { swapped?: { fromAsset: string; fromWei: string; toAsset: string; toWei: string; refunded?: boolean } })[],
+  prices: Record<string, number>,
+): Move[] {
+  const out: Move[] = [];
+  for (const n of notes) {
+    if (!n?.swapped || !/^swap-\d+$/.test(n.id)) continue;
+    const net = MONEY_NETWORKS.find((x) => x.chainId === n.chainId && x.pool.toLowerCase() === (n.pool ?? '').toLowerCase());
+    if (!net) continue;
+    const tokens = [...net.stables, ...net.priced];
+    const from = tokens.find((t) => t.address.toLowerCase() === n.swapped!.fromAsset.toLowerCase());
+    const refunded = Boolean(n.swapped.refunded);
+    const inAsset = refunded ? n.swapped.fromAsset : n.swapped.toAsset;
+    let fromWei: bigint;
+    let inWei: bigint;
+    try {
+      fromWei = BigInt(n.swapped.fromWei);
+      inWei = BigInt(n.swapped.toWei);
+    } catch {
+      continue;
+    }
+    const value = usdOf(net, inAsset, inWei, prices);
+    if (!from || !value) continue;
+    out.push({
+      id: n.id,
+      kind: 'swap',
+      who: refunded ? 'Swap refunded' : `${from.symbol} to ${value.symbol}`,
+      at: n.createdAt,
+      usd: value.usd,
+      coin: coinFamily(value.symbol) ?? 'USDC',
+      symbol: value.symbol,
+      network: net.name,
+      gave: { symbol: from.symbol, amount: two(fromWei, from.decimals) },
+    });
+  }
+  return out.sort((a, b) => b.at - a.at);
+}
+
 const shortAddress = (a: string) => (a.length > 14 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
 
 /** Payments sent and cash outs made from this phone (its own sealed records), newest first. */
