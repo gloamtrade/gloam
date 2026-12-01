@@ -3,6 +3,7 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Platform, TextInput, View } from 'react-native';
+import { PASSKEY_HOME } from '@/data/platform';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -276,7 +277,7 @@ export default function Welcome() {
             <T size={14} tone="soft" style={{ marginBottom: 4 }}>
               So a lost phone never means lost money.
             </T>
-            <Choice icon="key" title="Passkey" sub="Saved to iCloud Keychain on this phone" picked={backup === 'passkey'} tag="Recommended" onPress={() => setBackup('passkey')} />
+            <Choice icon="key" title="Passkey" sub={`Saved to ${PASSKEY_HOME} on this phone`} picked={backup === 'passkey'} tag="Recommended" onPress={() => setBackup('passkey')} />
             <Choice icon="mail" title="Email backup" sub="Encrypted, only you can open it" picked={backup === 'email'} onPress={() => setBackup('email')} />
             <Choice icon="words" title="Recovery phrase" sub="12 words you write down" picked={backup === 'phrase'} onPress={() => setBackup('phrase')} />
             <View style={{ marginTop: 6 }}>
@@ -318,7 +319,7 @@ export default function Welcome() {
       case 'saving':
         return (
         <Tray title="" stepKey="saving" onClose={close} locked>
-          <Working title={backup === 'passkey' ? 'Saving your passkey' : 'Sealing your backup'} sub={backup === 'passkey' ? 'To your iCloud Keychain' : 'Encrypted before it leaves this phone'} />
+          <Working title={backup === 'passkey' ? 'Saving your passkey' : 'Sealing your backup'} sub={backup === 'passkey' ? `To your ${PASSKEY_HOME}` : 'Encrypted before it leaves this phone'} />
         </Tray>
         );
       case 'saved':
