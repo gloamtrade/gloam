@@ -4,15 +4,17 @@
  */
 
 /**
- * Balances, payments, addresses and links are still sample data. Flip this
- * when the app reads and moves money through the Gloam SDK.
+ * Real balances, history, receiving and (checked, not sent) moves, instead of
+ * the sample. Set at build time: EXPO_PUBLIC_MONEY_LIVE=1. Off by default, so
+ * every build is the sample unless it was made on purpose.
  */
-export const MONEY_LIVE = false;
+export const MONEY_LIVE = process.env.EXPO_PUBLIC_MONEY_LIVE === '1';
 
 /**
  * With real money on, whether the app may send anything that moves money or
  * writes the backup: a deposit, a payment, a cash out. Off, every step is
  * built and checked against the network (proofs made, calls simulated) and
- * stops before it would send. Turned on only for Duke's own mainnet test.
+ * stops before it would send. Turned on only for Duke's own mainnet test:
+ * EXPO_PUBLIC_MONEY_SEND_LIVE=1, and only together with MONEY_LIVE.
  */
-export const MONEY_SEND_LIVE = false;
+export const MONEY_SEND_LIVE = MONEY_LIVE && process.env.EXPO_PUBLIC_MONEY_SEND_LIVE === '1';
