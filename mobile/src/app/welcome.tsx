@@ -43,7 +43,8 @@ type Step =
   | 'import'
   | 'phrase'
   | 'connect'
-  | 'finding';
+  | 'finding'
+  | 'existing';
 
 type Backup = 'passkey' | 'email' | 'phrase';
 
@@ -398,6 +399,29 @@ export default function Welcome() {
           </View>
         </Tray>
         );
+      case 'existing':
+        return (
+        <Tray title="Already on Gloam?" stepKey="existing" onClose={close}>
+          <View style={{ paddingTop: 10, gap: 12 }}>
+            <T size={14} tone="soft">
+              Sign in the way you do on gloam.trade. Your wallet and private balance come back with it.
+            </T>
+            <View style={{ flexDirection: Platform.OS === 'android' ? 'row-reverse' : 'row', gap: 12, marginTop: 4 }}>
+              <Button label="Apple" kind="secondary" flex leading={<AppleLogo size={18} color={p.text} />} onPress={() => social('Apple')} />
+              <Button label="Google" kind="secondary" flex leading={<GoogleLogo size={17} />} onPress={() => social('Google')} />
+            </View>
+            <Button
+              label="Email"
+              kind="secondary"
+              icon="mail"
+              onPress={() => {
+                setVia('email');
+                setStep('email');
+              }}
+            />
+          </View>
+        </Tray>
+        );
       case 'finding':
         return (
         <Tray title="" stepKey="finding" onClose={close} locked>
@@ -423,14 +447,14 @@ export default function Welcome() {
         <T size={32} weight="bold" tight style={{ letterSpacing: -1.1 }}>
           {'Private money\non public chains.'}
         </T>
-        <T size={16} tone="soft" style={{ marginTop: 12, marginBottom: 26 }}>
+        <T size={16} tone="soft" style={{ marginTop: 12, marginBottom: 36 }}>
           A multichain, self-custodial privacy wallet. Only you hold the keys.
         </T>
       </Animated.View>
 
-      <Animated.View entering={FadeInDown.delay(180).duration(500)} style={{ gap: 10 }}>
+      <Animated.View entering={FadeInDown.delay(180).duration(500)} style={{ gap: 12, marginBottom: 8 }}>
         {/* Each phone's own sign-in leads: Apple on iPhone, Google on Android. */}
-        <View style={{ flexDirection: Platform.OS === 'android' ? 'row-reverse' : 'row', gap: 10 }}>
+        <View style={{ flexDirection: Platform.OS === 'android' ? 'row-reverse' : 'row', gap: 12 }}>
           <Button
             label="Apple"
             kind={Platform.OS === 'android' ? 'secondary' : 'primary'}
@@ -446,16 +470,29 @@ export default function Welcome() {
             onPress={() => social('Google')}
           />
         </View>
-        <Button
-          label="Continue with email"
-          kind="secondary"
-          icon="mail"
-          onPress={() => {
-            setVia('email');
-            setError(null);
-            setStep('email');
-          }}
-        />
+        <View style={{ flexDirection: 'row', gap: 12 }}>
+          <Button
+            label="Email"
+            kind="secondary"
+            icon="mail"
+            flex
+            onPress={() => {
+              setVia('email');
+              setError(null);
+              setStep('email');
+            }}
+          />
+          <Button
+            label="I have a wallet"
+            kind="secondary"
+            icon="wallet"
+            flex
+            onPress={() => {
+              setError(null);
+              setStep(PREVIEW_MONEY ? 'existing' : 'import');
+            }}
+          />
+        </View>
         {error && step === 'start' ? (
           <Animated.View entering={FadeIn.duration(200)}>
             <T size={14} tone="danger" style={{ textAlign: 'center' }}>
@@ -464,19 +501,6 @@ export default function Welcome() {
           </Animated.View>
         ) : null}
       </Animated.View>
-
-      {PREVIEW_MONEY ? null : (
-      <Press
-        haptic="select"
-        onPress={() => setStep('import')}
-        accessibilityLabel="I already have a wallet"
-        style={{ alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 12, marginTop: 4 }}>
-        <Icon name="wallet" size={17} color={p.textSoft} />
-        <T size={14} weight="medium" tone="soft">
-          I already have a wallet
-        </T>
-      </Press>
-      )}
 
       {sheet()}
       {!introSeen ? <Intro onDone={endIntro} /> : null}
