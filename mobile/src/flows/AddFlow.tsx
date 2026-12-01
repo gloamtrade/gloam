@@ -13,6 +13,7 @@ import { Seal } from '@/components/Sealing';
 import { NETWORKS } from '@/data/networks';
 import { MONEY_LIVE, PREVIEW_MONEY } from '@/data/mode';
 import { useDepositAddress } from '@/money/addresses';
+import { OwnWalletAdd } from '@/flows/OwnWalletAdd';
 import { notifyArrived } from '@/notify';
 import { useSession } from '@/session';
 import { useActivity } from '@/activity';
@@ -24,7 +25,7 @@ import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
 import { usePalette } from '@/theme';
 
-type Step = 'choose' | 'wallet' | 'exchange' | 'network' | 'chain' | 'bridge' | 'tracking';
+type Step = 'choose' | 'own' | 'wallet' | 'exchange' | 'network' | 'chain' | 'bridge' | 'tracking';
 type Chain = { name: string; logo: number; asset: string };
 
 const HOME: Chain[] = NETWORKS;
@@ -62,6 +63,8 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
     return (
       <Tray title="Add money" stepKey="choose" onClose={onClose}>
         <View style={{ paddingTop: 14, gap: 10 }}>
+          {/* With real money: what already sits in the Gloam wallet is made private from here. */}
+          {MONEY_LIVE ? <Option icon="seal" title="From your Gloam wallet" sub="Make what it holds private" onPress={() => setStep('own')} /> : null}
           <Option
             icon="wallet"
             title="From a wallet"
@@ -85,6 +88,8 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
       </Tray>
     );
   }
+
+  if (step === 'own') return <OwnWalletAdd onClose={onClose} onBack={() => setStep('choose')} />;
 
   if (step === 'network' || step === 'chain') {
     const list = step === 'network' ? HOME : AWAY;

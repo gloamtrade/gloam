@@ -403,3 +403,31 @@ export async function executeDeposit(
 
 /** The networks a deposit can be made on from the app (the EVM ones with a vault). */
 export const DEPOSIT_NETWORKS = MONEY_NETWORKS;
+
+export type WalletHolding = { net: MoneyNetwork; token: DepositToken; balance: bigint };
+
+/** What the Gloam wallet holds publicly that could be added, on every network, read only. */
+export async function readWalletHoldings(wallet: Address): Promise<WalletHolding[]> {
+  const out: WalletHolding[] = [];
+  await Promise.all(
+    MONEY_NETWORKS.map(async (net) => {
+      const c = clientFor(net);
+      const tokens = depositTokens(net);
+      const got = await Promise.allSettled(
+        tokens.map((t) => (t.native ? c.getBalance({ address: wallet }) : c.readContract({ address: t.address, abi: erc20Abi, functionName: 'balanceOf', args: [wallet] }))),
+      );
+      got.forEach((g, i) => {
+        if (g.status === 'fulfilled' && (g.value as bigint) > 0n) out.push({ net, token: tokens[i], balance: g.value as bigint });
+      });
+    }),
+  );
+  return out;
+}
+
+/** A token amount as people read it: up to 6 decimals, never rounded up. */
+export function units(v: bigint, decimals: number): string {
+  const s = formatUnits(v, decimals);
+  const [whole, frac = ''] = s.split('.');
+  const cut = frac.slice(0, 6).replace(/0+$/, '');
+  return cut ? `${whole}.${cut}` : whole;
+}
