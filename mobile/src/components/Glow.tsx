@@ -10,8 +10,8 @@ import { useTheme } from '@/theme';
 export function Glow({ height = 420, strength = 1 }: { height?: number; strength?: number }) {
   const { scheme } = useTheme();
   const dark = scheme === 'dark';
-  const g = dark ? 0.3 * strength : 0.32 * strength;
-  const s = dark ? 0.08 * strength : 0.9 * strength;
+  const g = dark ? 0.5 * strength : 0.32 * strength;
+  const s = dark ? 0.14 * strength : 0.9 * strength;
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { height }]}>
       <Svg width="100%" height="100%">

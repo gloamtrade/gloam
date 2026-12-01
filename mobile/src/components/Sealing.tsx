@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { View } from 'react-native';
 import Animated, { Easing, FadeIn, useAnimatedStyle, useSharedValue, withRepeat, withTiming, ZoomIn } from 'react-native-reanimated';
-import Svg, { Circle } from 'react-native-svg';
+import Svg, { Circle, Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
 
 import { Icon } from '@/components/Icon';
 import { usePalette } from '@/theme';
@@ -25,12 +25,26 @@ export function Seal({ done, size = 88 }: { done: boolean; size?: number }) {
   const r2 = size / 2 - 16;
 
   if (done) {
+    const g = size * 2.6;
     return (
-      <Animated.View
-        entering={ZoomIn.springify().damping(14)}
-        style={{ width: size, height: size, borderRadius: size, backgroundColor: p.seal, alignItems: 'center', justifyContent: 'center' }}>
-        <Icon name="check" size={size * 0.42} color="#FFFFFF" />
-      </Animated.View>
+      <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+        <Animated.View entering={FadeIn.duration(600)} style={{ position: 'absolute', width: g, height: g, left: (size - g) / 2, top: (size - g) / 2 }} pointerEvents="none">
+          <Svg width={g} height={g}>
+            <Defs>
+              <RadialGradient id="sealglow" cx="50%" cy="50%" rx="50%" ry="50%">
+                <Stop offset="0" stopColor="#3E9A68" stopOpacity={0.38} />
+                <Stop offset="1" stopColor="#3E9A68" stopOpacity={0} />
+              </RadialGradient>
+            </Defs>
+            <Ellipse cx="50%" cy="50%" rx="50%" ry="50%" fill="url(#sealglow)" />
+          </Svg>
+        </Animated.View>
+        <Animated.View
+          entering={ZoomIn.springify().damping(14)}
+          style={{ width: size, height: size, borderRadius: size, backgroundColor: p.seal, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name="check" size={size * 0.42} color="#FFFFFF" />
+        </Animated.View>
+      </View>
     );
   }
   return (

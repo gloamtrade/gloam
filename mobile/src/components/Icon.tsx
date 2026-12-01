@@ -22,7 +22,8 @@ export type IconName =
   | 'key'
   | 'mail'
   | 'words'
-  | 'phone';
+  | 'phone'
+  | 'bell';
 
 /** A small line icon set drawn for Gloam: 24 grid, 1.75 stroke, round ends. */
 export function Icon({ name, size = 22, color }: { name: IconName; size?: number; color: string }) {
@@ -84,6 +85,7 @@ export function Icon({ name, size = 22, color }: { name: IconName; size?: number
           <Path d="M10.5 18.5h3" {...s} />
         </>
       )}
+      {name === 'bell' && <Path d="M6 16v-5a6 6 0 1 1 12 0v5l1.5 2h-15L6 16ZM10 20.5a2 2 0 0 0 4 0" {...s} />}
       {name === 'seal' && (
         <>
           <Circle cx="12" cy="12" r="8" {...s} />

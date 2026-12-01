@@ -209,9 +209,16 @@ export function SendFlow({ mode, balance, onClose, onDone }: { mode: Mode; balan
               </Press>
             </>
           ) : (
-            <T size={14} tone="soft">
-              Lands as USDC on Base.
-            </T>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 52, borderRadius: 16, paddingHorizontal: 14, backgroundColor: p.surface }}>
+              <Image source={require('../../assets/chains/base.png')} style={{ width: 24, height: 24, borderRadius: 7 }} />
+              <T size={15} tone="soft" style={{ flex: 1 }}>
+                Lands on Base as
+              </T>
+              <Image source={holdings[coin].logo} style={{ width: 20, height: 20, borderRadius: 10 }} />
+              <T size={15} weight="medium">
+                {holdings[coin].symbol}
+              </T>
+            </View>
           )}
 
           <Button label="Next" kind={ready ? 'primary' : 'secondary'} onPress={() => ready && setStep('review')} />
@@ -225,9 +232,12 @@ export function SendFlow({ mode, balance, onClose, onDone }: { mode: Mode; balan
       <Tray title="Review" stepKey="review" onClose={onClose} onBack={() => setStep('to')}>
         <View style={{ paddingTop: 22, alignItems: 'center' }}>
           <Amount value={value} size={56} />
-          <T size={17} tone="soft" style={{ marginTop: 6 }}>
-            {mode === 'cashout' ? `to ${short(to)}` : `to ${who}`}
-          </T>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
+            <Image source={holdings[coin].logo} style={{ width: 20, height: 20, borderRadius: 10 }} />
+            <T size={17} tone="soft">
+              {holdings[coin].symbol} {mode === 'cashout' ? `to ${short(to)}` : `to ${who}`}
+            </T>
+          </View>
         </View>
         <View style={{ marginTop: 22, borderRadius: 20, backgroundColor: p.surface, paddingHorizontal: 16 }}>
           <Line label="Fee" value="Free" />
@@ -303,7 +313,7 @@ export function Avatar({ name, selected, size = 52, source }: { name: string; se
   if (pic) {
     return (
       <View style={{ width: size, height: size, borderRadius: size / 2, padding: selected ? 2.5 : 0, borderWidth: selected ? 2 : 0, borderColor: p.ink }}>
-        <Image source={pic} style={{ flex: 1, borderRadius: size, backgroundColor: p.surface }} accessibilityLabel={`@${name}`} />
+        <Image source={pic} style={{ flex: 1, borderRadius: size, backgroundColor: p.surface, borderWidth: 1, borderColor: p.line }} accessibilityLabel={`@${name}`} />
       </View>
     );
   }

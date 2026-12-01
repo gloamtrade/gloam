@@ -6,6 +6,7 @@ import { ScrollView, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Button } from '@/components/Button';
+import { CoinStack } from '@/components/Coins';
 import { Icon, type IconName } from '@/components/Icon';
 import { Elapsed, Orbit } from '@/components/Loaders';
 import { endArriving, startArriving, updateArriving } from '@/live/arriving';
@@ -241,10 +242,13 @@ function Deposit({ address, note }: { address: string; note: string }) {
   return (
     <>
       <View style={{ alignItems: 'center', marginTop: 18 }}>
-        <View style={{ padding: 14, borderRadius: 24, borderWidth: 1, borderColor: p.line, backgroundColor: p.bg }}>
-          <QR value={address} size={156} ink={p.text} paper={p.bg} />
+        <View style={{ padding: 14, borderRadius: 24, borderWidth: 1, borderColor: p.line, backgroundColor: '#FFFFFF' }}>
+          <QR value={address} size={156} ink="#0B0C0E" paper="#FFFFFF" />
         </View>
-        <T size={14} tone="soft" style={{ marginTop: 14, textAlign: 'center', paddingHorizontal: 10 }}>
+        <View style={{ marginTop: 14 }}>
+          <CoinStack size={20} />
+        </View>
+        <T size={14} tone="soft" style={{ marginTop: 10, textAlign: 'center', paddingHorizontal: 10 }}>
           {note}
         </T>
       </View>

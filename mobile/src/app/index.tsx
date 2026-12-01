@@ -245,11 +245,11 @@ function SettingsTray({ onClose }: { onClose: () => void }) {
   const p = usePalette();
   const { appearance, setAppearance } = useTheme();
   const { backedUp, setBackedUp, signOut } = useSession();
-  const rows: [string, string][] = [
-    ['Face ID', 'To open the app and to send'],
-    ['Backup', backedUp ? 'Passkey, turned on' : 'Not yet. Tap to back up'],
-    ['Notifications', 'Say a payment came in, never how much'],
-    ['Hide amounts on open', 'Off'],
+  const rows: [string, string, IconName][] = [
+    ['Face ID', 'To open the app and to send', 'scan'],
+    ['Backup', backedUp ? 'Passkey, turned on' : 'Not yet. Tap to back up', 'key'],
+    ['Notifications', 'Say a payment came in, never how much', 'bell'],
+    ['Hide amounts on open', 'Off', 'eyeOff'],
   ];
   return (
     <Tray title="Settings" stepKey="settings" onClose={onClose}>
@@ -267,7 +267,7 @@ function SettingsTray({ onClose }: { onClose: () => void }) {
           ]}
         />
         <View style={{ height: 10 }} />
-        {rows.map(([a, b], i) => (
+        {rows.map(([a, b, ic], i) => (
           <Press
             key={a}
             haptic="select"
@@ -275,7 +275,10 @@ function SettingsTray({ onClose }: { onClose: () => void }) {
               Haptics.selectionAsync();
               if (a === 'Backup' && !backedUp) setBackedUp(true);
             }}
-            style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: p.line }}>
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: p.line }}>
+            <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name={ic} size={19} color={p.text} />
+            </View>
             <View style={{ flex: 1 }}>
               <T size={16}>{a}</T>
               <T size={14} tone="soft">
@@ -291,7 +294,10 @@ function SettingsTray({ onClose }: { onClose: () => void }) {
             onClose();
             router.push('/live');
           }}
-          style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, borderTopWidth: 1, borderTopColor: p.line }}>
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, borderTopWidth: 1, borderTopColor: p.line }}>
+          <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="phone" size={19} color={p.text} />
+          </View>
           <View style={{ flex: 1 }}>
             <T size={16}>Lock Screen and Dynamic Island</T>
             <T size={14} tone="soft">

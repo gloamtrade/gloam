@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Share, View } from 'react-native';
 
 import { Button } from '@/components/Button';
+import { CoinStack } from '@/components/Coins';
 import { Icon } from '@/components/Icon';
 import { Keypad, nextAmount, TypedAmount } from '@/components/Keypad';
 import { Press } from '@/components/Press';
@@ -36,8 +37,8 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
     return (
       <Tray title="Receive" stepKey="show" onClose={onClose}>
         <View style={{ alignItems: 'center', paddingTop: 18 }}>
-          <Press haptic="none" onLongPress={() => copy(me.address)} style={{ padding: 18, borderRadius: 28, backgroundColor: p.bg, borderWidth: 1, borderColor: p.line }}>
-            <QR value={`https://${link}`} size={208} ink={p.text} paper={p.bg} />
+          <Press haptic="none" onLongPress={() => copy(me.address)} style={{ padding: 18, borderRadius: 28, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: p.line }}>
+            <QR value={`https://${link}`} size={208} ink="#0B0C0E" paper="#FFFFFF" />
           </Press>
           <T size={30} weight="light" style={{ marginTop: 18 }}>
             @{me.name}
@@ -48,6 +49,12 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
             </T>
             <Icon name={copied ? 'check' : 'copy'} size={15} color={p.textSoft} />
           </Press>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 }}>
+            <CoinStack size={20} />
+            <T size={14} tone="soft">
+              Any stablecoin, any of 7 networks
+            </T>
+          </View>
         </View>
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 20 }}>
           <Button label="Request" kind="secondary" flex onPress={() => setStep('request')} />
