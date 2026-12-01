@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 
 import { activity as seed, holdings, type Move } from '@/data/mock';
+import { MONEY_LIVE } from '@/data/mode';
+import { useMoney } from '@/money/MoneyProvider';
 import { useSession } from '@/session';
 
 /** The network filter's "everything" value. */
@@ -32,7 +34,9 @@ function opening(empty: boolean): Book {
 
 export function ActivityProvider({ children }: { children: ReactNode }) {
   const { onboarded, fresh } = useSession();
-  const empty = !onboarded || fresh;
+  const money = useMoney();
+  // Real money never starts from the sample history.
+  const empty = MONEY_LIVE || !onboarded || fresh;
   const [book, setBook] = useState<Book>(() => opening(empty));
   const [was, setWas] = useState(empty);
 
@@ -51,13 +55,19 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<Activity>(() => {
+    if (MONEY_LIVE) {
+      // The vaults' answer (src/money): coins by symbol across networks, networks by name.
+      const coinBalance = (symbol: string) => money.holdings.filter((h) => h.symbol === symbol).reduce((s, h) => s + h.usd, 0);
+      const balanceOn = (net: string) => money.holdings.filter((h) => net === ALL || h.network === net).reduce((s, h) => s + h.usd, 0);
+      return { moves: book.moves, balance: balanceOn(ALL), coinBalance, balanceOn, record };
+    }
     const coinBalance = (symbol: string) => {
       const base = book.seeded ? (holdings.find((h) => h.symbol === symbol)?.usd ?? 0) : 0;
       return Math.max(0, base + (book.delta?.[symbol] ?? 0));
     };
     const balanceOn = (net: string) => holdings.filter((h) => net === ALL || h.network === net).reduce((s, h) => s + coinBalance(h.symbol), 0);
     return { moves: book.moves, balance: balanceOn(ALL), coinBalance, balanceOn, record };
-  }, [book, record]);
+  }, [book, record, money.holdings]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

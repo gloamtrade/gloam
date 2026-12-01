@@ -15,6 +15,12 @@ export type AuthApi = {
   otp: { length: number; letters: boolean };
   /** Whether Turnkey holds a session: null while it is still loading, or in the sample flow. */
   signedIn: boolean | null;
+  /**
+   * Signs a message with the Gloam wallet (EIP-191), no prompt. Only for
+   * rebuilding the private-balance backup key (src/money/recovery). Null in
+   * the sample flow.
+   */
+  signMessage: ((message: string) => Promise<{ r: string; s: string }>) | null;
 };
 
 /** A message fit to show, from whatever the sign-in threw. */

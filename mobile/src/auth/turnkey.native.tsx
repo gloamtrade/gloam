@@ -49,8 +49,8 @@ const CALLBACKS: TurnkeyCallbacks = {
   onError: (error) => console.warn('[Gloam] Turnkey:', error),
 };
 
-/** The Gloam wallet's address: the oldest embedded wallet with an Ethereum account, as on the web. */
-function gloamAddress(wallets: Wallet[]): string | null {
+/** The Gloam wallet's Ethereum account: the oldest embedded wallet with one, as on the web. */
+function gloamAccount(wallets: Wallet[]) {
   const embedded = wallets
     .filter((w) => w.source === WalletSource.Embedded)
     .map((w) => ({ w, acct: w.accounts.find((a) => a.addressFormat === 'ADDRESS_FORMAT_ETHEREUM') }))
@@ -58,7 +58,11 @@ function gloamAddress(wallets: Wallet[]): string | null {
   // Oldest first; a wallet with no creation time goes last, the same order as the web.
   const when = (x: (typeof embedded)[number]) => (x.w.createdAt?.seconds ? Number(x.w.createdAt.seconds) : Number.POSITIVE_INFINITY);
   embedded.sort((a, b) => when(a) - when(b));
-  return embedded[0]?.acct?.address ?? null;
+  return embedded[0]?.acct ?? null;
+}
+
+function gloamAddress(wallets: Wallet[]): string | null {
+  return gloamAccount(wallets)?.address ?? null;
 }
 
 function Bridge({ ctx, children }: { ctx: Context<AuthApi>; children: ReactNode }) {
@@ -108,6 +112,14 @@ function Bridge({ ctx, children }: { ctx: Context<AuthApi>; children: ReactNode 
       signOut: async () => {
         await tk.logout();
       },
+      signMessage: signedIn
+        ? async (message) => {
+            const walletAccount = gloamAccount(tk.wallets);
+            if (!walletAccount) throw new Error('No Gloam wallet');
+            const sig = await tk.signMessage({ message, walletAccount, addEthereumPrefix: true });
+            return { r: sig.r, s: sig.s };
+          }
+        : null,
     };
   }, [tk]);
 
