@@ -295,6 +295,7 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
   }
 
   const sendTx = auth.sendTransaction;
+  const sponsorTx = auth.sendSponsored;
   const value = useMemo<Money>(() => {
     if (!on) return OFF;
     const { history, ...rest } = state;
@@ -314,7 +315,7 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
         ? async (plan: DepositPlan) => {
             const k = keys.current?.keys;
             if (!k) throw new Error('Your private balance is still opening');
-            const out = await executeDeposit(plan, { store: storeFor(address), keys: k, sendTx });
+            const out = await executeDeposit(plan, { store: storeFor(address), keys: k, sendTx, sendSponsored: sponsorTx });
             refresh();
             return out;
           }
@@ -363,7 +364,7 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
       planCashOut: planCashOutFn,
       cashOut,
     };
-  }, [on, state, incoming, name, auth.address, refresh, sendTx, storeFor]);
+  }, [on, state, incoming, name, auth.address, refresh, sendTx, sponsorTx, storeFor]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

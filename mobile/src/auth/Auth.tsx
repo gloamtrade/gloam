@@ -21,6 +21,7 @@ const SAMPLE: AuthApi = {
   signOut: () => wait(0),
   signMessage: null,
   sendTransaction: null,
+  sendSponsored: null,
 };
 
 const Ctx = createContext<AuthApi>(SAMPLE);

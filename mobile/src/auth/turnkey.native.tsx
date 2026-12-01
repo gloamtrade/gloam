@@ -11,7 +11,10 @@ import {
   type TurnkeyProviderConfig,
   type Wallet,
 } from '@turnkey/react-native-wallet-kit';
+
 import { useMemo, useRef, type Context, type ReactNode } from 'react';
+
+import { GasNotSent, sendSponsored, sponsorRefusedText, type SponsorClient } from '@/money/gasStation';
 
 import { TURNKEY } from './config';
 import type { AuthApi } from './types';
@@ -126,6 +129,15 @@ function Bridge({ ctx, children }: { ctx: Context<AuthApi>; children: ReactNode 
             if (!walletAccount) throw new Error('No Gloam wallet');
             const hash = await tk.signAndSendTransaction({ unsignedTransaction, transactionType: 'TRANSACTION_TYPE_ETHEREUM', walletAccount, rpcUrl });
             return hash as `0x${string}`;
+          }
+        : null,
+      sendSponsored: signedIn
+        ? async ({ chainId, to, data, value, coin }) => {
+            const walletAccount = gloamAccount(tk.wallets);
+            const organizationId = tk.session?.organizationId;
+            const client = tk.httpClient as unknown as SponsorClient | undefined;
+            if (!walletAccount || !organizationId || !client) throw new GasNotSent(sponsorRefusedText(coin));
+            return sendSponsored(client, { organizationId, chainId, from: walletAccount.address as `0x${string}`, to, data, value, coin });
           }
         : null,
     };

@@ -28,6 +28,13 @@ export type AuthApi = {
    * the sample flow.
    */
   sendTransaction: ((p: { unsignedTransaction: `0x${string}`; rpcUrl: string }) => Promise<`0x${string}`>) | null;
+  /**
+   * Sends a call from the Gloam wallet through Turnkey's gas station, with
+   * Gloam's Turnkey account paying the fee (src/money/gasStation.ts). Only the
+   * money layer calls it, only for a vault deposit or its approve, and only
+   * with MONEY_SEND_LIVE on. Null in the sample flow.
+   */
+  sendSponsored: ((p: { chainId: number; to: `0x${string}`; data?: `0x${string}`; value?: bigint; coin: string }) => Promise<`0x${string}`>) | null;
 };
 
 /** A message fit to show, from whatever the sign-in threw. */
