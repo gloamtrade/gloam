@@ -70,11 +70,11 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
               setStep('wallet');
             }}
           />
-          <Option icon="exchange" title="From another chain" sub="Bitcoin, Tron, Zcash and 9 more" onPress={() => setStep('chain')} />
+          <Option icon="exchange" title="From another chain" sub="Bitcoin, Tron, Zcash and more" onPress={() => setStep('chain')} />
           <Option
             icon="bank"
             title="From an exchange"
-            sub="Coinbase, Binance, Kraken, OKX"
+            sub="Coinbase, Binance, Kraken"
             onPress={() => {
               setFrom('exchange');
               setStep('exchange');
