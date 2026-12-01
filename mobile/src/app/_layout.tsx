@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ActivityProvider } from '@/activity';
+import { AuthProvider } from '@/auth/Auth';
 import { SessionProvider } from '@/session';
 import { fontFiles, ThemeProvider, usePalette, useTheme } from '@/theme';
 
@@ -34,11 +35,13 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <SessionProvider>
-          <ActivityProvider>
-            <Shell />
-          </ActivityProvider>
-        </SessionProvider>
+        <AuthProvider>
+          <SessionProvider>
+            <ActivityProvider>
+              <Shell />
+            </ActivityProvider>
+          </SessionProvider>
+        </AuthProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );

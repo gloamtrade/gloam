@@ -10,7 +10,11 @@
     "ios": {
       "icon": "./assets/expo.icon",
       "bundleIdentifier": "trade.gloam.app",
-      "supportsTablet": false
+      "supportsTablet": false,
+      "usesAppleSignIn": true,
+      "associatedDomains": [
+        "webcredentials:gloam.trade"
+      ]
     },
     "android": {
       "adaptiveIcon": {

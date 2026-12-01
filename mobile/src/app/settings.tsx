@@ -19,6 +19,7 @@ import { FEMALE, MALE, shuffled } from '@/data/avatars';
 import { me } from '@/data/mock';
 import { BackupTray, Words } from '@/flows/BackupTray';
 import { Avatar } from '@/flows/SendFlow';
+import { useAuth } from '@/auth/Auth';
 import { useSession, type Prefs } from '@/session';
 import { usePalette, useTheme, type Appearance } from '@/theme';
 
@@ -36,6 +37,7 @@ export default function Settings() {
   const insets = useSafeAreaInsets();
   const { appearance, setAppearance } = useTheme();
   const s = useSession();
+  const auth = useAuth();
   const [open, setOpen] = useState<Open>(null);
   const [copied, setCopied] = useState(false);
 
@@ -177,6 +179,7 @@ export default function Settings() {
               haptic="select"
               onPress={() => {
                 setOpen(null);
+                auth.signOut().catch(() => {});
                 s.signOut();
                 router.replace('/welcome');
               }}

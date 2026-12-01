@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { useRef, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { ActivityIndicator, Pressable, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming, Easing } from 'react-native-reanimated';
 
 import { GlassFill, hasLiquidGlass } from '@/components/Glass';
@@ -17,6 +17,7 @@ export function Button({
   leading,
   flex,
   glass,
+  busy,
 }: {
   label: string;
   onPress: () => void;
@@ -25,6 +26,8 @@ export function Button({
   leading?: ReactNode;
   flex?: boolean;
   glass?: boolean;
+  /** Waiting on the network: a small spinner in place of the icon, and taps do nothing. */
+  busy?: boolean;
 }) {
   const p = usePalette();
   const onGlass = glass && hasLiquidGlass;
@@ -32,9 +35,10 @@ export function Button({
   const tone = kind === 'primary' ? 'onInk' : 'text';
   return (
     <Press
-      onPress={onPress}
+      onPress={busy ? undefined : onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ busy: !!busy }}
       style={{
         flex: flex ? 1 : undefined,
         height: 50,
@@ -48,7 +52,11 @@ export function Button({
         overflow: onGlass ? 'hidden' : undefined,
       }}>
       {onGlass ? <GlassFill radius={25} interactive /> : null}
-      {leading || icon ? <View>{leading ?? (icon ? <Icon name={icon} size={18} color={kind === 'primary' ? p.onInk : p.text} /> : null)}</View> : null}
+      {busy ? (
+        <ActivityIndicator size="small" color={kind === 'primary' ? p.onInk : p.text} />
+      ) : leading || icon ? (
+        <View>{leading ?? (icon ? <Icon name={icon} size={18} color={kind === 'primary' ? p.onInk : p.text} /> : null)}</View>
+      ) : null}
       <T size={16} weight="medium" tone={tone}>
         {label}
       </T>

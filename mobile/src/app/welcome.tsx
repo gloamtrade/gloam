@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -20,6 +20,9 @@ import { Press } from '@/components/Press';
 import { Seal } from '@/components/Sealing';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
+import { useAuth } from '@/auth/Auth';
+import { METHODS } from '@/auth/config';
+import { authMessage } from '@/auth/types';
 import { useSession } from '@/session';
 import { font, usePalette } from '@/theme';
 
@@ -43,8 +46,8 @@ type Backup = 'passkey' | 'email' | 'phrase';
 const WORDS = ['orbit', 'linen', 'quiet', 'harbor', 'velvet', 'ember', 'cobalt', 'meadow', 'signal', 'pocket', 'lantern', 'thistle'];
 
 /**
- * First run. Make a wallet in one tap with Apple, Google or email (the keys
- * are made on the phone, never held by Gloam), back it up, and land home.
+ * First run. Make a wallet in one tap with Apple, Google or email (a Turnkey
+ * wallet that only you can use, never held by Gloam), back it up, and land home.
  * People leaving an exchange or another wallet can bring theirs instead.
  */
 export default function Welcome() {
@@ -62,6 +65,59 @@ export default function Welcome() {
   const [code, setCode] = useState('');
   const [backup, setBackup] = useState<Backup>('passkey');
   const [phrase, setPhrase] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const auth = useAuth();
+  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+
+  const social = async (which: 'Apple' | 'Google') => {
+    if (auth.live && !(which === 'Apple' ? METHODS.apple : METHODS.google)) {
+      setError(`${which} sign-in is coming soon. Use email for now.`);
+      return;
+    }
+    setVia(which);
+    setError(null);
+    setStep('creating');
+    try {
+      await (which === 'Apple' ? auth.apple() : auth.google());
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setStep('look');
+    } catch (e) {
+      setStep('start');
+      setError(authMessage(e));
+    }
+  };
+
+  const sendCode = async () => {
+    if (!emailOk || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await auth.startEmail(email.trim().toLowerCase());
+      setCode('');
+      setStep('code');
+    } catch (e) {
+      setError(authMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const checkCode = async (c: string) => {
+    if (c.length !== 6) return;
+    setError(null);
+    setStep('creating');
+    try {
+      await auth.finishEmail(c);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setStep('look');
+    } catch (e) {
+      setCode('');
+      setStep('code');
+      setError(authMessage(e));
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    }
+  };
 
   const done = (fresh: boolean, backedUp: boolean) => {
     finish({ fresh, backedUp });
@@ -71,7 +127,6 @@ export default function Welcome() {
   // Timed steps stand in for the real work (making keys, saving a backup, scanning chains).
   useEffect(() => {
     const next: Partial<Record<Step, [Step | 'home' | 'home-import', number]>> = {
-      creating: ['look', 2200],
       saving: ['saved', 1800],
       finding: ['home-import', 2400],
     };
@@ -82,14 +137,17 @@ export default function Welcome() {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         done(false, true);
       } else {
-        if (n[0] === 'saved' || n[0] === 'look') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        if (n[0] === 'saved') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         setStep(n[0] as Step);
       }
     }, n[1]);
     return () => clearTimeout(t);
   }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const close = () => setStep('start');
+  const close = () => {
+    setError(null);
+    setStep('start');
+  };
 
   // One tray for every step: it stays up and changes inside, instead of dropping and rising again.
   const sheet = () => {
@@ -98,11 +156,11 @@ export default function Welcome() {
         return (
         <Tray title="Your email" stepKey="email" onClose={close}>
           <View style={{ paddingTop: 14, gap: 14 }}>
-            <Field value={email} onChange={setEmail} placeholder="name@email.com" keyboard="email-address" />
-            <T size={14} tone="soft">
-              We send a code to sign you in. Your email never touches the chain.
+            <Field value={email} onChange={setEmail} placeholder="name@email.com" keyboard="email-address" onSubmit={sendCode} />
+            <T size={14} tone={error ? 'danger' : 'soft'}>
+              {error ?? 'We send a code to sign you in. Your email never touches the chain.'}
             </T>
-            <Button label="Send code" kind={email.includes('@') ? 'primary' : 'secondary'} onPress={() => email.includes('@') && setStep('code')} />
+            <Button label={busy ? 'Sending' : 'Send code'} busy={busy} kind={emailOk ? 'primary' : 'secondary'} onPress={sendCode} />
           </View>
         </Tray>
         );
@@ -110,18 +168,27 @@ export default function Welcome() {
         return (
         <Tray title="Enter the code" stepKey="code" onClose={close} onBack={() => setStep('email')}>
           <View style={{ paddingTop: 14, gap: 14 }}>
-            <T size={15} tone="soft">
-              Sent to {email}
+            <T size={15} tone={error ? 'danger' : 'soft'}>
+              {error ?? `Sent to ${email.trim()}`}
             </T>
-            <CodeBoxes value={code} onChange={setCode} />
-            <Button label="Continue" kind={code.length === 6 ? 'primary' : 'secondary'} onPress={() => code.length === 6 && setStep('creating')} />
+            <CodeBoxes
+              value={code}
+              onChange={(v) => {
+                setCode(v);
+                if (v.length === 6) checkCode(v);
+              }}
+            />
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <Button label={busy ? 'Sending' : 'New code'} busy={busy} kind="secondary" flex onPress={sendCode} />
+              <Button label="Continue" kind={code.length === 6 ? 'primary' : 'secondary'} flex onPress={() => checkCode(code)} />
+            </View>
           </View>
         </Tray>
         );
       case 'creating':
         return (
         <Tray title="" stepKey="creating" onClose={close}>
-          <Working title="Making your wallet" sub={via === 'email' ? 'Keys made on this phone' : `Signed in with ${via}. Keys made on this phone.`} />
+          <Working title="Opening your wallet" sub={via === 'email' ? 'Only you can use it, not even Gloam' : `Signed in with ${via}. Only you can use it.`} />
         </Tray>
         );
       case 'look':
@@ -337,20 +404,14 @@ export default function Welcome() {
             label="Apple"
             flex
             leading={<AppleLogo size={18} color={p.onInk} />}
-            onPress={() => {
-              setVia('Apple');
-              setStep('creating');
-            }}
+            onPress={() => social('Apple')}
           />
           <Button
             label="Google"
             kind="secondary"
             flex
             leading={<GoogleLogo size={17} />}
-            onPress={() => {
-              setVia('Google');
-              setStep('creating');
-            }}
+            onPress={() => social('Google')}
           />
         </View>
         <Button
@@ -359,9 +420,17 @@ export default function Welcome() {
           icon="mail"
           onPress={() => {
             setVia('email');
+            setError(null);
             setStep('email');
           }}
         />
+        {error && step === 'start' ? (
+          <Animated.View entering={FadeIn.duration(200)}>
+            <T size={14} tone="danger" style={{ textAlign: 'center' }}>
+              {error}
+            </T>
+          </Animated.View>
+        ) : null}
       </Animated.View>
 
       <Press
@@ -438,10 +507,22 @@ function Choice({ icon, title, sub, onPress, picked, tag }: { icon: IconName; ti
   );
 }
 
-function Field({ value, onChange, placeholder, keyboard }: { value: string; onChange: (v: string) => void; placeholder: string; keyboard?: 'email-address' | 'default' }) {
+/** Focus once the tray has risen: autoFocus alone can fire before the field is on screen. */
+function useFocusSoon() {
+  const ref = useRef<ComponentRef<typeof TextInput>>(null);
+  useEffect(() => {
+    const t = setTimeout(() => ref.current?.focus(), 380);
+    return () => clearTimeout(t);
+  }, []);
+  return ref;
+}
+
+function Field({ value, onChange, placeholder, keyboard, onSubmit }: { value: string; onChange: (v: string) => void; placeholder: string; keyboard?: 'email-address' | 'default'; onSubmit?: () => void }) {
   const p = usePalette();
+  const ref = useFocusSoon();
   return (
     <TextInput
+      ref={ref}
       value={value}
       onChangeText={onChange}
       placeholder={placeholder}
@@ -450,6 +531,8 @@ function Field({ value, onChange, placeholder, keyboard }: { value: string; onCh
       autoCorrect={false}
       keyboardType={keyboard}
       autoFocus
+      returnKeyType="send"
+      onSubmitEditing={onSubmit}
       textContentType={keyboard === 'email-address' ? 'emailAddress' : undefined}
       autoComplete={keyboard === 'email-address' ? 'email' : undefined}
       accessibilityLabel={placeholder}
@@ -461,6 +544,7 @@ function Field({ value, onChange, placeholder, keyboard }: { value: string; onCh
 /** Six boxes over one hidden field, so the system can fill the code from a text. */
 function CodeBoxes({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const p = usePalette();
+  const ref = useFocusSoon();
   return (
     <View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -473,6 +557,7 @@ function CodeBoxes({ value, onChange }: { value: string; onChange: (v: string) =
         ))}
       </View>
       <TextInput
+        ref={ref}
         value={value}
         onChangeText={(v) => onChange(v.replace(/\D/g, '').slice(0, 6))}
         keyboardType="number-pad"

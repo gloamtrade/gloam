@@ -1,0 +1,23 @@
+/** What the screens need from sign-in, the same whether it is real or the sample. */
+export type AuthApi = {
+  /** True when this build talks to Turnkey. */
+  live: boolean;
+  /** Sends a six-digit code to the email. */
+  startEmail: (email: string) => Promise<void>;
+  /** Checks the code, signs in (or signs up), and makes sure there is a Gloam wallet. */
+  finishEmail: (code: string) => Promise<void>;
+  apple: () => Promise<void>;
+  google: () => Promise<void>;
+  signOut: () => Promise<void>;
+  /** The Gloam wallet's address, once signed in. */
+  address: string | null;
+};
+
+/** A message fit to show, from whatever the sign-in threw. */
+export function authMessage(e: unknown): string {
+  const raw = e instanceof Error ? e.message : String(e ?? '');
+  if (/cancel/i.test(raw)) return 'Sign-in was cancelled.';
+  if (/otp|code|verification/i.test(raw)) return "That code didn't work. Check it and try again.";
+  if (/network|fetch|timeout/i.test(raw)) return "Couldn't reach the network. Try again.";
+  return 'Sign-in didn\'t finish. Try again.';
+}
