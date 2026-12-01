@@ -1,4 +1,5 @@
 import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { TextInput, View } from 'react-native';
@@ -42,6 +43,15 @@ type Step =
   | 'finding';
 
 type Backup = 'passkey' | 'email' | 'phrase';
+
+/** Wallets people bring, with their own logos. */
+const WALLETS: { name: string; logo: number | null }[] = [
+  { name: 'MetaMask', logo: require('../../assets/wallets/metamask.svg') },
+  { name: 'Coinbase Wallet', logo: require('../../assets/wallets/coinbase.svg') },
+  { name: 'OKX Wallet', logo: require('../../assets/wallets/okx.png') },
+  { name: 'Trust Wallet', logo: require('../../assets/wallets/trust.png') },
+  { name: 'Another wallet', logo: null },
+];
 
 const WORDS = ['orbit', 'linen', 'quiet', 'harbor', 'velvet', 'ember', 'cobalt', 'meadow', 'signal', 'pocket', 'lantern', 'thistle'];
 
@@ -323,7 +333,7 @@ export default function Welcome() {
           <View style={{ paddingTop: 12, gap: 10 }}>
             <Choice icon="words" title="Recovery phrase" sub="12 or 24 words" onPress={() => setStep('phrase')} />
             <Choice icon="key" title="Private key" sub="From any EVM or Solana wallet" onPress={() => setStep('phrase')} />
-            <Choice icon="wallet" title="Connect a wallet" sub="MetaMask, Phantom and more" onPress={() => setStep('connect')} />
+            <Choice icon="wallet" title="Connect a wallet" sub="MetaMask, Coinbase Wallet and more" onPress={() => setStep('connect')} />
           </View>
         </Tray>
         );
@@ -353,14 +363,22 @@ export default function Welcome() {
         return (
         <Tray title="Connect a wallet" stepKey="connect" onClose={close} onBack={() => setStep('import')}>
           <View style={{ paddingTop: 12, gap: 10 }}>
-            {['MetaMask', 'Phantom', 'Rabby', 'Coinbase Wallet', 'Another wallet'].map((w) => (
+            {WALLETS.map((w) => (
               <Press
-                key={w}
+                key={w.name}
                 haptic="select"
                 onPress={() => setStep('finding')}
-                style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 14, paddingHorizontal: 16, borderRadius: 18, backgroundColor: p.surface }}>
-                <T size={16} weight="medium">
-                  {w}
+                accessibilityLabel={w.name}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 18, backgroundColor: p.surface }}>
+                {w.logo ? (
+                  <Image source={w.logo} style={{ width: 32, height: 32, borderRadius: 9 }} contentFit="contain" />
+                ) : (
+                  <View style={{ width: 32, height: 32, borderRadius: 9, backgroundColor: p.surfaceRaised, alignItems: 'center', justifyContent: 'center' }}>
+                    <Icon name="wallet" size={17} color={p.text} />
+                  </View>
+                )}
+                <T size={16} weight="medium" style={{ flex: 1 }}>
+                  {w.name}
                 </T>
                 <Icon name="chevron" size={16} color={p.textFaint} />
               </Press>

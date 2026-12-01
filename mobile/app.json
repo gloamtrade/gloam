@@ -44,7 +44,13 @@
           }
         }
       ],
-      "expo-widgets"
+      "expo-widgets",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Gloam uses Face ID to open the app and to confirm payments."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

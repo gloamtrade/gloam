@@ -16,6 +16,8 @@ import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
 import { avatars } from '@/data/avatars';
 import { claimLinkFor, contacts, holdings, usd, type Move } from '@/data/mock';
+import { confirmWithBiometrics } from '@/security/biometrics';
+import { useSession } from '@/session';
 import { font, usePalette } from '@/theme';
 
 type Step = 'amount' | 'to' | 'review' | 'sealing' | 'done';
@@ -66,6 +68,9 @@ export function SendFlow({
   const [phase, setPhase] = useState<'proof' | 'send'>('proof');
   const [coin, setCoin] = useState(0);
   const [made, setMade] = useState<Move | null>(null);
+  const { prefs } = useSession();
+  // How many times Face ID said no; the slider resets each time.
+  const [denied, setDenied] = useState(0);
   const [copied, setCopied] = useState(false);
 
   const value = Number(typed) || 0;
@@ -274,7 +279,22 @@ export function SendFlow({
                 : `Only you and ${who} can see this payment`}
           </T>
         </View>
-        <SlideToConfirm label={c.hold} onDone={() => setStep('sealing')} />
+        {denied > 0 ? (
+          <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
+            {"Face ID didn't match. Slide again to try once more."}
+          </T>
+        ) : null}
+        <SlideToConfirm
+          key={denied}
+          label={c.hold}
+          onDone={async () => {
+            if (prefs.faceId && !(await confirmWithBiometrics(mode === 'cashout' ? 'Confirm this cash out' : 'Confirm this payment'))) {
+              setDenied((d) => d + 1);
+              return;
+            }
+            setStep('sealing');
+          }}
+        />
       </Tray>
     );
   }
