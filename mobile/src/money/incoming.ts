@@ -9,11 +9,10 @@
  * this account count. Then it checks the vault has seen the commitment the
  * board names.
  *
- * What the phone can't do yet is the Poseidon check that the code's amount
- * really opens that commitment (Poseidon runs in the WebView engine, which comes
- * with spending). Anyone who knows the address can post to the board, so the
- * amount stays hidden and nothing is counted in the balance: these show as
- * "Arriving" until gloam.trade (or, later, the phone) secures them.
+ Anyone who knows the address can post to the board, so a payment found here
+ * counts for nothing until the money engine checks that the code's secret and
+ * amount really open the commitment the vault holds (receiveOpen.ts). Until
+ * then the amount stays hidden and it shows as "Arriving".
  *
  * Read only: eth_getLogs and eth_call. Each network is read from where the
  * last read stopped, the first read a week back (a day on BNB Chain).
@@ -94,9 +93,13 @@ export function openSealed(sealed: string, jwk: JsonWebKey): string | null {
   }
 }
 
-export type OpenedPackage = { pool: string; asset: string; amountWei: string; commitment: string; chainId?: number; note?: string };
+export type OpenedPackage = { pool: string; asset: string; amountWei: string; commitment: string; chainId?: number; note?: string; secret?: string };
 
-/** The fields of a gloam1. note package the phone reads (never the secret). */
+/**
+ * The fields of a gloam1. note package. The secret (`k`) is kept in memory only,
+ * to open the payment in the money engine (receiveOpen.ts); it is never shown,
+ * logged or sent.
+ */
 export function readPackage(text: string): OpenedPackage | null {
   const s = text.trim();
   let o: Record<string, unknown>;
@@ -115,7 +118,13 @@ export function readPackage(text: string): OpenedPackage | null {
   if (!/^\d{1,39}$/.test(pack.amountWei) || !/^0x[0-9a-fA-F]{1,64}$/.test(pack.commitment)) return null;
   const ch = o.ch ?? o.chainId;
   const note = typeof (o.note ?? o.n) === 'string' ? String(o.note ?? o.n).slice(0, 80) : undefined;
-  return { ...pack, ...(typeof ch === 'number' && Number.isSafeInteger(ch) && ch > 0 ? { chainId: ch } : {}), ...(note ? { note } : {}) };
+  const secret = String(o.secret ?? o.k ?? '');
+  return {
+    ...pack,
+    ...(typeof ch === 'number' && Number.isSafeInteger(ch) && ch > 0 ? { chainId: ch } : {}),
+    ...(note ? { note } : {}),
+    ...(/^0x[0-9a-fA-F]{1,64}$/.test(secret) ? { secret } : {}),
+  };
 }
 
 const sameWord = (a: string, b: string) => {
@@ -126,7 +135,18 @@ const sameWord = (a: string, b: string) => {
   }
 };
 
-export type Incoming = { commitment: Hex; network: string; chainId: number; asset: string; at: number; note?: string };
+export type Incoming = {
+  commitment: Hex;
+  network: string;
+  chainId: number;
+  pool: string;
+  asset: string;
+  amountWei: string;
+  at: number;
+  note?: string;
+  /** The payment's secret, from the sealed code: memory only, for opening it (receiveOpen.ts). */
+  secret?: string;
+};
 
 type MemoLog = { args: { paymentCommitment?: Hex; memo?: Hex }; blockNumber: bigint | null };
 
@@ -218,9 +238,12 @@ export async function scanIncoming(
             commitment,
             network: net.name,
             chainId: net.chainId,
+            pool: net.pool,
             asset: pack.asset,
+            amountWei: pack.amountWei,
             at: block ? Number(block.timestamp) * 1000 : Date.now(),
             ...(pack.note ? { note: pack.note } : {}),
+            ...(pack.secret ? { secret: pack.secret } : {}),
           });
         }
         cursors.set(slot, head);

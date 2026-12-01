@@ -4,7 +4,8 @@
  * 1. A code sealed exactly the way @gloamtrade/sdk seals it (WebCrypto: ECDH
  *    P-256, HKDF-SHA256 "gloam-pay-to-tag-v1", AES-256-GCM, padded to 512
  *    bytes) opens on the phone's code path (noble), and only with the right key.
- * 2. The note package inside reads back, and a malformed one is refused.
+ * 2. The note package inside reads back (its secret only as the secret), and a
+ *    malformed one is refused.
  * 3. A live read of every network's payment-message board with a key nobody
  *    uses: each board answers over the lookback window and finds nothing.
  *    Read only: eth_getLogs, eth_getBlock.
@@ -86,7 +87,8 @@ ok(openSealed('hello', myJwk) === null && openSealed(sealed, {}) === null, 'not 
 const read = readPackage(opened!);
 ok(read && read.pool === base.pool && read.amountWei === '12500000' && read.chainId === base.chainId, 'the package reads back');
 ok(read?.note === 'Invoice 042 ünïcode', 'the payer note survives UTF-8');
-ok(!JSON.stringify(read).includes(pack.k), 'the secret is never kept');
+// The secret is read only to open the payment in the money engine (receiveOpen.ts), never into any shown field.
+ok(read?.secret === pack.k && read?.note !== pack.k && read?.commitment !== pack.k, 'the secret is read only as the secret');
 ok(readPackage('gloam1.bm90IGpzb24') === null, 'a malformed package is refused');
 ok(readPackage(JSON.stringify({ ...pack, w: '-5' })) === null, 'a negative amount is refused');
 
