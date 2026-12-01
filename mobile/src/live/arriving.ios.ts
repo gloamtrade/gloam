@@ -1,3 +1,5 @@
+import { requireOptionalNativeModule } from 'expo';
+
 import type { ArrivingProps } from './ArrivingActivity';
 
 type Activity = { update: (p: ArrivingProps) => Promise<void>; end: (how: 'default', p: ArrivingProps) => Promise<void> };
@@ -9,6 +11,8 @@ let current: Activity | null = null;
  * the widget module, and the app must still open there.
  */
 function load(): { start: (p: ArrivingProps, url: string) => Activity } | null {
+  // Ask first: requiring the module where it isn't built in reports an error even when caught.
+  if (!requireOptionalNativeModule('ExpoWidgets')) return null;
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     return require('./ArrivingActivity').default;

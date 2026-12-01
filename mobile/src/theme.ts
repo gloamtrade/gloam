@@ -1,5 +1,6 @@
 import { createContext, createElement, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useColorScheme } from 'react-native';
+import { Easing } from 'react-native-reanimated';
 
 import { load, save } from '@/storage';
 
@@ -99,5 +100,10 @@ export const fontFiles = {
   [font.bold]: require('../assets/fonts/Aeonik-Bold.ttf'),
 };
 
-/** One spring for everything that moves, so the whole app has one feel. */
-export const spring = { damping: 30, stiffness: 300, mass: 0.9 };
+/**
+ * One curve for everything that moves, so the whole app has one feel: it
+ * starts quick and settles softly, and never overshoots or bounces.
+ */
+export const ease = Easing.bezier(0.22, 1, 0.36, 1);
+export const motion = { duration: 300, easing: ease };
+export const quick = { duration: 160, easing: ease };

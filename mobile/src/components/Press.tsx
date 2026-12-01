@@ -1,8 +1,8 @@
 import * as Haptics from 'expo-haptics';
 import { Pressable, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
-import { spring } from '@/theme';
+import { quick } from '@/theme';
 
 const APressable = Animated.createAnimatedComponent(Pressable);
 
@@ -24,11 +24,11 @@ export function Press({
     <APressable
       {...rest}
       onPressIn={(e) => {
-        s.set(withSpring(scaleTo, spring));
+        s.set(withTiming(scaleTo, quick));
         rest.onPressIn?.(e);
       }}
       onPressOut={(e) => {
-        s.set(withSpring(1, spring));
+        s.set(withTiming(1, quick));
         rest.onPressOut?.(e);
       }}
       onPress={(e) => {

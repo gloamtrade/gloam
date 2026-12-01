@@ -2,6 +2,8 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
+
+import { ease } from '@/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/Icon';
@@ -38,7 +40,7 @@ export default function LivePreview() {
         {/* Dynamic Island: tap to expand */}
         <Press haptic="select" onPress={() => setOpen((v) => !v)} scaleTo={0.98}>
           <Animated.View
-            layout={LinearTransition.springify().damping(22)}
+            layout={LinearTransition.duration(320).easing(ease)}
             style={{
               width: open ? 370 : 230,
               height: open ? 150 : 38,

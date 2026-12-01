@@ -4,7 +4,7 @@ import Animated, { Easing, FadeIn, useAnimatedStyle, useSharedValue, withRepeat,
 import Svg, { Circle, Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
 
 import { Icon } from '@/components/Icon';
-import { usePalette } from '@/theme';
+import { ease, usePalette } from '@/theme';
 
 /**
  * The seal: two green rings turning against each other while a payment is
@@ -40,7 +40,7 @@ export function Seal({ done, size = 88 }: { done: boolean; size?: number }) {
           </Svg>
         </Animated.View>
         <Animated.View
-          entering={ZoomIn.springify().damping(14)}
+          entering={ZoomIn.duration(420).easing(ease)}
           style={{ width: size, height: size, borderRadius: size, backgroundColor: p.seal, alignItems: 'center', justifyContent: 'center' }}>
           <Icon name="check" size={size * 0.42} color="#FFFFFF" />
         </Animated.View>

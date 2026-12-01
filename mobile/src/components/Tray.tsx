@@ -7,9 +7,9 @@ import { Icon } from '@/components/Icon';
 import { useKeyboardHeight } from '@/components/useKeyboardLift';
 import { Press } from '@/components/Press';
 import { T } from '@/components/T';
-import { usePalette } from '@/theme';
+import { ease, usePalette } from '@/theme';
 
-const morph = LinearTransition.springify().damping(30).stiffness(260);
+const morph = LinearTransition.duration(300).easing(ease);
 
 /**
  * How a tray leaves. On iOS and Android the backdrop fades and the tray slides
@@ -45,7 +45,7 @@ export function Tray({
 }) {
   const p = usePalette();
   const insets = useSafeAreaInsets();
-  // Above the keyboard when it is up; the layout spring below carries the tray there.
+  // Above the keyboard when it is up; the layout transition below carries the tray there.
   const keyboard = useKeyboardHeight();
   const bottom = keyboard > 0 ? keyboard + 10 : Math.max(insets.bottom, 10);
   // Never taller than the screen above it: on a small phone with the keyboard up, the step scrolls inside.
@@ -58,7 +58,7 @@ export function Tray({
         <Pressable style={StyleSheet.absoluteFill} onPress={locked ? undefined : onClose} accessibilityLabel="Close" disabled={locked} />
       </Animated.View>
       <Animated.View
-        entering={SlideInDown.springify().damping(30).stiffness(240)}
+        entering={SlideInDown.duration(340).easing(ease)}
         exiting={trayOut}
         layout={morph}
         style={{

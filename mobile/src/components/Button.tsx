@@ -1,13 +1,13 @@
 import * as Haptics from 'expo-haptics';
 import { useRef, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming, Easing } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming, Easing } from 'react-native-reanimated';
 
 import { GlassFill, hasLiquidGlass } from '@/components/Glass';
 import { Icon, type IconName } from '@/components/Icon';
 import { Press } from '@/components/Press';
 import { T } from '@/components/T';
-import { spring, usePalette } from '@/theme';
+import { quick, usePalette } from '@/theme';
 
 export function Button({
   label,
@@ -99,17 +99,17 @@ export function HoldButton({ label, onDone }: { label: string; onDone: () => voi
       onLayout={(e) => width.set(e.nativeEvent.layout.width)}
       onPressIn={() => {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        scale.set(withSpring(0.97, spring));
+        scale.set(withTiming(0.97, quick));
         fill.set(withTiming(1, { duration: HOLD_MS, easing: Easing.out(Easing.quad) }));
         timer.current = setTimeout(() => {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          scale.set(withSpring(1, spring));
+          scale.set(withTiming(1, quick));
           onDone();
         }, HOLD_MS);
       }}
       onPressOut={() => {
         if (timer.current) clearTimeout(timer.current);
-        scale.set(withSpring(1, spring));
+        scale.set(withTiming(1, quick));
         fill.set(withTiming(0, { duration: 220 }));
       }}>
       <Animated.View style={[{ height: 50, borderRadius: 25, backgroundColor: p.surface, overflow: 'hidden', justifyContent: 'center' }, press]}>

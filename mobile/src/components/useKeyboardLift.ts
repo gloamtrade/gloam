@@ -3,7 +3,7 @@ import { Keyboard, Platform } from 'react-native';
 
 /**
  * The iOS keyboard's height while it is up (0 when down), so a bottom tray can
- * sit above it; the tray's own layout spring animates the move. Android resizes
+ * sit above it; the tray's own layout transition animates the move. Android resizes
  * the window for the keyboard by itself, and the web has none.
  */
 export function useKeyboardHeight() {

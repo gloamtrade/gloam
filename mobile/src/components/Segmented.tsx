@@ -1,10 +1,10 @@
 import * as Haptics from 'expo-haptics';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
-import Animated, { useAnimatedStyle, withSpring } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 
 import { T } from '@/components/T';
-import { spring, usePalette } from '@/theme';
+import { motion, usePalette } from '@/theme';
 
 /** A segmented control whose pill slides to the chosen option. */
 export function Segmented<V extends string>({ options, value, onChange, onCard }: { options: { value: V; label: string }[]; value: V; onChange: (v: V) => void; /** Sitting on a surface card: use the raised tone so the track still shows. */ onCard?: boolean }) {
@@ -12,7 +12,7 @@ export function Segmented<V extends string>({ options, value, onChange, onCard }
   const [w, setW] = useState(0);
   const seg = w / options.length;
   const index = Math.max(0, options.findIndex((o) => o.value === value));
-  const pill = useAnimatedStyle(() => ({ width: seg - 6, transform: [{ translateX: withSpring(index * seg, spring) }] }), [index, seg]);
+  const pill = useAnimatedStyle(() => ({ width: seg - 6, transform: [{ translateX: withTiming(index * seg, motion) }] }));
 
   return (
     <View onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ height: 44, borderRadius: 22, backgroundColor: onCard ? p.bg : p.surface, flexDirection: 'row', padding: 3 }}>

@@ -1,9 +1,9 @@
 import * as Haptics from 'expo-haptics';
 import { useEffect } from 'react';
 import { Pressable } from 'react-native';
-import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
-import { spring, usePalette } from '@/theme';
+import { motion, usePalette } from '@/theme';
 
 const W = 46;
 const H = 28;
@@ -14,9 +14,9 @@ export function Toggle({ value, onChange, label }: { value: boolean; onChange: (
   const p = usePalette();
   const t = useSharedValue(value ? 1 : 0);
   useEffect(() => {
-    t.set(withSpring(value ? 1 : 0, spring));
+    t.set(withTiming(value ? 1 : 0, motion));
   }, [value, t]);
-  const track = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(t.value, [0, 1], [p.line, p.seal]) }), [p.line, p.seal]);
+  const track = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(t.value, [0, 1], [p.line, p.seal]) }));
   const knob = useAnimatedStyle(() => ({ transform: [{ translateX: 3 + t.value * (W - K - 6) }] }));
   return (
     <Pressable

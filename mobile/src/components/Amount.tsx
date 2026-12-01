@@ -1,11 +1,11 @@
 import { View } from 'react-native';
-import Animated, { FadeIn, FadeOut, ZoomIn } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
 import { T } from '@/components/T';
 import { Image } from 'expo-image';
 
 import { coinLogo, usd, type Coin } from '@/data/mock';
-import { usePalette } from '@/theme';
+import { ease, usePalette } from '@/theme';
 
 /**
  * A dollar amount that can seal. Sealed, the figures give way to groups of
@@ -37,7 +37,7 @@ export function Amount({
             {Array.from({ length: n }).map((_, i) => (
               <Animated.View
                 key={i}
-                entering={ZoomIn.delay((g * 4 + i) * 22).springify().damping(16)}
+                entering={FadeIn.delay((g * 4 + i) * 18).duration(220).easing(ease)}
                 style={{ width: dot, height: dot, borderRadius: dot, backgroundColor: p.text }}
               />
             ))}

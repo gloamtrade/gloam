@@ -1,11 +1,11 @@
 import * as Haptics from 'expo-haptics';
 import { useMemo, useState } from 'react';
 import { PanResponder, View } from 'react-native';
-import Animated, { interpolate, useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { interpolate, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 
 import { Icon } from '@/components/Icon';
 import { T } from '@/components/T';
-import { spring, usePalette } from '@/theme';
+import { motion, usePalette } from '@/theme';
 
 const H = 56;
 const KNOB = 48;
@@ -48,16 +48,16 @@ export function SlideToConfirm({ label, onDone }: { label: string; onDone: () =>
         onPanResponderRelease: (_, g) => {
           if (g.dx > max * 0.9) {
             done.set(true);
-            x.set(withSpring(max, spring));
+            x.set(withTiming(max, motion));
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             setTimeout(onDone, 180);
           } else {
-            x.set(withSpring(0, spring));
+            x.set(withTiming(0, motion));
             if (g.dx > 12) shake.set(withSequence(withTiming(-5, { duration: 50 }), withTiming(5, { duration: 50 }), withTiming(0, { duration: 50 })));
           }
         },
         onPanResponderTerminate: () => {
-          x.set(withSpring(0, spring));
+          x.set(withTiming(0, motion));
         },
       }),
     [max, onDone, x, shake, done, crossed],

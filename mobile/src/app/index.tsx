@@ -29,7 +29,7 @@ import { BalanceTray } from '@/flows/BalanceTray';
 import { ReceiveFlow } from '@/flows/ReceiveFlow';
 import { Avatar, SendFlow } from '@/flows/SendFlow';
 import { useSession } from '@/session';
-import { usePalette } from '@/theme';
+import { ease, usePalette } from '@/theme';
 
 type Open = null | 'send' | 'receive' | 'add' | 'balance' | 'cashout' | 'backup' | 'network' | 'receipt';
 
@@ -178,9 +178,9 @@ export default function Home() {
             </View>
           </View>
         ) : null}
-        <Animated.View layout={LinearTransition.springify().damping(30)}>
+        <Animated.View layout={LinearTransition.duration(300).easing(ease)}>
           {settled.slice(0, RECENT).map((m) => (
-            <Animated.View key={m.id} entering={FadeIn.duration(260)} layout={LinearTransition.springify().damping(30)}>
+            <Animated.View key={m.id} entering={FadeIn.duration(260)} layout={LinearTransition.duration(300).easing(ease)}>
               <MoveRow move={m} sealed={sealed} onPress={() => openReceipt(m)} />
             </Animated.View>
           ))}
