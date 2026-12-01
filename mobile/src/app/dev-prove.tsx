@@ -13,7 +13,7 @@ import { usePalette } from '@/theme';
 type Run = { n: number; loadMs: number; proveMs: number; ok: boolean };
 
 /**
- * Development only: makes a real Gloam cash-out proof on this device with
+ * Development and test builds only: makes a real Gloam cash-out proof on this device with
  * made-up inputs, and shows how long fetching the circuit files and proving took.
  */
 export default function DevProve() {
@@ -24,7 +24,8 @@ export default function DevProve() {
   const [error, setError] = useState<string | null>(null);
   const [engineLine, setEngineLine] = useState<string | null>(null);
 
-  if (!__DEV__) return <Redirect href="/" />;
+  // Debug builds, or a test build made with EXPO_PUBLIC_DEV_TOOLS=1 (never a store build).
+  if (!__DEV__ && process.env.EXPO_PUBLIC_DEV_TOOLS !== '1') return <Redirect href="/" />;
 
   const go = async () => {
     setBusy(true);
