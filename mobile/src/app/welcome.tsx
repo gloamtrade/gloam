@@ -98,10 +98,10 @@ export default function Welcome() {
       </View>
 
       <Animated.View entering={FadeInDown.delay(100).duration(500)}>
-        <T size={40} weight="bold" tight style={{ letterSpacing: -1.6 }}>
-          Private money on public chains.
+        <T size={32} weight="bold" tight style={{ letterSpacing: -1.1 }}>
+          {'Private money\non public chains.'}
         </T>
-        <T size={17} tone="soft" style={{ marginTop: 14, marginBottom: 28 }}>
+        <T size={16} tone="soft" style={{ marginTop: 12, marginBottom: 26 }}>
           Your own wallet, private by default. Only you hold the keys.
         </T>
       </Animated.View>
@@ -188,7 +188,7 @@ export default function Welcome() {
                 ]}
               />
             </View>
-            <Animated.View key={String(avatar ?? lineup[0])} entering={ZoomIn.springify().damping(16)} style={{ marginTop: 22, width: 132, height: 132, borderRadius: 66, overflow: 'hidden', borderWidth: 3, borderColor: p.ink }}>
+            <Animated.View key={String(avatar ?? lineup[0])} entering={ZoomIn.springify().damping(16)} style={{ marginTop: 22, width: 112, height: 112, borderRadius: 56, overflow: 'hidden', borderWidth: 3, borderColor: p.ink }}>
               <Image source={avatar ?? lineup[0]} style={{ flex: 1 }} />
             </Animated.View>
             <T size={14} tone="soft" style={{ marginTop: 12 }}>
@@ -288,7 +288,7 @@ export default function Welcome() {
           <View style={{ alignItems: 'center', paddingVertical: 22, gap: 16 }}>
             <Seal done />
             <View style={{ alignItems: 'center', gap: 4 }}>
-              <T size={22} weight="bold">
+              <T size={20} weight="bold">
                 You're backed up
               </T>
               <T size={15} tone="soft">
@@ -366,7 +366,7 @@ function Working({ title, sub }: { title: string; sub: string }) {
     <View style={{ alignItems: 'center', paddingVertical: 26, gap: 18 }}>
       <DotMatrix size={84} />
       <View style={{ alignItems: 'center', gap: 4 }}>
-        <T size={22} weight="bold">
+        <T size={20} weight="bold">
           {title}
         </T>
         <T size={15} tone="soft" style={{ textAlign: 'center' }}>

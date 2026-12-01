@@ -49,7 +49,7 @@ export function Button({
       }}>
       {onGlass ? <GlassFill radius={28} interactive /> : null}
       {leading || icon ? <View>{leading ?? (icon ? <Icon name={icon} size={20} color={kind === 'primary' ? p.onInk : p.text} /> : null)}</View> : null}
-      <T size={17} weight="medium" tone={tone}>
+      <T size={16} weight="medium" tone={tone}>
         {label}
       </T>
     </Press>
@@ -62,7 +62,7 @@ function HoldLabel({ label, color, seal }: { label: string; color: string; seal:
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
       <Icon name="seal" size={18} color={seal} />
-      <T size={17} weight="medium" style={{ color }}>
+      <T size={16} weight="medium" style={{ color }}>
         {label}
       </T>
     </View>

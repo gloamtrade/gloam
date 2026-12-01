@@ -55,7 +55,7 @@ export function Tray({
         }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 36 }}>
           <Animated.View key={`t-${stepKey}`} entering={FadeIn.duration(180)} exiting={FadeOut.duration(90)}>
-            <T size={20} weight="bold">
+            <T size={18} weight="bold">
               {title ?? ''}
             </T>
           </Animated.View>

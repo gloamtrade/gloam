@@ -231,10 +231,10 @@ export function SendFlow({ mode, balance, onClose, onDone }: { mode: Mode; balan
     return (
       <Tray title="Review" stepKey="review" onClose={onClose} onBack={() => setStep('to')}>
         <View style={{ paddingTop: 22, alignItems: 'center' }}>
-          <Amount value={value} size={56} />
+          <Amount value={value} size={44} />
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
             <Image source={holdings[coin].logo} style={{ width: 20, height: 20, borderRadius: 10 }} />
-            <T size={17} tone="soft">
+            <T size={16} tone="soft">
               {holdings[coin].symbol} {mode === 'cashout' ? `to ${short(to)}` : `to ${who}`}
             </T>
           </View>
@@ -263,7 +263,7 @@ export function SendFlow({ mode, balance, onClose, onDone }: { mode: Mode; balan
       <View style={{ alignItems: 'center', paddingVertical: 26, gap: 18 }}>
         {step === 'done' ? <Seal done /> : <DotMatrix size={84} />}
         <View style={{ alignItems: 'center', gap: 4 }}>
-          <T size={22} weight="bold">
+          <T size={20} weight="bold">
             {step === 'done' ? `${c.done} $${usd(value).whole}.${usd(value).cents}` : phase === 'proof' ? c.sealing : c.sending}
           </T>
           <T size={15} tone="soft">

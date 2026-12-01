@@ -40,7 +40,7 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
           <Press haptic="none" onLongPress={() => copy(me.address)} style={{ padding: 18, borderRadius: 28, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: p.line }}>
             <QR value={`https://${link}`} size={208} ink="#0B0C0E" paper="#FFFFFF" />
           </Press>
-          <T size={30} weight="light" style={{ marginTop: 18 }}>
+          <T size={22} weight="medium" style={{ marginTop: 16 }}>
             @{me.name}
           </T>
           <Press haptic="none" onPress={() => copy(me.address)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4, padding: 4 }}>
@@ -105,7 +105,7 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
         <T size={15} tone="soft">
           Requesting
         </T>
-        <T size={48} weight="light" tight>
+        <T size={40} weight="medium" tight>
           ${usd(value).whole}.{usd(value).cents}
         </T>
         <Press haptic="none" onPress={() => copy(`https://${reqLink}`)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 14, backgroundColor: p.surface }}>

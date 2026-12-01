@@ -79,7 +79,7 @@ export function SlideToConfirm({ label, onDone }: { label: string; onDone: () =>
       style={{ height: H, borderRadius: H / 2, backgroundColor: p.surface, justifyContent: 'center', overflow: 'hidden' }}>
       <Animated.View style={[{ position: 'absolute', left: 0, top: 0, bottom: 0, borderRadius: H / 2, backgroundColor: p.sealSoft }, fill]} />
       <Animated.View style={[{ position: 'absolute', left: 0, right: 0, alignItems: 'center' }, text]} pointerEvents="none">
-        <T size={17} weight="medium" tone="soft">
+        <T size={16} weight="medium" tone="soft">
           {label}
         </T>
       </Animated.View>

@@ -18,14 +18,18 @@ import { Tray } from '@/components/Tray';
 import { GlassFill } from '@/components/Glass';
 import { Glow } from '@/components/Glow';
 import { activity as seed, balance as start, me, type Move } from '@/data/mock';
+import { Image } from 'expo-image';
+
+import { COIN_NETWORK, NETWORKS } from '@/data/networks';
 import { AddFlow } from '@/flows/AddFlow';
+import { ALL, balanceOn, NetworkStack, NetworkTray } from '@/flows/NetworkTray';
 import { BalanceTray } from '@/flows/BalanceTray';
 import { ReceiveFlow } from '@/flows/ReceiveFlow';
 import { Avatar, SendFlow } from '@/flows/SendFlow';
 import { useSession } from '@/session';
 import { usePalette, useTheme, type Appearance } from '@/theme';
 
-type Open = null | 'send' | 'receive' | 'add' | 'balance' | 'cashout' | 'settings';
+type Open = null | 'send' | 'receive' | 'add' | 'balance' | 'cashout' | 'settings' | 'network';
 
 export default function Home() {
   const p = usePalette();
@@ -36,6 +40,7 @@ export default function Home() {
   const [moves, setMoves] = useState<Move[]>(session.fresh ? [] : seed);
   const [balance, setBalance] = useState(session.fresh ? 0 : start);
   const [covered, setCovered] = useState(false);
+  const [net, setNet] = useState(ALL);
 
   // Nothing private shows in the app switcher.
   useEffect(() => {
@@ -44,8 +49,11 @@ export default function Home() {
     return () => sub.remove();
   }, []);
 
-  const arriving = moves.find((m) => m.state === 'arriving');
-  const settled = moves.filter((m) => m.state !== 'arriving');
+  const onNet = (m: Move) => net === ALL || COIN_NETWORK[m.coin] === net;
+  const arriving = moves.find((m) => m.state === 'arriving' && onNet(m));
+  const settled = moves.filter((m) => m.state !== 'arriving' && onNet(m));
+  const shown = net === ALL ? balance : balanceOn(net, session.fresh);
+  const chosen = NETWORKS.find((n) => n.name === net);
 
   if (!session.onboarded) return <Redirect href="/welcome" />;
 
@@ -54,7 +62,20 @@ export default function Home() {
       <Glow height={520} />
       <ScrollView contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 140, paddingHorizontal: 22 }} showsVerticalScrollIndicator={false}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 44 }}>
-          <Mark size={28} ink={p.ink} paper={p.bg} />
+          <Press
+            haptic="select"
+            onPress={() => setOpen('network')}
+            accessibilityLabel={`Network: ${net}`}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, paddingLeft: 8, paddingRight: 12, borderRadius: 20, overflow: 'hidden' }}>
+            <GlassFill radius={20} interactive />
+            <View>{chosen ? <Image source={chosen.logo} style={{ width: 24, height: 24, borderRadius: 7 }} /> : <NetworkStack size={22} />}</View>
+            <T size={14} weight="medium">
+              {net}
+            </T>
+            <View style={{ transform: [{ rotate: '90deg' }] }}>
+              <Icon name="chevron" size={14} color={p.textSoft} />
+            </View>
+          </Press>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <Press
               haptic="select"
@@ -79,8 +100,8 @@ export default function Home() {
               Private balance
             </T>
           </View>
-          <View style={{ marginTop: 12, minHeight: 70, justifyContent: 'center' }}>
-            <Amount key={sealed ? 's' : 'o'} value={balance} size={64} sealed={sealed} />
+          <View style={{ marginTop: 10, minHeight: 56, justifyContent: 'center' }}>
+            <Amount key={`${sealed ? 's' : 'o'}-${net}`} value={shown} size={48} sealed={sealed} />
           </View>
           <T size={15} tone="faint" style={{ marginTop: 6 }}>
             @{me.name}
@@ -119,12 +140,12 @@ export default function Home() {
           </Press>
         ) : null}
 
-        <T size={19} weight="bold" style={{ marginTop: 38, marginBottom: 8 }}>
+        <T size={18} weight="bold" style={{ marginTop: 34, marginBottom: 6 }}>
           Activity
         </T>
         {settled.length === 0 ? (
           <View style={{ alignItems: 'center', paddingVertical: 36, gap: 6 }}>
-            <T size={17} weight="medium">
+            <T size={16} weight="medium">
               No payments yet
             </T>
             <T size={15} tone="soft" style={{ textAlign: 'center' }}>
@@ -186,6 +207,18 @@ export default function Home() {
       {open === 'add' ? <AddFlow onClose={() => setOpen(null)} /> : null}
       {open === 'balance' ? <BalanceTray sealed={sealed} onClose={() => setOpen(null)} onCashOut={() => setOpen('cashout')} /> : null}
       {open === 'settings' ? <SettingsTray onClose={() => setOpen(null)} /> : null}
+      {open === 'network' ? (
+        <NetworkTray
+          value={net}
+          fresh={session.fresh}
+          sealed={sealed}
+          onClose={() => setOpen(null)}
+          onPick={(n) => {
+            setNet(n);
+            setOpen(null);
+          }}
+        />
+      ) : null}
 
       {covered ? (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: p.bg, alignItems: 'center', justifyContent: 'center' }]}>
@@ -216,9 +249,9 @@ function Row({ move, sealed }: { move: Move; sealed: boolean; first: boolean }) 
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 13 }}>
       <View>
         {person ? (
-          <Avatar name={move.who.slice(1)} size={48} />
+          <Avatar name={move.who.slice(1)} size={44} />
         ) : (
-          <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
             <Icon name={link ? 'link' : k.icon} size={20} color={p.text} />
           </View>
         )}
@@ -229,7 +262,7 @@ function Row({ move, sealed }: { move: Move; sealed: boolean; first: boolean }) 
         </View>
       </View>
       <View style={{ flex: 1, gap: 3 }}>
-        <T size={17} weight="medium">
+        <T size={16} weight="medium">
           {title}
         </T>
         <T size={14} tone="soft">

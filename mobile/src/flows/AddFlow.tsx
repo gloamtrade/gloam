@@ -9,6 +9,7 @@ import { Button } from '@/components/Button';
 import { CoinStack } from '@/components/Coins';
 import { Icon, type IconName } from '@/components/Icon';
 import { Elapsed, Orbit } from '@/components/Loaders';
+import { NETWORKS } from '@/data/networks';
 import { endArriving, startArriving, updateArriving } from '@/live/arriving';
 import { Press } from '@/components/Press';
 import { QR } from '@/components/QR';
@@ -19,16 +20,7 @@ import { usePalette } from '@/theme';
 type Step = 'choose' | 'wallet' | 'exchange' | 'network' | 'chain' | 'bridge' | 'tracking';
 type Chain = { name: string; logo: number; asset: string };
 
-/** Where Gloam keeps private balances. Money sent here on these goes straight in. */
-const HOME: Chain[] = [
-  { name: 'Base', logo: require('../../assets/chains/base.png'), asset: 'USDC' },
-  { name: 'Ethereum', logo: require('../../assets/chains/ethereum.png'), asset: 'USDC or USDT' },
-  { name: 'BNB Chain', logo: require('../../assets/chains/bnb.png'), asset: 'USDT or USDC' },
-  { name: 'Solana', logo: require('../../assets/chains/solana.png'), asset: 'USDC' },
-  { name: 'Robinhood Chain', logo: require('../../assets/chains/robinhood.png'), asset: 'USDG' },
-  { name: 'Tempo', logo: require('../../assets/chains/tempo.png'), asset: 'USDC.e' },
-  { name: 'Starknet', logo: require('../../assets/chains/starknet.svg'), asset: 'USDC' },
-];
+const HOME: Chain[] = NETWORKS;
 
 /** Chains Gloam doesn't live on. Money from these is bridged in, then made private. */
 const AWAY: Chain[] = [
@@ -108,7 +100,7 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
               }}
               style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: p.line }}>
               <Image source={c.logo} style={{ width: 34, height: 34, borderRadius: 10 }} />
-              <T size={17} style={{ flex: 1 }}>
+              <T size={16} style={{ flex: 1 }}>
                 {c.name}
               </T>
               {step === 'network' && i === chosen ? <Icon name="check" size={20} color={p.text} /> : <Icon name="chevron" size={16} color={p.textFaint} />}
