@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
 import { ScrollView, Share, TextInput, View } from 'react-native';
 
+import { BIO_NAME } from '@/data/platform';
 import { Amount } from '@/components/Amount';
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
@@ -303,7 +304,7 @@ function SampleSendFlow({ mode, onClose, onDone, onReceipt }: SendProps) {
         </View>
         {denied > 0 ? (
           <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
-            {"Face ID didn't match. Slide again to try once more."}
+            {`${BIO_NAME} didn't match. Slide again to try once more.`}
           </T>
         ) : null}
         <SlideToConfirm

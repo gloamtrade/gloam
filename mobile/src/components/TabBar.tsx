@@ -1,6 +1,6 @@
 import { router, usePathname } from 'expo-router';
 import { useEffect, useSyncExternalStore } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -21,10 +21,13 @@ const ITEM = 88;
 const PAD = 6;
 const HEIGHT = 60;
 
+/** Sits clear of the home indicator on iPhone and the gesture line on Android. */
+const barBottom = (inset: number) => (Platform.OS === 'android' ? inset + 14 : Math.max(inset, 14));
+
 /** Room to leave under scrolling content so the last row clears the bar. */
 export function useBarSpace() {
   const insets = useSafeAreaInsets();
-  return Math.max(insets.bottom, 14) + HEIGHT + 24;
+  return barBottom(insets.bottom) + HEIGHT + 24;
 }
 
 /** Trays count themselves in and out, so the bar can step aside while one is up. */
@@ -81,7 +84,7 @@ export function TabBar() {
   return (
     <Animated.View
       pointerEvents={show ? 'box-none' : 'none'}
-      style={[{ position: 'absolute', left: 0, right: 0, bottom: Math.max(insets.bottom, 14), alignItems: 'center' }, bar]}>
+      style={[{ position: 'absolute', left: 0, right: 0, bottom: barBottom(insets.bottom), alignItems: 'center' }, bar]}>
       <View
         accessibilityRole="tablist"
         style={{ flexDirection: 'row', padding: PAD, height: HEIGHT, borderRadius: HEIGHT / 2, overflow: 'hidden', borderWidth: 1, borderColor: p.line, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 18, shadowOffset: { width: 0, height: 6 } }}>
