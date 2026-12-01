@@ -17,6 +17,7 @@ import { Tray } from '@/components/Tray';
 import { avatars } from '@/data/avatars';
 import { claimLinkFor, holdings, usd, type Move } from '@/data/mock';
 import { cashOutFee, CASH_OUT_FEE_PERCENT } from '@/data/fees';
+import { networkNamed } from '@/data/networks';
 import { useActivity } from '@/activity';
 import { personLabel, usePeople } from '@/people';
 import { confirmWithBiometrics } from '@/security/biometrics';
@@ -67,9 +68,10 @@ export function SendFlow({
   const [to, setTo] = useState('');
   const [asLink, setAsLink] = useState(false);
   const [phase, setPhase] = useState<'proof' | 'send'>('proof');
-  const [coin, setCoin] = useState(0);
-  const [made, setMade] = useState<Move | null>(null);
   const { prefs, hidden } = useSession();
+  // Starts on the coin that sits on your default network, when there is one.
+  const [coin, setCoin] = useState(() => Math.max(0, holdings.findIndex((h) => h.network === prefs.defaultNetwork)));
+  const [made, setMade] = useState<Move | null>(null);
   const { coinBalance, moves } = useActivity();
   const people = usePeople();
   const [savedNow, setSavedNow] = useState(false);
@@ -240,9 +242,9 @@ export function SendFlow({
             </>
           ) : (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 52, borderRadius: 16, paddingHorizontal: 14, backgroundColor: p.surface }}>
-              <Image source={require('../../assets/chains/base.png')} style={{ width: 24, height: 24, borderRadius: 7 }} />
+              <Image source={networkNamed(holdings[coin].network).logo} style={{ width: 24, height: 24, borderRadius: 7 }} />
               <T size={14} tone="soft" style={{ flex: 1 }}>
-                Lands on Base as
+                Lands on {holdings[coin].network} as
               </T>
               <Image source={holdings[coin].logo} style={{ width: 20, height: 20, borderRadius: 10 }} />
               <T size={16} weight="medium">

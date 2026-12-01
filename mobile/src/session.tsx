@@ -38,10 +38,12 @@ export type Prefs = {
   notify: boolean;
   /** Lock again after this long in the background. */
   autoLock: 'now' | '1m' | '5m';
+  /** Where Receive, Add and Send start. */
+  defaultNetwork: string;
 };
 
 // Notifications start off: turning them on is what asks the phone.
-const PREFS: Prefs = { faceId: true, hideOnOpen: false, notify: false, autoLock: '1m' };
+const PREFS: Prefs = { faceId: true, hideOnOpen: false, notify: false, autoLock: '1m', defaultNetwork: 'Base' };
 
 const KEY = 'gloam.session.v1';
 type Saved = { onboarded: boolean; fresh: boolean; backedUp: boolean; face: string | null; introSeen: boolean; prefs: Prefs };

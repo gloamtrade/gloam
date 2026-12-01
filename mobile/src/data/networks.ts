@@ -13,5 +13,10 @@ export const NETWORKS: Network[] = [
   { name: 'Starknet', logo: require('../../assets/chains/starknet.svg'), asset: 'USDC' },
 ];
 
+/** A network by name; the first one (Base) when the name is gone. */
+export function networkNamed(name: string): Network {
+  return NETWORKS.find((n) => n.name === name) ?? NETWORKS[0];
+}
+
 /** Where each sample coin sits, so a network can filter the balance and activity. */
 export const COIN_NETWORK: Record<Coin, string> = { USDC: 'Base', USDT: 'BNB Chain', USDG: 'Robinhood Chain' };

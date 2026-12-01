@@ -20,6 +20,8 @@ import { me } from '@/data/mock';
 import { BackupTray, Words } from '@/flows/BackupTray';
 import { Avatar, Face } from '@/flows/SendFlow';
 import { personLabel, usePeople } from '@/people';
+import { networkNamed } from '@/data/networks';
+import { NetworkList } from '@/flows/NetworkTray';
 import { useAuth } from '@/auth/Auth';
 import { useSession, type Prefs } from '@/session';
 import { PREVIEW_MONEY } from '@/data/mode';
@@ -27,7 +29,7 @@ import { allowNotifications, notificationsAllowed } from '@/notify';
 import { confirmWithBiometrics } from '@/security/biometrics';
 import { ease, usePalette, useTheme, type Appearance } from '@/theme';
 
-type Open = null | 'backup' | 'phrase' | 'face' | 'signout' | 'people';
+type Open = null | 'backup' | 'phrase' | 'face' | 'signout' | 'people' | 'network';
 
 const LOCK: { value: Prefs['autoLock']; label: string }[] = [
   { value: 'now', label: 'At once' },
@@ -130,8 +132,8 @@ export default function Settings() {
             title="People"
             sub={people.saved.length ? `${people.saved.length} saved` : 'No one saved yet'}
             onPress={() => setOpen('people')}
-            last
           />
+          <Row icon="globe" title="Default network" sub={networkNamed(s.prefs.defaultNetwork).name} onPress={() => setOpen('network')} last />
         </Section>
 
         <Section title="Backup">
@@ -199,6 +201,17 @@ export default function Settings() {
       {open === 'phrase' ? <PhraseTray faceId={s.prefs.faceId} onClose={() => setOpen(null)} /> : null}
       {open === 'face' ? <FaceTray onClose={() => setOpen(null)} /> : null}
       {open === 'people' ? <PeopleTray onClose={() => setOpen(null)} /> : null}
+      {open === 'network' ? (
+        <Tray title="Default network" stepKey="network" onClose={() => setOpen(null)}>
+          <NetworkList
+            value={networkNamed(s.prefs.defaultNetwork).name}
+            onPick={(n) => {
+              s.setPref('defaultNetwork', n);
+              setOpen(null);
+            }}
+          />
+        </Tray>
+      ) : null}
       {open === 'signout' ? (
         <Tray title="Sign out" stepKey="signout" onClose={() => setOpen(null)}>
           <View style={{ paddingTop: 10, gap: 14 }}>

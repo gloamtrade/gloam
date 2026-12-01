@@ -24,6 +24,29 @@ export function NetworkStack({ size = 20 }: { size?: number }) {
   );
 }
 
+/** Every network with its logo, the chosen one checked. */
+export function NetworkList({ value, onPick }: { value: string; onPick: (n: string) => void }) {
+  const p = usePalette();
+  return (
+    <ScrollView style={{ maxHeight: 460, marginTop: 8 }} showsVerticalScrollIndicator={false}>
+      {NETWORKS.map((n, i) => (
+        <Press
+          key={n.name}
+          haptic="select"
+          onPress={() => onPick(n.name)}
+          accessibilityLabel={n.name}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 11, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: p.line }}>
+          <Image source={n.logo} style={{ width: 32, height: 32, borderRadius: 10 }} />
+          <T size={16} weight={n.name === value ? 'medium' : 'regular'} style={{ flex: 1 }}>
+            {n.name}
+          </T>
+          <View style={{ width: 22, alignItems: 'flex-end' }}>{n.name === value ? <Icon name="check" size={18} color={p.text} /> : null}</View>
+        </Press>
+      ))}
+    </ScrollView>
+  );
+}
+
 /** Pick a network to look at, or all of them. Private balances on each, no public switch. */
 export function NetworkTray({ value, sealed, onPick, onClose }: { value: string; sealed: boolean; onPick: (n: string) => void; onClose: () => void }) {
   const p = usePalette();

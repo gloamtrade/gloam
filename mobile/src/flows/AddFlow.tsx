@@ -49,7 +49,9 @@ const DEPOSIT = '0x7a3f9c2b18e4d5a6f0b3c9e1d2a4b6c8e0f1c21e';
 export function AddFlow({ onClose }: { onClose: () => void }) {
   const p = usePalette();
   const [step, setStep] = useState<Step>('choose');
-  const [home, setHome] = useState(0);
+  const { prefs } = useSession();
+  // Starts on your default network.
+  const [home, setHome] = useState(() => Math.max(0, HOME.findIndex((n) => n.name === prefs.defaultNetwork)));
   const [away, setAway] = useState(0);
   const [from, setFrom] = useState<'wallet' | 'exchange'>('wallet');
   /** Where the tracked deposit comes from: a Gloam network directly, or another chain bridged in. */

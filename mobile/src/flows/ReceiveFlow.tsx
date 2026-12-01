@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { Share, View } from 'react-native';
 
 import { Button } from '@/components/Button';
-import { CoinStack } from '@/components/Coins';
 import { Icon } from '@/components/Icon';
 import { Keypad, nextAmount, TypedAmount } from '@/components/Keypad';
 import { Press } from '@/components/Press';
@@ -13,12 +12,15 @@ import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
 import { me, sampleCode, usd } from '@/data/mock';
 import { Seal } from '@/components/Sealing';
-import { NETWORKS } from '@/data/networks';
+import { networkNamed } from '@/data/networks';
+import { NetworkList } from '@/flows/NetworkTray';
+import { useSession } from '@/session';
 import { PREVIEW_MONEY } from '@/data/mode';
 import { PreviewNotice } from '@/components/PreviewNotice';
 import { usePalette } from '@/theme';
+import { Image } from 'expo-image';
 
-type Step = 'show' | 'request' | 'link';
+type Step = 'show' | 'network' | 'request' | 'link';
 
 export function ReceiveFlow({ onClose }: { onClose: () => void }) {
   const p = usePalette();
@@ -26,9 +28,13 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
   const [typed, setTyped] = useState('0');
   const [shake, setShake] = useState(0);
   const [copied, setCopied] = useState(false);
+  const { prefs } = useSession();
+  // Which network you'd like to be paid on; starts on your default.
+  const [netName, setNetName] = useState(prefs.defaultNetwork);
+  const net = networkNamed(netName);
 
   // What the QR and Share hand over: the private receive address, which any Gloam app reads.
-  const payMe = `Pay me privately on Gloam.\n@${me.name}\n${me.address}`;
+  const payMe = `Pay me privately on Gloam, on ${net.name}.\n@${me.name}\n${me.address}`;
   const value = Number(typed) || 0;
 
   const copy = async (text: string) => {
@@ -65,17 +71,38 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
             </T>
             <Icon name={copied ? 'check' : 'copy'} size={15} color={p.textSoft} />
           </Press>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 }}>
-            <CoinStack size={20} />
-            <T size={14} tone="soft">
-              USDC, USDT or USDG on {NETWORKS.length} networks
+          <Press
+            haptic="select"
+            onPress={() => setStep('network')}
+            accessibilityLabel={`Network: ${net.name}`}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12, height: 36, paddingLeft: 6, paddingRight: 12, borderRadius: 18, backgroundColor: p.surface }}>
+            <Image source={net.logo} style={{ width: 24, height: 24, borderRadius: 7 }} />
+            <T size={14} weight="medium">
+              {net.asset} on {net.name}
             </T>
-          </View>
+            <View style={{ transform: [{ rotate: '90deg' }] }}>
+              <Icon name="chevron" size={14} color={p.textSoft} />
+            </View>
+          </Press>
         </View>
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 20 }}>
           <Button label="Request" kind="secondary" flex onPress={() => setStep('request')} />
           <Button label="Share" icon="share" flex onPress={() => Share.share({ message: payMe }).catch(() => {})} />
         </View>
+      </Tray>
+    );
+  }
+
+  if (step === 'network') {
+    return (
+      <Tray title="Network" stepKey="network" onClose={onClose} onBack={() => setStep('show')}>
+        <NetworkList
+          value={net.name}
+          onPick={(n) => {
+            setNetName(n);
+            setStep('show');
+          }}
+        />
       </Tray>
     );
   }
