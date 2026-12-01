@@ -63,17 +63,6 @@ const nav: NavItem[] = [
     ),
   },
   {
-    href: "/app/payroll",
-    label: "Payroll",
-    icon: (
-      <svg className={ic} viewBox="0 0 24 24" fill="none" aria-hidden>
-        <circle cx="9" cy="8.25" r="3.25" stroke="currentColor" strokeWidth="1.5" />
-        <path d="M3.5 19.25c.6-3 2.8-4.75 5.5-4.75s4.9 1.75 5.5 4.75" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-        <path d="M16 6.5h4.5M16 10h4.5M17.5 13.5h3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      </svg>
-    ),
-  },
-  {
     href: "/app/markets",
     label: "Markets",
     robinhoodOnly: true,
@@ -92,6 +81,17 @@ const nav: NavItem[] = [
       <svg className={ic} viewBox="0 0 24 24" fill="none" aria-hidden>
         <path d="M12 3.5l7 3v5.25c0 4.1-2.9 7.6-7 8.75-4.1-1.15-7-4.65-7-8.75V6.5l7-3z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
         <path d="M9 12.25l2.1 2.1L15.25 10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
+  {
+    href: "/app/payroll",
+    label: "Payroll",
+    icon: (
+      <svg className={ic} viewBox="0 0 24 24" fill="none" aria-hidden>
+        <circle cx="9" cy="8.25" r="3.25" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M3.5 19.25c.6-3 2.8-4.75 5.5-4.75s4.9 1.75 5.5 4.75" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        <path d="M16 6.5h4.5M16 10h4.5M17.5 13.5h3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
       </svg>
     ),
   },
