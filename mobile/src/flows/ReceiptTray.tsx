@@ -90,8 +90,9 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
             Make a link that proves this one payment. Anyone can check it, no account needed.
           </T>
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <List title="They see" icon="eye" items={['The amount', 'The date', person ? `You and ${move.who}` : 'You and the link']} />
-            <List title="They never see" icon="eyeOff" items={['Your balance', 'Other payments', 'Your address']} />
+            {/* What gloam.trade/verify shows for a proof of payment: that it was made, not who made it or got it. */}
+            <List title="They see" icon="eye" items={['The amount', 'The date', 'The network']} />
+            <List title="They never see" icon="eyeOff" items={['Who paid or got it', 'Your balance', 'Other payments']} />
           </View>
           <T size={12} tone="faint">
             {"Once you share it, it can't be taken back."}
