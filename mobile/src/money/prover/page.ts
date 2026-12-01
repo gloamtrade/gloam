@@ -18,8 +18,10 @@ export const RUNNER = `
   function hex(buf) {
     return Array.from(new Uint8Array(buf), function (b) { return b.toString(16).padStart(2, '0'); }).join('');
   }
+  // Kept by address and fingerprint together: a request expecting another fingerprint is checked afresh.
   function load(f) {
-    if (files.has(f.url)) return files.get(f.url);
+    var key = f.url + '#' + f.sha256;
+    if (files.has(key)) return files.get(key);
     var p = fetch(f.url, { cache: 'force-cache' }).then(function (res) {
       if (!res.ok) throw new Error('Could not load ' + f.url + ' (' + res.status + ')');
       return res.arrayBuffer();
@@ -29,10 +31,13 @@ export const RUNNER = `
         return new Uint8Array(buf);
       });
     });
-    files.set(f.url, p);
-    p.catch(function () { files.delete(f.url); });
+    files.set(key, p);
+    p.catch(function () { files.delete(key); });
     return p;
   }
+  window.gloamWarm = function (list) {
+    return Promise.all(list.map(load)).then(function () { return { loaded: list.length }; });
+  };
   window.gloamProve = function (req) {
     var t0 = performance.now();
     return Promise.all([load(req.wasm), load(req.zkey)]).then(function (got) {
@@ -62,7 +67,7 @@ export const BRIDGE = `
 window.gloamRun = function (id, req) {
   var p;
   try {
-    p = req && req.op ? window.gloamEngine.handle(req) : window.gloamProve(req);
+    p = req && req.op === 'warm' ? window.gloamWarm(req.files) : req && req.op ? window.gloamEngine.handle(req) : window.gloamProve(req);
   } catch (e) {
     p = Promise.reject(e);
   }

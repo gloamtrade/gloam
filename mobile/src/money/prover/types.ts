@@ -23,7 +23,9 @@ export type EngineRequest =
   | ({ op: 'proveSend'; kind: SendKind; note: SpendNote; amountPayWei?: string; tag?: string; payNote?: string; files: Files } & PoolRef)
   | ({ op: 'proveCashOut'; note: SpendNote; to: string; tokens?: string[]; payMemo?: string | null; files: Files } & PoolRef)
   | ({ op: 'cashOutCheck'; to: string; tokens?: string[]; payMemo?: string | null } & PoolRef)
-  | ({ op: 'leafOf'; commitment: string } & PoolRef);
+  | ({ op: 'leafOf'; commitment: string } & PoolRef)
+  /** Fetches and checks circuit files ahead of time, so the first proof doesn't wait for them. */
+  | { op: 'warm'; files: ProveFile[] };
 
 type Files = { wasm: ProveFile; zkey: ProveFile };
 
@@ -65,6 +67,7 @@ export type EngineAnswer = {
   proveCashOut: { relay: RelayBody; root: Hex; nullifier: Hex; fee: { bps: number; fee: string; receives: string }; loadMs: number; proveMs: number };
   cashOutCheck: { problem: string | null };
   leafOf: { found: boolean };
+  warm: { loaded: number };
 };
 
 /** Anything the WebView page takes: a raw proof, or an engine request. */

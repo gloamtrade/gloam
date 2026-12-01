@@ -144,6 +144,7 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
   /** Every note the account has: the backup's, then the phone's own. */
   const allNotes = useRef<PhoneNote[]>([]);
   const securing = useRef(false);
+  const warmed = useRef(false);
   const store = useRef<{ address: string; store: NoteStore } | null>(null);
   const storeFor = useCallback((address: string) => {
     if (store.current?.address !== address) store.current = { address, store: createNoteStore(address) };
@@ -258,6 +259,18 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
       live = false;
     };
   }, [on, auth.address, auth.signMessage, tick, storeFor, refresh]);
+
+  // Once the balance is open, the circuit files load in the background so the first send or add doesn't wait for them.
+  useEffect(() => {
+    if (state.status !== 'ready' || warmed.current) return;
+    warmed.current = true;
+    const t = setTimeout(() => {
+      engine.warm().catch(() => {
+        warmed.current = false;
+      });
+    }, 4_000);
+    return () => clearTimeout(t);
+  }, [state.status]);
 
   // Signed out: the key and the notes leave memory.
   useEffect(() => {

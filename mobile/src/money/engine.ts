@@ -40,6 +40,8 @@ export const engine = {
     ask({ op: 'proveCashOut', ...pool, note, to, ...extra, files: CIRCUITS.unshield }),
   /** Why a cash out to `to` would be lost, or null. */
   cashOutCheck: (pool: PoolRef, to: string, extra: { tokens?: string[]; payMemo?: string | null } = {}) => ask({ op: 'cashOutCheck', ...pool, to, ...extra }),
+  /** Fetches and checks every circuit file now (about 13.5 MB, cached by the WebView), so the first send or add doesn't wait. */
+  warm: () => ask({ op: 'warm', files: [CIRCUITS.transfer.wasm, CIRCUITS.transfer.zkey, CIRCUITS.shield.wasm, CIRCUITS.shield.zkey, CIRCUITS.unshield.wasm, CIRCUITS.unshield.zkey] }),
   /** Whether a commitment is in the vault's tree yet. */
   leafOf: (pool: PoolRef, commitment: string) => ask({ op: 'leafOf', ...pool, commitment }),
 };

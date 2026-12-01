@@ -115,5 +115,14 @@ const inputs = [BigInt(note.commitment), amount, BigInt(usdc.address)];
 ok(await c.readContract({ address: verifier, abi: verifierAbi, functionName: 'verify', args: [made.proofBytes as Hex, inputs] }), 'the live verifier accepts the proof');
 ok(!(await c.readContract({ address: verifier, abi: verifierAbi, functionName: 'verify', args: [made.proofBytes as Hex, [inputs[0], amount + 1n, inputs[2]]] })), 'and refuses it for another amount');
 
+// Warming the circuit files ahead of time: they load and check out; a file with the wrong fingerprint is refused.
+const warmed = await ask({ op: 'warm', files: [CIRCUITS.shield.wasm, CIRCUITS.shield.zkey] });
+ok(warmed.loaded === 2, 'warm loads and checks the circuit files');
+const badWarm = await ask({ op: 'warm', files: [{ url: CIRCUITS.shield.zkey.url, sha256: '00'.repeat(32) }] }).then(
+  () => null,
+  (e: Error) => e.message,
+);
+ok(badWarm && /Fingerprint mismatch/.test(badWarm), `a file with the wrong fingerprint is refused (${badWarm})`);
+
 console.log(`selftest-engine: ${checks} checks passed`);
 process.exit(0);
