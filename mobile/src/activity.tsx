@@ -59,7 +59,10 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
       // The vaults' answer (src/money): coins by symbol across networks, networks by name.
       const coinBalance = (symbol: string) => money.holdings.filter((h) => h.symbol === symbol).reduce((s, h) => s + h.usd, 0);
       const balanceOn = (net: string) => money.holdings.filter((h) => net === ALL || h.network === net).reduce((s, h) => s + h.usd, 0);
-      return { moves: book.moves, balance: balanceOn(ALL), coinBalance, balanceOn, record };
+      // History from the backup (and payments on their way), with anything made on this phone on top.
+      const ids = new Set(book.moves.map((m) => m.id));
+      const moves = [...book.moves, ...money.moves.filter((m) => !ids.has(m.id))];
+      return { moves, balance: balanceOn(ALL), coinBalance, balanceOn, record };
     }
     const coinBalance = (symbol: string) => {
       const base = book.seeded ? (holdings.find((h) => h.symbol === symbol)?.usd ?? 0) : 0;
@@ -67,7 +70,7 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
     };
     const balanceOn = (net: string) => holdings.filter((h) => net === ALL || h.network === net).reduce((s, h) => s + coinBalance(h.symbol), 0);
     return { moves: book.moves, balance: balanceOn(ALL), coinBalance, balanceOn, record };
-  }, [book, record, money.holdings]);
+  }, [book, record, money.holdings, money.moves]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

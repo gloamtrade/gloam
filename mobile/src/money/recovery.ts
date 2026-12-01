@@ -83,6 +83,9 @@ export type BackupNote = {
   status?: 'open' | 'recovered';
   unfunded?: boolean;
   note?: string;
+  /** local = the browser made it; chain = rebuilt from a public event (not money in). */
+  source?: 'local' | 'chain';
+  secured?: boolean;
 };
 
 export type BackupIdentity = { v: 1; createdAt: number; publicSpkiB64: string; privateJwk: JsonWebKey };

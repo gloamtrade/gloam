@@ -8,7 +8,9 @@ import { Amount } from '@/components/Amount';
 import { Button } from '@/components/Button';
 import { Icon, type IconName } from '@/components/Icon';
 import { DotMatrix, Orbit } from '@/components/Loaders';
-import { KIND } from '@/components/MoveRow';
+import { KIND, moveCoin } from '@/components/MoveRow';
+import { PreviewNotice } from '@/components/PreviewNotice';
+import { MONEY_LIVE } from '@/data/mode';
 import { Press } from '@/components/Press';
 import { Seal } from '@/components/Sealing';
 import { T } from '@/components/T';
@@ -28,9 +30,14 @@ export function canProve(m: Move) {
   return (m.kind === 'in' || m.kind === 'out') && m.state !== 'arriving';
 }
 
+/** Who paid is never known for a payment the backup holds (the payer is private too). */
+const UNKNOWN_PAYER = 'Private payment';
+
 function headline(m: Move) {
+  if (m.state === 'arriving' && m.who === UNKNOWN_PAYER) return 'A private payment on its way';
   if (m.state === 'arriving') return `Arriving ${m.who.replace(/^From /, 'from ')}`;
   if (m.who === 'Claim link') return 'Sent as a claim link';
+  if (m.kind === 'in' && m.who === UNKNOWN_PAYER) return 'Received privately';
   if (m.kind === 'in') return `Received from ${m.who}`;
   if (m.kind === 'out') return `Sent to ${m.who}`;
   if (m.kind === 'add') return `Added ${m.who.replace(/^From /, 'from ')}`;
@@ -41,7 +48,9 @@ function headline(m: Move) {
 const BADGE: Record<Move['kind'], string> = { in: 'Private', out: 'Private', add: 'Private now', cashout: 'Done' };
 
 function whoSees(m: Move) {
+  if (m.state === 'arriving' && m.who === UNKNOWN_PAYER) return 'It counts once it is secured. Open gloam.trade to secure it.';
   if (m.who === 'Claim link') return 'Only you and whoever opened the link can see it.';
+  if (m.kind === 'in' && m.who === UNKNOWN_PAYER) return 'Only you and whoever paid you can see this payment.';
   if (m.kind === 'in' || m.kind === 'out') return `Only you and ${m.who} can see this payment.`;
   if (m.kind === 'add') return 'The deposit into Gloam is public. Where it went after is not.';
   return 'The amount and the address are public. That it came from you is not.';
@@ -56,7 +65,8 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
   const [step, setStep] = useState<Step>('receipt');
   const [copied, setCopied] = useState<'ref' | 'link' | null>(null);
   const k = KIND[move.kind];
-  const net = NETWORKS.find((n) => n.name === COIN_NETWORK[move.coin]);
+  const net = NETWORKS.find((n) => n.name === (move.network ?? COIN_NETWORK[move.coin]));
+  const logo = moveCoin(move);
   const ref = receiptNo(move.id);
   const link = proofLinkFor(move);
   const person = move.who.startsWith('@');
@@ -163,7 +173,7 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
           {headline(move)}
         </T>
         <View style={{ marginTop: 6 }}>
-          <Amount value={move.usd} size={44} sealed={sealed} />
+          <Amount value={move.usd} size={44} sealed={sealed || move.hiddenAmount} />
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, paddingHorizontal: 12, height: 30, borderRadius: 15, backgroundColor: move.state === 'arriving' ? p.surface : p.sealSoft }}>
           {move.state === 'arriving' ? <Orbit size={16} /> : <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p.seal }} />}
@@ -179,8 +189,8 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
         </Line>
         <Line label="Coin">
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Image source={coinLogo[move.coin]} style={{ width: 18, height: 18, borderRadius: 9 }} />
-            <T size={14}>{move.coin}</T>
+            {logo ? <Image source={coinLogo[logo]} style={{ width: 18, height: 18, borderRadius: 9 }} /> : null}
+            <T size={14}>{move.symbol ?? move.coin}</T>
             {net ? (
               <>
                 <T size={14} tone="faint">
@@ -220,7 +230,10 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
         </T>
       </View>
 
-      {canProve(move) ? (
+      {canProve(move) && MONEY_LIVE ? (
+        // A proof link made from sample data would prove nothing: real proofs come with spending.
+        <PreviewNotice title="Proofs open soon" sub="You can prove this payment on gloam.trade today." />
+      ) : canProve(move) ? (
         <View style={{ marginTop: 16 }}>
           <Button label="Prove this payment" kind="secondary" icon="seal" onPress={() => setStep('prove')} />
         </View>

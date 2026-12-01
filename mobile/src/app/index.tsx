@@ -14,7 +14,8 @@ import { T } from '@/components/T';
 import { GlassFill } from '@/components/Glass';
 import { goTab } from '@/components/TabBar';
 import { Glow } from '@/components/Glow';
-import { me, type Move } from '@/data/mock';
+import type { Move } from '@/data/mock';
+import { useIdentity } from '@/money/addresses';
 import { useActivity } from '@/activity';
 import { useAuth } from '@/auth/Auth';
 import { MoveRow } from '@/components/MoveRow';
@@ -42,6 +43,7 @@ export default function Home() {
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const session = useSession();
+  const who = useIdentity();
   const [open, setOpen] = useState<Open>(null);
   const sealed = session.hidden;
   const { moves, record, balanceOn } = useActivity();
@@ -49,7 +51,7 @@ export default function Home() {
   const [receipt, setReceipt] = useState<Move | null>(null);
   const [net, setNet] = useState(ALL);
 
-  const onNet = (m: Move) => net === ALL || COIN_NETWORK[m.coin] === net;
+  const onNet = (m: Move) => net === ALL || (m.network ?? COIN_NETWORK[m.coin]) === net;
   const arriving = moves.find((m) => m.state === 'arriving' && onNet(m));
   const settled = moves.filter((m) => m.state !== 'arriving' && onNet(m));
   const openReceipt = (m: Move) => {
@@ -92,7 +94,7 @@ export default function Home() {
               </View>
             </Press>
             <Press haptic="select" onPress={() => goTab('/settings')} accessibilityLabel="Settings">
-              <Avatar name={me.name} size={40} source={session.avatar ?? undefined} />
+              <Avatar name={who.seed} size={40} source={session.avatar ?? undefined} />
             </Press>
           </View>
         </View>
@@ -108,7 +110,7 @@ export default function Home() {
             <Amount key={`${sealed ? 's' : 'o'}-${net}`} value={shown} size={48} sealed={sealed} />
           </View>
           <T size={14} tone="faint" style={{ marginTop: 6 }}>
-            @{me.name}
+            {who.label}
           </T>
           {PREVIEW_MONEY ? (
             <View style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12, paddingHorizontal: 10, height: 26, borderRadius: 13, backgroundColor: p.surface }}>

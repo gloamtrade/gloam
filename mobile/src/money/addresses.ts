@@ -11,8 +11,24 @@ import { useMoney } from './MoneyProvider';
  */
 export function useReceiveAddress(): { tag: string | null; name: string | null } {
   const money = useMoney();
-  // @names are looked up on the names registry later; until then none is shown for real money.
-  return MONEY_LIVE ? { tag: money.receiveTag, name: null } : { tag: me.address, name: me.name };
+  // The @name comes from the names registry (src/money/names): only one that points at this address.
+  return MONEY_LIVE ? { tag: money.receiveTag, name: money.name } : { tag: me.address, name: me.name };
+}
+
+/** A Gloam address cut down for a line of text: gloamr1.MFkw…x5Ag. */
+export function shortTag(tag: string): string {
+  return tag.length > 22 ? `${tag.slice(0, 12)}…${tag.slice(-4)}` : tag;
+}
+
+/**
+ * Who is signed in, as the screens show it: the @name when there is one, else
+ * the short Gloam address, else a plain word while nothing is open yet.
+ */
+export function useIdentity(): { name: string | null; tag: string | null; label: string; seed: string } {
+  const { tag, name } = useReceiveAddress();
+  const label = name ? `@${name}` : tag ? shortTag(tag) : 'Your account';
+  // What the avatar's monogram is drawn from.
+  return { name, tag, label, seed: name ?? tag?.slice(8, 14) ?? 'gloam' };
 }
 
 /** Where a wallet or exchange sends first on an EVM network: the Gloam wallet's own address. */

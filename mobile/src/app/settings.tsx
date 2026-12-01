@@ -16,7 +16,7 @@ import { T } from '@/components/T';
 import { Toggle } from '@/components/Toggle';
 import { handOff, Tray } from '@/components/Tray';
 import { FEMALE, MALE, shuffled } from '@/data/avatars';
-import { me } from '@/data/mock';
+import { useIdentity } from '@/money/addresses';
 import { BackupTray, Words } from '@/flows/BackupTray';
 import { Avatar, Face } from '@/flows/SendFlow';
 import { personLabel, usePeople } from '@/people';
@@ -44,6 +44,7 @@ export default function Settings() {
   const insets = useSafeAreaInsets();
   const { appearance, setAppearance } = useTheme();
   const s = useSession();
+  const who = useIdentity();
   const auth = useAuth();
   const [open, setOpen] = useState<Open>(null);
   const [copied, setCopied] = useState(false);
@@ -74,7 +75,7 @@ export default function Settings() {
 
         <View style={{ alignItems: 'center', marginTop: 22 }}>
           <Press haptic="select" onPress={() => setOpen('face')} accessibilityLabel="Change your face">
-            <Avatar name={me.name} size={76} source={s.avatar ?? undefined} />
+            <Avatar name={who.seed} size={76} source={s.avatar ?? undefined} />
             <View style={{ position: 'absolute', right: -2, bottom: -2, width: 28, height: 28, borderRadius: 14, backgroundColor: p.bg, alignItems: 'center', justifyContent: 'center' }}>
               <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: p.ink, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon name="exchange" size={13} color={p.onInk} />
@@ -82,20 +83,20 @@ export default function Settings() {
             </View>
           </Press>
           <T size={20} weight="bold" style={{ marginTop: 12 }}>
-            @{me.name}
+            {who.label}
           </T>
-          {PREVIEW_MONEY ? null : (
+          {PREVIEW_MONEY || !who.tag ? null : (
           <Press
             haptic="select"
             onPress={async () => {
-              await Clipboard.setStringAsync(me.address);
+              await Clipboard.setStringAsync(who.tag ?? '');
               Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
               setCopied(true);
             }}
             accessibilityLabel="Copy your private address"
             style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4, paddingVertical: 4, paddingHorizontal: 8 }}>
             <T size={14} tone="soft">
-              {copied ? 'Copied' : `${me.address.slice(0, 10)}…${me.address.slice(-6)}`}
+              {copied ? 'Copied' : `${(who.tag ?? '').slice(0, 10)}…${(who.tag ?? '').slice(-6)}`}
             </T>
             <Icon name={copied ? 'check' : 'copy'} size={14} color={p.textSoft} />
           </Press>

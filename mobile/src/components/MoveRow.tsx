@@ -4,7 +4,7 @@ import { SmallAmount } from '@/components/Amount';
 import { Icon, type IconName } from '@/components/Icon';
 import { Press } from '@/components/Press';
 import { T } from '@/components/T';
-import type { Move } from '@/data/mock';
+import type { Coin, Move } from '@/data/mock';
 import { time, whenLabel } from '@/data/time';
 import { Avatar } from '@/flows/SendFlow';
 import { usePalette } from '@/theme';
@@ -15,6 +15,13 @@ export const KIND: Record<Move['kind'], { icon: IconName; sign: '+' | '−'; ver
   add: { icon: 'plus', sign: '+', verb: 'Added' },
   cashout: { icon: 'bank', sign: '−', verb: 'Cashed out' },
 };
+
+const FAMILY: Record<string, Coin> = { USDC: 'USDC', 'USDC.e': 'USDC', USDT: 'USDT', USDT0: 'USDT', USDG: 'USDG' };
+
+/** The logo to show for a move's coin: none for a token the app has no logo for (EURC, ETH, pathUSD). */
+export function moveCoin(m: Move): Coin | undefined {
+  return m.symbol ? FAMILY[m.symbol] : m.coin;
+}
 
 /** What a row is called: the person, the link, or what happened. */
 export function moveTitle(m: Move) {
@@ -61,7 +68,7 @@ export function MoveRow({ move, sealed, onPress, clock }: { move: Move; sealed: 
           {sub}
         </T>
       </View>
-      <SmallAmount value={move.usd} sealed={sealed} sign={k.sign} coin={move.coin} />
+      <SmallAmount value={move.usd} sealed={sealed || move.hiddenAmount} sign={k.sign} coin={moveCoin(move)} />
     </Press>
   );
 }

@@ -34,6 +34,11 @@ export type Move = {
   note?: string;
   /** Who it went to in full (an @name or a whole address), for paying them again. */
   to?: string;
+  /** Real money: the token's own symbol (USDC.e, EURC, ETH) and network, when they differ from the sample coin's. */
+  symbol?: string;
+  network?: string;
+  /** The amount can't be shown yet (a payment on its way that only gloam.trade can open). */
+  hiddenAmount?: boolean;
 };
 
 const MIN = 60_000;

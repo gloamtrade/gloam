@@ -15,8 +15,14 @@ import { AppState } from 'react-native';
 import { useAuth } from '@/auth/Auth';
 import { MONEY_LIVE } from '@/data/mode';
 
-import { readHoldings, type LiveHolding } from './balance';
-import { fetchBackup, keysFromSecret, openBackup, receiveTagOf, recoveryMessageV2, secretFromSignature, type BackupNote, type RecoveryKeys } from './recovery';
+import type { Move } from '@/data/mock';
+
+import { pricesFor, readHoldings, tokenOf, type LiveHolding } from './balance';
+import { MONEY_NETWORKS } from './config';
+import { coinFamily, movesFromNotes } from './history';
+import { resetIncoming, scanIncoming, type Incoming } from './incoming';
+import { findMyName } from './names';
+import { fetchBackup, keysFromSecret, openBackup, receiveTagOf, recoveryMessageV2, secretFromSignature, type BackupIdentity, type BackupNote, type RecoveryKeys } from './recovery';
 
 export type MoneyStatus = 'off' | 'opening' | 'ready' | 'nobackup' | 'error';
 
@@ -25,6 +31,10 @@ export type Money = {
   holdings: LiveHolding[];
   /** gloamr1.… people pay privately, from the backup. Null until a backup is open. */
   receiveTag: string | null;
+  /** The account's @name from the names registry, when one points at this Gloam address. */
+  name: string | null;
+  /** Money in from the backup, plus payments on their way, newest first. */
+  moves: Move[];
   /** The Gloam wallet's public address: where a deposit from a wallet or exchange goes first. */
   depositAddress: string | null;
   /** When the web last saved the backup (ms). */
@@ -33,22 +43,45 @@ export type Money = {
   refresh: () => void;
 };
 
-const OFF: Money = { status: 'off', holdings: [], receiveTag: null, depositAddress: null, savedAt: null, error: null, refresh: () => {} };
+const OFF: Money = { status: 'off', holdings: [], receiveTag: null, name: null, moves: [], depositAddress: null, savedAt: null, error: null, refresh: () => {} };
 
 const Ctx = createContext<Money>(OFF);
 
 /** How often an open app reads the vaults again. */
 const EVERY_MS = 60_000;
 
-type State = Omit<Money, 'refresh' | 'depositAddress'>;
+type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves'> & { history: Move[] };
+
+/** A payment on its way as a row: no amount until it is secured and opened. */
+function arrivingMove(i: Incoming): Move {
+  const net = MONEY_NETWORKS.find((n) => n.chainId === i.chainId);
+  const symbol = net ? tokenOf(net, i.asset)?.token.symbol : undefined;
+  return {
+    id: `rx-${i.commitment}`,
+    kind: 'in',
+    who: 'Private payment',
+    at: i.at,
+    usd: 0,
+    state: 'arriving',
+    eta: 'Waiting to be secured',
+    hiddenAmount: true,
+    coin: (symbol && coinFamily(symbol)) || 'USDC',
+    network: i.network,
+    ...(symbol ? { symbol } : {}),
+    ...(i.note ? { note: i.note } : {}),
+  };
+}
 
 export function MoneyProvider({ children }: { children: ReactNode }) {
   const auth = useAuth();
   const on = MONEY_LIVE && auth.live && auth.signedIn === true && Boolean(auth.address) && auth.signMessage !== null;
-  const [state, setState] = useState<State>({ ...OFF });
+  const [state, setState] = useState<State>({ ...OFF, history: [] });
+  const [name, setName] = useState<{ tag: string; name: string | null } | null>(null);
+  const [incoming, setIncoming] = useState<Incoming[]>([]);
   const [tick, setTick] = useState(0);
   const keys = useRef<{ address: string; keys: RecoveryKeys } | null>(null);
   const notes = useRef<BackupNote[]>([]);
+  const nameTried = useRef<string | null>(null);
 
   const refresh = useCallback(() => setTick((t) => t + 1), []);
 
@@ -68,14 +101,31 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
         if (!live) return;
         if (!remote) {
           notes.current = [];
-          setState({ status: 'nobackup', holdings: [], receiveTag: null, savedAt: null, error: null });
+          setState({ status: 'nobackup', holdings: [], receiveTag: null, savedAt: null, error: null, history: [] });
           return;
         }
         const payload = openBackup(keys.current.keys, remote.c);
         notes.current = payload.notes;
-        const holdings = await readHoldings(payload.notes);
+        const prices = await pricesFor(payload.notes);
+        const holdings = await readHoldings(payload.notes, prices);
         if (!live) return;
-        setState({ status: 'ready', holdings, receiveTag: receiveTagOf(payload), savedAt: payload.savedAt ?? remote.t, error: null });
+        const tag = receiveTagOf(payload);
+        setState({ status: 'ready', holdings, receiveTag: tag, savedAt: payload.savedAt ?? remote.t, error: null, history: movesFromNotes(payload.notes, prices) });
+        // The rest is slower and optional: the @name, and payments the web hasn't saved yet.
+        // The name is read once per Gloam address (again only after a failed read).
+        if (tag && nameTried.current !== tag) {
+          nameTried.current = tag;
+          findMyName(tag)
+            .then((n) => setName({ tag, name: n }))
+            .catch(() => {
+              nameTried.current = null;
+            });
+        }
+        const ids: BackupIdentity[] = [payload.receive?.current, ...(payload.receive?.previous ?? [])].filter((k): k is BackupIdentity => Boolean(k?.privateJwk));
+        const known = new Set(payload.notes.map((n) => n.commitment).filter(Boolean));
+        scanIncoming(ids, known)
+          .then((list) => live && setIncoming(list))
+          .catch(() => {});
       } catch (e) {
         if (!live) return;
         setState((s) => ({ ...s, status: s.status === 'ready' ? 'ready' : 'error', error: e instanceof Error ? e.message : String(e) }));
@@ -91,6 +141,8 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
     if (on) return;
     keys.current = null;
     notes.current = [];
+    resetIncoming();
+    nameTried.current = null;
   }, [on]);
 
   // Read again while the app is open, and when it comes back to the front.
@@ -112,13 +164,17 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
   const now = on ? auth.address : null;
   if (was !== now) {
     setWas(now);
-    setState({ ...OFF });
+    setState({ ...OFF, history: [] });
+    setName(null);
+    setIncoming([]);
   }
 
-  const value = useMemo<Money>(
-    () => (on ? { ...state, depositAddress: auth.address, refresh } : OFF),
-    [on, state, auth.address, refresh],
-  );
+  const value = useMemo<Money>(() => {
+    if (!on) return OFF;
+    const { history, ...rest } = state;
+    const moves = [...incoming.map(arrivingMove), ...history];
+    return { ...rest, moves, name: name && name.tag === state.receiveTag ? name.name : null, depositAddress: auth.address, refresh };
+  }, [on, state, incoming, name, auth.address, refresh]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
