@@ -1,0 +1,83 @@
+import { createContext, createElement, useContext, useMemo, useState, type ReactNode } from 'react';
+import { useColorScheme } from 'react-native';
+
+/**
+ * Gloam mobile tokens. Monochrome ink and paper with cool greys; green is
+ * the one tint and only ever means "sealed" (private, done, safe).
+ */
+const light = {
+  bg: '#FFFFFF',
+  ink: '#0B0C0E',
+  text: '#0B0C0E',
+  textSoft: '#5F636A',
+  textFaint: '#9A9EA5',
+  surface: '#F4F5F6',
+  surfaceRaised: '#FFFFFF',
+  line: '#E6E8EB',
+  scrim: 'rgba(11,12,14,0.28)',
+  onInk: '#FFFFFF',
+  seal: '#2C774F',
+  sealSoft: '#E6F2EA',
+  sealText: '#1F5A3B',
+  danger: '#B4372D',
+};
+
+const dark: typeof light = {
+  bg: '#0B0C0E',
+  ink: '#F4F5F6',
+  text: '#F4F5F6',
+  textSoft: '#A3A7AE',
+  textFaint: '#6B6F76',
+  surface: '#16181B',
+  surfaceRaised: '#1B1D21',
+  line: '#26292E',
+  scrim: 'rgba(0,0,0,0.55)',
+  onInk: '#0B0C0E',
+  seal: '#4FA174',
+  sealSoft: '#15271D',
+  sealText: '#8FC9A7',
+  danger: '#E0675C',
+};
+
+export type Palette = typeof light;
+export type Appearance = 'system' | 'light' | 'dark';
+
+type ThemeState = { appearance: Appearance; setAppearance: (a: Appearance) => void; scheme: 'light' | 'dark' };
+
+const ThemeContext = createContext<ThemeState>({ appearance: 'system', setAppearance: () => {}, scheme: 'light' });
+
+/** Holds the person's appearance choice: follow the phone, or always light, or always dark. */
+export function ThemeProvider({ children }: { children: ReactNode }) {
+  const system = useColorScheme() === 'dark' ? 'dark' : 'light';
+  const [appearance, setAppearance] = useState<Appearance>('system');
+  const value = useMemo(
+    () => ({ appearance, setAppearance, scheme: appearance === 'system' ? system : appearance }),
+    [appearance, system],
+  );
+  return createElement(ThemeContext.Provider, { value }, children);
+}
+
+export function useTheme() {
+  return useContext(ThemeContext);
+}
+
+export function usePalette(): Palette {
+  return useContext(ThemeContext).scheme === 'dark' ? dark : light;
+}
+
+export const font = {
+  light: 'Aeonik-Light',
+  regular: 'Aeonik-Regular',
+  medium: 'Aeonik-Medium',
+  bold: 'Aeonik-Bold',
+};
+
+export const fontFiles = {
+  [font.light]: require('../assets/fonts/Aeonik-Light.ttf'),
+  [font.regular]: require('../assets/fonts/Aeonik-Regular.ttf'),
+  [font.medium]: require('../assets/fonts/Aeonik-Medium.ttf'),
+  [font.bold]: require('../assets/fonts/Aeonik-Bold.ttf'),
+};
+
+/** One spring for everything that moves, so the whole app has one feel. */
+export const spring = { damping: 30, stiffness: 300, mass: 0.9 };

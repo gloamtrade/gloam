@@ -1,0 +1,232 @@
+import * as Haptics from 'expo-haptics';
+import { useEffect, useState } from 'react';
+import { AppState, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import Animated, { FadeIn, FadeInDown, LinearTransition } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+
+import { Amount, SmallAmount } from '@/components/Amount';
+import { Button } from '@/components/Button';
+import { Icon, type IconName } from '@/components/Icon';
+import { Orbit } from '@/components/Loaders';
+import { Mark } from '@/components/Mark';
+import { Press } from '@/components/Press';
+import { Segmented } from '@/components/Segmented';
+import { T } from '@/components/T';
+import { Tray } from '@/components/Tray';
+import { activity as seed, balance as start, me, type Move } from '@/data/mock';
+import { AddFlow } from '@/flows/AddFlow';
+import { BalanceTray } from '@/flows/BalanceTray';
+import { ReceiveFlow } from '@/flows/ReceiveFlow';
+import { Avatar, SendFlow } from '@/flows/SendFlow';
+import { usePalette, useTheme, type Appearance } from '@/theme';
+
+type Open = null | 'send' | 'receive' | 'add' | 'balance' | 'cashout' | 'settings';
+
+export default function Home() {
+  const p = usePalette();
+  const insets = useSafeAreaInsets();
+  const [open, setOpen] = useState<Open>(null);
+  const [sealed, setSealed] = useState(false);
+  const [moves, setMoves] = useState<Move[]>(seed);
+  const [balance, setBalance] = useState(start);
+  const [covered, setCovered] = useState(false);
+
+  // Nothing private shows in the app switcher.
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const sub = AppState.addEventListener('change', (s) => setCovered(s !== 'active'));
+    return () => sub.remove();
+  }, []);
+
+  const arriving = moves.find((m) => m.state === 'arriving');
+  const settled = moves.filter((m) => m.state !== 'arriving');
+
+  return (
+    <View style={{ flex: 1, backgroundColor: p.bg }}>
+      <ScrollView contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 140, paddingHorizontal: 22 }} showsVerticalScrollIndicator={false}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 44 }}>
+          <Mark size={28} ink={p.ink} paper={p.bg} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Press
+              haptic="select"
+              onPress={() => setSealed((v) => !v)}
+              accessibilityLabel={sealed ? 'Show amounts' : 'Hide amounts'}
+              style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: p.surface }}>
+              <Icon name={sealed ? 'eyeOff' : 'eye'} size={20} color={p.text} />
+            </Press>
+            <Press haptic="select" onPress={() => setOpen('settings')} accessibilityLabel="Settings">
+              <Avatar name={me.name} size={40} />
+            </Press>
+          </View>
+        </View>
+
+        <Press haptic="select" scaleTo={0.985} onPress={() => setOpen('balance')} style={{ marginTop: 44 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: p.seal }} />
+            <T size={15} tone="soft">
+              Private balance
+            </T>
+          </View>
+          <View style={{ marginTop: 12, minHeight: 70, justifyContent: 'center' }}>
+            <Amount key={sealed ? 's' : 'o'} value={balance} size={64} sealed={sealed} />
+          </View>
+          <T size={15} tone="faint" style={{ marginTop: 6 }}>
+            @{me.name}
+          </T>
+        </Press>
+
+        {arriving ? (
+          <Animated.View entering={FadeInDown.delay(120)} style={{ marginTop: 28, flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 22, backgroundColor: p.surface }}>
+            <Orbit size={40} />
+            <View style={{ flex: 1 }}>
+              <T size={16} weight="medium">
+                Arriving from Coinbase
+              </T>
+              <T size={14} tone="soft">
+                Private in about 2 min
+              </T>
+            </View>
+            <SmallAmount value={arriving.usd} sealed={sealed} sign="+" />
+          </Animated.View>
+        ) : null}
+
+        <T size={15} tone="soft" style={{ marginTop: 34, marginBottom: 4 }}>
+          Activity
+        </T>
+        <Animated.View layout={LinearTransition.springify().damping(30)}>
+          {settled.map((m, i) => (
+            <Animated.View key={m.id} entering={FadeIn.duration(260)} layout={LinearTransition.springify().damping(30)}>
+              <Row move={m} sealed={sealed} first={i === 0} />
+            </Animated.View>
+          ))}
+        </Animated.View>
+      </ScrollView>
+
+      <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 150 }}>
+        <Svg width="100%" height="100%">
+          <Defs>
+            <LinearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor={p.bg} stopOpacity={0} />
+              <Stop offset="0.55" stopColor={p.bg} stopOpacity={0.92} />
+              <Stop offset="1" stopColor={p.bg} stopOpacity={1} />
+            </LinearGradient>
+          </Defs>
+          <Rect x="0" y="0" width="100%" height="100%" fill="url(#fade)" />
+        </Svg>
+      </View>
+      <View style={{ position: 'absolute', left: 16, right: 16, bottom: Math.max(insets.bottom, 14), flexDirection: 'row', gap: 10 }}>
+        <Press
+          onPress={() => setOpen('add')}
+          accessibilityLabel="Add money"
+          style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name="plus" size={24} color={p.text} />
+        </Press>
+        <Button label="Receive" kind="secondary" flex onPress={() => setOpen('receive')} />
+        <Button label="Send" flex onPress={() => setOpen('send')} />
+      </View>
+
+      {open === 'send' || open === 'cashout' ? (
+        <SendFlow
+          mode={open}
+          balance={balance}
+          onClose={() => setOpen(null)}
+          onDone={(m) => {
+            setMoves((ms) => [m, ...ms]);
+            setBalance((b) => b - m.usd);
+            setOpen(null);
+          }}
+        />
+      ) : null}
+      {open === 'receive' ? <ReceiveFlow onClose={() => setOpen(null)} /> : null}
+      {open === 'add' ? <AddFlow onClose={() => setOpen(null)} /> : null}
+      {open === 'balance' ? <BalanceTray sealed={sealed} onClose={() => setOpen(null)} onCashOut={() => setOpen('cashout')} /> : null}
+      {open === 'settings' ? <SettingsTray onClose={() => setOpen(null)} /> : null}
+
+      {covered ? (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: p.bg, alignItems: 'center', justifyContent: 'center' }]}>
+          <Mark size={56} ink={p.ink} paper={p.bg} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const KIND: Record<Move['kind'], { icon: IconName; sign: '+' | '−' }> = {
+  in: { icon: 'down', sign: '+' },
+  out: { icon: 'up', sign: '−' },
+  add: { icon: 'plus', sign: '+' },
+  cashout: { icon: 'bank', sign: '−' },
+};
+
+function Row({ move, sealed, first }: { move: Move; sealed: boolean; first: boolean }) {
+  const p = usePalette();
+  const k = KIND[move.kind];
+  const person = move.who.startsWith('@');
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14, borderTopWidth: first ? 0 : StyleSheet.hairlineWidth, borderTopColor: p.line }}>
+      {person ? (
+        <Avatar name={move.who.slice(1)} size={42} />
+      ) : (
+        <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name={move.who === 'Claim link' ? 'link' : k.icon} size={19} color={p.text} />
+        </View>
+      )}
+      <View style={{ flex: 1 }}>
+        <T size={16} weight="medium">{move.kind === 'in' ? `From ${move.who}` : move.kind === 'out' && person ? `To ${move.who}` : move.who}</T>
+        <T size={14} tone="soft">
+          {move.when}
+        </T>
+      </View>
+      <SmallAmount value={move.usd} sealed={sealed} sign={k.sign} />
+    </View>
+  );
+}
+
+function SettingsTray({ onClose }: { onClose: () => void }) {
+  const p = usePalette();
+  const { appearance, setAppearance } = useTheme();
+  const rows: [string, string][] = [
+    ['Face ID', 'To open the app and to send'],
+    ['Backup', 'Passkey, turned on'],
+    ['Notifications', 'Say a payment came in, never how much'],
+    ['Hide amounts on open', 'Off'],
+  ];
+  return (
+    <Tray title="Settings" stepKey="settings" onClose={onClose}>
+      <View style={{ paddingTop: 14 }}>
+        <T size={14} tone="soft" style={{ marginBottom: 8 }}>
+          Appearance
+        </T>
+        <Segmented<Appearance>
+          value={appearance}
+          onChange={setAppearance}
+          options={[
+            { value: 'system', label: 'System' },
+            { value: 'light', label: 'Light' },
+            { value: 'dark', label: 'Dark' },
+          ]}
+        />
+        <View style={{ height: 10 }} />
+        {rows.map(([a, b], i) => (
+          <Press
+            key={a}
+            haptic="select"
+            onPress={() => Haptics.selectionAsync()}
+            style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 14, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: p.line }}>
+            <View style={{ flex: 1 }}>
+              <T size={16}>{a}</T>
+              <T size={14} tone="soft">
+                {b}
+              </T>
+            </View>
+            <Icon name="chevron" size={16} color={p.textFaint} />
+          </Press>
+        ))}
+        <T size={13} tone="faint" style={{ marginTop: 14 }}>
+          Payroll, proofs and partner tools live on gloam.trade.
+        </T>
+      </View>
+    </Tray>
+  );
+}

@@ -1,0 +1,116 @@
+import * as Clipboard from 'expo-clipboard';
+import * as Haptics from 'expo-haptics';
+import { useState } from 'react';
+import { Share, View } from 'react-native';
+
+import { Button } from '@/components/Button';
+import { Icon } from '@/components/Icon';
+import { Keypad, nextAmount, TypedAmount } from '@/components/Keypad';
+import { Press } from '@/components/Press';
+import { QR } from '@/components/QR';
+import { T } from '@/components/T';
+import { Tray } from '@/components/Tray';
+import { me, usd } from '@/data/mock';
+import { usePalette } from '@/theme';
+
+type Step = 'show' | 'request' | 'link';
+
+export function ReceiveFlow({ onClose }: { onClose: () => void }) {
+  const p = usePalette();
+  const [step, setStep] = useState<Step>('show');
+  const [typed, setTyped] = useState('0');
+  const [shake, setShake] = useState(0);
+  const [copied, setCopied] = useState(false);
+
+  const link = `gloam.trade/pay/${me.name}`;
+  const value = Number(typed) || 0;
+
+  const copy = async (text: string) => {
+    await Clipboard.setStringAsync(text);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1200);
+  };
+
+  if (step === 'show') {
+    return (
+      <Tray title="Receive" stepKey="show" onClose={onClose}>
+        <View style={{ alignItems: 'center', paddingTop: 18 }}>
+          <Press haptic="none" onLongPress={() => copy(me.address)} style={{ padding: 18, borderRadius: 28, backgroundColor: p.bg, borderWidth: 1, borderColor: p.line }}>
+            <QR value={`https://${link}`} size={208} ink={p.text} paper={p.bg} />
+          </Press>
+          <T size={30} weight="light" style={{ marginTop: 18 }}>
+            @{me.name}
+          </T>
+          <Press haptic="none" onPress={() => copy(me.address)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4, padding: 4 }}>
+            <T size={14} tone="soft">
+              {copied ? 'Copied' : `${me.address.slice(0, 10)}…${me.address.slice(-6)}`}
+            </T>
+            <Icon name={copied ? 'check' : 'copy'} size={15} color={p.textSoft} />
+          </Press>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 10, marginTop: 20 }}>
+          <Button label="Request" kind="secondary" flex onPress={() => setStep('request')} />
+          <Button label="Share" icon="share" flex onPress={() => Share.share({ message: `Pay me privately on Gloam: https://${link}` })} />
+        </View>
+      </Tray>
+    );
+  }
+
+  if (step === 'request') {
+    return (
+      <Tray title="Request" stepKey="request" onClose={onClose} onBack={() => setStep('show')}>
+        <View style={{ paddingTop: 18 }}>
+          <TypedAmount value={typed} shakeKey={shake} />
+          <T size={15} tone="faint" style={{ textAlign: 'center', marginTop: 4 }}>
+            They pay in any stablecoin
+          </T>
+          <Keypad
+            onKey={(k) => {
+              const n = nextAmount(typed, k);
+              if (n === null) {
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                setShake((s) => s + 1);
+              } else setTyped(n);
+            }}
+          />
+          <View style={{ marginTop: 10 }}>
+            <Button
+              label="Make link"
+              onPress={() => {
+                if (value <= 0) {
+                  setShake((s) => s + 1);
+                  return;
+                }
+                setStep('link');
+              }}
+            />
+          </View>
+        </View>
+      </Tray>
+    );
+  }
+
+  const reqLink = `${link}#${usd(value).whole.replace(/,/g, '')}.${usd(value).cents}`;
+  return (
+    <Tray title="Payment link" stepKey="link" onClose={onClose} onBack={() => setStep('request')}>
+      <View style={{ alignItems: 'center', paddingTop: 22, gap: 6 }}>
+        <T size={15} tone="soft">
+          Requesting
+        </T>
+        <T size={48} weight="light" tight>
+          ${usd(value).whole}.{usd(value).cents}
+        </T>
+        <Press haptic="none" onPress={() => copy(`https://${reqLink}`)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 14, backgroundColor: p.surface }}>
+          <Icon name={copied ? 'check' : 'link'} size={16} color={p.textSoft} />
+          <T size={15} tone="soft">
+            {copied ? 'Copied' : reqLink}
+          </T>
+        </Press>
+      </View>
+      <View style={{ marginTop: 22 }}>
+        <Button label="Share link" icon="share" onPress={() => Share.share({ message: `Pay me $${usd(value).whole}.${usd(value).cents} privately: https://${reqLink}` })} />
+      </View>
+    </Tray>
+  );
+}

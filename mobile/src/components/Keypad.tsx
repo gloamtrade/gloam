@@ -1,0 +1,69 @@
+import * as Haptics from 'expo-haptics';
+import { View } from 'react-native';
+import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
+
+import { Icon } from '@/components/Icon';
+import { Press } from '@/components/Press';
+import { T } from '@/components/T';
+import { usePalette } from '@/theme';
+
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '<'];
+
+/** Turns a key press into the next amount string, or null if it isn't allowed. */
+export function nextAmount(cur: string, key: string): string | null {
+  if (key === '<') return cur.length <= 1 ? '0' : cur.slice(0, -1);
+  if (key === '.') return cur.includes('.') ? null : cur + '.';
+  const [, dec] = cur.split('.');
+  if (dec !== undefined && dec.length >= 2) return null;
+  if (cur === '0') return key;
+  if (cur.replace('.', '').length >= 9) return null;
+  return cur + key;
+}
+
+export function Keypad({ onKey }: { onKey: (k: string) => void }) {
+  const p = usePalette();
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 6 }}>
+      {KEYS.map((k) => (
+        <Press
+          key={k}
+          haptic="none"
+          scaleTo={0.9}
+          onPress={() => {
+            Haptics.selectionAsync();
+            onKey(k);
+          }}
+          accessibilityLabel={k === '<' ? 'Delete' : k}
+          style={{ width: '33.333%', height: 58, alignItems: 'center', justifyContent: 'center' }}>
+          {k === '<' ? <Icon name="back" size={22} color={p.text} /> : <T size={28} weight="light" tnum={false}>{k}</T>}
+        </Press>
+      ))}
+    </View>
+  );
+}
+
+/** The amount being typed: each new figure rises into place; a refused key shakes it. */
+export function TypedAmount({ value, shakeKey }: { value: string; shakeKey: number }) {
+  const x = useSharedValue(0);
+  const last = useSharedValue(shakeKey);
+  if (last.value !== shakeKey) {
+    last.value = shakeKey;
+    x.value = withSequence(withTiming(-8, { duration: 50 }), withTiming(8, { duration: 50 }), withTiming(-5, { duration: 50 }), withTiming(0, { duration: 50 }));
+  }
+  const anim = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+  const size = value.length > 7 ? 52 : 64;
+  return (
+    <Animated.View style={[{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', height: 74 }, anim]}>
+      <T size={size} weight="light" tone="soft" tight tnum={false}>
+        $
+      </T>
+      {value.split('').map((c, i) => (
+        <Animated.View key={`${i}-${c}`} entering={FadeInDown.duration(160)}>
+          <T size={size} weight="light" tight tnum={false}>
+            {c}
+          </T>
+        </Animated.View>
+      ))}
+    </Animated.View>
+  );
+}

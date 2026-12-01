@@ -1,0 +1,72 @@
+import Svg, { Circle, Path, Rect } from 'react-native-svg';
+
+export type IconName =
+  | 'up'
+  | 'down'
+  | 'plus'
+  | 'close'
+  | 'back'
+  | 'eye'
+  | 'eyeOff'
+  | 'copy'
+  | 'share'
+  | 'scan'
+  | 'link'
+  | 'check'
+  | 'bank'
+  | 'wallet'
+  | 'exchange'
+  | 'chevron'
+  | 'delete'
+  | 'seal';
+
+/** A small line icon set drawn for Gloam: 24 grid, 1.75 stroke, round ends. */
+export function Icon({ name, size = 22, color }: { name: IconName; size?: number; color: string }) {
+  const s = { stroke: color, strokeWidth: 1.75, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' };
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      {name === 'up' && <Path d="M7 17 17 7M9 7h8v8" {...s} />}
+      {name === 'down' && <Path d="M17 7 7 17M15 17H7V9" {...s} />}
+      {name === 'plus' && <Path d="M12 5v14M5 12h14" {...s} />}
+      {name === 'close' && <Path d="M6 6l12 12M18 6 6 18" {...s} />}
+      {name === 'back' && <Path d="M15 5l-7 7 7 7" {...s} />}
+      {name === 'chevron' && <Path d="M9 5l7 7-7 7" {...s} />}
+      {name === 'check' && <Path d="M5 12.5l4.5 4.5L19 7.5" {...s} />}
+      {name === 'eye' && (
+        <>
+          <Path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" {...s} />
+          <Circle cx="12" cy="12" r="3" {...s} />
+        </>
+      )}
+      {name === 'eyeOff' && (
+        <>
+          <Path d="M4 4l16 16M10.6 6.1A9 9 0 0 1 12 6c6 0 9.5 6 9.5 6a16 16 0 0 1-2.6 3.3M6.6 7.6C4 9.3 2.5 12 2.5 12S6 18 12 18c1.6 0 3-.4 4.2-1" {...s} />
+        </>
+      )}
+      {name === 'copy' && (
+        <>
+          <Rect x="8.5" y="8.5" width="11" height="11" rx="3" {...s} />
+          <Path d="M15.5 8.5V7a2.5 2.5 0 0 0-2.5-2.5H7A2.5 2.5 0 0 0 4.5 7v6A2.5 2.5 0 0 0 7 15.5h1.5" {...s} />
+        </>
+      )}
+      {name === 'share' && <Path d="M12 15V4M8 8l4-4 4 4M5 12v5.5A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5V12" {...s} />}
+      {name === 'scan' && <Path d="M4 9V6.5A2.5 2.5 0 0 1 6.5 4H9M15 4h2.5A2.5 2.5 0 0 1 20 6.5V9M20 15v2.5a2.5 2.5 0 0 1-2.5 2.5H15M9 20H6.5A2.5 2.5 0 0 1 4 17.5V15M4 12h16" {...s} />}
+      {name === 'link' && <Path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" {...s} />}
+      {name === 'bank' && <Path d="M4 9.5 12 5l8 4.5M5.5 10v7M10 10v7M14 10v7M18.5 10v7M4 19.5h16" {...s} />}
+      {name === 'wallet' && (
+        <>
+          <Path d="M19 8V6.5A2.5 2.5 0 0 0 16.5 4h-10A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20h12a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 18.5 8H6.5" {...s} />
+          <Circle cx="16" cy="14" r="1" fill={color} />
+        </>
+      )}
+      {name === 'exchange' && <Path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5" {...s} />}
+      {name === 'delete' && <Path d="M9 6h10.5A1.5 1.5 0 0 1 21 7.5v9a1.5 1.5 0 0 1-1.5 1.5H9l-6-6 6-6ZM12 9.5l5 5M17 9.5l-5 5" {...s} />}
+      {name === 'seal' && (
+        <>
+          <Circle cx="12" cy="12" r="8" {...s} />
+          <Circle cx="12" cy="12" r="3.2" fill={color} />
+        </>
+      )}
+    </Svg>
+  );
+}
