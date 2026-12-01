@@ -7,8 +7,8 @@ import { Icon } from '@/components/Icon';
 import { T } from '@/components/T';
 import { spring, usePalette } from '@/theme';
 
-const H = 64;
-const KNOB = 54;
+const H = 56;
+const KNOB = 48;
 const PAD = (H - KNOB) / 2;
 
 /**
@@ -79,7 +79,7 @@ export function SlideToConfirm({ label, onDone }: { label: string; onDone: () =>
       style={{ height: H, borderRadius: H / 2, backgroundColor: p.surface, justifyContent: 'center', overflow: 'hidden' }}>
       <Animated.View style={[{ position: 'absolute', left: 0, top: 0, bottom: 0, borderRadius: H / 2, backgroundColor: p.sealSoft }, fill]} />
       <Animated.View style={[{ position: 'absolute', left: 0, right: 0, alignItems: 'center' }, text]} pointerEvents="none">
-        <T size={16} weight="medium" tone="soft">
+        <T size={15} weight="medium" tone="soft">
           {label}
         </T>
       </Animated.View>
@@ -98,7 +98,7 @@ export function SlideToConfirm({ label, onDone }: { label: string; onDone: () =>
           },
           knob,
         ]}>
-        <Icon name="chevron" size={22} color={p.onInk} />
+        <Icon name="chevron" size={20} color={p.onInk} />
       </Animated.View>
     </View>
   );

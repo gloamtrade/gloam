@@ -181,10 +181,10 @@ export default function Home() {
         <Press
           onPress={() => setOpen('add')}
           accessibilityLabel="Add money"
-          style={{ width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-          <GlassFill radius={28} interactive />
+          style={{ width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+          <GlassFill radius={25} interactive />
           <View>
-            <Icon name="plus" size={24} color={p.text} />
+            <Icon name="plus" size={22} color={p.text} />
           </View>
         </Press>
         <Button label="Receive" kind="secondary" glass flex onPress={() => setOpen('receive')} />

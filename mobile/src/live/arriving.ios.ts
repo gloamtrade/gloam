@@ -1,11 +1,25 @@
-import ArrivingActivity, { type ArrivingProps } from './ArrivingActivity';
+import type { ArrivingProps } from './ArrivingActivity';
 
-let current: ReturnType<typeof ArrivingActivity.start> | null = null;
+type Activity = { update: (p: ArrivingProps) => Promise<void>; end: (how: 'default', p: ArrivingProps) => Promise<void> };
+
+let current: Activity | null = null;
+
+/**
+ * Loaded on first use, not at startup: Expo Go and older builds don't have
+ * the widget module, and the app must still open there.
+ */
+function load(): { start: (p: ArrivingProps, url: string) => Activity } | null {
+  try {
+    return require('./ArrivingActivity').default;
+  } catch {
+    return null;
+  }
+}
 
 /** Puts money on its way in on the Lock Screen and in the Dynamic Island. */
 export function startArriving(props: ArrivingProps) {
   try {
-    current = ArrivingActivity.start(props, 'gloam://');
+    current = load()?.start(props, 'gloam://') ?? null;
   } catch {
     current = null; // Live Activities turned off, or an older iPhone
   }

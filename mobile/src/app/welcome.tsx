@@ -3,15 +3,17 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { TextInput, View } from 'react-native';
-import Animated, { FadeIn, FadeInDown, ZoomIn } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AvatarCarousel } from '@/components/AvatarCarousel';
 import { AppleLogo, GoogleLogo } from '@/components/Brands';
 import { Button } from '@/components/Button';
 import { Glow } from '@/components/Glow';
 import { Intro } from '@/components/Intro';
 import { Segmented } from '@/components/Segmented';
 import { FEMALE, MALE, shuffled } from '@/data/avatars';
+import { NETWORKS } from '@/data/networks';
 import { Icon, type IconName } from '@/components/Icon';
 import { DotMatrix } from '@/components/Loaders';
 import { Mark } from '@/components/Mark';
@@ -49,9 +51,11 @@ const WORDS = ['orbit', 'linen', 'quiet', 'harbor', 'velvet', 'ember', 'cobalt',
 export default function Welcome() {
   const p = usePalette();
   const insets = useSafeAreaInsets();
-  const { finish, introSeen, seeIntro, avatar, setAvatar } = useSession();
+  const { finish, introSeen, seeIntro, setAvatar } = useSession();
   const [gender, setGender] = useState<'male' | 'female'>('male');
-  const [lineup, setLineup] = useState<number[]>(() => shuffled(MALE).slice(0, 5));
+  const [lineup, setLineup] = useState<number[]>(() => shuffled(MALE));
+  const [deal, setDeal] = useState(0);
+  const [face, setFace] = useState<number | null>(null);
   const endIntro = useCallback(() => seeIntro(), [seeIntro]);
   const [step, setStep] = useState<Step>('start');
   const [via, setVia] = useState<'Apple' | 'Google' | 'email'>('Apple');
@@ -102,39 +106,49 @@ export default function Welcome() {
           {'Private money\non public chains.'}
         </T>
         <T size={16} tone="soft" style={{ marginTop: 12, marginBottom: 26 }}>
-          Your own wallet, private by default. Only you hold the keys.
+          A multichain, self-custodial privacy wallet. Only you hold the keys.
         </T>
       </Animated.View>
 
-      <View style={{ gap: 10 }}>
-        <Button
-          label="Continue with Apple"
-          leading={<AppleLogo size={19} color={p.onInk} />}
-          onPress={() => {
-            setVia('Apple');
-            setStep('creating');
-          }}
-        />
-        <Button
-          label="Continue with Google"
-          kind="secondary"
-          leading={<GoogleLogo size={18} />}
-          onPress={() => {
-            setVia('Google');
-            setStep('creating');
-          }}
-        />
+      <Animated.View entering={FadeInDown.delay(180).duration(500)} style={{ gap: 10 }}>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Button
+            label="Apple"
+            flex
+            leading={<AppleLogo size={18} color={p.onInk} />}
+            onPress={() => {
+              setVia('Apple');
+              setStep('creating');
+            }}
+          />
+          <Button
+            label="Google"
+            kind="secondary"
+            flex
+            leading={<GoogleLogo size={17} />}
+            onPress={() => {
+              setVia('Google');
+              setStep('creating');
+            }}
+          />
+        </View>
         <Button
           label="Continue with email"
-          kind="quiet"
+          kind="secondary"
+          icon="mail"
           onPress={() => {
             setVia('email');
             setStep('email');
           }}
         />
-      </View>
+      </Animated.View>
 
-      <Press haptic="select" onPress={() => setStep('import')} style={{ alignSelf: 'center', paddingVertical: 12, marginTop: 4 }}>
+      <Press
+        haptic="select"
+        onPress={() => setStep('import')}
+        accessibilityLabel="I already have a wallet"
+        style={{ alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 12, marginTop: 4 }}>
+        <Icon name="wallet" size={17} color={p.textSoft} />
         <T size={15} weight="medium" tone="soft">
           I already have a wallet
         </T>
@@ -171,16 +185,23 @@ export default function Welcome() {
       ) : null}
 
       {step === 'look' ? (
-        <Tray title="Pick your face" stepKey="look" onClose={() => setStep('backup')}>
+        <Tray
+          title="Pick your face"
+          stepKey="look"
+          onClose={() => {
+            setAvatar(face ?? lineup[0]);
+            setStep('backup');
+          }}>
           <View style={{ paddingTop: 14, alignItems: 'center' }}>
             <View style={{ alignSelf: 'stretch' }}>
               <Segmented<'male' | 'female'>
                 value={gender}
                 onChange={(g) => {
                   setGender(g);
-                  const next = shuffled(g === 'male' ? MALE : FEMALE).slice(0, 5);
+                  const next = shuffled(g === 'male' ? MALE : FEMALE);
                   setLineup(next);
-                  setAvatar(next[0]);
+                  setFace(next[0]);
+                  setDeal((d) => d + 1);
                 }}
                 options={[
                   { value: 'male', label: 'Male' },
@@ -188,41 +209,30 @@ export default function Welcome() {
                 ]}
               />
             </View>
-            <Animated.View key={String(avatar ?? lineup[0])} entering={ZoomIn.springify().damping(16)} style={{ marginTop: 22, width: 112, height: 112, borderRadius: 56, overflow: 'hidden', borderWidth: 3, borderColor: p.ink }}>
-              <Image source={avatar ?? lineup[0]} style={{ flex: 1 }} />
+            <Animated.View key={`${gender}-${deal}`} entering={FadeIn.duration(320)} style={{ alignSelf: 'stretch', marginTop: 20 }}>
+              <AvatarCarousel faces={lineup} onChange={setFace} />
             </Animated.View>
-            <T size={14} tone="soft" style={{ marginTop: 12 }}>
-              Blindfolded, like your money
+            <T size={14} tone="soft" style={{ marginTop: 14 }}>
+              Swipe to pick. Blindfolded, like your money.
             </T>
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
-              {lineup.map((a, i) => {
-                const on = (avatar ?? lineup[0]) === a;
-                return (
-                  <Press key={`${a}-${i}`} haptic="select" onPress={() => setAvatar(a)} style={{ width: 52, height: 52, borderRadius: 26, padding: on ? 2 : 0, borderWidth: on ? 2 : 0, borderColor: p.ink }}>
-                    <Animated.View entering={FadeIn.delay(i * 50)} style={{ flex: 1, borderRadius: 26, overflow: 'hidden' }}>
-                      <Image source={a} style={{ flex: 1 }} />
-                    </Animated.View>
-                  </Press>
-                );
-              })}
-            </View>
-            <View style={{ flexDirection: 'row', gap: 10, alignSelf: 'stretch', marginTop: 22 }}>
+            <View style={{ flexDirection: 'row', gap: 10, alignSelf: 'stretch', marginTop: 20 }}>
               <Button
                 label="Shuffle"
                 kind="secondary"
                 icon="exchange"
                 flex
                 onPress={() => {
-                  const next = shuffled(gender === 'male' ? MALE : FEMALE).slice(0, 5);
+                  const next = shuffled(gender === 'male' ? MALE : FEMALE);
                   setLineup(next);
-                  setAvatar(next[0]);
+                  setFace(next[0]);
+                  setDeal((d) => d + 1);
                 }}
               />
               <Button
                 label="Use this"
                 flex
                 onPress={() => {
-                  if (avatar === null) setAvatar(lineup[0]);
+                  setAvatar(face ?? lineup[0]);
                   setStep('backup');
                 }}
               />
@@ -353,7 +363,7 @@ export default function Welcome() {
 
       {step === 'finding' ? (
         <Tray title="" stepKey="finding" onClose={close}>
-          <Working title="Finding your money" sub="Looking across all 7 networks" />
+          <Working title="Finding your money" sub={`Looking across all ${NETWORKS.length} networks`} />
         </Tray>
       ) : null}
       {!introSeen ? <Intro onDone={endIntro} /> : null}
@@ -429,7 +439,7 @@ function Field({ value, onChange, placeholder, keyboard }: { value: string; onCh
       autoCapitalize="none"
       autoCorrect={false}
       keyboardType={keyboard}
-      style={{ height: 56, borderRadius: 18, backgroundColor: p.surface, paddingHorizontal: 16, fontFamily: font.regular, fontSize: 17, color: p.text }}
+      style={{ height: 52, borderRadius: 16, backgroundColor: p.surface, paddingHorizontal: 16, fontFamily: font.regular, fontSize: 16, color: p.text }}
     />
   );
 }
@@ -441,7 +451,7 @@ function CodeBoxes({ value, onChange }: { value: string; onChange: (v: string) =
     <View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         {Array.from({ length: 6 }).map((_, i) => (
-          <View key={i} style={{ flex: 1, height: 58, borderRadius: 16, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: i === value.length ? p.ink : p.surface }}>
+          <View key={i} style={{ flex: 1, height: 54, borderRadius: 15, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: i === value.length ? p.ink : p.surface }}>
             <T size={24} weight="medium">
               {value[i] ?? ''}
             </T>

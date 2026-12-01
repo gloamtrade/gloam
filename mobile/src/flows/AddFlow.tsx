@@ -54,7 +54,7 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
           <Option
             icon="wallet"
             title="From a wallet"
-            sub="USDC or USDT on 7 networks"
+            sub={`USDC or USDT on ${NETWORKS.length} networks`}
             onPress={() => {
               setFrom('wallet');
               setStep('wallet');

@@ -37,19 +37,19 @@ export function Button({
       accessibilityLabel={label}
       style={{
         flex: flex ? 1 : undefined,
-        height: 56,
-        borderRadius: 28,
+        height: 50,
+        borderRadius: 25,
         backgroundColor: bg,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
         gap: 8,
-        paddingHorizontal: 22,
+        paddingHorizontal: 20,
         overflow: onGlass ? 'hidden' : undefined,
       }}>
-      {onGlass ? <GlassFill radius={28} interactive /> : null}
-      {leading || icon ? <View>{leading ?? (icon ? <Icon name={icon} size={20} color={kind === 'primary' ? p.onInk : p.text} /> : null)}</View> : null}
-      <T size={16} weight="medium" tone={tone}>
+      {onGlass ? <GlassFill radius={25} interactive /> : null}
+      {leading || icon ? <View>{leading ?? (icon ? <Icon name={icon} size={18} color={kind === 'primary' ? p.onInk : p.text} /> : null)}</View> : null}
+      <T size={15} weight="medium" tone={tone}>
         {label}
       </T>
     </Press>
@@ -104,7 +104,7 @@ export function HoldButton({ label, onDone }: { label: string; onDone: () => voi
         scale.value = withSpring(1, spring);
         fill.value = withTiming(0, { duration: 220 });
       }}>
-      <Animated.View style={[{ height: 56, borderRadius: 28, backgroundColor: p.surface, overflow: 'hidden', justifyContent: 'center' }, press]}>
+      <Animated.View style={[{ height: 50, borderRadius: 25, backgroundColor: p.surface, overflow: 'hidden', justifyContent: 'center' }, press]}>
         <HoldLabel label={label} color={p.text} seal={p.seal} />
         <Animated.View style={[{ position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: p.ink, overflow: 'hidden' }, fillStyle]}>
           <Animated.View style={[{ position: 'absolute', left: 0, top: 0, bottom: 0, justifyContent: 'center' }, labelW]}>

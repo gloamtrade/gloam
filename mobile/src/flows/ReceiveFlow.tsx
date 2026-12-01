@@ -12,6 +12,7 @@ import { QR } from '@/components/QR';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
 import { me, usd } from '@/data/mock';
+import { NETWORKS } from '@/data/networks';
 import { usePalette } from '@/theme';
 
 type Step = 'show' | 'request' | 'link';
@@ -52,7 +53,7 @@ export function ReceiveFlow({ onClose }: { onClose: () => void }) {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 }}>
             <CoinStack size={20} />
             <T size={14} tone="soft">
-              Any stablecoin, any of 7 networks
+              Any stablecoin, any of {NETWORKS.length} networks
             </T>
           </View>
         </View>

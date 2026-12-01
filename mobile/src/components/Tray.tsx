@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, LinearTransition, SlideInDown, SlideOutDown } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, FadeInRight, FadeOut, LinearTransition, SlideInDown, SlideOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/Icon';
@@ -9,6 +9,8 @@ import { T } from '@/components/T';
 import { usePalette } from '@/theme';
 
 const morph = LinearTransition.springify().damping(30).stiffness(260);
+/** A new step drifts in from the right as the tray resizes around it. */
+const stepIn = FadeInRight.delay(60).duration(300).easing(Easing.out(Easing.cubic));
 
 /**
  * A tray: one step of one action, floating over home so you never lose your
@@ -37,7 +39,7 @@ export function Tray({
       </Animated.View>
       <Animated.View
         entering={SlideInDown.springify().damping(30).stiffness(240)}
-        exiting={SlideOutDown.duration(220)}
+        exiting={SlideOutDown.duration(240).easing(Easing.in(Easing.cubic))}
         layout={morph}
         style={{
           position: 'absolute',
@@ -67,7 +69,7 @@ export function Tray({
             <Icon name={onBack ? 'back' : 'close'} size={18} color={p.textSoft} />
           </Press>
         </View>
-        <Animated.View key={stepKey} entering={FadeIn.delay(60).duration(220)} exiting={FadeOut.duration(80)} layout={morph}>
+        <Animated.View key={stepKey} entering={stepIn} exiting={FadeOut.duration(80)} layout={morph}>
           {children}
         </Animated.View>
       </Animated.View>
