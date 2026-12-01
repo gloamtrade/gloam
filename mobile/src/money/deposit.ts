@@ -35,6 +35,7 @@ import { MONEY_SEND_LIVE } from '@/data/flags';
 import { addNotesToBackup, type BackupServer } from './backupWrite';
 import { GLOAM_ORIGIN, MONEY_NETWORKS, type MoneyNetwork } from './config';
 import { GasNotSent, sponsorableCall } from './gasStation';
+import { FEE_MANAGER, planFeeToken, setFeeTokenData } from './tempoFee';
 import type { RecoveryKeys } from './recovery';
 import type { NoteStore } from './vault/notes';
 import type { PhoneNote } from './vault/seal';
@@ -61,6 +62,9 @@ const NO_LIMIT = (1n << 128n) - 1n;
 
 /** What a native deposit leaves for gas, at least (web NATIVE_GAS_FLOOR). */
 export const NATIVE_GAS_FLOOR = 50_000_000_000_000n;
+
+/** Gas for Tempo's one-time FeeManager.setUserToken when it can't be estimated (Tempo charges more for new storage). */
+const FEE_TOKEN_GAS_LIMIT = 600_000n;
 
 /**
  * Where gloam.trade lets Turnkey's gas station pay a Gloam wallet's fee for a
@@ -356,8 +360,6 @@ export async function executeDeposit(
   if (!plan.simulation.ok) throw new DepositRefused(plan.simulation.detail ?? 'The deposit would fail.');
   const r = plan.fee.route;
   if (r.kind === 'none') throw new DepositRefused(r.why === 'no-funds' ? `Not enough ${plan.token.symbol} for this.` : `You need a little ${plan.fee.coin} on ${plan.net.name} for the network fee.`);
-  // Tempo's fee token isn't wired on the phone yet.
-  if (r.kind === 'stablecoin') throw new DepositRefused(`Adding on ${plan.net.name} from the app comes next. Add on gloam.trade for now.`);
   const sponsored = r.kind === 'sponsored';
   if (sponsored) {
     if (!deps.sendSponsored) throw new DepositRefused(`You need a little ${plan.fee.coin} on ${plan.net.name} for the network fee.`);
@@ -410,9 +412,25 @@ export async function executeDeposit(
   }
   const fees = await client.estimateFeesPerGas();
   let nonce = await client.getTransactionCount({ address: plan.wallet, blockTag: 'pending' });
-  for (let i = 0; i < plan.calls.length; i++) {
-    const c = plan.calls[i];
-    const gas = c.gas ?? ((plan.simulation.gasUsed[i] ?? (c.kind === 'deposit' ? SHIELD_BOUND_GAS_LIMIT : APPROVE_GAS_LIMIT)) * 12n) / 10n;
+  const calls = [...plan.calls];
+  if (r.kind === 'stablecoin') {
+    // Tempo: with no fee token set and no pathUSD, the wallet sets one of its stablecoins first.
+    const fee = await planFeeToken(client, plan.wallet, plan.net.stables).catch(() => null);
+    if (fee?.action === 'none' && fee.reason === 'no-funds') {
+      await deps.store.remove(pending.id).catch(() => undefined);
+      throw new DepositRefused(`You need a little ${plan.net.stables.map((t) => t.symbol).join(', ')} on ${plan.net.name} for the network fee.`);
+    }
+    if (fee?.action === 'set') {
+      const data = setFeeTokenData(fee.token);
+      const est = await client.estimateGas({ account: plan.wallet, to: FEE_MANAGER, data }).catch(() => null);
+      calls.unshift({ kind: 'approve', to: FEE_MANAGER, data, value: 0n, gas: est ? (est * 12n) / 10n : FEE_TOKEN_GAS_LIMIT });
+    }
+  }
+  for (let i = 0; i < calls.length; i++) {
+    const c = calls[i];
+    // The fee-token call, when there is one, comes first and isn't in the simulation.
+    const at = i - (calls.length - plan.calls.length);
+    const gas = c.gas ?? (((at >= 0 ? plan.simulation.gasUsed[at] : null) ?? (c.kind === 'deposit' ? SHIELD_BOUND_GAS_LIMIT : APPROVE_GAS_LIMIT)) * 12n) / 10n;
     const unsignedTransaction = serializeTransaction({
       type: 'eip1559',
       chainId: plan.net.chainId,
@@ -426,7 +444,13 @@ export async function executeDeposit(
     });
     last = await deps.sendTx({ unsignedTransaction, rpcUrl: plan.net.rpc[0] });
     const receipt = await client.waitForTransactionReceipt({ hash: last, timeout: 120_000 });
-    if (receipt.status !== 'success') throw new DepositRefused(c.kind === 'deposit' ? 'The deposit reverted. Nothing was taken from your wallet.' : 'The approval reverted, so nothing was deposited.');
+    if (receipt.status !== 'success') {
+      // The deposit didn't happen, so its note goes.
+      await deps.store.remove(pending.id).catch(() => undefined);
+      throw new DepositRefused(
+        c.kind === 'deposit' ? 'The deposit reverted. Nothing was taken from your wallet.' : at < 0 ? "Setting this wallet's fee token on Tempo didn't go through, so nothing was deposited." : 'The approval reverted, so nothing was deposited.',
+      );
+    }
   }
   await deps.store.update(plan.note.id, { sweepPending: false, txHash: last! });
   return { hash: last! };
