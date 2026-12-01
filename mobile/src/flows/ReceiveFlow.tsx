@@ -23,7 +23,7 @@ import { Image } from 'expo-image';
 
 type Step = 'show' | 'network' | 'request' | 'link';
 
-export function ReceiveFlow({ onClose, onAdd }: { onClose: () => void; onAdd: () => void }) {
+export function ReceiveFlow({ onClose, onAdd, onClaim }: { onClose: () => void; onAdd: () => void; onClaim?: () => void }) {
   const p = usePalette();
   const [step, setStep] = useState<Step>('show');
   const [typed, setTyped] = useState('0');
@@ -61,6 +61,7 @@ export function ReceiveFlow({ onClose, onAdd }: { onClose: () => void; onAdd: ()
           <PreviewNotice title="Receiving opens soon" sub="Your private address shows here once payments are switched on in the app." />
         )}
         <FromOwnWallet onPress={onAdd} />
+        {MONEY_LIVE && onClaim ? <ClaimRow onPress={onClaim} /> : null}
       </Tray>
     );
   }
@@ -103,6 +104,7 @@ export function ReceiveFlow({ onClose, onAdd }: { onClose: () => void; onAdd: ()
         </View>
         {MONEY_LIVE ? <PreviewNotice title="Payment requests open soon" sub="You can make one on gloam.trade today." /> : null}
         <FromOwnWallet onPress={onAdd} />
+        {MONEY_LIVE && onClaim ? <ClaimRow onPress={onClaim} /> : null}
       </Tray>
     );
   }
@@ -182,6 +184,20 @@ export function ReceiveFlow({ onClose, onAdd }: { onClose: () => void; onAdd: ()
 }
 
 /** Moving your own money in from a wallet or exchange lives here too, so Home needs one button for it. */
+/** Claiming a link someone sent: it lands in the private balance. */
+function ClaimRow({ onPress }: { onPress: () => void }) {
+  const p = usePalette();
+  return (
+    <Press haptic="select" onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 10, padding: 14, borderRadius: 18, backgroundColor: p.surface }}>
+      <Icon name="link" size={20} color={p.text} />
+      <T size={16} weight="medium" style={{ flex: 1 }}>
+        Claim a link
+      </T>
+      <Icon name="chevron" size={14} color={p.textSoft} />
+    </Press>
+  );
+}
+
 function FromOwnWallet({ onPress }: { onPress: () => void }) {
   const p = usePalette();
   return (

@@ -29,12 +29,13 @@ import { ALL, NetworkStack, NetworkTray } from '@/flows/NetworkTray';
 import { PREVIEW_MONEY } from '@/data/mode';
 import { BalanceTray } from '@/flows/BalanceTray';
 import { handOff } from '@/components/Tray';
+import { ClaimFlow } from '@/flows/ClaimFlow';
 import { ReceiveFlow } from '@/flows/ReceiveFlow';
 import { Avatar, SendFlow } from '@/flows/SendFlow';
 import { useSession } from '@/session';
 import { ease, usePalette } from '@/theme';
 
-type Open = null | 'send' | 'receive' | 'add' | 'balance' | 'cashout' | 'backup' | 'network' | 'receipt';
+type Open = null | 'send' | 'receive' | 'add' | 'balance' | 'cashout' | 'backup' | 'network' | 'receipt' | 'claim';
 
 /** Home keeps the last few; the rest live in History. */
 const RECENT = 5;
@@ -226,9 +227,14 @@ export default function Home() {
             handOff();
             setOpen('add');
           }}
+          onClaim={() => {
+            handOff();
+            setOpen('claim');
+          }}
         />
       ) : null}
       {open === 'add' ? <AddFlow onClose={() => setOpen(null)} /> : null}
+      {open === 'claim' ? <ClaimFlow onClose={() => setOpen(null)} /> : null}
       {open === 'balance' ? (
         <BalanceTray
           sealed={sealed}

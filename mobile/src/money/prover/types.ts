@@ -24,6 +24,8 @@ export type EngineRequest =
   | ({ op: 'proveCashOut'; note: SpendNote; to: string; tokens?: string[]; payMemo?: string | null; files: Files } & PoolRef)
   | ({ op: 'cashOutCheck'; to: string; tokens?: string[]; payMemo?: string | null } & PoolRef)
   | ({ op: 'leafOf'; commitment: string } & PoolRef)
+  /** A pasted claim link, read back: the payment it holds, with its commitment and nullifier. */
+  | { op: 'readClaim'; text: string }
   /** Fetches and checks circuit files ahead of time, so the first proof doesn't wait for them. */
   | { op: 'warm'; files: ProveFile[] };
 
@@ -70,6 +72,7 @@ export type EngineAnswer = {
   cashOutCheck: { problem: string | null };
   leafOf: { found: boolean };
   warm: { loaded: number };
+  readClaim: { chainId: number; pool: Hex; asset: Hex; amountWei: string; secret: Hex; commitment: Hex; nullifier: Hex; note?: string; seed?: Hex };
 };
 
 /** Anything the WebView page takes: a raw proof, or an engine request. */

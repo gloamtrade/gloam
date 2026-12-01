@@ -33,7 +33,23 @@ import { coinFamily, movesFromNotes, sentMoves } from './history';
 import { resetIncoming, scanIncoming, type Incoming } from './incoming';
 import { findMyName } from './names';
 import { openIncomingPayment } from './receiveOpen';
-import { executeCashOut, executeSend, planCashOut, planLink, planSend, potsOf, secureReceived, type CashOutPlan, type Pot, type SendPlan } from './spend';
+import {
+  executeCashOut,
+  executeSecure,
+  executeSend,
+  planCashOut,
+  planClaim,
+  planLink,
+  planSend,
+  potsOf,
+  readClaimLink,
+  secureReceived,
+  type CashOutPlan,
+  type ClaimInfo,
+  type Pot,
+  type SecurePlan,
+  type SendPlan,
+} from './spend';
 import { fetchBackup, keysFromSecret, openBackup, receiveTagOf, recoveryMessageV2, secretFromSignature, type BackupIdentity, type BackupNote, type RecoveryKeys } from './recovery';
 import { createNoteStore, noteKey, type NoteStore } from './vault/notes';
 import type { PhoneNote } from './vault/seal';
@@ -74,6 +90,12 @@ export type Money = {
   planCashOut: ((p: { chainId: number; symbol: string; amountWei: bigint; to: string }) => Promise<CashOutPlan>) | null;
   /** Sends a planned cash out. Refuses while MONEY_SEND_LIVE is off. */
   cashOut: ((plan: CashOutPlan) => Promise<{ hash: Hex }>) | null;
+  /** Reads a pasted claim link and checks it with the vault, read only. */
+  readClaim: ((text: string) => Promise<ClaimInfo>) | null;
+  /** Proves claiming a link into this account, and dry-runs it, read only. */
+  planClaim: ((info: ClaimInfo) => Promise<SecurePlan>) | null;
+  /** Claims a planned link. Refuses while MONEY_SEND_LIVE is off. */
+  claim: ((plan: SecurePlan) => Promise<{ hash: Hex }>) | null;
 };
 
 const OFF: Money = {
@@ -94,6 +116,9 @@ const OFF: Money = {
   send: null,
   planCashOut: null,
   cashOut: null,
+  readClaim: null,
+  planClaim: null,
+  claim: null,
 };
 
 /** The backup's notes, then the phone's own that the backup doesn't hold yet. */
@@ -113,7 +138,7 @@ const Ctx = createContext<Money>(OFF);
 /** How often an open app reads the vaults again. */
 const EVERY_MS = 60_000;
 
-type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd' | 'pots' | 'planSend' | 'planLink' | 'send' | 'planCashOut' | 'cashOut'> & { history: Move[] };
+type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd' | 'pots' | 'planSend' | 'planLink' | 'send' | 'planCashOut' | 'cashOut' | 'readClaim' | 'planClaim' | 'claim'> & { history: Move[] };
 
 /** A payment on its way as a row: no amount until it is secured and opened. */
 function arrivingMove(i: Incoming): Move {
@@ -372,6 +397,9 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
         }
       : null;
     const cashOut = ready ? (plan: CashOutPlan) => after(executeCashOut(plan, address, deps())) : null;
+    const readClaim = ready ? (text: string) => readClaimLink(text, address, engine) : null;
+    const planClaimFn = ready ? (info: ClaimInfo) => planClaim(info, address, engine) : null;
+    const claim = ready ? (plan: SecurePlan) => after(executeSecure(plan, deps())) : null;
     return {
       ...rest,
       moves,
@@ -386,6 +414,9 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
       send,
       planCashOut: planCashOutFn,
       cashOut,
+      readClaim,
+      planClaim: planClaimFn,
+      claim,
     };
   }, [on, state, incoming, name, auth.address, refresh, sendTx, sponsorTx, storeFor]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

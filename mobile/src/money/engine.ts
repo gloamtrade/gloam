@@ -43,6 +43,8 @@ export const engine = {
   cashOutCheck: (pool: PoolRef, to: string, extra: { tokens?: string[]; payMemo?: string | null } = {}) => ask({ op: 'cashOutCheck', ...pool, to, ...extra }),
   /** Fetches and checks every circuit file now (about 13.5 MB, cached by the WebView), so the first send or add doesn't wait. */
   warm: () => ask({ op: 'warm', files: [CIRCUITS.transfer.wasm, CIRCUITS.transfer.zkey, CIRCUITS.shield.wasm, CIRCUITS.shield.zkey, CIRCUITS.unshield.wasm, CIRCUITS.unshield.zkey] }),
+  /** A pasted claim link, read back (short links; older long ones open on gloam.trade). */
+  readClaim: (text: string) => ask({ op: 'readClaim', text }),
   /** Whether a commitment is in the vault's tree yet. */
   leafOf: (pool: PoolRef, commitment: string) => ask({ op: 'leafOf', ...pool, commitment }),
 };

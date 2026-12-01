@@ -66,6 +66,8 @@ import {
   planLink,
   linkRecord,
   claimUrl,
+  readClaimLink,
+  planClaim,
   planCashOut,
   planSecure,
   planSend,
@@ -147,6 +149,7 @@ const testEngine: SpendEngine = {
   proveCashOut: (pr, n, to, extra = {}) => ask({ op: 'proveCashOut', ...pr, note: n, to, path, ...extra, files: CIRCUITS.unshield }),
   cashOutCheck: (pr, to, extra = {}) => ask({ op: 'cashOutCheck', ...pr, to, ...extra }),
   leafOf: async () => ({ found: true }),
+  readClaim: (text: string) => ask({ op: 'readClaim', text }),
 };
 
 const verifierAbi = [
@@ -346,6 +349,29 @@ ok(rec2.id === 'pay-12' && rec2.secret === linkPlan.proof.payment.secret && rec2
 ok((await potsOf([...mine, rec2], noneSpent))[0].totalWei === amount, 'a sent link never counts in the balance');
 ok(sentMoves([rec2], {})[0]?.who === 'Claim link', 'history shows it as a claim link');
 await throwsWith(() => executeSend(linkPlan, { store: null as never, keys: null as never }), /switched off/, 'sending a link refuses while sending is off');
+
+// ---------------------------------------------------------------- 10. claiming a link someone sent
+const linkUrl = claimUrl(linkPay.claimBody!);
+const info = await readClaimLink(`Here you go: ${linkUrl} enjoy`, owner, testEngine, client, 21);
+ok(info.net.chainId === 8453 && info.token?.symbol === 'USDC' && info.amountWei === 1_500_000n && info.note === 'Lunch', 'a pasted link reads back: Base, USDC, 1.5, its note');
+ok(info.received.secret.toLowerCase() === linkPay.payment.secret.toLowerCase() && info.received.id.startsWith('imp-lnk-'), 'the payment as a note to secure');
+ok(info.state === 'pending', `checked on the live Base vault: this test payment never landed (${info.state})`);
+await throwsWith(() => planClaim(info, owner, testEngine, client), /hasn't landed/, 'claiming before it lands says so');
+const landed = { ...info, state: 'ready' as const };
+// The link's payment as a leaf of this test's own tree, so the claim proves over its path.
+const li = await tree.insert(hexToField(linkPay.payment.commitment));
+const lp = await tree.path(li);
+const linkPath = { leafIndex: lp.leafIndex, leaf: lp.leaf.toString(), pathElements: lp.pathElements.map(String), pathIndices: lp.pathIndices.map(String), root: lp.root.toString() };
+const claimEngine: SpendEngine = {
+  ...testEngine,
+  proveSend: (pr, kind: SendKind, n) => ask({ op: 'proveSend', ...pr, kind, note: n, path: linkPath, files: CIRCUITS.transfer }),
+};
+const claimPlan = await planClaim(landed, owner, claimEngine, client, 22);
+ok(claimPlan.fresh.id === 'swp-22' && claimPlan.fresh.amountWei === '1500000' && claimPlan.fresh.secret !== info.received.secret, 'claiming moves all of it to a fresh note only this account knows');
+await throwsWith(() => planClaim({ ...info, state: 'claimed' }, owner, testEngine, client), /already claimed/, 'a claimed link says so');
+await throwsWith(() => readClaimLink('https://www.gloam.trade/claim?net=base#claim=gloam1=abc', owner, testEngine, client), /older claim link/, 'an older long link goes to gloam.trade');
+await throwsWith(() => readClaimLink('hello', owner, testEngine, client), /isn't a Gloam claim link/, 'not a link');
+await throwsWith(() => readClaimLink(`${linkUrl.slice(0, -4)}`, owner, testEngine, client), /cut off or damaged/, 'a cut link says so');
 
 console.log(`selftest-spend: ${checks} checks passed`);
 process.exit(0);

@@ -20,6 +20,8 @@ import {
   createTreeSync,
   encodeNotePackage,
   encodeShortClaim,
+  decodeShortClaim,
+  shortClaimBodyIn,
   fieldToHex,
   gloamLeafSeed,
   hexToField,
@@ -275,6 +277,24 @@ async function proveCashOut(req) {
   };
 }
 
+/**
+ * A pasted claim link (gloam.trade/c#<body>, or the body alone), read back with
+ * its commitment and nullifier, so the app can check the vault and claim it.
+ * Older long links (#claim=gloam1=...) open on gloam.trade.
+ */
+async function readClaim(req) {
+  need(typeof req.text === 'string' && req.text.length > 0 && req.text.length < 4000, 'link');
+  const text = req.text.trim();
+  const body = shortClaimBodyIn(text) ?? (/^[0-9A-Za-z]{20,}$/.test(text) ? text : null);
+  if (!body) {
+    if (/claim=gloam/.test(text)) throw new Error('This is an older claim link. Open it on gloam.trade to claim it.');
+    throw new Error("That isn't a Gloam claim link. Paste the whole link.");
+  }
+  const f = await decodeShortClaim(body);
+  const nullifier = fieldToHex(await noteNullifierPoseidon(hexToField(f.secret), hexToField(f.commitment)));
+  return { ...f, nullifier };
+}
+
 const OPS = {
   ping: async () => ({ pong: true, sdk: SDK_VERSION }),
   makeNote,
@@ -282,6 +302,7 @@ const OPS = {
   proveShield,
   proveSend,
   proveCashOut,
+  readClaim,
   cashOutCheck: async (req) => ({ problem: cashOutProblem(req) }),
   /** Whether a commitment is a leaf yet (a payment or split that just landed), read from the tree. */
   leafOf: async (req) => {
