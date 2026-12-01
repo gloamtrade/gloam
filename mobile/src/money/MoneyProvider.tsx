@@ -17,6 +17,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState } from 'react-native';
 
 import { useAuth } from '@/auth/Auth';
+import { notifyArrived } from '@/notify';
+import { useSession } from '@/session';
 import { MONEY_SEND_LIVE } from '@/data/flags';
 import { MONEY_LIVE } from '@/data/mode';
 
@@ -195,6 +197,12 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
   /** Every note the account has: the backup's, then the phone's own. */
   const allNotes = useRef<PhoneNote[]>([]);
   const securing = useRef(false);
+  // Payments in (Settings): read when a scan lands, without making the open effect depend on it.
+  const { prefs } = useSession();
+  const notifyOn = useRef(prefs.notify);
+  useEffect(() => {
+    notifyOn.current = prefs.notify;
+  }, [prefs.notify]);
   const warmed = useRef(false);
   const store = useRef<{ address: string; store: NoteStore } | null>(null);
   const storeFor = useCallback((address: string) => {
@@ -297,6 +305,8 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
             setIncoming(list.filter((i) => !openedSet.has(i.commitment.toLowerCase())));
             if (added) {
               void backUp(backupKeys, opened);
+              // One quiet heads-up per scan: never the amount, never who.
+              if (notifyOn.current) void notifyArrived();
               refresh();
             }
           })
