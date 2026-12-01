@@ -15,7 +15,10 @@ import { Press } from '@/components/Press';
 import { Segmented } from '@/components/Segmented';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
-import { activity as seed, balance as start, me, type Move } from '@/data/mock';
+import { Image } from 'expo-image';
+
+import { Glow } from '@/components/Glow';
+import { activity as seed, balance as start, holdings, me, type Move } from '@/data/mock';
 import { AddFlow } from '@/flows/AddFlow';
 import { BalanceTray } from '@/flows/BalanceTray';
 import { ReceiveFlow } from '@/flows/ReceiveFlow';
@@ -49,6 +52,7 @@ export default function Home() {
 
   return (
     <View style={{ flex: 1, backgroundColor: p.bg }}>
+      <Glow height={520} />
       <ScrollView contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 140, paddingHorizontal: 22 }} showsVerticalScrollIndicator={false}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 44 }}>
           <Mark size={28} ink={p.ink} paper={p.bg} />
@@ -61,7 +65,7 @@ export default function Home() {
               <Icon name={sealed ? 'eyeOff' : 'eye'} size={20} color={p.text} />
             </Press>
             <Press haptic="select" onPress={() => setOpen('settings')} accessibilityLabel="Settings">
-              <Avatar name={me.name} size={40} />
+              <Avatar name={me.name} size={40} source={session.avatar ?? undefined} />
             </Press>
           </View>
         </View>
@@ -76,9 +80,23 @@ export default function Home() {
           <View style={{ marginTop: 12, minHeight: 70, justifyContent: 'center' }}>
             <Amount key={sealed ? 's' : 'o'} value={balance} size={64} sealed={sealed} />
           </View>
-          <T size={15} tone="faint" style={{ marginTop: 6 }}>
-            @{me.name}
-          </T>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }}>
+            <View style={{ flexDirection: 'row' }}>
+              {holdings.map((h, i) => (
+                <Image
+                  key={h.symbol}
+                  source={h.logo}
+                  style={{ width: 22, height: 22, borderRadius: 11, marginLeft: i === 0 ? 0 : -7, borderWidth: 2, borderColor: p.bg }}
+                />
+              ))}
+            </View>
+            <T size={15} tone="soft">
+              USDC, USDT, USDG
+            </T>
+            <T size={15} tone="faint">
+              ·  @{me.name}
+            </T>
+          </View>
         </Press>
 
         {arriving ? (

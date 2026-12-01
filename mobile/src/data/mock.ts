@@ -33,11 +33,6 @@ export const activity: Move[] = [
 
 export const contacts = ['yomi', 'robin', 'kris', 'romeo'];
 
-/** Blindfolded portraits: everyone's face, nobody's eyes on your money. */
-export const avatars: Record<string, number> = {
-  duke: require('../../assets/avatars/duke.png'),
-  yomi: require('../../assets/avatars/yomi.png'),
-};
 
 export function usd(n: number): { whole: string; cents: string } {
   const [w, c] = Math.abs(n).toFixed(2).split('.');

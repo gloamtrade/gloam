@@ -1,12 +1,17 @@
 import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { TextInput, View } from 'react-native';
-import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppleLogo, GoogleLogo } from '@/components/Brands';
 import { Button } from '@/components/Button';
+import { Glow } from '@/components/Glow';
+import { Intro } from '@/components/Intro';
+import { Segmented } from '@/components/Segmented';
+import { FEMALE, MALE, shuffled } from '@/data/avatars';
 import { Icon, type IconName } from '@/components/Icon';
 import { DotMatrix } from '@/components/Loaders';
 import { Mark } from '@/components/Mark';
@@ -22,6 +27,7 @@ type Step =
   | 'email'
   | 'code'
   | 'creating'
+  | 'look'
   | 'backup'
   | 'saving'
   | 'words'
@@ -43,7 +49,10 @@ const WORDS = ['orbit', 'linen', 'quiet', 'harbor', 'velvet', 'ember', 'cobalt',
 export default function Welcome() {
   const p = usePalette();
   const insets = useSafeAreaInsets();
-  const { finish } = useSession();
+  const { finish, introSeen, seeIntro, avatar, setAvatar } = useSession();
+  const [gender, setGender] = useState<'male' | 'female'>('male');
+  const [lineup, setLineup] = useState<number[]>(() => shuffled(MALE).slice(0, 5));
+  const endIntro = useCallback(() => seeIntro(), [seeIntro]);
   const [step, setStep] = useState<Step>('start');
   const [via, setVia] = useState<'Apple' | 'Google' | 'email'>('Apple');
   const [email, setEmail] = useState('');
@@ -59,7 +68,7 @@ export default function Welcome() {
   // Timed steps stand in for the real work (making keys, saving a backup, scanning chains).
   useEffect(() => {
     const next: Partial<Record<Step, [Step | 'home' | 'home-import', number]>> = {
-      creating: ['backup', 2200],
+      creating: ['look', 2200],
       saving: ['saved', 1800],
       finding: ['home-import', 2400],
     };
@@ -70,7 +79,7 @@ export default function Welcome() {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         done(false, true);
       } else {
-        if (n[0] === 'saved' || n[0] === 'backup') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        if (n[0] === 'saved' || n[0] === 'look') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         setStep(n[0] as Step);
       }
     }, n[1]);
@@ -81,10 +90,11 @@ export default function Welcome() {
 
   return (
     <View style={{ flex: 1, backgroundColor: p.bg, paddingTop: insets.top + 12, paddingBottom: Math.max(insets.bottom, 16), paddingHorizontal: 22 }}>
+      <Glow height={640} strength={1.2} />
       <Mark size={30} ink={p.ink} paper={p.bg} />
 
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-        <DotMatrix size={210} n={9} tone="ink" period={2800} />
+        <DotMatrix size={210} n={9} tone="seal" period={2800} />
       </View>
 
       <Animated.View entering={FadeInDown.delay(100).duration(500)}>
@@ -157,6 +167,67 @@ export default function Welcome() {
       {step === 'creating' ? (
         <Tray title="" stepKey="creating" onClose={close}>
           <Working title="Making your wallet" sub={via === 'email' ? 'Keys made on this phone' : `Signed in with ${via}. Keys made on this phone.`} />
+        </Tray>
+      ) : null}
+
+      {step === 'look' ? (
+        <Tray title="Pick your face" stepKey="look" onClose={() => setStep('backup')}>
+          <View style={{ paddingTop: 14, alignItems: 'center' }}>
+            <View style={{ alignSelf: 'stretch' }}>
+              <Segmented<'male' | 'female'>
+                value={gender}
+                onChange={(g) => {
+                  setGender(g);
+                  const next = shuffled(g === 'male' ? MALE : FEMALE).slice(0, 5);
+                  setLineup(next);
+                  setAvatar(next[0]);
+                }}
+                options={[
+                  { value: 'male', label: 'Male' },
+                  { value: 'female', label: 'Female' },
+                ]}
+              />
+            </View>
+            <Animated.View key={String(avatar ?? lineup[0])} entering={ZoomIn.springify().damping(16)} style={{ marginTop: 22, width: 132, height: 132, borderRadius: 66, overflow: 'hidden', borderWidth: 3, borderColor: p.ink }}>
+              <Image source={avatar ?? lineup[0]} style={{ flex: 1 }} />
+            </Animated.View>
+            <T size={14} tone="soft" style={{ marginTop: 12 }}>
+              Blindfolded, like your money
+            </T>
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
+              {lineup.map((a, i) => {
+                const on = (avatar ?? lineup[0]) === a;
+                return (
+                  <Press key={`${a}-${i}`} haptic="select" onPress={() => setAvatar(a)} style={{ width: 52, height: 52, borderRadius: 26, padding: on ? 2 : 0, borderWidth: on ? 2 : 0, borderColor: p.ink }}>
+                    <Animated.View entering={FadeIn.delay(i * 50)} style={{ flex: 1, borderRadius: 26, overflow: 'hidden' }}>
+                      <Image source={a} style={{ flex: 1 }} />
+                    </Animated.View>
+                  </Press>
+                );
+              })}
+            </View>
+            <View style={{ flexDirection: 'row', gap: 10, alignSelf: 'stretch', marginTop: 22 }}>
+              <Button
+                label="Shuffle"
+                kind="secondary"
+                icon="exchange"
+                flex
+                onPress={() => {
+                  const next = shuffled(gender === 'male' ? MALE : FEMALE).slice(0, 5);
+                  setLineup(next);
+                  setAvatar(next[0]);
+                }}
+              />
+              <Button
+                label="Use this"
+                flex
+                onPress={() => {
+                  if (avatar === null) setAvatar(lineup[0]);
+                  setStep('backup');
+                }}
+              />
+            </View>
+          </View>
         </Tray>
       ) : null}
 
@@ -285,6 +356,7 @@ export default function Welcome() {
           <Working title="Finding your money" sub="Looking across all 7 networks" />
         </Tray>
       ) : null}
+      {!introSeen ? <Intro onDone={endIntro} /> : null}
     </View>
   );
 }

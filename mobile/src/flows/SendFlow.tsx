@@ -13,7 +13,8 @@ import { Seal } from '@/components/Sealing';
 import { SlideToConfirm } from '@/components/Slide';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
-import { avatars, contacts, usd, type Move } from '@/data/mock';
+import { avatars } from '@/data/avatars';
+import { contacts, holdings, usd, type Move } from '@/data/mock';
 import { font, usePalette } from '@/theme';
 
 type Step = 'amount' | 'to' | 'review' | 'sealing' | 'done';
@@ -49,6 +50,7 @@ export function SendFlow({ mode, balance, onClose, onDone }: { mode: Mode; balan
   const [to, setTo] = useState('');
   const [asLink, setAsLink] = useState(false);
   const [phase, setPhase] = useState<'proof' | 'send'>('proof');
+  const [coin, setCoin] = useState(0);
 
   const value = Number(typed) || 0;
   const over = value > balance;
@@ -86,9 +88,21 @@ export function SendFlow({ mode, balance, onClose, onDone }: { mode: Mode; balan
       <Tray title={c.title} stepKey="amount" onClose={onClose}>
         <View style={{ paddingTop: 18 }}>
           <TypedAmount value={typed} shakeKey={shake} />
-          <T size={15} tone={over ? 'danger' : 'faint'} style={{ textAlign: 'center', marginTop: 4 }}>
-            {over ? 'More than your balance' : `$${usd(balance).whole}.${usd(balance).cents} available`}
-          </T>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 6 }}>
+            <Press
+              haptic="select"
+              onPress={() => setCoin((c) => (c + 1) % holdings.length)}
+              accessibilityLabel={`Pay in ${holdings[coin].symbol}`}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 4, paddingRight: 10, height: 32, borderRadius: 16, backgroundColor: p.surface }}>
+              <Image source={holdings[coin].logo} style={{ width: 24, height: 24, borderRadius: 12 }} />
+              <T size={14} weight="medium">
+                {holdings[coin].symbol}
+              </T>
+            </Press>
+            <T size={15} tone={over ? 'danger' : 'faint'}>
+              {over ? 'More than your balance' : `$${usd(balance).whole}.${usd(balance).cents} available`}
+            </T>
+          </View>
           <Keypad
             onKey={(k) => {
               const n = nextAmount(typed, k);
@@ -282,9 +296,9 @@ function Line({ label, value, last }: { label: string; value: string; last?: boo
   );
 }
 
-export function Avatar({ name, selected, size = 52 }: { name: string; selected?: boolean; size?: number }) {
+export function Avatar({ name, selected, size = 52, source }: { name: string; selected?: boolean; size?: number; source?: number }) {
   const p = usePalette();
-  const pic = avatars[name];
+  const pic = source ?? avatars[name];
   if (pic) {
     return (
       <View style={{ width: size, height: size, borderRadius: size / 2, padding: selected ? 2.5 : 0, borderWidth: selected ? 2 : 0, borderColor: p.ink }}>
