@@ -56,6 +56,29 @@ export const activity: Move[] = [
 
 export const contacts = ['yomi', 'robin', 'kris', 'romeo'];
 
+/** Letters and digits from a seed, standing in for a real link body until the SDK makes them. */
+export function sampleCode(seed: string, n: number) {
+  const abc = 'abcdefghijkmnpqrstuvwxyz23456789';
+  let h = 2166136261;
+  for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  let out = '';
+  for (let i = 0; i < n; i++) {
+    h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+    out += abc[h % abc.length];
+  }
+  return out;
+}
+
+/** A short claim link, the same shape the web app makes: gloam.trade/c#<30 letters and digits>. */
+export function claimLinkFor(m: { id: string; usd: number }) {
+  return `https://gloam.trade/c#${sampleCode(`claim:${m.id}:${m.usd}`, 30)}`;
+}
+
+/** A proof link for one payment: gloam.trade/verify#proof=<proof>. */
+export function proofLinkFor(m: { id: string }) {
+  return `https://gloam.trade/verify#proof=${sampleCode(`proof:${m.id}`, 44)}`;
+}
+
 
 export function usd(n: number): { whole: string; cents: string } {
   const [w, c] = Math.abs(n).toFixed(2).split('.');

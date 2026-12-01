@@ -13,7 +13,7 @@ import { Press } from '@/components/Press';
 import { Seal } from '@/components/Sealing';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
-import { coinLogo, type Move } from '@/data/mock';
+import { coinLogo, proofLinkFor, type Move } from '@/data/mock';
 import { COIN_NETWORK, NETWORKS } from '@/data/networks';
 import { fullDate, receiptNo } from '@/data/time';
 import { Avatar } from '@/flows/SendFlow';
@@ -53,7 +53,7 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
   const k = KIND[move.kind];
   const net = NETWORKS.find((n) => n.name === COIN_NETWORK[move.coin]);
   const ref = receiptNo(move.id);
-  const link = `https://gloam.trade/verify#p=${ref.replace(/-/g, '').toLowerCase()}${move.id}`;
+  const link = proofLinkFor(move);
   const person = move.who.startsWith('@');
 
   useEffect(() => {

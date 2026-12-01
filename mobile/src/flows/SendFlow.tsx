@@ -15,7 +15,7 @@ import { SlideToConfirm } from '@/components/Slide';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
 import { avatars } from '@/data/avatars';
-import { contacts, holdings, usd, type Move } from '@/data/mock';
+import { claimLinkFor, contacts, holdings, usd, type Move } from '@/data/mock';
 import { font, usePalette } from '@/theme';
 
 type Step = 'amount' | 'to' | 'review' | 'sealing' | 'done';
@@ -73,7 +73,7 @@ export function SendFlow({
   const raw = to.trim();
   const address = /^(0x|gloamr1)/i.test(raw);
   const who = asLink ? 'a claim link' : mode === 'cashout' || address ? short(raw) : raw.startsWith('@') ? raw : `@${raw}`;
-  const link = made ? `https://gloam.trade/c#gloam1=${made.id}k${Math.round(value * 100)}` : '';
+  const link = made ? claimLinkFor(made) : '';
 
   useEffect(() => {
     if (step !== 'sealing') return;

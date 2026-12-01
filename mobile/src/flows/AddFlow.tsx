@@ -9,6 +9,7 @@ import { Button } from '@/components/Button';
 import { CoinStack } from '@/components/Coins';
 import { Icon, type IconName } from '@/components/Icon';
 import { Elapsed, Orbit } from '@/components/Loaders';
+import { Seal } from '@/components/Sealing';
 import { NETWORKS } from '@/data/networks';
 import { endArriving, startArriving, updateArriving } from '@/live/arriving';
 import { Press } from '@/components/Press';
@@ -169,15 +170,29 @@ function Tracking({ chain, onClose }: { chain: Chain; onClose: () => void }) {
 
   const done = stage >= stages.length;
   return (
-    <Tray title={done ? 'Arrived' : 'On its way'} stepKey={done ? 'arrived' : 'tracking'} onClose={onClose}>
-      <View style={{ paddingTop: 16 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 }}>
-          <Image source={chain.logo} style={{ width: 28, height: 28, borderRadius: 8 }} />
-          <T size={15} tone="soft" style={{ flex: 1 }}>
-            {done ? 'Private now. Where it goes next stays hidden.' : `From ${chain.name}`}
-          </T>
-          {done ? null : <Elapsed since={since} />}
-        </View>
+    <Tray title={done ? '' : 'On its way'} stepKey={done ? 'arrived' : 'tracking'} onClose={onClose}>
+      <View style={{ paddingTop: done ? 4 : 16 }}>
+        {done ? (
+          <View style={{ alignItems: 'center', gap: 14, paddingBottom: 18 }}>
+            <Seal done size={72} />
+            <View style={{ alignItems: 'center', gap: 4 }}>
+              <T size={20} weight="bold">
+                {"It's private now"}
+              </T>
+              <T size={15} tone="soft" style={{ textAlign: 'center' }}>
+                From {chain.name}. Where it goes next stays hidden.
+              </T>
+            </View>
+          </View>
+        ) : (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+            <Image source={chain.logo} style={{ width: 28, height: 28, borderRadius: 8 }} />
+            <T size={15} tone="soft" style={{ flex: 1 }}>
+              From {chain.name}
+            </T>
+            <Elapsed since={since} />
+          </View>
+        )}
         {stages.map((s, i) => {
           const state = i < stage ? 'done' : i === stage ? 'now' : 'next';
           return (

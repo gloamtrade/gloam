@@ -56,7 +56,7 @@ export function Tray({
           borderColor: p.line,
         }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 36 }}>
-          <Animated.View key={`t-${stepKey}`} entering={FadeIn.duration(180)} exiting={FadeOut.duration(90)}>
+          <Animated.View key={`t-${stepKey}`} entering={FadeIn.duration(220)}>
             <T size={18} weight="bold">
               {title ?? ''}
             </T>
@@ -69,7 +69,7 @@ export function Tray({
             <Icon name={onBack ? 'back' : 'close'} size={18} color={p.textSoft} />
           </Press>
         </View>
-        <Animated.View key={stepKey} entering={stepIn} exiting={FadeOut.duration(80)} layout={morph}>
+        <Animated.View key={stepKey} entering={stepIn} layout={morph}>
           {children}
         </Animated.View>
       </Animated.View>
