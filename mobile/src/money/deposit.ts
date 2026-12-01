@@ -367,7 +367,13 @@ export async function executeDeposit(
   // The note is the money: kept before anything is sent, out of the balance until the vault shows it.
   const pending: PhoneNote = { ...plan.note, sweepPending: true };
   await deps.store.add([pending]);
-  await addNotesToBackup(deps.keys, [pending], deps.backup);
+  try {
+    await addNotesToBackup(deps.keys, [pending], deps.backup);
+  } catch (e) {
+    // Nothing was sent: the note goes again, so it never sits in the balance as money that isn't there.
+    await deps.store.remove(pending.id);
+    throw e;
+  }
 
   const client = deps.client ?? clientFor(plan.net);
   const fees = await client.estimateFeesPerGas();

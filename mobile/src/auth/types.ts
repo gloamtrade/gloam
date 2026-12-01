@@ -21,6 +21,13 @@ export type AuthApi = {
    * the sample flow.
    */
   signMessage: ((message: string) => Promise<{ r: string; s: string }>) | null;
+  /**
+   * Signs a serialized unsigned EVM transaction with the Gloam wallet and sends
+   * it through `rpcUrl`, returning its hash. Only the money layer calls it, and
+   * only with MONEY_SEND_LIVE on (src/money/deposit.ts executeDeposit). Null in
+   * the sample flow.
+   */
+  sendTransaction: ((p: { unsignedTransaction: `0x${string}`; rpcUrl: string }) => Promise<`0x${string}`>) | null;
 };
 
 /** A message fit to show, from whatever the sign-in threw. */

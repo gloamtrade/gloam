@@ -120,6 +120,14 @@ function Bridge({ ctx, children }: { ctx: Context<AuthApi>; children: ReactNode 
             return { r: sig.r, s: sig.s };
           }
         : null,
+      sendTransaction: signedIn
+        ? async ({ unsignedTransaction, rpcUrl }) => {
+            const walletAccount = gloamAccount(tk.wallets);
+            if (!walletAccount) throw new Error('No Gloam wallet');
+            const hash = await tk.signAndSendTransaction({ unsignedTransaction, transactionType: 'TRANSACTION_TYPE_ETHEREUM', walletAccount, rpcUrl });
+            return hash as `0x${string}`;
+          }
+        : null,
     };
   }, [tk]);
 

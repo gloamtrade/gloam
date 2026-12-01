@@ -1,10 +1,14 @@
 /**
- * The real private balance, read only, for a signed-in Gloam wallet.
+ * The real private balance for a signed-in Gloam wallet.
  *
  * Behind MONEY_LIVE. When on: sign the web's recovery message with the Gloam
  * wallet (no prompt), rebuild the backup key, open the account's backup from
- * gloam.trade, and count its unspent notes against each vault. The notes and
- * the key stay in memory only; nothing is written to the phone yet.
+ * gloam.trade, add the notes this phone made or opened (sealed at rest,
+ * vault/notes.ts), and count the unspent ones against each vault. Payments found
+ * on the board are opened in the money engine and kept. A deposit sent from the
+ * phone settles once the vault shows it.
+ *
+ * Writing the backup and sending anything happen only with MONEY_SEND_LIVE on.
  *
  * No backup is not an error: a person who never turned backup on (or only
  * used a passkey backup) simply has nothing here yet.
@@ -13,16 +17,25 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState } from 'react-native';
 
 import { useAuth } from '@/auth/Auth';
+import { MONEY_SEND_LIVE } from '@/data/flags';
 import { MONEY_LIVE } from '@/data/mode';
 
 import type { Move } from '@/data/mock';
 
+import type { Address, Hex } from 'viem';
+
+import { addNotesToBackup } from './backupWrite';
 import { pricesFor, readHoldings, tokenOf, type LiveHolding } from './balance';
 import { MONEY_NETWORKS } from './config';
+import { clientFor, depositTokens, executeDeposit, planDeposit, vaultAbi, type DepositPlan } from './deposit';
+import { engine } from './engine';
 import { coinFamily, movesFromNotes } from './history';
 import { resetIncoming, scanIncoming, type Incoming } from './incoming';
 import { findMyName } from './names';
+import { openIncomingPayment } from './receiveOpen';
 import { fetchBackup, keysFromSecret, openBackup, receiveTagOf, recoveryMessageV2, secretFromSignature, type BackupIdentity, type BackupNote, type RecoveryKeys } from './recovery';
+import { createNoteStore, noteKey, type NoteStore } from './vault/notes';
+import type { PhoneNote } from './vault/seal';
 
 export type MoneyStatus = 'off' | 'opening' | 'ready' | 'nobackup' | 'error';
 
@@ -41,16 +54,47 @@ export type Money = {
   savedAt: number | null;
   error: string | null;
   refresh: () => void;
+  /**
+   * Adding money privately from the Gloam wallet: checks, note, proof, calls and
+   * their simulation, read only. Null until the account is open.
+   */
+  planAdd: ((chainId: number, symbol: string, amountWei: bigint) => Promise<DepositPlan>) | null;
+  /** Sends a planned add. Refuses while MONEY_SEND_LIVE is off. */
+  sendAdd: ((plan: DepositPlan) => Promise<{ hash: Hex }>) | null;
 };
 
-const OFF: Money = { status: 'off', holdings: [], receiveTag: null, name: null, moves: [], depositAddress: null, savedAt: null, error: null, refresh: () => {} };
+const OFF: Money = {
+  status: 'off',
+  holdings: [],
+  receiveTag: null,
+  name: null,
+  moves: [],
+  depositAddress: null,
+  savedAt: null,
+  error: null,
+  refresh: () => {},
+  planAdd: null,
+  sendAdd: null,
+};
+
+/** The backup's notes, then the phone's own that the backup doesn't hold yet. */
+function combine(backup: BackupNote[], phone: PhoneNote[]): PhoneNote[] {
+  const held = new Set(backup.map(noteKey));
+  return [...backup, ...phone.filter((n) => !held.has(noteKey(n)))];
+}
+
+/** Writes notes to the backup when sending is on; otherwise they wait on the phone (sealed) for the next pass. */
+async function backUp(keys: RecoveryKeys, notes: PhoneNote[]) {
+  if (!MONEY_SEND_LIVE || !notes.length) return;
+  await addNotesToBackup(keys, notes).catch(() => undefined);
+}
 
 const Ctx = createContext<Money>(OFF);
 
 /** How often an open app reads the vaults again. */
 const EVERY_MS = 60_000;
 
-type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves'> & { history: Move[] };
+type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd'> & { history: Move[] };
 
 /** A payment on its way as a row: no amount until it is secured and opened. */
 function arrivingMove(i: Incoming): Move {
@@ -81,6 +125,11 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
   const [tick, setTick] = useState(0);
   const keys = useRef<{ address: string; keys: RecoveryKeys } | null>(null);
   const notes = useRef<BackupNote[]>([]);
+  const store = useRef<{ address: string; store: NoteStore } | null>(null);
+  const storeFor = useCallback((address: string) => {
+    if (store.current?.address !== address) store.current = { address, store: createNoteStore(address) };
+    return store.current.store;
+  }, []);
   const nameTried = useRef<string | null>(null);
 
   const refresh = useCallback(() => setTick((t) => t + 1), []);
@@ -106,11 +155,37 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
         }
         const payload = openBackup(keys.current.keys, remote.c);
         notes.current = payload.notes;
-        const prices = await pricesFor(payload.notes);
-        const holdings = await readHoldings(payload.notes, prices);
+        const phoneNotes = storeFor(address);
+        let mine: PhoneNote[] = [];
+        let phoneProblem: string | null = null;
+        try {
+          mine = await phoneNotes.list();
+        } catch (e) {
+          phoneProblem = e instanceof Error ? e.message : String(e);
+        }
+        // A deposit sent from here counts once the vault shows its commitment.
+        const settled: PhoneNote[] = [];
+        for (const n of mine.filter((x) => x.sweepPending)) {
+          const net = MONEY_NETWORKS.find((x) => x.chainId === n.chainId);
+          if (!net) continue;
+          const seen = await clientFor(net)
+            .readContract({ address: net.pool, abi: vaultAbi, functionName: 'commitmentSeen', args: [n.commitment as Hex] })
+            .catch(() => false);
+          if (!seen) continue;
+          await phoneNotes.update(n.id, { sweepPending: false });
+          n.sweepPending = false;
+          settled.push(n);
+        }
+        void backUp(keys.current.keys, settled);
+        const all = combine(payload.notes, mine);
+        const counted = all.filter((n) => !n.sweepPending);
+        const prices = await pricesFor(all);
+        const holdings = await readHoldings(counted, prices);
         if (!live) return;
         const tag = receiveTagOf(payload);
-        setState({ status: 'ready', holdings, receiveTag: tag, savedAt: payload.savedAt ?? remote.t, error: null, history: movesFromNotes(payload.notes, prices) });
+        const pendingIds = new Set(all.filter((n) => n.sweepPending).map((n) => n.id));
+        const history = movesFromNotes(all, prices).map((m) => (pendingIds.has(m.id) ? { ...m, state: 'arriving' as const, eta: 'Making it private' } : m));
+        setState({ status: 'ready', holdings, receiveTag: tag, savedAt: payload.savedAt ?? remote.t, error: phoneProblem, history });
         // The rest is slower and optional: the @name, and payments the web hasn't saved yet.
         // The name is read once per Gloam address (again only after a failed read).
         if (tag && nameTried.current !== tag) {
@@ -122,9 +197,25 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
             });
         }
         const ids: BackupIdentity[] = [payload.receive?.current, ...(payload.receive?.previous ?? [])].filter((k): k is BackupIdentity => Boolean(k?.privateJwk));
-        const known = new Set(payload.notes.map((n) => n.commitment).filter(Boolean));
+        const known = new Set(all.map((n) => n.commitment).filter(Boolean));
+        const backupKeys = keys.current.keys;
         scanIncoming(ids, known)
-          .then((list) => live && setIncoming(list))
+          .then(async (list) => {
+            // Each payment that checks out in the engine becomes a note (the web's imp-rx- note); the rest stay "Arriving".
+            const opened: PhoneNote[] = [];
+            for (const item of list) {
+              const note = await openIncomingPayment(item, address, engine).catch(() => null);
+              if (note) opened.push(note);
+            }
+            const added = opened.length && !phoneProblem ? await phoneNotes.add(opened).catch(() => 0) : 0;
+            if (!live) return;
+            const openedSet = new Set(opened.map((n) => n.commitment.toLowerCase()));
+            setIncoming(list.filter((i) => !openedSet.has(i.commitment.toLowerCase())));
+            if (added) {
+              void backUp(backupKeys, opened);
+              refresh();
+            }
+          })
           .catch(() => {});
       } catch (e) {
         if (!live) return;
@@ -134,13 +225,14 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
     return () => {
       live = false;
     };
-  }, [on, auth.address, auth.signMessage, tick]);
+  }, [on, auth.address, auth.signMessage, tick, storeFor, refresh]);
 
   // Signed out: the key and the notes leave memory.
   useEffect(() => {
     if (on) return;
     keys.current = null;
     notes.current = [];
+    store.current = null;
     resetIncoming();
     nameTried.current = null;
   }, [on]);
@@ -169,12 +261,33 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
     setIncoming([]);
   }
 
+  const sendTx = auth.sendTransaction;
   const value = useMemo<Money>(() => {
     if (!on) return OFF;
     const { history, ...rest } = state;
     const moves = [...incoming.map(arrivingMove), ...history];
-    return { ...rest, moves, name: name && name.tag === state.receiveTag ? name.name : null, depositAddress: auth.address, refresh };
-  }, [on, state, incoming, name, auth.address, refresh]);
+    const address = auth.address as Address;
+    const ready = state.status === 'ready';
+    const planAdd = ready
+      ? (chainId: number, symbol: string, amountWei: bigint) => {
+          const net = MONEY_NETWORKS.find((n) => n.chainId === chainId);
+          const token = net ? depositTokens(net).find((t) => t.symbol === symbol) : undefined;
+          if (!net || !token) return Promise.reject(new Error(`${symbol} can't be added on that network`));
+          return planDeposit(net, token, amountWei, address, engine);
+        }
+      : null;
+    const sendAdd =
+      ready && sendTx
+        ? async (plan: DepositPlan) => {
+            const k = keys.current?.keys;
+            if (!k) throw new Error('Your private balance is still opening');
+            const out = await executeDeposit(plan, { store: storeFor(address), keys: k, sendTx });
+            refresh();
+            return out;
+          }
+        : null;
+    return { ...rest, moves, name: name && name.tag === state.receiveTag ? name.name : null, depositAddress: auth.address, refresh, planAdd, sendAdd };
+  }, [on, state, incoming, name, auth.address, refresh, sendTx, storeFor]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

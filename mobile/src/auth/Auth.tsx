@@ -20,6 +20,7 @@ const SAMPLE: AuthApi = {
   google: () => wait(2200),
   signOut: () => wait(0),
   signMessage: null,
+  sendTransaction: null,
 };
 
 const Ctx = createContext<AuthApi>(SAMPLE);
