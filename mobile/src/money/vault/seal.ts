@@ -49,6 +49,8 @@ export type PhoneNote = BackupNote & {
    * (the web doesn't record them there either).
    */
   sent?: { kind: 'out' | 'cashout'; to: string };
+  /** A claim link sent from this phone (gloam.trade/c#...): the payment's own note, kept so it can be taken back while unclaimed. */
+  link?: string;
 };
 
 /** base64(IV(12) | ciphertext+tag), AES-256-GCM, AAD "gloam/phone-notes/v1". */

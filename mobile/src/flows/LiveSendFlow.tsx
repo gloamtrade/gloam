@@ -8,10 +8,11 @@
  * Send: to an @name or a Gloam address, privately, no Gloam fee.
  * Cash out: to a wallet address, with the vault's fee read live.
  */
+import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
-import { ScrollView, TextInput, View } from 'react-native';
+import { ScrollView, Share, TextInput, View } from 'react-native';
 import { formatUnits, isAddress, parseUnits } from 'viem';
 
 import { Button } from '@/components/Button';
@@ -79,7 +80,9 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
   const [plan, setPlan] = useState<SendPlan | CashOutPlan | null>(null);
   const [denied, setDenied] = useState(0);
   const [savedNow, setSavedNow] = useState(false);
-  const { pots: readPots, planSend, planCashOut, send, cashOut } = money;
+  const [asLink, setAsLink] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const { pots: readPots, planSend, planLink, planCashOut, send, cashOut } = money;
 
   // What there is to spend, read once when the flow opens.
   useEffect(() => {
@@ -116,7 +119,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
     if (step !== 'checking' || !pot) return;
     let live = true;
     const q = { chainId: pot.net.chainId, symbol: pot.token.symbol, amountWei: amount, to: to.trim() };
-    const made = mode === 'send' ? planSend?.(q) : planCashOut?.(q);
+    const made = mode === 'cashout' ? planCashOut?.(q) : asLink ? planLink?.(q) : planSend?.(q);
     if (!made) return;
     made.then(
       (pl) => {
@@ -266,7 +269,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
           : raw.startsWith('gloamr1') || raw.startsWith('@')
             ? 'That is a Gloam address. Use Send to pay it privately.'
             : null;
-    const ready = mode === 'send' ? r?.kind === 'gloam' || r?.kind === 'name' : isAddress(raw);
+    const ready = mode === 'send' ? asLink || r?.kind === 'gloam' || r?.kind === 'name' : isAddress(raw);
     const recent: string[] = [];
     for (const m of moves) {
       if (recent.length >= 5) break;
@@ -283,6 +286,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
               editable={!checking}
               onChangeText={(v) => {
                 setTo(v);
+                setAsLink(false);
                 setProblem(null);
               }}
               placeholder={c.placeholder}
@@ -292,15 +296,35 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
               style={{ flex: 1, fontFamily: font.regular, fontSize: 16, color: p.text }}
             />
           </View>
-          {problem || hint ? (
+          {problem || (hint && !asLink) ? (
             <T size={14} tone="danger">
               {problem ?? hint}
             </T>
           ) : null}
           {mode === 'send' && !checking ? (
             <>
-              <People title="Saved" list={people.saved} chosen={raw} onPick={setTo} />
-              <People title="Recent" list={recent} chosen={raw} onPick={setTo} />
+              <People title="Saved" list={people.saved} chosen={raw} onPick={(r) => { setAsLink(false); setTo(r); }} />
+              <People title="Recent" list={recent} chosen={raw} onPick={(r) => { setAsLink(false); setTo(r); }} />
+              <Press
+                haptic="select"
+                onPress={() => {
+                  setTo('');
+                  setProblem(null);
+                  setAsLink(true);
+                }}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, borderRadius: 18, borderWidth: 1.5, borderColor: asLink ? p.ink : p.line }}>
+                <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
+                  <Icon name="link" size={20} color={p.text} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <T size={16} weight="medium">
+                    Send as a link
+                  </T>
+                  <T size={14} tone="soft">
+                    Anyone can claim it, no app needed
+                  </T>
+                </View>
+              </Press>
             </>
           ) : mode === 'cashout' ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 52, borderRadius: 16, paddingHorizontal: 14, backgroundColor: p.surface }}>
@@ -338,7 +362,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
   }
 
   if (!plan) return null;
-  const who = 'payee' in plan ? plan.payee.label : short(plan.to);
+  const who = 'payee' in plan ? (plan.link ? 'a claim link' : plan.payee.label) : short(plan.to);
 
   if (step === 'review' || step === 'sending') {
     const cash = 'fee' in plan ? plan : null;
@@ -363,7 +387,11 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center', marginVertical: 16 }}>
           <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p.seal }} />
           <T size={14} tone="seal">
-            {cash ? 'The amount and address are public. That it came from you is not.' : `Only you and ${who} can see this payment`}
+            {cash
+              ? 'The amount and address are public. That it came from you is not.'
+              : 'link' in plan && plan.link
+                ? 'Only you and whoever opens the link can see it'
+                : `Only you and ${who} can see this payment`}
           </T>
         </View>
         {problem ? (
@@ -435,9 +463,33 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
           {hidden ? '••••' : shown}
         </T>
         <T size={14} tone="soft">
-          {'fee' in plan ? `To ${who}, after the fee` : `To ${who}, privately`}
+          {'fee' in plan ? `To ${who}, after the fee` : 'link' in plan && plan.link ? 'Anyone with the link can claim it' : `To ${who}, privately`}
         </T>
       </View>
+      {'link' in plan && plan.link ? (
+        <View style={{ marginTop: 18, gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 16, backgroundColor: p.surface }}>
+            <Icon name="link" size={18} color={p.textSoft} />
+            <T size={14} tone="soft" numberOfLines={1} style={{ flex: 1 }}>
+              {plan.link.url.replace(/^https:\/\//, '')}
+            </T>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Button
+              label={copied ? 'Copied' : 'Copy'}
+              kind="secondary"
+              icon={copied ? 'check' : 'copy'}
+              flex
+              onPress={async () => {
+                await Clipboard.setStringAsync(plan.link!.url);
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                setCopied(true);
+              }}
+            />
+            <Button label="Share" icon="share" flex onPress={() => Share.share({ message: plan.link!.url }).catch(() => {})} />
+          </View>
+        </View>
+      ) : null}
       {canSave ? (
         <Press
           haptic="select"

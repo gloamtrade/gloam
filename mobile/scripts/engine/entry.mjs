@@ -19,6 +19,7 @@ import {
   cleanPaymentNote,
   createTreeSync,
   encodeNotePackage,
+  encodeShortClaim,
   fieldToHex,
   gloamLeafSeed,
   hexToField,
@@ -173,6 +174,7 @@ async function proveSend(req) {
   const amountPay = req.kind === 'sweep' ? amountIn : (need(UINT.test(req.amountPayWei), 'amount'), BigInt(req.amountPayWei));
   need(amountPay > 0n && amountPay <= amountIn, 'amount (more than this balance holds)');
   if (req.kind === 'pay' && req.tag != null) need(typeof req.tag === 'string' && req.tag.startsWith('gloamr1.'), 'Gloam address');
+  need(!(req.asLink && (req.kind !== 'pay' || req.tag)), 'a link pays no Gloam address');
   const path = await pathFor(req, note.commitment);
   const timing = { loadMs: 0, proveMs: 0 };
   const intent = await buildPrivateSendIntent({
@@ -197,6 +199,21 @@ async function proveSend(req) {
     loadMs: timing.loadMs,
     proveMs: timing.proveMs,
   };
+  // A claim link: the payment in a short link anyone can open (web lib/claimLink claimLinkFor, SDK encodeShortClaim).
+  if (req.kind === 'pay' && req.asLink) {
+    const text = typeof req.payNote === 'string' ? cleanPaymentNote(req.payNote) : '';
+    const body = encodeShortClaim({
+      pool: req.pool,
+      asset: intent.paymentNote.asset,
+      amountWei: String(intent.paymentNote.amountWei),
+      secret: intent.paymentNote.secret,
+      chainId: req.chainId,
+      ...(text ? { note: text } : {}),
+      ...(intent.paymentNote.seed ? { seed: intent.paymentNote.seed } : {}),
+    });
+    if (!body) throw new Error('This payment cannot be put in a link.');
+    out.claimBody = body;
+  }
   if (req.kind === 'pay' && req.tag) {
     const text = typeof req.payNote === 'string' ? cleanPaymentNote(req.payNote) : '';
     const pack = encodeNotePackage({

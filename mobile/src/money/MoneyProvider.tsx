@@ -33,7 +33,7 @@ import { coinFamily, movesFromNotes, sentMoves } from './history';
 import { resetIncoming, scanIncoming, type Incoming } from './incoming';
 import { findMyName } from './names';
 import { openIncomingPayment } from './receiveOpen';
-import { executeCashOut, executeSend, planCashOut, planSend, potsOf, secureReceived, type CashOutPlan, type Pot, type SendPlan } from './spend';
+import { executeCashOut, executeSend, planCashOut, planLink, planSend, potsOf, secureReceived, type CashOutPlan, type Pot, type SendPlan } from './spend';
 import { fetchBackup, keysFromSecret, openBackup, receiveTagOf, recoveryMessageV2, secretFromSignature, type BackupIdentity, type BackupNote, type RecoveryKeys } from './recovery';
 import { createNoteStore, noteKey, type NoteStore } from './vault/notes';
 import type { PhoneNote } from './vault/seal';
@@ -66,7 +66,9 @@ export type Money = {
   pots: (() => Promise<Pot[]>) | null;
   /** A private payment, proved and dry-run, read only. */
   planSend: ((p: { chainId: number; symbol: string; amountWei: bigint; to: string; payNote?: string }) => Promise<SendPlan>) | null;
-  /** Sends a planned payment. Refuses while MONEY_SEND_LIVE is off. */
+  /** A payment as a claim link anyone can open, proved and dry-run, read only. Sent with `send`. */
+  planLink: ((p: { chainId: number; symbol: string; amountWei: bigint; payNote?: string }) => Promise<SendPlan>) | null;
+  /** Sends a planned payment or link. Refuses while MONEY_SEND_LIVE is off. */
   send: ((plan: SendPlan) => Promise<{ hash: Hex }>) | null;
   /** A cash out to a wallet, with the vault's fee read live, proved and dry-run, read only. */
   planCashOut: ((p: { chainId: number; symbol: string; amountWei: bigint; to: string }) => Promise<CashOutPlan>) | null;
@@ -88,6 +90,7 @@ const OFF: Money = {
   sendAdd: null,
   pots: null,
   planSend: null,
+  planLink: null,
   send: null,
   planCashOut: null,
   cashOut: null,
@@ -110,7 +113,7 @@ const Ctx = createContext<Money>(OFF);
 /** How often an open app reads the vaults again. */
 const EVERY_MS = 60_000;
 
-type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd' | 'pots' | 'planSend' | 'send' | 'planCashOut' | 'cashOut'> & { history: Move[] };
+type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd' | 'pots' | 'planSend' | 'planLink' | 'send' | 'planCashOut' | 'cashOut'> & { history: Move[] };
 
 /** A payment on its way as a row: no amount until it is secured and opened. */
 function arrivingMove(i: Incoming): Move {
@@ -355,6 +358,12 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
           return planSend({ notes: allNotes.current, net, token, amountWei: q.amountWei, to: q.to, payNote: q.payNote, owner: address, engine });
         }
       : null;
+    const planLinkFn = ready
+      ? async (q: { chainId: number; symbol: string; amountWei: bigint; payNote?: string }) => {
+          const { net, token } = tokenOn(q.chainId, q.symbol);
+          return planLink({ notes: allNotes.current, net, token, amountWei: q.amountWei, payNote: q.payNote, owner: address, engine });
+        }
+      : null;
     const send = ready ? (plan: SendPlan) => after(executeSend(plan, deps())) : null;
     const planCashOutFn = ready
       ? async (q: { chainId: number; symbol: string; amountWei: bigint; to: string }) => {
@@ -373,6 +382,7 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
       sendAdd,
       pots,
       planSend: planSendFn,
+      planLink: planLinkFn,
       send,
       planCashOut: planCashOutFn,
       cashOut,

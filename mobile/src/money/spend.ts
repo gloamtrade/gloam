@@ -232,7 +232,7 @@ export const spendNoteOf = (n: PhoneNote): SpendNote => ({ secret: n.secret, com
 
 /** The engine calls a spend needs (src/money/engine.ts). */
 export type SpendEngine = {
-  proveSend: (pool: PoolRef, kind: SendKind, note: SpendNote, opts?: { amountPayWei?: bigint; tag?: string; payNote?: string }) => Promise<EngineAnswer['proveSend']>;
+  proveSend: (pool: PoolRef, kind: SendKind, note: SpendNote, opts?: { amountPayWei?: bigint; tag?: string; payNote?: string; asLink?: boolean }) => Promise<EngineAnswer['proveSend']>;
   proveCashOut: (pool: PoolRef, note: SpendNote, to: string, extra?: { tokens?: string[]; payMemo?: string | null }) => Promise<EngineAnswer['proveCashOut']>;
   cashOutCheck: (pool: PoolRef, to: string, extra?: { tokens?: string[]; payMemo?: string | null }) => Promise<EngineAnswer['cashOutCheck']>;
   leafOf: (pool: PoolRef, commitment: string) => Promise<EngineAnswer['leafOf']>;
@@ -289,6 +289,10 @@ export type SendPlan = {
   proof: EngineAnswer['proveSend'];
   /** What comes back to this account, saved before sending; null when the note is spent exactly. */
   change: PhoneNote | null;
+  /** A claim link instead of a payee: the short link anyone can open to claim it. */
+  link: { body: string; url: string } | null;
+  /** The Gloam wallet the notes belong to. */
+  owner: Address;
   dryRun: DryRun;
 };
 
@@ -312,7 +316,60 @@ export async function planSend(p: {
   const client = p.client ?? clientFor(p.net);
   const now = p.now ?? Date.now();
   const change = BigInt(proof.change.amountWei) > 0n ? keepNote(proof.change, p.net, `chg-${now}`, p.owner, now) : null;
-  return { net: p.net, token: p.token, amountWei: p.amountWei, payee, spends, proof, change, dryRun: await dryRun(client, p.net.pool, proof.relay, p.owner) };
+  return { net: p.net, token: p.token, amountWei: p.amountWei, payee, spends, proof, change, link: null, owner: p.owner, dryRun: await dryRun(client, p.net.pool, proof.relay, p.owner) };
+}
+
+/** The short claim link for a body, the same as gloam.trade makes (web lib/claimLink, SDK shortClaimLink). */
+export const claimUrl = (body: string) => `${GLOAM_ORIGIN.replace(/\/+$/, '')}/c#${body}`;
+
+/**
+ * A payment as a claim link: anyone who opens it claims the money into their
+ * own balance. Nobody is named; the link is the payment, so it is shown only
+ * once it has landed.
+ */
+export async function planLink(p: {
+  notes: PhoneNote[];
+  net: MoneyNetwork;
+  token: MoneyToken;
+  amountWei: bigint;
+  payNote?: string;
+  owner: Address;
+  engine: SpendEngine;
+  client?: PublicClient;
+  spent?: (net: MoneyNetwork, notes: PhoneNote[]) => Promise<Set<string>>;
+  now?: number;
+}): Promise<SendPlan> {
+  const spends = await pickNote(p.notes, p.net, p.token, p.amountWei, p.spent);
+  const proof = await p.engine.proveSend(poolOf(p.net), 'pay', spendNoteOf(spends), { amountPayWei: p.amountWei, payNote: p.payNote, asLink: true });
+  if (!proof.claimBody) throw new SpendRefused('This payment cannot be put in a link.');
+  const client = p.client ?? clientFor(p.net);
+  const now = p.now ?? Date.now();
+  const change = BigInt(proof.change.amountWei) > 0n ? keepNote(proof.change, p.net, `chg-${now}`, p.owner, now) : null;
+  return {
+    net: p.net,
+    token: p.token,
+    amountWei: p.amountWei,
+    payee: { tag: '', label: 'Claim link' },
+    spends,
+    proof,
+    change,
+    link: { body: proof.claimBody, url: claimUrl(proof.claimBody) },
+    owner: p.owner,
+    dryRun: await dryRun(client, p.net.pool, proof.relay, p.owner),
+  };
+}
+
+/**
+ * The phone's record of a claim link it sent: the payment's own note (so it can
+ * be taken back while nobody has claimed it), out of the balance by its pay- id,
+ * shown in history as a claim link. Sealed on the phone like every note.
+ */
+export function linkRecord(plan: SendPlan, now = Date.now()): PhoneNote {
+  return {
+    ...keepNote(plan.proof.payment, plan.net, `pay-${now}`, plan.owner, now),
+    sent: { kind: 'out', to: 'Claim link' },
+    link: plan.link!.url,
+  };
 }
 
 // ---------------------------------------------------------------- the relay
@@ -416,11 +473,15 @@ export async function executeSend(plan: SendPlan, deps: SpendDeps): Promise<{ ha
   const client = deps.client ?? clientFor(plan.net);
   const pending = plan.change ? [{ ...plan.change, sweepPending: true }] : [];
   await saveFirst(deps, pending);
-  const reply = await postOrUndo(relay, plan.proof.relay, deps, pending);
+  // A link's payment is kept on the phone before anything is sent, so the link is never lost.
+  const link = plan.link ? linkRecord(plan) : null;
+  if (link) await deps.store.add([link]);
+  const reply = await postOrUndo(relay, plan.proof.relay, deps, [...pending, ...(link ? [link] : [])]);
   await waitLanded(client, reply.hash, 'payment');
   if (plan.change) await deps.store.update(plan.change.id, { sweepPending: false, txHash: reply.hash });
   await deps.store.update(plan.spends.id, { status: 'recovered' });
-  await deps.store.add([sentRecord('pay', plan.net, plan.token, plan.amountWei, plan.payee.label.startsWith('@') ? plan.payee.label : plan.payee.tag, reply.hash, plan.proof.paymentCommitment)]).catch(() => 0);
+  if (link) await deps.store.update(link.id, { txHash: reply.hash });
+  else await deps.store.add([sentRecord('pay', plan.net, plan.token, plan.amountWei, plan.payee.label.startsWith('@') ? plan.payee.label : plan.payee.tag, reply.hash, plan.proof.paymentCommitment)]).catch(() => 0);
   if (plan.proof.memo) {
     // The payment already landed; a failed heads-up leaves it findable from the payee's side later.
     await postMemo(relay, { chainId: plan.net.chainId, paymentCommitment: plan.proof.paymentCommitment, memo: plan.proof.memo, ...(reply.memoTicket ? { ticket: reply.memoTicket } : {}) }, deps.sleep).catch(() => undefined);

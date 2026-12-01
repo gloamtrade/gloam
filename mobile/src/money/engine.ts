@@ -24,7 +24,7 @@ export const engine = {
   proveShield: (note: { secret: Hex; commitment: Hex }, amountWei: bigint, asset: string) =>
     ask({ op: 'proveShield', secret: note.secret, commitment: note.commitment, amountWei: amountWei.toString(), asset, files: CIRCUITS.shield }),
   /** A private send from `note` (pay, a cash out's split, or securing a received payment): proof, notes and the relay request. */
-  proveSend: (pool: PoolRef, kind: SendKind, note: SpendNote, opts: { amountPayWei?: bigint; tag?: string; payNote?: string } = {}) =>
+  proveSend: (pool: PoolRef, kind: SendKind, note: SpendNote, opts: { amountPayWei?: bigint; tag?: string; payNote?: string; asLink?: boolean } = {}) =>
     ask({
       op: 'proveSend',
       ...pool,
@@ -33,6 +33,7 @@ export const engine = {
       ...(opts.amountPayWei !== undefined ? { amountPayWei: opts.amountPayWei.toString() } : {}),
       ...(opts.tag ? { tag: opts.tag } : {}),
       ...(opts.payNote ? { payNote: opts.payNote } : {}),
+      ...(opts.asLink ? { asLink: true } : {}),
       files: CIRCUITS.transfer,
     }),
   /** A cash out of a whole note to `to`, with the vault's fee read live. */

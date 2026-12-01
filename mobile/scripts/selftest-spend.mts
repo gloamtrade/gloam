@@ -36,6 +36,7 @@ import {
   noteNullifierPoseidon,
   openSealedTicket,
   relayBodyFor,
+  readShortClaim,
   type GloamIntent,
 } from '@gloamtrade/sdk';
 import { createPublicClient, encodeFunctionData, fallback, http, type Address, type Hex } from 'viem';
@@ -62,6 +63,9 @@ import {
   pickNote,
   potsOf,
   sentRecord,
+  planLink,
+  linkRecord,
+  claimUrl,
   planCashOut,
   planSecure,
   planSend,
@@ -137,6 +141,7 @@ const testEngine: SpendEngine = {
       ...(opts.amountPayWei !== undefined ? { amountPayWei: opts.amountPayWei.toString() } : {}),
       ...(opts.tag ? { tag: opts.tag } : {}),
       ...(opts.payNote ? { payNote: opts.payNote } : {}),
+      ...(opts.asLink ? { asLink: true } : {}),
       files: CIRCUITS.transfer,
     }),
   proveCashOut: (pr, n, to, extra = {}) => ask({ op: 'proveCashOut', ...pr, note: n, to, path, ...extra, files: CIRCUITS.unshield }),
@@ -325,6 +330,22 @@ ok(sent.length === 2 && sent[0].kind === 'cashout' && sent[0].who === 'To 0x2222
   await throwsWith(() => executeSend(okPlan, { store, keys: null as never, relay, backup }), /switched off/, 'executeSend stops at the switch');
   ok(kept.length === 0, 'nothing saved while sending is off');
 }
+
+// ---------------------------------------------------------------- 9. a claim link
+const linkPay = await testEngine.proveSend(pool, 'pay', note, { amountPayWei: 1_500_000n, payNote: 'Lunch', asLink: true });
+ok(linkPay.claimBody && /^[0-9A-Za-z]{20,}$/.test(linkPay.claimBody) && !linkPay.sealed, 'a link: a short base62 body, nothing sealed');
+const claim = readShortClaim(linkPay.claimBody!);
+ok(claim.chainId === 8453 && claim.amountWei === '1500000' && claim.pool.toLowerCase() === net.pool.toLowerCase() && claim.asset.toLowerCase() === usdc.address.toLowerCase(), 'the SDK reads the link back: chain, vault, coin, amount');
+ok(claim.secret.toLowerCase() === linkPay.payment.secret.toLowerCase() && claim.note === 'Lunch', 'and the payment secret and note');
+ok(claimUrl('abc') === 'https://www.gloam.trade/c#abc' || claimUrl('abc').endsWith('/c#abc'), `the short link (${claimUrl('abc')})`);
+await throwsWith(() => testEngine.proveSend(pool, 'pay', note, { amountPayWei: 1n, tag: key.tag, asLink: true }), /no Gloam address/, 'a link never also pays a Gloam address');
+const linkPlan = await planLink({ notes: mine, net, token: usdc, amountWei: 1_000_000n, owner, engine: testEngine, client, spent: noneSpent, now: 11 });
+ok(linkPlan.link?.url.endsWith(`/c#${linkPlan.link.body}`) && linkPlan.payee.label === 'Claim link' && linkPlan.owner === owner, 'link plan: the link, no payee');
+const rec2 = linkRecord(linkPlan, 12);
+ok(rec2.id === 'pay-12' && rec2.secret === linkPlan.proof.payment.secret && rec2.link === linkPlan.link!.url && rec2.from === owner, 'the link record keeps the payment note, to take it back');
+ok((await potsOf([...mine, rec2], noneSpent))[0].totalWei === amount, 'a sent link never counts in the balance');
+ok(sentMoves([rec2], {})[0]?.who === 'Claim link', 'history shows it as a claim link');
+await throwsWith(() => executeSend(linkPlan, { store: null as never, keys: null as never }), /switched off/, 'sending a link refuses while sending is off');
 
 console.log(`selftest-spend: ${checks} checks passed`);
 process.exit(0);

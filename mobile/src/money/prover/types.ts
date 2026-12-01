@@ -20,7 +20,7 @@ export type EngineRequest =
   | { op: 'makeNote'; amountWei: string; asset: string }
   | { op: 'openNote'; secret: string; amountWei: string; asset: string }
   | { op: 'proveShield'; secret: string; commitment: string; amountWei: string; asset: string; files: { wasm: ProveFile; zkey: ProveFile } }
-  | ({ op: 'proveSend'; kind: SendKind; note: SpendNote; amountPayWei?: string; tag?: string; payNote?: string; files: Files } & PoolRef)
+  | ({ op: 'proveSend'; kind: SendKind; note: SpendNote; amountPayWei?: string; tag?: string; payNote?: string; asLink?: boolean; files: Files } & PoolRef)
   | ({ op: 'proveCashOut'; note: SpendNote; to: string; tokens?: string[]; payMemo?: string | null; files: Files } & PoolRef)
   | ({ op: 'cashOutCheck'; to: string; tokens?: string[]; payMemo?: string | null } & PoolRef)
   | ({ op: 'leafOf'; commitment: string } & PoolRef)
@@ -61,6 +61,8 @@ export type EngineAnswer = {
     /** With a Gloam address: the sealed payment, and its memo-board bytes to post once it lands. */
     sealed?: string;
     memo?: Hex;
+    /** With asLink: the short claim link's body (gloam.trade/c#<body>). */
+    claimBody?: string;
     loadMs: number;
     proveMs: number;
   };
