@@ -117,6 +117,7 @@ export function QuickAction({
   short,
   icon,
   primary = false,
+  outline = false,
   disabled = false,
   className = "",
 }: {
@@ -126,10 +127,12 @@ export function QuickAction({
   short?: string;
   icon: ReactNode;
   primary?: boolean;
+  /** The second of two: a button in its own right, not a quiet link. */
+  outline?: boolean;
   disabled?: boolean;
   className?: string;
 }) {
-  const cls = `btn ${primary ? "btn-ink" : "btn-quiet"} ${className}`;
+  const cls = `btn ${primary ? "btn-ink" : outline ? "btn-ghost" : "btn-quiet"} ${className}`;
   const text = short ? (
     <>
       <span className="sm:hidden">{short}</span>
@@ -673,21 +676,19 @@ export function PortfolioView() {
             {amountsHidden && balancesVisible && hasShield ? "Amounts hidden on this screen. Tap the eye to show them." : privateSub}
           </p>
 
-          {/* One primary action; the other three money moves sit beside it,
-              quiet. The same names as the nav under Vault, so Pay is never a
-              public send. */}
-          <div className="mt-8 flex flex-wrap items-center gap-x-1 gap-y-2 max-sm:grid max-sm:grid-cols-3 lg:mt-10">
+          {/* Two moves, the ones most people come for: add, then pay. Receive
+              and Cash out sit in the Vault (and under Vault in the nav). The
+              same names as the nav, so Pay is never a public send. */}
+          <div className="mt-8 grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-center lg:mt-10">
             <QuickAction
               href={addSuggestion ? addAssetHref(addSuggestion.id) : "/app/vault?tab=shield"}
               label="Add privately"
               icon={<AddIcon />}
               primary
               disabled={!shieldLive}
-              className="btn-lg mr-3 max-sm:col-span-3 max-sm:mr-0"
+              className="btn-lg max-sm:px-3"
             />
-            <QuickAction href="/app/vault?tab=move" label="Pay privately" short="Pay" icon={<SendIcon />} disabled={!shieldLive} className="max-sm:px-2" />
-            <QuickAction href="/app/vault?tab=move&mode=receive" label="Receive" icon={<ReceiveIcon />} className="max-sm:px-2" />
-            <QuickAction href="/app/vault?tab=move&mode=cashout" label="Cash out" icon={<CashOutIcon />} disabled={!shieldLive} className="max-sm:px-2" />
+            <QuickAction href="/app/vault?tab=move" label="Pay privately" icon={<SendIcon />} outline disabled={!shieldLive} className="btn-lg max-sm:px-3" />
           </div>
         </div>
 
