@@ -7,6 +7,7 @@ export const NETWORKS: Network[] = [
   { name: 'Base', logo: require('../../assets/chains/base.png'), asset: 'USDC' },
   { name: 'Ethereum', logo: require('../../assets/chains/ethereum.png'), asset: 'USDC or USDT' },
   { name: 'BNB Chain', logo: require('../../assets/chains/bnb.png'), asset: 'USDT or USDC' },
+  { name: 'Elysium', logo: require('../../assets/chains/elysium.png'), asset: 'USDC' },
   { name: 'Solana', logo: require('../../assets/chains/solana.png'), asset: 'USDC' },
   { name: 'Robinhood Chain', logo: require('../../assets/chains/robinhood.png'), asset: 'USDG' },
   { name: 'Tempo', logo: require('../../assets/chains/tempo.png'), asset: 'USDC.e' },
