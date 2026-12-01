@@ -15,6 +15,7 @@ import { GlassFill } from '@/components/Glass';
 import { Glow } from '@/components/Glow';
 import { me, type Move } from '@/data/mock';
 import { useActivity } from '@/activity';
+import { useAuth } from '@/auth/Auth';
 import { MoveRow } from '@/components/MoveRow';
 import { ReceiptTray } from '@/flows/ReceiptTray';
 import { BackupTray } from '@/flows/BackupTray';
@@ -42,6 +43,7 @@ export default function Home() {
   const [open, setOpen] = useState<Open>(null);
   const sealed = session.hidden;
   const { moves, record, balanceOn } = useActivity();
+  const auth = useAuth();
   const [receipt, setReceipt] = useState<Move | null>(null);
   const [net, setNet] = useState(ALL);
 
@@ -133,7 +135,7 @@ export default function Home() {
           </Animated.View>
         ) : null}
 
-        {!session.backedUp ? (
+        {!session.backedUp && !auth.live ? (
           <Press haptic="select" onPress={() => setOpen('backup')} style={{ marginTop: 28, flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 22, borderWidth: 1.5, borderColor: p.line }}>
             <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
               <Icon name="key" size={20} color={p.text} />

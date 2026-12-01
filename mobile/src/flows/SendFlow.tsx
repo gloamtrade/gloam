@@ -269,6 +269,7 @@ export function SendFlow({
         </View>
         <View style={{ marginTop: 22, borderRadius: 20, backgroundColor: p.surface, paddingHorizontal: 16 }}>
           <Line label="Fee" value={mode === 'cashout' ? `$${usd(cashOutFee(value)).whole}.${usd(cashOutFee(value)).cents} (${CASH_OUT_FEE_PERCENT})` : 'Free'} />
+          {mode === 'cashout' ? <Line label="They get" value={`$${usd(value - cashOutFee(value)).whole}.${usd(value - cashOutFee(value)).cents}`} /> : null}
           <Line label="Arrives" value={mode === 'cashout' ? 'In about a minute' : 'Instantly'} last />
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center', marginVertical: 16 }}>
@@ -314,7 +315,7 @@ export function SendFlow({
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
               <Image source={holdings[coin].logo} style={{ width: 18, height: 18, borderRadius: 9 }} />
               <T size={14} tone="soft">
-                {mode === 'cashout' ? `To ${short(raw)}, in about a minute` : asLink ? 'Anyone with the link can claim it' : `To ${who}, privately`}
+                {mode === 'cashout' ? (hidden ? `To ${short(raw)}, after the ${CASH_OUT_FEE_PERCENT} fee` : `$${usd(value - cashOutFee(value)).whole}.${usd(value - cashOutFee(value)).cents} to ${short(raw)} after the fee`) : asLink ? 'Anyone with the link can claim it' : `To ${who}, privately`}
               </T>
             </View>
           </View>

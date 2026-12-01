@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { Easing, FadeIn, FadeInRight, FadeOut, LinearTransition, SlideInDown, SlideOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -13,11 +13,10 @@ const morph = LinearTransition.springify().damping(30).stiffness(260);
 
 /**
  * How a tray leaves. On iOS and Android the backdrop fades and the tray slides
- * down. The web runs exit animations only on the element React removes, so
- * there the whole layer fades out as one (a nested exit fails to clean up).
+ * down. On the web a nested exit fails to clean up and a lingering layer eats
+ * the next tap, so there it simply goes.
  */
 const web = Platform.OS === 'web';
-const layerOut = web ? FadeOut.duration(200) : undefined;
 const scrimOut = web ? undefined : FadeOut.duration(200);
 const trayOut = web ? undefined : SlideOutDown.duration(240).easing(Easing.in(Easing.cubic));
 /** A new step drifts in from the right as the tray resizes around it. */
@@ -49,8 +48,12 @@ export function Tray({
   // Above the keyboard when it is up; the layout spring below carries the tray there.
   const keyboard = useKeyboardHeight();
   const bottom = keyboard > 0 ? keyboard + 10 : Math.max(insets.bottom, 10);
+  // Never taller than the screen above it: on a small phone with the keyboard up, the step scrolls inside.
+  const { height: screen } = useWindowDimensions();
+  const room = Math.max(160, screen - insets.top - 12 - bottom - 20 - 22 - 36);
+  const [content, setContent] = useState(0);
   return (
-    <Animated.View exiting={layerOut} style={StyleSheet.absoluteFill} pointerEvents="box-none">
+    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
       <Animated.View entering={FadeIn.duration(200)} exiting={scrimOut} style={[StyleSheet.absoluteFill, { backgroundColor: p.scrim }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={locked ? undefined : onClose} accessibilityLabel="Close" disabled={locked} />
       </Animated.View>
@@ -88,10 +91,17 @@ export function Tray({
           </Press>
           )}
         </View>
-        <Animated.View key={stepKey} entering={stepIn}>
-          {children}
-        </Animated.View>
+        <ScrollView
+          style={{ flexGrow: 0, maxHeight: room }}
+          scrollEnabled={content > room}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          onContentSizeChange={(_, h) => setContent(h)}>
+          <Animated.View key={stepKey} entering={stepIn}>
+            {children}
+          </Animated.View>
+        </ScrollView>
       </Animated.View>
-    </Animated.View>
+    </View>
   );
 }

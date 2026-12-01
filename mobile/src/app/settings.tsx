@@ -22,7 +22,7 @@ import { Avatar } from '@/flows/SendFlow';
 import { useAuth } from '@/auth/Auth';
 import { useSession, type Prefs } from '@/session';
 import { PREVIEW_MONEY } from '@/data/mode';
-import { allowNotifications } from '@/notify';
+import { allowNotifications, notificationsAllowed } from '@/notify';
 import { confirmWithBiometrics } from '@/security/biometrics';
 import { usePalette, useTheme, type Appearance } from '@/theme';
 
@@ -43,6 +43,14 @@ export default function Settings() {
   const auth = useAuth();
   const [open, setOpen] = useState<Open>(null);
   const [copied, setCopied] = useState(false);
+
+  // If the phone has turned Gloam's notifications off, the switch says so.
+  useEffect(() => {
+    if (!s.prefs.notify) return;
+    notificationsAllowed().then((ok) => {
+      if (!ok && Platform.OS !== 'web') s.setPref('notify', false);
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!copied) return;
@@ -182,11 +190,11 @@ export default function Settings() {
         <Tray title="Sign out" stepKey="signout" onClose={() => setOpen(null)}>
           <View style={{ paddingTop: 10, gap: 14 }}>
             <T size={14} tone="soft">
-              {s.backedUp
+              {s.backedUp || auth.live
                 ? 'Your money stays yours. Sign back in the same way you signed up.'
                 : "You haven't backed up. Without a backup this wallet can't come back on any phone."}
             </T>
-            {s.backedUp ? null : (
+            {s.backedUp || auth.live ? null : (
               <Button
                 label="Back up first"
                 onPress={() => {
@@ -204,7 +212,7 @@ export default function Settings() {
               }}
               style={{ alignSelf: 'center', paddingVertical: 10 }}>
               <T size={14} weight="medium" tone="danger">
-                {s.backedUp ? 'Sign out' : 'Sign out anyway'}
+                {s.backedUp || auth.live ? 'Sign out' : 'Sign out anyway'}
               </T>
             </Press>
           </View>

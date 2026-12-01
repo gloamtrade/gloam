@@ -14,6 +14,7 @@ import { NETWORKS } from '@/data/networks';
 import { PREVIEW_MONEY } from '@/data/mode';
 import { notifyArrived } from '@/notify';
 import { useSession } from '@/session';
+import { useActivity } from '@/activity';
 import { PreviewNotice } from '@/components/PreviewNotice';
 import { endArriving, startArriving, updateArriving } from '@/live/arriving';
 import { Press } from '@/components/Press';
@@ -176,6 +177,7 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
 function Tracking({ chain, direct, onClose }: { chain: Chain; direct: boolean; onClose: () => void }) {
   const p = usePalette();
   const { prefs } = useSession();
+  const { record } = useActivity();
   const [stage, setStage] = useState(0);
   const [since] = useState(() => Date.now());
   const stages = direct ? [`Deposit seen on ${chain.name}`, 'Making it private'] : [`Deposit seen on ${chain.name}`, 'Bringing it over', 'Making it private'];
@@ -189,6 +191,8 @@ function Tracking({ chain, direct, onClose }: { chain: Chain; direct: boolean; o
     if (stage >= stages.length) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       endArriving({ title: `Arrived from ${chain.name}`, detail: 'Private now', progress: 1, eta: 'Done' });
+      // The sample deposit lands as 100 USDC, so history, balance and the alert all agree.
+      record({ id: `add-${since}`, kind: 'add', who: `From ${chain.name}`, at: Date.now(), usd: 100, coin: 'USDC' });
       if (prefs.notify) notifyArrived();
       return;
     }

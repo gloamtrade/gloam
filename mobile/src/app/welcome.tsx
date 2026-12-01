@@ -25,6 +25,7 @@ import { useAuth } from '@/auth/Auth';
 import { METHODS } from '@/auth/config';
 import { PREVIEW_MONEY } from '@/data/mode';
 import { authMessage } from '@/auth/types';
+import { whilePrompting } from '@/security/prompting';
 import { useSession } from '@/session';
 import { font, usePalette } from '@/theme';
 
@@ -90,7 +91,7 @@ export default function Welcome() {
     setError(null);
     setStep('creating');
     try {
-      await (which === 'Apple' ? auth.apple() : auth.google());
+      await whilePrompting(() => (which === 'Apple' ? auth.apple() : auth.google()));
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setStep('look');
     } catch (e) {

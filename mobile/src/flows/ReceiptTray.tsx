@@ -195,6 +195,11 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
         <Line label="Fee">
           <T size={14}>{move.kind === 'cashout' ? (sealed ? CASH_OUT_FEE_PERCENT : `$${usd(cashOutFee(move.usd)).whole}.${usd(cashOutFee(move.usd)).cents} (${CASH_OUT_FEE_PERCENT})`) : 'Free'}</T>
         </Line>
+        {move.kind === 'cashout' && !sealed ? (
+          <Line label="They got">
+            <T size={14}>${usd(move.usd - cashOutFee(move.usd)).whole}.{usd(move.usd - cashOutFee(move.usd)).cents}</T>
+          </Line>
+        ) : null}
         {move.note ? (
           <Line label="Note">
             <T size={14}>{move.note}</T>

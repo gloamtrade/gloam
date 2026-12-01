@@ -11,6 +11,7 @@ import { useSession, type Prefs } from '@/session';
 import { usePalette } from '@/theme';
 
 import { confirmWithBiometrics } from './biometrics';
+import { prompting } from './prompting';
 
 const AFTER: Record<Prefs['autoLock'], number> = { now: 0, '1m': 60_000, '5m': 300_000 };
 
@@ -33,7 +34,7 @@ export function LockGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (Platform.OS === 'web') return;
-    const sub = AppState.addEventListener('change', (state) => setCovered(state !== 'active'));
+    const sub = AppState.addEventListener('change', (state) => setCovered(state === 'background' || (state === 'inactive' && !prompting())));
     return () => sub.remove();
   }, []);
 
