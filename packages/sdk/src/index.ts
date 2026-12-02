@@ -7,7 +7,7 @@
  * their testnets (dev keys on the Robinhood Chain and Tempo testnets; Base
  * Sepolia and Ethereum Sepolia run the mainnet pool and keys; Elysium's testnet
  * appears once its pool is filled in; BNB Chain mainnet appears once its
- * pool is filled in, src/bnb.ts). Each is a separate
+ * pool is filled in, src/bnb.ts; Arc mainnet once its pool is filled in, src/arc.ts). Each is a separate
  * deployment of the same shielded-pool design: pick a network
  * (mainnetNetwork("tempo"), gloamNetworks(), or GLOAM_NETWORKS for the
  * testnets), pass its `chainId` and `poolAddress`, and prove with
@@ -73,6 +73,7 @@ export * from "./constants.js";
 export * from "./mainnet.js";
 export * from "./elysium.js";
 export * from "./bnb.js";
+export * from "./arc.js";
 export * from "./poseidon.js";
 export * from "./note.js";
 export * from "./merkle.js";
