@@ -255,8 +255,7 @@ export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: ()
         <View style={{ marginTop: 18, borderRadius: 20, backgroundColor: p.surface, paddingHorizontal: 16 }}>
           <Line label="Price" value={`${two(q.price, 18)} GLOAM`} />
           <Line label="Fee" value={`${two(q.noteWei - q.price, 18)} GLOAM (${feePercent(q.feeBps)})`} />
-          {plan.mode === 'split' ? <Line label="Network" value={plan.net.name} /> : null}
-          <Line label="Checked" value={plan.dryRun.ok ? (plan.mode === 'split' ? 'The first step goes through' : `Goes through on ${plan.net.name}`) : 'Would fail'} last />
+          <Line label="Checked" value={plan.dryRun.ok ? (plan.mode === 'split' ? 'Step one goes through' : `Goes through on ${plan.net.name}`) : 'Would fail'} last />
         </View>
         {plan.mode === 'split' ? (
           <T size={12} tone="faint" style={{ marginTop: 10, textAlign: 'center', paddingHorizontal: 8 }}>

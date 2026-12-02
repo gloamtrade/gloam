@@ -363,8 +363,7 @@ export function SwapFlow({ onClose }: { onClose: () => void }) {
           <Line label="You give" value={`${two(plan.amountWei, pot.token.decimals)} ${sym}`} />
           <Line label="Fee" value={`${feePercent(plan.quote.feeBps)} vault fee, plus the pool's`} />
           {plan.quote.impactBps != null && plan.quote.impactBps >= 50 ? <Line label="Price impact" value={`${(plan.quote.impactBps / 100).toFixed(2)}%`} /> : null}
-          {plan.mode === 'split' ? <Line label="Network" value={pot.net.name} /> : null}
-          <Line label="Checked" value={plan.dryRun.ok ? (plan.mode === 'split' ? 'The first step goes through' : `Goes through on ${pot.net.name}`) : 'Would fail'} last />
+          <Line label="Checked" value={plan.dryRun.ok ? (plan.mode === 'split' ? 'Step one goes through' : `Goes through on ${pot.net.name}`) : 'Would fail'} last />
         </View>
         {plan.mode === 'split' ? (
           <T size={12} tone="faint" style={{ marginTop: 10, textAlign: 'center', paddingHorizontal: 8 }}>
