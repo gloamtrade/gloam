@@ -404,6 +404,21 @@ function feedRows(events: SolEvent[]): SolanaFeedRow[] {
  * be read (Solana's card shows its net in instead).
  */
 export function withSolana(agg: CombinedMetrics, sol: SolanaMetrics): CombinedMetrics {
+  return withSideNetwork(agg, sol);
+}
+
+/** What withSideNetwork reads of a network kept apart from the EVM ones (Solana, Starknet). */
+export type SideNetworkTotals = Pick<
+  SolanaMetrics,
+  "deposits" | "transfers" | "cashouts" | "depositors" | "activeWallets" | "firstActivity" | "lastActivity" | "daily" | "sinceLaunch" | "users" | "revenue"
+>;
+
+/**
+ * The mainnet totals with one more network in, kept apart from the EVM ones:
+ * its counts, wallets, money in and out, fees (none on Solana) and every day
+ * row. What the vaults hold is left as it was.
+ */
+export function withSideNetwork(agg: CombinedMetrics, sol: SideNetworkTotals): CombinedMetrics {
   const addDays = (rows: DayRow[], extra: DayRow[]): DayRow[] => {
     const by = new Map(extra.map((d) => [d.day, d]));
     return rows.map((r) => {
@@ -438,6 +453,7 @@ export function withSolana(agg: CombinedMetrics, sol: SolanaMetrics): CombinedMe
     revenue: rev
       ? {
           ...rev,
+          fees: sumW(rev.fees, sr.fees),
           depositVolume: sumW(rev.depositVolume, sr.depositVolume),
           cashoutVolume: sumW(rev.cashoutVolume, sr.cashoutVolume),
           txs: sumW(rev.txs, sr.txs),
@@ -447,7 +463,14 @@ export function withSolana(agg: CombinedMetrics, sol: SolanaMetrics): CombinedMe
           daily: rev.daily.map((r) => {
             const s = sr.daily.find((x) => x.day === r.day);
             return s
-              ? { ...r, depositUsd: r.depositUsd + s.depositUsd, cashoutUsd: r.cashoutUsd + s.cashoutUsd, txs: r.txs + s.txs, wallets: r.wallets + s.wallets }
+              ? {
+                  ...r,
+                  feesUsd: r.feesUsd + s.feesUsd,
+                  depositUsd: r.depositUsd + s.depositUsd,
+                  cashoutUsd: r.cashoutUsd + s.cashoutUsd,
+                  txs: r.txs + s.txs,
+                  wallets: r.wallets + s.wallets,
+                }
               : r;
           }),
         }

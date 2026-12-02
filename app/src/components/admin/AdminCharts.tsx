@@ -12,7 +12,8 @@ import { getNetwork, isNetworkKey, solanaSlot, type GloamNetwork } from "@/lib/n
 import { ELYSIUM_LOGO } from "@/lib/chainLogo";
 import type { NetworkMetrics } from "@/lib/onchainMetrics";
 import { ringsExplorerTx, SOLANA_RINGS_ENABLED } from "@/lib/solanaRings/config";
-import { solAccountUrl, solTokensMoved, type FeedRow, type SolanaMetrics } from "@/lib/solanaRings/metrics";
+import { solAccountUrl, solTokensMoved, type SolanaMetrics } from "@/lib/solanaRings/metrics";
+import { snAccountUrl, snTxUrl, STARKNET_ADMIN_ON, type AdminFeedRow, type StarknetMetrics } from "@/lib/starknetPrivacy/metrics";
 import { fmtAmount, fmtAmountLabel } from "./format";
 import { ArrowUpRight } from "@/components/ui/ArrowUpRight";
 
@@ -59,14 +60,17 @@ function LogoPair({ id, size, dark }: { id: number; size: number; dark: boolean 
   );
 }
 
-/** The chain's own logo, by family, so a testnet shows its mainnet's mark; "solana" for Solana's. */
-function ChainMark({ net, size = 28 }: { net: GloamNetwork | "solana"; size?: number }) {
+/** Starknet's mark, as the network menu shows it (its mark on its navy). */
+const STARKNET_MARK = "/brand/networks/starknet.svg";
+
+/** The chain's own logo, by family, so a testnet shows its mainnet's mark; "solana" and "starknet" for theirs. */
+function ChainMark({ net, size = 28 }: { net: GloamNetwork | "solana" | "starknet"; size?: number }) {
   if (net === "solana") return <LogoPair id={SOLANA_MARK_ID} size={size} dark />;
-  if (net.family === "elysium") {
+  if (net === "starknet" || net.family === "elysium") {
     return (
       <span className="relative inline-block shrink-0 overflow-hidden rounded-full" style={{ width: size, height: size }}>
         {/* eslint-disable-next-line @next/next/no-img-element -- small local logos */}
-        <img src={ELYSIUM_LOGO} alt="" width={size} height={size} className="h-full w-full object-cover" />
+        <img src={net === "starknet" ? STARKNET_MARK : ELYSIUM_LOGO} alt="" width={size} height={size} className="h-full w-full object-cover" />
       </span>
     );
   }
@@ -376,24 +380,79 @@ function SolanaCard({ sol, totalMoved }: { sol: SolanaMetrics; totalMoved: numbe
   );
 }
 
-/** One card per chain: what moved there, its share, and what it holds. Solana's sits right after Base, as in the network menu. */
+/**
+ * Starknet's card, shaped like the others. Net in stands where the others show
+ * what the vault holds: Gloam's users' money sits in Starknet's canonical pool,
+ * which every app shares, so it can't be read. Fees earned are what Gloam's
+ * relay was paid, as charged. The link is that relay, which sends every pool
+ * transaction.
+ */
+function StarknetCard({ sn, totalMoved }: { sn: StarknetMetrics; totalMoved: number }) {
+  if (!STARKNET_ADMIN_ON) return null;
+  const moved = sn.revenue.depositVolume.all + sn.revenue.cashoutVolume.all;
+  const relay = sn.relays[0] ?? "";
+  const line = [
+    plural(sn.accountsOpened, "account opened", "accounts opened"),
+    sn.bringIns ? `${count(sn.bringIns)} brought in from another chain` : null,
+    sn.cctpCashouts ? `${count(sn.cctpCashouts)} cashed out to another chain` : null,
+  ]
+    .filter(Boolean)
+    .join("; ");
+  return (
+    <section className="gl-card min-w-0 p-5 sm:p-6">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <ChainMark net="starknet" />
+          <h3 className="truncate text-[16px] tracking-[-0.01em] text-foreground">{sn.label}</h3>
+        </div>
+        {relay && (
+          <a href={snAccountUrl(relay)} target="_blank" rel="noreferrer" className="shrink-0 text-[12.5px] text-mute transition-colors hover:text-foreground">
+            Relay {shortAddress(relay, 4)} <ArrowUpRight />
+          </a>
+        )}
+      </div>
+      <MovedFigure moved={moved} totalMoved={totalMoved} />
+      <p className="mt-2.5 truncate text-[12.5px] text-mute" title={line}>
+        {line}
+      </p>
+      <CardFigures
+        rows={[
+          ["Net in", money(sn.netInUsd), "Put in, less taken out (cash-outs and the fees inside the proofs). What Gloam's users hold sits in a pool every Starknet app shares, so it can't be read."],
+          ["Private payments", count(sn.transfers)],
+          ["Fees earned", money(sn.revenue.fees.all), "What Gloam's relay was paid, as charged: its fee on each add, payment and cash-out, and the fees on moving money in or out through Circle."],
+          ["Depositors", count(sn.depositors)],
+        ]}
+      />
+      {sn.error && <p className="mt-4 text-[12px] text-faint">{sn.error}</p>}
+    </section>
+  );
+}
+
+/**
+ * One card per chain: what moved there, its share, and what it holds. Solana's
+ * sits right after Base and Starknet's right after Solana's place, as in the
+ * network menu.
+ */
 export function ChainCards({
   nets,
   solana,
+  starknet,
   totalMoved,
   name,
 }: {
   nets: NetworkMetrics[];
   solana?: SolanaMetrics | null;
+  starknet?: StarknetMetrics | null;
   totalMoved: number;
   name: (m: NetworkMetrics) => string;
 }) {
-  const total = nets.length + (solana ? 1 : 0);
+  const total = nets.length + (solana ? 1 : 0) + (starknet ? 1 : 0);
   if (!total) return null;
   const at = solana ? solanaSlot(nets.map((m) => m.key)) : nets.length;
   const cards = [
     ...nets.slice(0, at).map((m) => <EvmCard key={m.key} m={m} totalMoved={totalMoved} name={name} />),
     ...(solana ? [<SolanaCard key="solana" sol={solana} totalMoved={totalMoved} />] : []),
+    ...(starknet ? [<StarknetCard key="starknet" sn={starknet} totalMoved={totalMoved} />] : []),
     ...nets.slice(at).map((m) => <EvmCard key={m.key} m={m} totalMoved={totalMoved} name={name} />),
   ];
   return <div className={`grid grid-cols-1 gap-3 ${total > 1 ? "lg:grid-cols-2" : ""}`}>{cards}</div>;
@@ -435,7 +494,7 @@ function EvmCard({ m, totalMoved, name }: { m: NetworkMetrics; totalMoved: numbe
 
 type FeedIconKind = "in" | "out" | "lock" | "new";
 
-const FEED_KIND: Record<FeedRow["kind"], { title: string; icon: FeedIconKind }> = {
+const FEED_KIND: Record<AdminFeedRow["kind"], { title: string; icon: FeedIconKind }> = {
   deposit: { title: "Deposit", icon: "in" },
   cashout: { title: "Cash-out", icon: "out" },
   transfer: { title: "Private payment", icon: "lock" },
@@ -469,19 +528,30 @@ function FeedIcon({ kind }: { kind: FeedIconKind }) {
 }
 
 /** Where a feed row happened: its network's name and its transaction on an explorer. */
-function feedPlace(r: FeedRow, name: (n: GloamNetwork) => string, solanaName: string): { where: string; txUrl: string } {
+function feedPlace(r: AdminFeedRow, name: (n: GloamNetwork) => string, solanaName: string, starknetName: string): { where: string; txUrl: string } {
   if (r.network === "solana") return { where: solanaName, txUrl: ringsExplorerTx(r.tx, "mainnet") };
+  if (r.network === "starknet") return { where: starknetName, txUrl: snTxUrl(r.tx) };
   const net = getNetwork(isNetworkKey(r.network) ? r.network : "robinhood");
   return { where: name(net), txUrl: net.explorerTx(r.tx) };
 }
 
 /** The latest vault activity: public edges with their amount, private payments without one. */
-export function ActivityFeed({ rows, name, solanaName = "Solana" }: { rows: FeedRow[]; name: (n: GloamNetwork) => string; solanaName?: string }) {
+export function ActivityFeed({
+  rows,
+  name,
+  solanaName = "Solana",
+  starknetName = "Starknet",
+}: {
+  rows: AdminFeedRow[];
+  name: (n: GloamNetwork) => string;
+  solanaName?: string;
+  starknetName?: string;
+}) {
   if (!rows.length) return <p className="text-[14px] text-mute">No on-chain activity yet</p>;
   return (
     <ul className="-my-1 divide-y divide-line">
       {rows.slice(0, 12).map((r) => {
-        const { where, txUrl } = feedPlace(r, name, solanaName);
+        const { where, txUrl } = feedPlace(r, name, solanaName, starknetName);
         const k = FEED_KIND[r.kind];
         const hidden = r.kind === "transfer" || r.kind === "trade";
         const amountless = r.kind === "opened";
@@ -489,7 +559,7 @@ export function ActivityFeed({ rows, name, solanaName = "Solana" }: { rows: Feed
           <li key={`${r.network}-${r.tx}-${r.block}-${r.kind}`} className="flex items-center gap-3 py-3">
             <FeedIcon kind={k.icon} />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[14px] text-foreground">{r.network === "solana" ? r.title : k.title}</p>
+              <p className="truncate text-[14px] text-foreground">{"title" in r ? r.title : k.title}</p>
               <p className="truncate text-[12.5px] text-mute">
                 {where}
                 {r.wallet ? ` · ${shortAddress(r.wallet, 4)}` : ""}
