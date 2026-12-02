@@ -13,7 +13,9 @@
       "supportsTablet": false,
       "usesAppleSignIn": true,
       "associatedDomains": [
-        "webcredentials:gloam.trade"
+        "webcredentials:gloam.trade",
+        "applinks:www.gloam.trade",
+        "applinks:gloam.trade"
       ],
       "entitlements": {
         "com.apple.developer.applesignin": [
@@ -29,7 +31,39 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "trade.gloam.app"
+      "package": "trade.gloam.app",
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "www.gloam.trade",
+              "path": "/r"
+            },
+            {
+              "scheme": "https",
+              "host": "www.gloam.trade",
+              "path": "/c"
+            },
+            {
+              "scheme": "https",
+              "host": "gloam.trade",
+              "path": "/r"
+            },
+            {
+              "scheme": "https",
+              "host": "gloam.trade",
+              "path": "/c"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ]
     },
     "web": {
       "output": "single",

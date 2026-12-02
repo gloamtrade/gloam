@@ -13,7 +13,7 @@
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, Share, View } from 'react-native';
 import { formatUnits, isAddress, parseUnits } from 'viem';
 
@@ -65,20 +65,27 @@ function two(v: bigint, decimals: number): string {
 
 const short = (a: string) => (a.length > 14 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
 
-export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => void }) {
+type LiveSendProps = {
+  mode: Mode;
+  onClose: () => void;
+  /** A payment request link to pay: the flow opens on it and reads it once the balance is in. */
+  start?: string;
+};
+
+export function LiveSendFlow({ mode, onClose, start }: LiveSendProps) {
   const p = usePalette();
   const c = COPY[mode];
   const money = useMoney();
   const { prefs, startNetwork, hidden } = useSession();
   const { moves } = useActivity();
   const people = usePeople();
-  const [step, setStep] = useState<Step>('amount');
+  const [step, setStep] = useState<Step>(start ? 'to' : 'amount');
   const [pots, setPots] = useState<Pot[] | null>(null);
   const [readError, setReadError] = useState(false);
   const [at, setAt] = useState(0);
   const [typed, setTyped] = useState('0');
   const [shake, setShake] = useState(0);
-  const [to, setTo] = useState('');
+  const [to, setTo] = useState(start ?? '');
   // Bumped whenever code (not typing) puts text in the address field, so the field mounts again holding it.
   const [toSet, setToSet] = useState(0);
   const putTo = (v: string) => {
@@ -175,6 +182,39 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
       live = false;
     };
   }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A payment request link fills in who, the coin, the amount and the note.
+  const fillFromRequest = async (link: string) => {
+    if (!readRequest || !pots) return;
+    setProblem(null);
+    setReadingRequest(true);
+    try {
+      const info = await readRequest(link);
+      const i = pots.findIndex((x) => x.net.chainId === info.net.chainId && x.token.address.toLowerCase() === info.token.address.toLowerCase());
+      if (i < 0) throw new Error(`This request is for ${info.token.symbol} on ${info.net.name}, and you have no private ${info.token.symbol} there.`);
+      if (info.amountWei !== null && info.amountWei > pots[i].largestWei) {
+        throw new Error(`This request asks for ${two(info.amountWei, info.token.decimals)} ${info.token.symbol}, more than one send can take from your ${info.net.name} balance.`);
+      }
+      setAt(i);
+      if (info.amountWei !== null) setTyped(two(info.amountWei, info.token.decimals));
+      putTo(info.to);
+      setPayNote(info.note);
+      // A request that names no amount, opened before one was typed, asks for it first.
+      setStep(info.amountWei === null && amount === 0n ? 'amount' : 'checking');
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+    } finally {
+      setReadingRequest(false);
+    }
+  };
+
+  // Opened from a request link: read it once, as soon as the balance is in.
+  const started = useRef(false);
+  useEffect(() => {
+    if (!start || started.current || !pots) return;
+    started.current = true;
+    void fillFromRequest(start);
+  }, [pots]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!pots || !pot) {
     return (
@@ -375,28 +415,6 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
     // A payment request link (gloam.trade/r#...) pasted here fills in who, the coin and the amount.
     const isRequest = mode === 'send' && /\/r(#|%23)[0-9A-Za-z]{8,}/.test(raw);
     const ready = mode === 'send' ? asLink || isRequest || r?.kind === 'gloam' || r?.kind === 'name' : dest ? validCrossChainRecipient(dest, raw) : isAddress(raw);
-    const fillFromRequest = async () => {
-      if (!readRequest || !pots) return;
-      setProblem(null);
-      setReadingRequest(true);
-      try {
-        const info = await readRequest(raw);
-        const i = pots.findIndex((x) => x.net.chainId === info.net.chainId && x.token.address.toLowerCase() === info.token.address.toLowerCase());
-        if (i < 0) throw new Error(`This request is for ${info.token.symbol} on ${info.net.name}, and you have no private ${info.token.symbol} there.`);
-        if (info.amountWei !== null && info.amountWei > pots[i].largestWei) {
-          throw new Error(`This request asks for ${two(info.amountWei, info.token.decimals)} ${info.token.symbol}, more than one send can take from your ${info.net.name} balance.`);
-        }
-        setAt(i);
-        if (info.amountWei !== null) setTyped(two(info.amountWei, info.token.decimals));
-        putTo(info.to);
-        setPayNote(info.note);
-        setStep('checking');
-      } catch (e) {
-        setProblem(e instanceof Error ? e.message : String(e));
-      } finally {
-        setReadingRequest(false);
-      }
-    };
     const recent: string[] = [];
     for (const m of moves) {
       if (recent.length >= 5) break;
@@ -407,14 +425,14 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
     const next = () => {
       if (!ready || checking || readingRequest) return;
       if (isRequest) {
-        void fillFromRequest();
+        void fillFromRequest(raw);
         return;
       }
       setProblem(null);
       setStep('checking');
     };
     return (
-      <Tray title={`${c.title} ${shown} to`} stepKey="to" onClose={onClose} onBack={checking ? undefined : () => setStep('amount')} locked={checking}>
+      <Tray title={isRequest && amount === 0n ? 'Pay a request' : `${c.title} ${shown} to`} stepKey="to" onClose={onClose} onBack={checking ? undefined : () => setStep('amount')} locked={checking}>
         <View style={{ paddingTop: 16, gap: 18 }}>
           <View style={{ height: 52, borderRadius: 18, backgroundColor: p.surface, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 10 }}>
             <FreeInput
@@ -561,7 +579,8 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
           </View>
         </View>
         <View style={{ marginTop: 22, borderRadius: 20, backgroundColor: p.surface, paddingHorizontal: 16 }}>
-          <Line label="Fee" value={cash ? `${two(cash.fee.fee, pot.token.decimals)} ${sym} (${feePercent(cash.fee.bps)})` : 'Free'} />
+          {payNote ? <Line label="For" value={payNote} /> : null}
+          <Line label="Fee" value={cash ?`${two(cash.fee.fee, pot.token.decimals)} ${sym} (${feePercent(cash.fee.bps)})` : 'Free'} />
           {order ? <Line label="Network fee" value={`About $${order.feeUsd.toFixed(2)}`} /> : null}
           {order ? (
             <Line label="They get" value={`About ${two(BigInt(order.receive.amountRaw), order.destination.decimals)} ${order.destination.symbol}`} />

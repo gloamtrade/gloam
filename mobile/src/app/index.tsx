@@ -26,7 +26,8 @@ import { Image } from 'expo-image';
 import { COIN_NETWORK, NETWORKS } from '@/data/networks';
 import { AddFlow } from '@/flows/AddFlow';
 import { ALL, NetworkStack, NetworkTray } from '@/flows/NetworkTray';
-import { PREVIEW_MONEY } from '@/data/mode';
+import { MONEY_LIVE, PREVIEW_MONEY } from '@/data/mode';
+import { takeIncoming, useIncoming } from '@/links/opened';
 import { BalanceTray } from '@/flows/BalanceTray';
 import { handOff } from '@/components/Tray';
 import { ClaimFlow } from '@/flows/ClaimFlow';
@@ -64,6 +65,11 @@ export default function Home() {
   };
   const shown = balanceOn(net);
   const chosen = NETWORKS.find((n) => n.name === net);
+
+  // A request or claim link the app was opened with. It waits for sign-in, Face ID and anything
+  // already open, so a payment in progress is never cut off; closing its flow lets it go.
+  const incoming = useIncoming();
+  const fromLink = MONEY_LIVE && session.onboarded && open === null ? incoming : null;
 
   if (!session.onboarded) return <Redirect href="/welcome" />;
 
@@ -238,6 +244,21 @@ export default function Home() {
       ) : null}
       {open === 'add' ? <AddFlow onClose={() => setOpen(null)} /> : null}
       {open === 'claim' ? <ClaimFlow onClose={() => setOpen(null)} /> : null}
+      {fromLink?.kind === 'request' ? (
+        <SendFlow
+          key={fromLink.text}
+          mode="send"
+          start={fromLink.text}
+          onClose={() => takeIncoming()}
+          onDone={record}
+          onReceipt={(m) => {
+            takeIncoming();
+            handOff();
+            openReceipt(m);
+          }}
+        />
+      ) : null}
+      {fromLink?.kind === 'claim' ? <ClaimFlow key={fromLink.text} start={fromLink.text} onClose={() => takeIncoming()} /> : null}
       {open === 'swap' ? <SwapFlow onClose={() => setOpen(null)} /> : null}
       {open === 'prove' ? <ProveFundsFlow onClose={() => setOpen(null)} /> : null}
       {open === 'balance' ? (

@@ -28,7 +28,7 @@ import type { Pot } from '@/money/spend';
 import type { SwapPlan, SwapQuoteView } from '@/money/swap';
 import { usePalette } from '@/theme';
 
-type Open = null | 'send' | 'cashout' | 'swap' | 'swap-short' | 'name' | 'name-short' | 'prove' | 'claim' | 'receive' | 'bridge-arb' | 'bridge-sol';
+type Open = null | 'send' | 'cashout' | 'swap' | 'swap-short' | 'name' | 'name-short' | 'prove' | 'claim' | 'receive' | 'bridge-arb' | 'bridge-sol' | 'link-request' | 'link-open' | 'link-claim';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const rh = MONEY_NETWORKS.find((n) => n.chainId === 4663)!;
@@ -73,6 +73,9 @@ function fakeBridge(): BridgeApi {
     },
   };
 }
+
+/** A real-shaped Gloam address for a key nobody holds: the flows accept it, and nothing sent to it could ever be received. */
+const PREVIEW_PAYEE = 'gloamr1.MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVK8X_q8gUeHruq-BssKWsonXc47smgbnZKsTlx2xhcCxuUooUwd4hsGoGdgRG04r257IBKToZNKS-AGJIYZuhg';
 
 /** The stand-in: sample pots, a quote that follows the amount, a plan that checks out. */
 function fakeMoney(gloamUnits: string) {
@@ -152,9 +155,11 @@ function fakeMoney(gloamUnits: string) {
     },
     send: async () => wait(1500),
     cashOut: async () => wait(1500),
-    readRequest: async () => {
-      await wait(600);
-      throw new Error('Preview: requests are not read here.');
+    // Any gloam.trade/r# link reads as 25 USDG asked for; ending it in "open" leaves the amount to the payer.
+    readRequest: async (text: string) => {
+      await wait(700);
+      if (!text.includes('/r#')) throw new Error('Preview: try gloam.trade/r#preview8Kd93LmQ2x.');
+      return { to: PREVIEW_PAYEE, net: rh, token: usdg, amountWei: text.endsWith('open') ? null : parseUnits('25', 6), note: 'Dinner on Friday' };
     },
     // Any gloam.trade/c# link reads as a 25 USDG claim; ending it in "claimed" or "pending" shows those states.
     readClaim: async (text: string) => {
@@ -191,6 +196,9 @@ export default function DevFlows() {
     { key: 'receive', label: 'Receive and request' },
     { key: 'bridge-arb', label: 'Bring over from Arbitrum' },
     { key: 'bridge-sol', label: 'Bring over from Solana' },
+    { key: 'link-request', label: 'Opened from a request link' },
+    { key: 'link-open', label: 'Request link, no amount' },
+    { key: 'link-claim', label: 'Opened from a claim link' },
   ];
   return (
     <MoneyPreview value={money as never}>
@@ -215,6 +223,10 @@ export default function DevFlows() {
       {open === 'prove' ? <ProveFundsFlow onClose={close} /> : null}
       {open === 'claim' ? <ClaimFlow onClose={close} /> : null}
       {open === 'receive' ? <ReceiveFlow onClose={close} onAdd={close} /> : null}
+      {open === 'link-request' || open === 'link-open' ? (
+        <LiveSendFlow key={open} mode="send" start={`https://www.gloam.trade/r#preview8Kd93LmQ2x${open === 'link-open' ? 'open' : ''}`} onClose={close} />
+      ) : null}
+      {open === 'link-claim' ? <ClaimFlow start="https://www.gloam.trade/c#previewLunch4Q" onClose={close} /> : null}
       {open === 'bridge-arb' || open === 'bridge-sol' ? (
         <BridgeInFlow key={open} api={fakeBridge()} from={bridgeSource(open === 'bridge-arb' ? 'Arbitrum' : 'Solana')!} onClose={close} onBack={close} onAddPrivately={close} />
       ) : null}

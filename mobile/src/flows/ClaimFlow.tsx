@@ -42,12 +42,13 @@ function two(v: bigint, decimals: number): string {
   return cut ? `${whole}.${cut}` : whole;
 }
 
-export function ClaimFlow({ onClose }: { onClose: () => void }) {
+/** `start`: a claim link the app was opened with; the flow opens reading it. */
+export function ClaimFlow({ onClose, start }: { onClose: () => void; start?: string }) {
   const p = usePalette();
   const { prefs } = useSession();
   const { readClaim, planClaim, claim } = useMoney();
-  const [step, setStep] = useState<Step>('paste');
-  const [text, setText] = useState('');
+  const [step, setStep] = useState<Step>(start && readClaim ? 'reading' : 'paste');
+  const [text, setText] = useState(start ?? '');
   // Bumped when Paste puts text in, so the field mounts again holding it.
   const [pasted, setPasted] = useState(0);
   const [info, setInfo] = useState<ClaimInfo | null>(null);

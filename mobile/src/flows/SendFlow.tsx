@@ -59,6 +59,8 @@ type SendProps = {
   /** Called once, when the payment lands. */
   onDone: (m: Move) => void;
   onReceipt: (m: Move) => void;
+  /** A payment request link to pay (real money only). */
+  start?: string;
 };
 
 /**
@@ -67,7 +69,7 @@ type SendProps = {
  * MONEY_SEND_LIVE on). The sample flow never runs against a real balance.
  */
 export function SendFlow(props: SendProps) {
-  if (MONEY_LIVE) return <LiveSendFlow mode={props.mode} onClose={props.onClose} />;
+  if (MONEY_LIVE) return <LiveSendFlow mode={props.mode} onClose={props.onClose} start={props.start} />;
   return <SampleSendFlow {...props} />;
 }
 
