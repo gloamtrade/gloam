@@ -52,15 +52,12 @@ export function tokenOf(net: MoneyNetwork, asset: string): { token: MoneyToken; 
   return priced ? { token: priced, coingecko: priced.coingecko } : null;
 }
 
-/** Every price the notes need, in one read. */
-export async function pricesFor(notes: BackupNote[]): Promise<Record<string, number>> {
-  const ids = new Set<string>();
-  for (const n of notes) {
-    const net = MONEY_NETWORKS.find((x) => x.chainId === n.chainId);
-    const t = net ? tokenOf(net, n.asset) : null;
-    if (t?.coingecko) ids.add(t.coingecko);
-  }
-  return usdPrices([...ids]);
+/**
+ * Every price the app lists, in one read. The whole fixed list every time, never
+ * the coins these notes hold, so the price sources learn nothing about the wallet.
+ */
+export async function pricesFor(_notes?: BackupNote[]): Promise<Record<string, number>> {
+  return usdPrices(MONEY_NETWORKS.flatMap((n) => n.priced.map((t) => t.coingecko)));
 }
 
 /** Dollars for an amount of a token: $1 a unit for stablecoins, the market price otherwise, null with no price. */

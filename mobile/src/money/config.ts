@@ -8,7 +8,11 @@
  */
 export type MoneyToken = { symbol: string; address: `0x${string}`; decimals: number };
 
-/** A token valued at its market price (CoinGecko, the source gloam.trade uses: lib/tokens coingecko ids). */
+/**
+ * A token valued at its market price: `coingecko` is its price id, CoinGecko's
+ * (the source gloam.trade uses: lib/tokens coingecko ids), or `mark:<address>` for
+ * a token only gloam.trade's own marks price (lib/tokens dexOnly).
+ */
 export type PricedToken = MoneyToken & { coingecko: string };
 
 /** A payment-message board: where payers post sealed payments for the payee to find (SDK incoming.ts). */

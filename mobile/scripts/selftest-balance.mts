@@ -8,7 +8,8 @@
 import { createPublicClient, fallback, http } from 'viem';
 
 import { MONEY_NETWORKS } from '../src/money/config';
-import { readHoldings, spendable } from '../src/money/balance';
+import { pricesFor, readHoldings, spendable } from '../src/money/balance';
+import { usdPrices } from '../src/money/prices';
 import type { BackupNote } from '../src/money/recovery';
 
 let checks = 0;
@@ -61,4 +62,27 @@ for (const net of MONEY_NETWORKS) {
   });
   ok(spent === false, `${net.name}: vault answers isSpent`);
 }
+// prices: CoinGecko by id, gloam.trade's own marks for `mark:<address>` ids
+{
+  const asked: string[] = [];
+  const fake = (async (input: string | URL | Request) => {
+    const url = String(input);
+    asked.push(url);
+    if (url.includes('api.coingecko.com')) return new Response(JSON.stringify({ ethereum: { usd: 3000 }, gloam: { usd: 0.3 } }));
+    if (url.endsWith('/api/token-marks')) return new Response(JSON.stringify({ marks: { '0x5ded55d1b995088658fd9cd7c4df7d7005a8d877': 0.0000715 } }));
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+  const got = await usdPrices(['ethereum', 'mark:0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877', 'gloam'], 10 ** 13, fake);
+  ok(got.ethereum === 3000 && got.gloam === 0.3 && got['mark:0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877'] === 0.0000715, 'CoinGecko by id, and a marked token from gloam.trade by its address');
+  ok(asked.length === 2 && asked.some((u) => u.endsWith('/api/token-marks')), 'one read of each');
+  const onlyGecko = await usdPrices(['ethereum'], 10 ** 13 + 1, fake);
+  ok(onlyGecko.ethereum === 3000 && !('mark:' in onlyGecko), 'no marked id, no marks in the answer');
+}
+{
+  // the fixed list: what is asked (and so what comes back) does not depend on what is held
+  const none = Object.keys(await pricesFor([])).sort();
+  const some = Object.keys(await pricesFor(notes)).sort();
+  ok(none.length > 0 && JSON.stringify(none) === JSON.stringify(some), `the same prices with no notes and with notes (${none.join(', ')})`);
+}
+
 console.log(`selftest-balance: ok (${checks} checks)`);
