@@ -50,19 +50,7 @@ import {
   readClaimLink,
   makeRequestLink,
   readRequestLink,
-  provePaymentFor,
   secureReceived,
-  swapTokensOn,
-  quoteSwapOf,
-  planSwap,
-  executeSwap,
-  finishHeldRefunds,
-  heldRefund,
-  proveFundsFor,
-  type FundsProofOut,
-  type SwapPlan,
-  type SwapQuoteView,
-  type SwapResult,
   sentLinkState,
   type CashOutPlan,
   type ClaimInfo,
@@ -71,8 +59,19 @@ import {
   type SendPlan,
   type SentLink,
   type PaymentRequestInfo,
-  type PaymentProofOut,
 } from './spend';
+import { proveFundsFor, provePaymentFor, type FundsProofOut, type PaymentProofOut } from './proofs';
+import {
+  executeSwap,
+  finishHeldRefunds,
+  heldRefund,
+  planSwap,
+  quoteSwapOf,
+  swapTokensOn,
+  type SwapPlan,
+  type SwapQuoteView,
+  type SwapResult,
+} from './swap';
 import { fetchBackup, keysFromSecret, openBackup, receiveTagOf, recoveryMessageV2, secretFromSignature, type BackupIdentity, type BackupNote, type RecoveryKeys } from './recovery';
 import { combineNotes, createNoteStore, markNote, noteKey, type NoteStore } from './vault/notes';
 import type { PhoneNote } from './vault/seal';

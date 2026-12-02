@@ -19,7 +19,8 @@ import { SwapFlow } from '@/flows/SwapFlow';
 import { MONEY_NETWORKS } from '@/money/config';
 import { MoneyPreview } from '@/money/MoneyProvider';
 import type { NamePlan, NameQuote } from '@/money/nameClaim';
-import type { Pot, SwapPlan, SwapQuoteView } from '@/money/spend';
+import type { Pot } from '@/money/spend';
+import type { SwapPlan, SwapQuoteView } from '@/money/swap';
 import { usePalette } from '@/theme';
 
 type Open = null | 'swap' | 'swap-short' | 'name' | 'name-short' | 'prove' | 'claim';

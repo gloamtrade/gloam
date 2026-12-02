@@ -22,7 +22,8 @@ import { coinLogo } from '@/data/mock';
 import { networkNamed } from '@/data/networks';
 import { coinFamily } from '@/money/history';
 import { useMoney } from '@/money/MoneyProvider';
-import type { FundsProofOut, Pot } from '@/money/spend';
+import type { FundsProofOut } from '@/money/proofs';
+import type { Pot } from '@/money/spend';
 import { font, usePalette } from '@/theme';
 
 type Days = '1' | '7' | '30';

@@ -16,7 +16,7 @@ import { Segmented } from '@/components/Segmented';
 import { T } from '@/components/T';
 import { Toggle } from '@/components/Toggle';
 import { useMoney } from '@/money/MoneyProvider';
-import type { PaymentProofOut } from '@/money/spend';
+import type { PaymentProofOut } from '@/money/proofs';
 import { font, usePalette } from '@/theme';
 
 type Days = '1' | '7' | '30';

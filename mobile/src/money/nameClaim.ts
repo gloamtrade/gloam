@@ -24,22 +24,21 @@ import { clientFor, vaultAbi } from './deposit';
 import { NAMES_ADDRESS, isBlockedName, tagPoint } from './names';
 import type { EngineAnswer, NameClaimFields, PoolRef, SpendNote } from './prover/types';
 import {
-  SWAP_UNSEEN_MS,
   SpendRefused,
   cashOutFeeOf,
   dryRun as dryRunRelay,
-  executeSecure,
   pickNote,
-  planSecure,
   poolOf,
   readFeeBps,
   relayServer,
+  retireNote,
   saveFirst,
   spendNoteOf,
   type DryRun,
   type SpendDeps,
   type SpendEngine,
 } from './spend';
+import { SWAP_UNSEEN_MS } from './swap';
 import { spentOnChain } from './balance';
 import { markNote } from './vault/notes';
 import type { PhoneNote } from './vault/seal';
@@ -260,19 +259,6 @@ async function waitLanded(client: PublicClient, hash: Hex) {
   return client.waitForTransactionReceipt({ hash, timeout: 180_000 });
 }
 
-/**
- * Moves a note whose claim proofs went public to a fresh note only this account
- * knows (web moveRevertedNotes). True only when this move landed: a note already
- * spent may have been spent by the claim itself, landing late.
- */
-async function retire(note: PhoneNote, net: MoneyNetwork, owner: Address, deps: SpendDeps & { engine: SpendEngine }): Promise<boolean> {
-  if ((await spentOnChain(net, [note])).has(note.id)) return false;
-  const secure = await planSecure({ received: note, net, owner, engine: deps.engine, client: deps.client });
-  if (!secure.dryRun.ok) return false;
-  await executeSecure(secure, deps);
-  return true;
-}
-
 export async function executeNameClaim(plan: NamePlan, deps: SpendDeps & { engine: NameEngine }): Promise<NameResult> {
   if (!MONEY_SEND_LIVE) throw new SpendRefused('Sending is switched off in this build. Everything up to the send was checked.');
   if (!plan.dryRun.ok) throw new SpendRefused(plan.dryRun.detail ?? 'The claim would fail.');
@@ -327,7 +313,7 @@ export async function executeNameClaim(plan: NamePlan, deps: SpendDeps & { engin
       await deps.store.update(refundNote.id, { refundHeld: 'blocked' });
       throw new SpendRefused("The claim didn't go through. Your money is held for you and comes back to your balance on its own, less 1% in fees.");
     }
-    await retire(spent, plan.net, plan.owner, deps).catch(() => undefined);
+    await retireNote(spent, plan.net, plan.owner, deps).catch(() => undefined);
     throw new SpendRefused("The claim didn't go through, so nothing was paid. Your money is safe.");
   }
   await markNote(deps.store, spent, { status: 'recovered', txHash: reply.hash });
@@ -400,7 +386,7 @@ export async function finishNameRefunds(notes: PhoneNote[], deps: SpendDeps & { 
         const from = notes.find((n) => n.id === refund.sweptFrom?.id);
         if (!from || !refund.from) continue;
         // Only this move ends the claim's proofs for sure; a note found spent may be the claim landing late, read again next pass.
-        if (await retire(from, net, refund.from as Address, deps)) await markNote(deps.store, refund, { status: 'recovered', sweepPending: false, refundHeld: undefined });
+        if (await retireNote(from, net, refund.from as Address, deps)) await markNote(deps.store, refund, { status: 'recovered', sweepPending: false, refundHeld: undefined });
         continue;
       }
       // Spent, nothing waiting and no refund: the claim landed. This refund note never will; the name goes in history.

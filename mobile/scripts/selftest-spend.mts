@@ -80,10 +80,6 @@ import {
   planTakeBack,
   makeRequestLink,
   readRequestLink,
-  provePaymentFor,
-  verifyLinkFor,
-  fundsNotesFor,
-  proveFundsFor,
   planCashOut,
   planSecure,
   planSend,
@@ -93,6 +89,7 @@ import {
   resolvePayee,
   type SpendEngine,
 } from '../src/money/spend';
+import { fundsNotesFor, proveFundsFor, provePaymentFor, verifyLinkFor } from '../src/money/proofs';
 import type { PhoneNote } from '../src/money/vault/seal';
 
 let checks = 0;
