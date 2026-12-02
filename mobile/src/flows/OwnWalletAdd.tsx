@@ -23,17 +23,16 @@ import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
 import { MONEY_SEND_LIVE } from '@/data/flags';
 import { BIO_NAME } from '@/data/platform';
-import { coinLogo } from '@/data/mock';
 import { networkNamed } from '@/data/networks';
 import { NATIVE_GAS_FLOOR, readWalletHoldings, units, type DepositPlan, type WalletHolding } from '@/money/deposit';
 import { useMoney } from '@/money/MoneyProvider';
+import { tokenLogo } from '@/money/tokenLogo';
 import { confirmWithBiometrics } from '@/security/biometrics';
 import { useSession } from '@/session';
 import { usePalette } from '@/theme';
 
 type Step = 'pick' | 'amount' | 'checking' | 'review' | 'sending' | 'done' | 'checked';
 
-const logoOf = (symbol: string) => (coinLogo as Record<string, number | undefined>)[symbol === 'USDC.e' ? 'USDC' : symbol === 'USDT0' ? 'USDT' : symbol];
 
 export function OwnWalletAdd({ onClose, onBack }: { onClose: () => void; onBack: () => void }) {
   const p = usePalette();
@@ -132,7 +131,7 @@ export function OwnWalletAdd({ onClose, onBack }: { onClose: () => void; onBack:
         ) : (
           <ScrollView style={{ maxHeight: 380, marginTop: 10 }} showsVerticalScrollIndicator={false}>
             {list!.map((h, i) => {
-              const logo = logoOf(h.token.symbol);
+              const logo = tokenLogo(h.token.symbol);
               return (
                 <Press
                   key={`${h.net.chainId}:${h.token.address}`}

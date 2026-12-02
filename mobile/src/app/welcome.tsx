@@ -362,6 +362,9 @@ export default function Welcome() {
               multiline
               autoCapitalize="none"
               autoCorrect={false}
+              spellCheck={false}
+              autoComplete="off"
+              importantForAutofill="no"
               secureTextEntry={false}
               style={{ minHeight: 120, borderRadius: 18, backgroundColor: p.surface, padding: 16, fontFamily: font.regular, fontSize: 16, color: p.text, textAlignVertical: 'top' }}
             />

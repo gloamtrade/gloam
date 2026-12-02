@@ -19,12 +19,11 @@ import { SlideToConfirm } from '@/components/Slide';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
 import { MONEY_SEND_LIVE } from '@/data/flags';
-import { coinLogo } from '@/data/mock';
 import { networkNamed } from '@/data/networks';
 import { BIO_NAME } from '@/data/platform';
-import { coinFamily } from '@/money/history';
 import { useMoney } from '@/money/MoneyProvider';
 import type { ClaimInfo, SecurePlan } from '@/money/spend';
+import { tokenLogo } from '@/money/tokenLogo';
 import { confirmWithBiometrics } from '@/security/biometrics';
 import { useSession } from '@/session';
 import { font, usePalette } from '@/theme';
@@ -131,6 +130,8 @@ export function ClaimFlow({ onClose }: { onClose: () => void }) {
               placeholderTextColor={p.textFaint}
               autoCapitalize="none"
               autoCorrect={false}
+              spellCheck={false}
+              autoComplete="off"
               style={{ flex: 1, fontFamily: font.regular, fontSize: 16, color: p.text, paddingVertical: 14 }}
             />
           </View>
@@ -175,8 +176,7 @@ export function ClaimFlow({ onClose }: { onClose: () => void }) {
   if (!info) return null;
   const sym = info.token?.symbol ?? 'tokens';
   const amountText = info.token ? `${two(info.amountWei, info.token.decimals)} ${sym}` : 'A payment';
-  const fam = info.token ? coinFamily(info.token.symbol) : undefined;
-  const logo = fam ? coinLogo[fam] : undefined;
+  const logo = info.token ? tokenLogo(info.token.symbol) : undefined;
 
   const header = (
     <View style={{ alignItems: 'center', paddingTop: 18, gap: 8 }}>

@@ -6,12 +6,12 @@ import { Button } from '@/components/Button';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
 import { useActivity } from '@/activity';
-import { coinLogo, holdings } from '@/data/mock';
+import { holdings } from '@/data/mock';
 import { WEB_TOOLS } from '@/data/flags';
 import { MONEY_LIVE } from '@/data/mode';
 import { networkNamed } from '@/data/networks';
-import { coinFamily } from '@/money/history';
 import { useMoney } from '@/money/MoneyProvider';
+import { tokenLogo } from '@/money/tokenLogo';
 import { usePalette } from '@/theme';
 
 type Row = { key: string; symbol: string; name: string; network: string; logo: number | undefined; usd: number };
@@ -24,10 +24,7 @@ function useRows(): Row[] {
     return money.holdings
       .filter((h) => h.usd > 0)
       .sort((a, b) => b.usd - a.usd)
-      .map((h) => {
-        const fam = coinFamily(h.symbol);
-        return { key: `${h.network}:${h.symbol}`, symbol: h.symbol, name: h.symbol, network: h.network, logo: fam ? coinLogo[fam] : undefined, usd: h.usd };
-      });
+      .map((h) => ({ key: `${h.network}:${h.symbol}`, symbol: h.symbol, name: h.symbol, network: h.network, logo: tokenLogo(h.symbol), usd: h.usd }));
   }
   return holdings.map((h) => ({ key: h.symbol, symbol: h.symbol, name: h.name, network: h.network, logo: h.logo, usd: coinBalance(h.symbol) }));
 }

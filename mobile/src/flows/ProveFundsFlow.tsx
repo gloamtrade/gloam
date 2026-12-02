@@ -18,12 +18,11 @@ import { Press } from '@/components/Press';
 import { Segmented } from '@/components/Segmented';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
-import { coinLogo } from '@/data/mock';
 import { networkNamed } from '@/data/networks';
-import { coinFamily } from '@/money/history';
 import { useMoney } from '@/money/MoneyProvider';
 import type { FundsProofOut } from '@/money/proofs';
 import type { Pot } from '@/money/spend';
+import { tokenLogo } from '@/money/tokenLogo';
 import { font, usePalette } from '@/theme';
 
 type Days = '1' | '7' | '30';
@@ -117,8 +116,7 @@ export function ProveFundsFlow({ onClose }: { onClose: () => void }) {
     );
   }
 
-  const fam = coinFamily(pot.token.symbol);
-  const logo = fam ? coinLogo[fam] : undefined;
+  const logo = tokenLogo(pot.token.symbol);
   const amount = (() => {
     try {
       return typed ? parseUnits(typed.replace(/,/g, ''), pot.token.decimals) : 0n;

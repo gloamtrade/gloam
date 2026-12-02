@@ -213,6 +213,8 @@ function SampleSendFlow({ mode, onClose, onDone, onReceipt }: SendProps) {
               placeholderTextColor={p.textFaint}
               autoCapitalize="none"
               autoCorrect={false}
+              spellCheck={false}
+              autoComplete="off"
               style={{ flex: 1, fontFamily: font.regular, fontSize: 16, color: p.text }}
             />
             <Icon name="scan" size={22} color={p.textSoft} />

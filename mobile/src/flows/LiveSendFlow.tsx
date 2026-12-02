@@ -27,12 +27,11 @@ import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
 import { MONEY_SEND_LIVE } from '@/data/flags';
 import { BIO_NAME } from '@/data/platform';
-import { coinLogo } from '@/data/mock';
 import { networkNamed } from '@/data/networks';
 import { useActivity } from '@/activity';
-import { coinFamily } from '@/money/history';
 import { useMoney } from '@/money/MoneyProvider';
 import { classifyRecipient, feePercent, type CashOutPlan, type Pot, type SendPlan } from '@/money/spend';
+import { tokenLogo } from '@/money/tokenLogo';
 import { personLabel, usePeople } from '@/people';
 import { confirmWithBiometrics } from '@/security/biometrics';
 import { useSession } from '@/session';
@@ -56,10 +55,6 @@ function two(v: bigint, decimals: number): string {
   return cut ? `${whole}.${cut}` : whole;
 }
 
-const logoOf = (symbol: string) => {
-  const fam = coinFamily(symbol);
-  return fam ? coinLogo[fam] : undefined;
-};
 
 const short = (a: string) => (a.length > 14 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
 
@@ -190,7 +185,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
   }
 
   const sym = pot.token.symbol;
-  const logo = logoOf(sym);
+  const logo = tokenLogo(sym);
 
   if (step === 'amount') {
     const over = amount > pot.largestWei;
@@ -334,6 +329,8 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
               placeholderTextColor={p.textFaint}
               autoCapitalize="none"
               autoCorrect={false}
+              spellCheck={false}
+              autoComplete="off"
               returnKeyType="next"
               onSubmitEditing={next}
               style={{ flex: 1, fontFamily: font.regular, fontSize: 16, color: p.text }}

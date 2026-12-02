@@ -27,15 +27,14 @@ import { SlideToConfirm } from '@/components/Slide';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
 import { MONEY_SEND_LIVE } from '@/data/flags';
-import { coinLogo } from '@/data/mock';
 import { networkNamed } from '@/data/networks';
 import { BIO_NAME } from '@/data/platform';
 import type { MoneyToken } from '@/money/config';
-import { coinFamily } from '@/money/history';
 import { useMoney } from '@/money/MoneyProvider';
 import type { SwapStop } from '@/money/prover/types';
 import { feePercent, type Pot } from '@/money/spend';
 import type { SwapPlan, SwapQuoteView, SwapResult } from '@/money/swap';
+import { tokenLogo } from '@/money/tokenLogo';
 import { confirmWithBiometrics } from '@/security/biometrics';
 import { useSession } from '@/session';
 import { usePalette } from '@/theme';
@@ -53,10 +52,6 @@ function two(v: bigint, decimals: number): string {
   return cut ? `${whole}.${cut}` : whole;
 }
 
-const logoOf = (symbol: string) => {
-  const fam = coinFamily(symbol);
-  return fam ? coinLogo[fam] : undefined;
-};
 
 export function SwapFlow({ onClose }: { onClose: () => void }) {
   const p = usePalette();
@@ -210,7 +205,7 @@ export function SwapFlow({ onClose }: { onClose: () => void }) {
 
   const sym = pot.token.symbol;
   const coinChip = (t: MoneyToken, onPress: (() => void) | undefined, label: string) => {
-    const logo = logoOf(t.symbol);
+    const logo = tokenLogo(t.symbol);
     return (
       <Press
         haptic="select"
@@ -264,8 +259,10 @@ export function SwapFlow({ onClose }: { onClose: () => void }) {
             </T>
             <Press
               haptic="select"
+              hitSlop={8}
+              accessibilityLabel="Use the most you can"
               onPress={() => setTyped(two(pot.largestWei, pot.token.decimals).replace('<0.01', '0'))}
-              style={{ paddingHorizontal: 10, height: 28, borderRadius: 14, justifyContent: 'center', backgroundColor: p.surface }}>
+              style={{ paddingHorizontal: 12, height: 32, borderRadius: 16, justifyContent: 'center', backgroundColor: p.surface }}>
               <T size={12} weight="medium">
                 Max
               </T>
@@ -366,7 +363,7 @@ export function SwapFlow({ onClose }: { onClose: () => void }) {
           <Line label="You give" value={`${two(plan.amountWei, pot.token.decimals)} ${sym}`} />
           <Line label="Fee" value={`${feePercent(plan.quote.feeBps)} vault fee, plus the pool's`} />
           {plan.quote.impactBps != null && plan.quote.impactBps >= 50 ? <Line label="Price impact" value={`${(plan.quote.impactBps / 100).toFixed(2)}%`} /> : null}
-          <Line label="Network" value={pot.net.name} />
+          {plan.mode === 'split' ? <Line label="Network" value={pot.net.name} /> : null}
           <Line label="Checked" value={plan.dryRun.ok ? (plan.mode === 'split' ? 'The first step goes through' : `Goes through on ${pot.net.name}`) : 'Would fail'} last />
         </View>
         {plan.mode === 'split' ? (

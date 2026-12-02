@@ -44,10 +44,12 @@ function two(v: bigint, decimals: number): string {
 
 export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: () => void }) {
   const p = usePalette();
-  const { prefs } = useSession();
+  const { prefs, hidden } = useSession();
   const { quoteName, planName, claimName, pots } = useMoney();
   const [step, setStep] = useState<Step>('pick');
   const [typed, setTyped] = useState('');
+  // What the field starts with when it mounts again (back from review). Set only on leaving, never while typing: RN syncs a changing defaultValue like a value.
+  const [seed, setSeed] = useState('');
   const [years, setYears] = useState<Years>('1');
   const [got, setGot] = useState<{ key: string; quote: NameQuote | null; problem: string | null } | null>(null);
   const [gloamWei, setGloamWei] = useState<{ total: bigint; largest: bigint } | null>(null);
@@ -56,7 +58,8 @@ export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: ()
   const [result, setResult] = useState<NameResult | null>(null);
   const [denied, setDenied] = useState(0);
 
-  const name = cleanName(typed);
+  // Spaces are left out of the name. The field is uncontrolled so fast typing never drops a letter.
+  const name = cleanName(typed.replace(/\s/g, ''));
   const key = name.length >= 3 ? `${name}:${years}` : null;
   const answer = got && got.key === key ? got : null;
   const quote = answer?.quote ?? null;
@@ -139,6 +142,15 @@ export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: ()
   if (step === 'pick') {
     const short = quote && gloamWei ? quote.noteWei > gloamWei.largest : false;
     const ready = Boolean(quote) && !short && Boolean(planName);
+    const next = () => {
+      if (!ready) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        return;
+      }
+      setProblem(null);
+      setSeed(typed);
+      setStep('checking');
+    };
     return (
       <Tray title="Your @name" stepKey="pick" onClose={onClose}>
         <View style={{ paddingTop: 14, gap: 14 }}>
@@ -150,16 +162,20 @@ export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: ()
               @
             </T>
             <TextInput
-              value={typed}
+              defaultValue={seed}
               onChangeText={(v) => {
-                setTyped(v.replace(/\s/g, ''));
+                setTyped(v);
                 setProblem(null);
               }}
               placeholder="yourname"
               placeholderTextColor={p.textFaint}
               autoCapitalize="none"
               autoCorrect={false}
+              spellCheck={false}
+              autoComplete="off"
               maxLength={21}
+              returnKeyType="next"
+              onSubmitEditing={next}
               style={{ flex: 1, fontFamily: font.regular, fontSize: 20, color: p.text, paddingVertical: 12 }}
             />
             {checking ? <DotMatrix size={20} /> : quote ? <Icon name="check" size={18} color={p.seal} /> : null}
@@ -180,7 +196,7 @@ export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: ()
               </T>
             ) : quote ? (
               <T size={14} tone="soft">
-                {`@${quote.name} is free. ${two(quote.price, 18)} GLOAM for ${quote.years === 1 ? 'a year' : `${quote.years} years`}, plus the vault's ${feePercent(quote.feeBps)}.`}
+                {`@${quote.name} is available. ${two(quote.price, 18)} GLOAM for ${quote.years === 1 ? 'a year' : `${quote.years} years`}, plus the vault's ${feePercent(quote.feeBps)}.`}
               </T>
             ) : name.length > 0 && name.length < 3 ? (
               <T size={14} tone="faint">
@@ -191,7 +207,7 @@ export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: ()
               <T size={14} tone="danger" style={{ marginTop: 6 }}>
                 {gloamWei && gloamWei.total >= quote.noteWei
                   ? 'Your private GLOAM is split across notes. Swap or move it into one first.'
-                  : `You need ${two(quote.noteWei, 18)} private GLOAM on Robinhood Chain.${onSwap ? '' : ' Swap into it on gloam.trade, then come back.'}`}
+                  : `You need ${two(quote.noteWei, 18)} private GLOAM on Robinhood Chain${gloamWei && !hidden ? `, and have ${two(gloamWei.total, 18)}` : ''}.${onSwap ? '' : ' Swap into it on gloam.trade, then come back.'}`}
               </T>
             ) : null}
             {problem ? (
@@ -203,18 +219,7 @@ export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: ()
           {short && onSwap ? (
             <Button label="Swap into GLOAM" kind="secondary" icon="exchange" onPress={onSwap} />
           ) : (
-            <Button
-              label="Next"
-              kind={ready ? 'primary' : 'secondary'}
-              onPress={() => {
-                if (!ready) {
-                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-                  return;
-                }
-                setProblem(null);
-                setStep('checking');
-              }}
-            />
+            <Button label="Next" kind={ready ? 'primary' : 'secondary'} onPress={next} />
           )}
         </View>
       </Tray>
@@ -251,8 +256,8 @@ export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: ()
         </View>
         <View style={{ marginTop: 18, borderRadius: 20, backgroundColor: p.surface, paddingHorizontal: 16 }}>
           <Line label="Price" value={`${two(q.price, 18)} GLOAM`} />
-          <Line label="Fee" value={`${feePercent(q.feeBps)} vault fee`} />
-          <Line label="Network" value={plan.net.name} />
+          <Line label="Fee" value={`${two(q.noteWei - q.price, 18)} GLOAM (${feePercent(q.feeBps)})`} />
+          {plan.mode === 'split' ? <Line label="Network" value={plan.net.name} /> : null}
           <Line label="Checked" value={plan.dryRun.ok ? (plan.mode === 'split' ? 'The first step goes through' : `Goes through on ${plan.net.name}`) : 'Would fail'} last />
         </View>
         {plan.mode === 'split' ? (
@@ -313,7 +318,7 @@ export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: ()
             Checked, not sent
           </T>
           <T size={14} tone="soft" style={{ textAlign: 'center', paddingHorizontal: 12 }}>
-            {`The claim was proved on this phone and ${plan.net.name} accepted it in a dry run. Sending is off in this build, so @${plan.quote.name} is still free.`}
+            {`The claim was proved on this phone and ${plan.net.name} accepted it in a dry run. Sending is off in this build, so @${plan.quote.name} is not claimed yet.`}
           </T>
         </View>
         <View style={{ marginTop: 18 }}>
