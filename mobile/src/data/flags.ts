@@ -18,3 +18,10 @@ export const MONEY_LIVE = process.env.EXPO_PUBLIC_MONEY_LIVE === '1';
  * EXPO_PUBLIC_MONEY_SEND_LIVE=1, and only together with MONEY_LIVE.
  */
 export const MONEY_SEND_LIVE = MONEY_LIVE && process.env.EXPO_PUBLIC_MONEY_SEND_LIVE === '1';
+
+/**
+ * The tools Duke keeps on the web for now (12-01: the phone does the basic
+ * privacy functions only): private swaps and proofs of funds. Built and tested
+ * here, shown only in a build made with EXPO_PUBLIC_WEB_TOOLS=1.
+ */
+export const WEB_TOOLS = process.env.EXPO_PUBLIC_WEB_TOOLS === '1';

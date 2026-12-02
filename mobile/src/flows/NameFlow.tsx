@@ -191,7 +191,7 @@ export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: ()
               <T size={14} tone="danger" style={{ marginTop: 6 }}>
                 {gloamWei && gloamWei.total >= quote.noteWei
                   ? 'Your private GLOAM is split across notes. Swap or move it into one first.'
-                  : `You need ${two(quote.noteWei, 18)} private GLOAM on Robinhood Chain.`}
+                  : `You need ${two(quote.noteWei, 18)} private GLOAM on Robinhood Chain.${onSwap ? '' : ' Swap into it on gloam.trade, then come back.'}`}
               </T>
             ) : null}
             {problem ? (

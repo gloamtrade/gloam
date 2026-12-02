@@ -26,6 +26,7 @@ import { NetworkList } from '@/flows/NetworkTray';
 import { useAuth } from '@/auth/Auth';
 import { useSession, type Prefs } from '@/session';
 import { buildLabel } from '@/data/build';
+import { WEB_TOOLS } from '@/data/flags';
 import { MONEY_LIVE, PREVIEW_MONEY } from '@/data/mode';
 import { useMoney } from '@/money/MoneyProvider';
 import { NameFlow } from '@/flows/NameFlow';
@@ -217,10 +218,14 @@ export default function Settings() {
       {open === 'name' ? (
         <NameFlow
           onClose={() => setOpen(null)}
-          onSwap={() => {
-            handOff();
-            setOpen('swap');
-          }}
+          onSwap={
+            WEB_TOOLS
+              ? () => {
+                  handOff();
+                  setOpen('swap');
+                }
+              : undefined
+          }
         />
       ) : null}
       {open === 'swap' ? <SwapFlow onClose={() => setOpen(null)} /> : null}

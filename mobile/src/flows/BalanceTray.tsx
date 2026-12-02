@@ -7,6 +7,7 @@ import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
 import { useActivity } from '@/activity';
 import { coinLogo, holdings } from '@/data/mock';
+import { WEB_TOOLS } from '@/data/flags';
 import { MONEY_LIVE } from '@/data/mode';
 import { networkNamed } from '@/data/networks';
 import { coinFamily } from '@/money/history';
@@ -37,7 +38,7 @@ export function BalanceTray({ sealed, onClose, onCashOut, onSwap, onProve }: { s
   const rows = useRows();
   const { swapCoins, proveFunds } = useMoney();
   // Private swaps with real money only (the sample has none).
-  const canSwap = MONEY_LIVE && Boolean(swapCoins) && Boolean(onSwap);
+  const canSwap = MONEY_LIVE && WEB_TOOLS && Boolean(swapCoins) && Boolean(onSwap);
   return (
     <Tray title="Private balance" stepKey="balance" onClose={onClose}>
       <View style={{ paddingTop: 12 }}>
@@ -84,7 +85,7 @@ export function BalanceTray({ sealed, onClose, onCashOut, onSwap, onProve }: { s
           {rows.length > 0 && canSwap ? <Button label="Swap" kind="secondary" icon="exchange" flex onPress={onSwap!} /> : null}
           {rows.length > 0 ? <Button label="Cash out" kind="secondary" flex={canSwap} onPress={onCashOut} /> : null}
         </View>
-        {rows.length > 0 && MONEY_LIVE && proveFunds && onProve ? (
+        {rows.length > 0 && MONEY_LIVE && WEB_TOOLS && proveFunds && onProve ? (
           <View style={{ marginTop: 4 }}>
             <Button label="Prove your balance" kind="quiet" icon="seal" onPress={onProve} />
           </View>
