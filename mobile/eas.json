@@ -16,7 +16,11 @@
       "distribution": "store",
       "channel": "production",
       "environment": "production",
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_MONEY_LIVE": "1",
+        "EXPO_PUBLIC_MONEY_SEND_LIVE": "1"
+      }
     }
   },
   "submit": {
