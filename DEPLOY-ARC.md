@@ -183,10 +183,8 @@ From `contracts/` in a fresh worktree of `main` (with `pnpm install` done, and
    `(vault, deployer)`; the memo board is `src/GloamPayMemo.sol:GloamPayMemo`. PoseidonT3 is
    raw circomlibjs bytecode; the code hash check in step 4 stands in for verification.
 
-10. **Logos.** Add Arc's mark before the flip, or the picker and /verify show a broken image:
-    `app/public/brand/networks/arc.png` (the square network tile),
-    `app/public/brand/chains/5042.png` and `app/public/brand/chains/5042-dark.png`. Take them
-    from Arc's or Circle's own brand kit. The selftest prints the missing ones.
+10. **Logos.** Done: `app/public/brand/networks/arc.png`, `app/public/brand/chains/5042.png` and
+    `5042-dark.png` are in (Relay's Arc icon, sized to 96px). Nothing to do here.
 
 11. **The switch-on PR and Vercel.** From the repo root, on a branch:
     ```bash
@@ -194,7 +192,7 @@ From `contracts/` in a fresh worktree of `main` (with `pnpm install` done, and
     (cd app && npx tsc --noEmit && ../mcp/node_modules/.bin/tsx scripts/selftest-arc-everywhere.mts)
     (cd app && XCHAIN_LIVE=1 GLOAM_SELFTEST_ARC_EVERYWHERE=on ../mcp/node_modules/.bin/tsx scripts/selftest-arc-everywhere.mts)
     ```
-    Commit `packages/sdk/src/arc.ts`, `contracts/deployments/arc-mainnet.json` and the logos,
+    Commit `packages/sdk/src/arc.ts` and `contracts/deployments/arc-mainnet.json`,
     PR, merge. Then on Vercel:
 
     | Variable | Where | Value |
@@ -258,6 +256,6 @@ and add Arc last (no partnership wording). Then release `@gloamtrade/sdk` and
 - Do not set `NEW_OWNER`: the script refuses it, the guard is the owner.
 - Do not use the stock `VaultOwnerGuard` on Arc: its sweep would drain the vault.
 - Do not use the deployer for anything before step 6 is done.
-- Do not turn the flag on before the logos are in and `NEXT_PUBLIC_ARC_LIVE_SINCE` is set.
+- Do not turn the flag on before `NEXT_PUBLIC_ARC_LIVE_SINCE` is set.
 - Do not put a keyed RPC in `packages/sdk/src/arc.ts`: it ships on npm, and the SDK refuses to
   load with one.
