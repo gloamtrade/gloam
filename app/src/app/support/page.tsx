@@ -54,7 +54,7 @@ const ANSWERS: { q: string; a: ReactNode }[] = [
     q: "How do I delete my account?",
     a: (
       <>
-        In the Gloam app, open Settings and tap Delete account. Move any money out first: the app won't delete an
+        In the Gloam app, open Settings and tap Delete account. Move any money out first: the app won&rsquo;t delete an
         account that still holds a balance. You can also write to{" "}
         <a href={`mailto:${EMAIL}`} className={inlineLink}>
           {EMAIL}
