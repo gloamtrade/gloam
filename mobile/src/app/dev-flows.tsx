@@ -1,0 +1,128 @@
+/**
+ * Development and test builds only: the real-money flows (swap, @name, proof of
+ * funds, claim a link) rendered against a stand-in money layer with sample pots
+ * and made-up answers, so how they look can be checked on a simulator without an
+ * account. Nothing here reaches a chain or the relay.
+ */
+import { Redirect } from 'expo-router';
+import { useMemo, useState } from 'react';
+import { ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { parseUnits } from 'viem';
+
+import { Button } from '@/components/Button';
+import { T } from '@/components/T';
+import { ClaimFlow } from '@/flows/ClaimFlow';
+import { NameFlow } from '@/flows/NameFlow';
+import { ProveFundsFlow } from '@/flows/ProveFundsFlow';
+import { SwapFlow } from '@/flows/SwapFlow';
+import { MONEY_NETWORKS } from '@/money/config';
+import { MoneyPreview } from '@/money/MoneyProvider';
+import type { NamePlan, NameQuote } from '@/money/nameClaim';
+import type { Pot, SwapPlan, SwapQuoteView } from '@/money/spend';
+import { usePalette } from '@/theme';
+
+type Open = null | 'swap' | 'swap-short' | 'name' | 'name-short' | 'prove' | 'claim';
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const rh = MONEY_NETWORKS.find((n) => n.chainId === 4663)!;
+const tempo = MONEY_NETWORKS.find((n) => n.chainId === 4217)!;
+const usdg = rh.stables[0];
+const gloam = rh.priced.find((t) => t.symbol === 'GLOAM')!;
+const usdce = tempo.stables[0];
+
+function pot(net: typeof rh, token: typeof usdg, units: string, largest?: string): Pot {
+  const total = parseUnits(units, token.decimals);
+  return { net, token, stable: net.stables.includes(token), totalWei: total, largestWei: largest ? parseUnits(largest, token.decimals) : total, waitingWei: 0n };
+}
+
+/** The stand-in: sample pots, a quote that follows the amount, a plan that checks out. */
+function fakeMoney(gloamUnits: string) {
+  const pots = [pot(rh, usdg, '250', '180'), pot(rh, gloam, gloamUnits), pot(tempo, usdce, '40')];
+  return {
+    pots: async () => (await wait(400), pots),
+    swapCoins: async (chainId: number) => (chainId === 4663 ? [usdg, gloam] : chainId === 4217 ? [...tempo.stables] : []),
+    quoteSwap: async (q: { from: string; to: string; amountWei: bigint }) => {
+      await wait(700);
+      if (q.amountWei > parseUnits('150', 6) && q.from === 'USDG') {
+        return { quote: null, stop: { code: 'refund_wont_fit', message: "The vault's limit is too low for this swap's refund note. Swap a smaller amount.", maxIn: parseUnits('150', 6).toString() } };
+      }
+      const out = q.to === 'GLOAM' ? (q.amountWei * 2_611_858n * 10n ** 12n) / 1_000_000n : (q.amountWei * 994n) / 1000n;
+      const quote: SwapQuoteView = { id: 'preview', amountOut: out, feeBps: 50, impactBps: 30, pegBps: null, warnings: [], routerVersion: 2, quotedAt: Date.now() };
+      return { quote, stop: null };
+    },
+    planSwap: async (q: { chainId: number; from: string; to: string; amountWei: bigint; quote: SwapQuoteView }) => {
+      await wait(1600);
+      const net = MONEY_NETWORKS.find((n) => n.chainId === q.chainId)!;
+      const tokens = [...net.stables, ...net.priced];
+      return {
+        net,
+        from: tokens.find((t) => t.symbol === q.from)!,
+        to: tokens.find((t) => t.symbol === q.to)!,
+        amountWei: q.amountWei,
+        quote: q.quote,
+        mode: q.amountWei === parseUnits('180', 6) ? 'whole' : 'split',
+        swap: null,
+        split: null,
+        dryRun: { ok: true, detail: null },
+      } as unknown as SwapPlan;
+    },
+    quoteName: async (name: string, years: number): Promise<NameQuote> => {
+      await wait(500);
+      if (name === 'duke') throw new Error('@duke is taken.');
+      const price = parseUnits(String(5 * years), 18);
+      return { name, years, price, feeBps: 50, noteWei: price + price / 199n };
+    },
+    planName: async (quote: NameQuote) => {
+      await wait(1500);
+      return { net: rh, gloam, quote, mode: 'whole', dryRun: { ok: true, detail: null } } as unknown as NamePlan;
+    },
+    proveFunds: async (q: { verifier: string }) => {
+      await wait(1200);
+      return { text: 'gloamfunds1:preview', url: 'https://www.gloam.trade/verify#proof=gloamfunds1:preview', verifier: q.verifier.trim(), notes: 2 };
+    },
+    readClaim: async () => {
+      await wait(800);
+      throw new Error('Preview: paste any link to see this step.');
+    },
+  };
+}
+
+export default function DevFlows() {
+  const p = usePalette();
+  const insets = useSafeAreaInsets();
+  const [open, setOpen] = useState<Open>(null);
+  const short = open === 'name-short' || open === 'swap-short';
+  // One stand-in per case: the flows' effects key on these functions.
+  const money = useMemo(() => fakeMoney(short ? '2' : '1200'), [short]);
+  if (!__DEV__ && process.env.EXPO_PUBLIC_DEV_TOOLS !== '1') return <Redirect href="/" />;
+  const close = () => setOpen(null);
+  const rows: { key: Open; label: string }[] = [
+    { key: 'swap', label: 'Swap' },
+    { key: 'name', label: 'Get your @name' },
+    { key: 'name-short', label: '@name, not enough GLOAM' },
+    { key: 'prove', label: 'Prove your balance' },
+    { key: 'claim', label: 'Claim a link' },
+  ];
+  return (
+    <MoneyPreview value={money as never}>
+      <ScrollView style={{ flex: 1, backgroundColor: p.bg }} contentContainerStyle={{ padding: 20, paddingTop: insets.top + 20, gap: 12 }}>
+        <T size={20} weight="bold">
+          Flow check
+        </T>
+        <T size={14} tone="soft">
+          The real-money flows with sample balances and made-up answers. Nothing here reaches a chain.
+        </T>
+        <View style={{ gap: 10, marginTop: 6 }}>
+          {rows.map((r) => (
+            <Button key={r.key} label={r.label} kind="secondary" onPress={() => setOpen(r.key)} />
+          ))}
+        </View>
+      </ScrollView>
+      {open === 'swap' || open === 'swap-short' ? <SwapFlow onClose={close} /> : null}
+      {open === 'name' || open === 'name-short' ? <NameFlow onClose={close} onSwap={() => setOpen('swap')} /> : null}
+      {open === 'prove' ? <ProveFundsFlow onClose={close} /> : null}
+      {open === 'claim' ? <ClaimFlow onClose={close} /> : null}
+    </MoneyPreview>
+  );
+}

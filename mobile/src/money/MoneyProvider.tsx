@@ -582,6 +582,14 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
+/**
+ * Development only: the flows rendered against a stand-in for the money layer
+ * (src/app/dev-flows), for checking how they look. Nothing in it reaches a chain.
+ */
+export function MoneyPreview({ value, children }: { value: Partial<Money>; children: ReactNode }) {
+  return <Ctx.Provider value={{ ...OFF, status: 'ready', ...value }}>{children}</Ctx.Provider>;
+}
+
 export function useMoney() {
   return useContext(Ctx);
 }
