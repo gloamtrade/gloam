@@ -8,19 +8,26 @@
     "scheme": "gloam",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon",
+      "icon": "./assets/images/icon.png",
       "bundleIdentifier": "trade.gloam.app",
       "supportsTablet": false,
       "usesAppleSignIn": true,
       "associatedDomains": [
         "webcredentials:gloam.trade",
         "applinks:www.gloam.trade",
+        "applinks:gloam.trade",
+        "webcredentials:gloam.trade",
+        "applinks:www.gloam.trade",
         "applinks:gloam.trade"
       ],
       "entitlements": {
         "com.apple.developer.applesignin": [
+          "Default",
           "Default"
         ]
+      },
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
@@ -79,7 +86,7 @@
           "imageWidth": 76,
           "dark": {
             "backgroundColor": "#0B0C0E",
-            "image": "./assets/images/splash-icon.png"
+            "image": "./assets/images/splash-icon-dark.png"
           }
         }
       ],
