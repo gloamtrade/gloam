@@ -439,19 +439,16 @@ export default function Welcome() {
             <T size={14} tone="soft">
               Sign in the way you do on gloam.trade. Your wallet and private balance come back with it.
             </T>
-            <View style={{ flexDirection: Platform.OS === 'android' ? 'row-reverse' : 'row', gap: 12, marginTop: 4 }}>
-              <Button label="Apple" kind="secondary" flex leading={<AppleLogo size={18} color={p.text} />} onPress={() => social('Apple')} />
-              <Button label="Google" kind="secondary" flex leading={<GoogleLogo size={17} />} onPress={() => social('Google')} />
+            <View style={{ gap: 10, marginTop: 4 }}>
+              <SignInButtons
+                quiet
+                onSocial={social}
+                onEmail={() => {
+                  setVia('email');
+                  setStep('email');
+                }}
+              />
             </View>
-            <Button
-              label="Email"
-              kind="secondary"
-              icon="mail"
-              onPress={() => {
-                setVia('email');
-                setStep('email');
-              }}
-            />
           </View>
         </Tray>
         );
@@ -480,52 +477,19 @@ export default function Welcome() {
         <T size={32} weight="bold" tight style={{ letterSpacing: -1.1 }}>
           {'Private money\non public chains.'}
         </T>
-        <T size={16} tone="soft" style={{ marginTop: 12, marginBottom: 36 }}>
+        <T size={16} tone="soft" style={{ marginTop: 12, marginBottom: 28 }}>
           A multichain, self-custodial privacy wallet. Only you hold the keys.
         </T>
       </Animated.View>
 
-      <Animated.View entering={FadeInDown.delay(180).duration(500)} style={{ gap: 12, marginBottom: 8 }}>
-        {/* Each phone's own sign-in leads: Apple on iPhone, Google on Android. */}
-        <View style={{ flexDirection: Platform.OS === 'android' ? 'row-reverse' : 'row', gap: 12 }}>
-          <Button
-            label="Apple"
-            kind={Platform.OS === 'android' ? 'secondary' : 'primary'}
-            flex
-            leading={<AppleLogo size={18} color={Platform.OS === 'android' ? p.text : p.onInk} />}
-            onPress={() => social('Apple')}
-          />
-          <Button
-            label="Google"
-            kind={Platform.OS === 'android' ? 'primary' : 'secondary'}
-            flex
-            leading={<GoogleLogo size={17} />}
-            onPress={() => social('Google')}
-          />
-        </View>
-        <View style={{ flexDirection: 'row', gap: 12 }}>
-          <Button
-            label="Email"
-            kind="secondary"
-            icon="mail"
-            flex
-            onPress={() => {
-              setVia('email');
-              setError(null);
-              setStep('email');
-            }}
-          />
-          <Button
-            label="I have a wallet"
-            kind="secondary"
-            icon="wallet"
-            flex
-            onPress={() => {
-              setError(null);
-              setStep(PREVIEW_MONEY ? 'existing' : 'import');
-            }}
-          />
-        </View>
+      <Animated.View entering={FadeInDown.delay(180).duration(500)} style={{ gap: 10 }}>
+        {/* One column, every way in the same size, so Apple's sign-in is as prominent as the
+            others. Each phone's own sign-in leads: Apple on iPhone, Google on Android. */}
+        <SignInButtons onSocial={social} onEmail={() => {
+          setVia('email');
+          setError(null);
+          setStep('email');
+        }} />
         {error && step === 'start' ? (
           <Animated.View entering={FadeIn.duration(200)}>
             <T size={14} tone="danger" style={{ textAlign: 'center' }}>
@@ -533,11 +497,51 @@ export default function Welcome() {
             </T>
           </Animated.View>
         ) : null}
+        {/* A quiet way back in, not a fourth button. With real sign-in it re-opens an
+            existing Gloam account; bringing a phrase or key is the sample flow only. */}
+        <Press
+          haptic="select"
+          accessibilityLabel={auth.live ? 'Already on Gloam? Sign in' : 'I have a wallet'}
+          onPress={() => {
+            setError(null);
+            setStep(auth.live || PREVIEW_MONEY ? 'existing' : 'import');
+          }}
+          style={{ alignSelf: 'center', paddingVertical: 12, paddingHorizontal: 16 }}>
+          <T size={15} tone="soft">
+            {auth.live ? 'Already on Gloam? ' : ''}
+            <T size={15} weight="medium">
+              {auth.live ? 'Sign in' : 'I have a wallet'}
+            </T>
+          </T>
+        </Press>
       </Animated.View>
 
       {sheet()}
       {!introSeen ? <Intro onDone={endIntro} /> : null}
     </View>
+  );
+}
+
+/** Apple, Google and email, stacked full width. The phone's own sign-in leads unless `quiet`. */
+function SignInButtons({ onSocial, onEmail, quiet }: { onSocial: (which: 'Apple' | 'Google') => void; onEmail: () => void; quiet?: boolean }) {
+  const p = usePalette();
+  const order = Platform.OS === 'android' ? (['Google', 'Apple'] as const) : (['Apple', 'Google'] as const);
+  return (
+    <>
+      {order.map((which, i) => {
+        const lead = i === 0 && !quiet;
+        return (
+          <Button
+            key={which}
+            label={`Continue with ${which}`}
+            kind={lead ? 'primary' : 'secondary'}
+            leading={which === 'Apple' ? <AppleLogo size={18} color={lead ? p.onInk : p.text} /> : <GoogleLogo size={17} />}
+            onPress={() => onSocial(which)}
+          />
+        );
+      })}
+      <Button label="Continue with email" kind="secondary" icon="mail" onPress={onEmail} />
+    </>
   );
 }
 
