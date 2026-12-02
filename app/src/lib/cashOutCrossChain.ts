@@ -32,8 +32,11 @@
  * USDG and PYUSD: 9.95 in came out at 9.85 to 9.91 from Robinhood Chain or
  * Base, and 9.68 to 9.76 from Ethereum. On 2026-11-22 they worked from BNB
  * Chain USDT and USDC (18 decimals there) into USDC on Base, Arbitrum and
- * Solana and USDG on X Layer. Tempo answered "strict is not supported for this
- * origin chain", so a cash out on Tempo stays on Tempo for now.
+ * Solana and USDG on X Layer. On 2026-12-02 they worked from Elysium USDC: 20
+ * in came out at 19.94 USDC on Base, Arbitrum or Solana. Tempo answered "strict
+ * is not supported for this origin chain", so a cash out on Tempo stays on Tempo
+ * for now. Elysium HYPE (and its other coins) got "Deposit addresses only
+ * supported for major tokens", so only its USDC leaves this way.
  *
  * Cross-chain is for "now" only. A cash out for later, or in pieces, stays on
  * its own chain: a scheduled proof can wait hours, and an order's price
@@ -127,6 +130,8 @@ export const CROSS_CHAIN_SOURCES: Readonly<Record<number, readonly { symbol: str
     { symbol: "USDG", address: "0xe343167631d89b6ffc58b88d6b7fb0228795491d", decimals: 6 },
     { symbol: "PYUSD", address: "0x6c3ea9036406852006290770bedfcaba0e23a0e8", decimals: 6 },
   ],
+  // Elysium: USDC only. HYPE, KNTQ and CLOAK have no strict deposit addresses at Relay.
+  99901: [{ symbol: "USDC", address: "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65", decimals: 6 }],
   // BNB Chain: never its own destination (crossChainDestinations leaves out chain 56).
   56: [
     { symbol: "USDT", address: "0x55d398326f99059ff775485246999027b3197955", decimals: 18 },
