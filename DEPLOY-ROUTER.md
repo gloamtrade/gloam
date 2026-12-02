@@ -1,7 +1,7 @@
 # Deploy the next swap router
 
-The runbook for private swaps v3: `GloamVaultSwapV4c` on Robinhood Chain, Base and
-Ethereum, and `GloamVaultSwapTempo2` on Tempo. The owner wallet deploys from a local
+The runbook for private swaps v3: `GloamVaultSwapV4c` on Robinhood Chain, Base,
+Ethereum and Elysium, and `GloamVaultSwapTempo2` on Tempo. The owner wallet deploys from a local
 page in the browser. No agent, no CI and no script holds a key or sends anything.
 
 **Don't deploy before an outside review.** This router moves user money and has not
@@ -14,6 +14,8 @@ had one. See [What to review first](#what-to-review-first).
   holds ETH or one that holds WETH: the router converts at the ends of a route.
 - **Base and Ethereum.** Uniswap v4, hookless pools only. See
   [stablecoin swaps](#stablecoin-swaps-on-base-and-ethereum).
+- **Elysium.** Uniswap v4, hookless pools only: HYPE notes to USDC and KNTQ and back,
+  WHYPE only inside the router. Its own vault. See [Elysium](#elysium-hype-usdc-and-kntq).
 - **An exit.** Money waiting at a swap's escrow can leave to an address the swap's
   one-time exit key signs for, when its refund can't land.
 - **A deadline.** Each swap carries one in its escrow key, 30 minutes after it is made
@@ -72,6 +74,7 @@ Dry run each chain. Nothing is sent, and no key is involved:
 forge script script/DeployVaultSwapV4c.s.sol:DeployVaultSwapV4c --sig "dryRun()" --rpc-url https://rpc.mainnet.chain.robinhood.com
 forge script script/DeployVaultSwapV4c.s.sol:DeployVaultSwapV4c --sig "dryRun()" --rpc-url https://mainnet.base.org
 forge script script/DeployVaultSwapV4c.s.sol:DeployVaultSwapV4c --sig "dryRun()" --rpc-url https://ethereum-rpc.publicnode.com
+forge script script/DeployVaultSwapV4c.s.sol:DeployVaultSwapV4c --sig "dryRun()" --rpc-url https://rpc.elysium.kinetiq.xyz
 ```
 
 Use a plain `forge build`. `--evm-version cancun`, which the fork tests need, builds
@@ -99,6 +102,7 @@ pinned escrow code.
 | Base | `0x3A99f461bdbfc86fbd4e84ee80Bfb2fd73f3576a` | 7 | 3.7M |
 | Ethereum | `0x2E0c06Ac42Cc6f0ecC3eDc86bC0d67F3c2DC7E6A` | 13 | 3.9M |
 | Tempo | `0x991efFC6cA44BD578000d32C1351d78298BdBC0a` | no pools, its DEX | see the card |
+| Elysium | `0x06B8b9F610257CF19FdD9Cdbb5663A194B4824B8` | 3 | 3.66M |
 
 These hold for the contracts in `test/fixtures/router-next.json`, which
 `test_v3_predicted_addresses_are_pinned` checks.
@@ -112,8 +116,8 @@ switch stands alone.
 2. If this is the first chain, publish the SDK. Its `VAULT_SWAP_ROUTERS` already lists
    these addresses, and the app and relay build against it, but an agent on an older npm
    version isn't refused a cash out to a router until it updates.
-3. In `app/src/lib/vaultSwap.ts`, set `VAULT_SWAP_V3_LIVE[<chainId>]` to the router's address:
-   `4663` Robinhood Chain, `8453` Base, `1` Ethereum, `4217` Tempo. It is `null` until then, and
+3. In `app/src/lib/vaultSwap.ts` and `packages/sdk/src/swap.ts`, set `VAULT_SWAP_V3_LIVE[<chainId>]` to the router's address:
+   `4663` Robinhood Chain, `8453` Base, `1` Ethereum, `4217` Tempo, `99901` Elysium. It is `null` until then, and
    only the address pinned in `VAULT_SWAP_V3_ADDRESS` turns a chain on, so a typo stays off.
 4. In the same PR, update `app/scripts/selftest-vault-swap.mts` and
    `app/scripts/selftest-swap-stable.mts`, which pin what ships: the `no chain is on` lines and
@@ -214,13 +218,48 @@ the amount the person agreed to, so the app has to refuse a bad quote before any
 - `VALUE_STOP_BPS`: at the marks the tab shows, a swap giving 4% less than it costs won't
   go, which is what covers EURC, as a euro pair has no peg. From 2% it warns.
 
-All three are on Base and Ethereum only. Robinhood Chain and Tempo keep their rules.
+All three are on Base, Ethereum and Elysium. Robinhood Chain and Tempo keep their rules.
 
 **PYUSD stays out.** The vault lists it, but its hookless v4 pools on Ethereum return about
 $10 for $100 at best. Its pools that fill at par run on per-LP hooks (for example
 `0x1bBB87997C729706891Eb5C48A1767853c822888`), and the lists are hookless on these two
 chains. A PYUSD note can be held, sent and cashed out, not swapped. To add one, the owner
 queues the pool, 3 days of notice, after someone reads that hook.
+
+## Elysium: HYPE, USDC and KNTQ
+
+So a HYPE note can become a USDC note privately, and that USDC can cash out to another chain.
+
+**Its own vault.** Elysium's vault is `0x89d3042390204f57b8b4F8949D3c2203E4002164` (a new
+deployer), not the address the other chains share. The script, the fixture and the deploy page
+use it for Elysium alone. Uniswap v4 there: PoolManager `0xE2e105d3F7209A9DA11f83cCf3E7398a753823F1`,
+V4Quoter `0x379f556c5a748bd7cc9baf0f7a344094ac1814f5`, WHYPE `0xbA876237B0F021A6c6D852d6c26E107997cC5E81`
+(the PositionManager's `WETH9()`).
+
+**Pools, read through the quoter on 2026-12-02, HYPE at $66.39.** Every hookless pool of HYPE,
+USDC, KNTQ and CLOAK was quoted at $100 and $500 both ways. Kept:
+
+| Pool | $500 of HYPE gives | $500 of USDC gives |
+| --- | --- | --- |
+| HYPE / USDC 0.3% | $499.70 | $496.74 of HYPE |
+| HYPE / USDC 0.15% | $497.61 | $494.06 of HYPE |
+| HYPE / KNTQ 0.3% | 2,026 KNTQ | 2,035 KNTQ sell for $499.01 |
+
+KNTQ reaches USDC through HYPE: its own USDC pools are thin. Left out: the other HYPE / USDC
+pools (the next best gives $484 for $500 of USDC, the rest are empty or charge 25% to 98%),
+CLOAK (its hookless pools charge 50% to 85%), and the WHYPE pools, as every deep one has a hook.
+
+**Limits are the vault's.** USDC 500 per deposit, 25,000 in all; HYPE 12 and 600; KNTQ 1,400
+and 70,000. A swap into USDC over 500 reverts whole and the note stays: the fork test
+`test_fork_elysium_hype_note_to_usdc_at_the_vaults_limit` lands exactly 500 and refuses 500 and
+a unit more. The swap tab quotes the same stops as Base and Ethereum.
+
+**Gas.** On a fork, a swap is 1.13M to 1.25M gas and an exit 133k (HYPE) to 164k (KNTQ). At
+0.5 gwei the deploy is about 0.0018 HYPE: top up the owner wallet first.
+
+```sh
+ROUTER_FORK=elysium forge test --evm-version cancun --match-path test/fork/VaultSwapV4cFork.t.sol -vv   # from contracts/
+```
 
 ## Ethereum: what a swap costs
 
@@ -341,7 +380,7 @@ leave a gap in that relay account's nonce.
    refund or an exit.
    `GloamVaultSwapTempo2._beforeExit` and `_afterExit`: the receive policy read before an
    exit on Tempo, and the check that the money arrived.
-6. The Base and Ethereum pool lists against live state on the day, and the depth table above.
+6. The Base, Ethereum and Elysium pool lists against live state on the day, and the depth tables above.
 7. The deploy page: that what it signs is what was reviewed.
 8. The quote stops in `planVaultSwap`: thin pools, the dollar peg, and what a stablecoin swap
    does past them. They are in the app, not the router.

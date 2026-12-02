@@ -77,6 +77,7 @@ const { hourlySpendWei, ipSendsLimit } = await import("../src/lib/relay/spendCap
 const { resetGasReads } = await import("../src/lib/relay/gasCeiling");
 const { getNetwork } = await import("../src/lib/networks");
 const { knownTokens } = await import("../src/lib/tokens");
+const { ELYSIUM_ENABLED } = await import("../src/lib/elysium");
 
 let passed = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
@@ -133,8 +134,9 @@ function quotes(rate: (amount: bigint, hops: number) => number | null) {
 // ---------------------------------------------------------------- the switch
 
 await test("nothing is on until a router address is filled in, and only the pinned one turns a chain on", () => {
-  assert.deepEqual({ ...VAULT_SWAP_V3_LIVE }, { 4663: null, 8453: null, 1: null, 4217: null });
+  assert.deepEqual({ ...VAULT_SWAP_V3_LIVE }, { 4663: null, 8453: null, 1: null, 4217: null, 99901: null });
   assert.equal(vaultSwapRouter(8453), null);
+  assert.equal(vaultSwapRouter(99901), null);
   assert.equal(vaultSwapRouter(1), null);
   VAULT_SWAP_V3_LIVE[1] = "0x000000000000000000000000000000000000dEaD";
   assert.equal(swapV3Live(1), false, "a typo stays off");
@@ -145,7 +147,9 @@ await test("nothing is on until a router address is filled in, and only the pinn
 
 await test("every dollar stablecoin is 6 decimals, and EURC is not a dollar", () => {
   for (const a of DOLLARS) {
-    const t = knownTokens().find((x) => x.address.toLowerCase() === a.toLowerCase());
+    const t = knownTokens(99901).find((x) => x.address.toLowerCase() === a.toLowerCase());
+    // Elysium off: its tokens aren't listed, and nothing swaps there
+    if (!t && !ELYSIUM_ENABLED && a.toLowerCase() === "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65") continue;
     assert.equal(t?.decimals, 6, a);
   }
   assert.ok(!DOLLARS.some((d) => d.toLowerCase() === B.EURC.toLowerCase() || d.toLowerCase() === E.EURC.toLowerCase()));
@@ -218,8 +222,8 @@ await test("a route that can't fill at all is no quote", async () => {
   off(8453);
 });
 
-await test("only Base and Ethereum are held to the stops", async () => {
-  assert.ok(swapChecked(8453) && swapChecked(1));
+await test("only Base, Ethereum and Elysium are held to the stops", async () => {
+  assert.ok(swapChecked(8453) && swapChecked(1) && swapChecked(99901));
   assert.ok(!swapChecked(4663) && !swapChecked(4217));
   const USDG: Address = "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168";
   const GLOAM: Address = "0xDcD885F5c60b3aD49F6D58718696417314e8724d";

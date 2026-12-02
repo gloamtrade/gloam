@@ -14,9 +14,10 @@ pragma solidity ^0.8.24;
 // Off by default (it reads mainnet over RPC). From contracts/, once per chain (the
 // PoolManager uses transient storage, so Cancun):
 //   ROUTER_FORK=robinhood forge test --evm-version cancun --match-path test/fork/VaultSwapV4cFork.t.sol -vv
-//   ROUTER_FORK=base ...      ROUTER_FORK=ethereum ...
+//   ROUTER_FORK=base ...      ROUTER_FORK=ethereum ...      ROUTER_FORK=elysium ...
 // A run takes minutes, so use an RPC that keeps state that long: RH_FORK_URL,
-// BASE_FORK_URL and ETH_FORK_URL pick it.
+// BASE_FORK_URL, ETH_FORK_URL and ELYSIUM_FORK_URL pick it. On Elysium the native
+// coin is HYPE and its wrapped form WHYPE; the test's ETH names mean those there.
 
 import {Test, console2} from "forge-std/Test.sol";
 import {stdJson} from "forge-std/StdJson.sol";
@@ -159,6 +160,9 @@ contract VaultSwapV4cForkTest is Test {
         } else if (_is("base")) {
             vm.createSelectFork(vm.envOr("BASE_FORK_URL", string("https://gateway.tenderly.co/public/base")));
             id = 8453;
+        } else if (_is("elysium")) {
+            vm.createSelectFork(vm.envOr("ELYSIUM_FORK_URL", string("https://rpc.elysium.kinetiq.xyz")));
+            id = 99901;
         } else {
             vm.createSelectFork(vm.envOr("ETH_FORK_URL", string("https://gateway.tenderly.co/public/mainnet")));
             id = 1;
@@ -196,7 +200,7 @@ contract VaultSwapV4cForkTest is Test {
     }
 
     function _sym(address a) internal view returns (string memory) {
-        if (a == NATIVE) return "ETH";
+        if (a == NATIVE) return _is("elysium") ? "HYPE" : "ETH";
         try IERC20C(a).symbol() returns (string memory s) {
             return s;
         } catch {
@@ -348,8 +352,9 @@ contract VaultSwapV4cForkTest is Test {
             return;
         }
         // Concentrated pools quote billions of virtual reserve and can hold far less on one side.
-        // Keep to a real swap's size: the vault takes 500 of a stablecoin in one deposit.
-        uint256 cap = (cout == NATIVE || cout == weth) ? 0.2 ether : 10 ** uint256(IERC20C(cout).decimals()) * 500;
+        // Keep to a real swap's size: the vault takes 500 of a stablecoin in one deposit. On
+        // Elysium the native coin is HYPE, about $66, so 2 of it stands in for ETH's 0.2.
+        uint256 cap = (cout == NATIVE || cout == weth) ? (_is("elysium") ? 2 ether : 0.2 ether) : 10 ** uint256(IERC20C(cout).decimals()) * 500;
         if (want > cap) want = cap;
         // A pool can hold less on one side than that, and a live pool's depth moves day to day. The
         // router reverts whole on what it can't fill (a test of its own, below), so run at what it fills.
@@ -413,6 +418,12 @@ contract VaultSwapV4cForkTest is Test {
             _swap(_route(10, 2), usdg, NATIVE, 0.02 ether, "USDG>USDT>ETH");
             _swap(_route(7, 11), p[7].currency1, eurc, 50e6, "USDT>USDC>EURC");
             _swap(_route(4, 8), p[4].currency1, usdg, 500e6, "USDT>USDC>USDG, at the vault's limit");
+        } else if (_is("elysium")) {
+            address usdc = p[0].currency1;
+            address kntq = p[2].currency1;
+            _swap(_route(2, 0), kntq, usdc, 100e6, "KNTQ>HYPE>USDC");
+            _swap(_route(0, 2), usdc, kntq, 400e18, "USDC>HYPE>KNTQ");
+            _swap(_route(2, 1), kntq, usdc, 50e6, "KNTQ>HYPE>USDC, the 0.15% pool");
         } else {
             address tsla = p[15].currency0;
             _swap(_route(15, 0), tsla, NATIVE, 0.002 ether, "TSLA>USDG>ETH");
@@ -516,6 +527,40 @@ contract VaultSwapV4cForkTest is Test {
             assertEq(_bal(asset, address(router)), 0);
             assertEq(_bal(asset, treasury) - t, amount - (amount * 25) / 10_000 - k.r.amount, "only the margin");
         }
+    }
+
+    /// Elysium, under its live vault's limits (read 2026-12-02: HYPE 12 a deposit and 600 in all,
+    /// USDC 500 and 25,000). A HYPE note buys exactly the 500 USDC one deposit takes, through the
+    /// deepest pool. One unit more reverts whole: nothing is spent and the note stays in the vault.
+    function test_fork_elysium_hype_note_to_usdc_at_the_vaults_limit() public {
+        if (!_is("elysium")) return;
+        PoolKey[] memory hops = new PoolKey[](1);
+        hops[0] = p[0];
+        address usdc = p[0].currency1;
+        assertEq(p[0].currency0, NATIVE, "the first pool holds HYPE");
+        assertEq(IERC20C(usdc).decimals(), 6);
+        pool.lowerDepositLimit(NATIVE, 12 ether, 600 ether);
+        pool.lowerDepositLimit(usdc, 500e6, 25_000e6);
+
+        _swap(hops, NATIVE, usdc, 500e6, "HYPE->USDC, the most one deposit takes");
+        assertEq(failures, 0, "500 USDC lands");
+
+        nul++;
+        Snap memory sn;
+        sn.assetIn = NATIVE;
+        sn.assetOut = usdc;
+        sn.want = 500e6 + 1;
+        (sn.cost, ) = quoter.quote(hops, _dirs(hops, NATIVE), sn.want);
+        sn.note = ((sn.cost * 10_100) / 10_000 * 10_000) / 9_975 + 2;
+        assertLt(sn.note, 12 ether, "the note itself fits a deposit");
+        assertTrue(_fund(NATIVE, sn.note), "funded");
+        Call memory k = _build(hops, sn);
+        uint256 dep = pool.deposited(NATIVE);
+        vm.expectRevert();
+        this.swapOnce(k);
+        assertFalse(pool.isSpent(k.s.nullifier), "the note stays");
+        assertEq(pool.deposited(NATIVE), dep);
+        assertEq(pool.deposited(usdc), 500e6);
     }
 
     function test_fork_deploy_pools_are_live() public view {
