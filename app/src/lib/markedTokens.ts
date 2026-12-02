@@ -17,7 +17,7 @@ const LISTED: readonly (readonly [chainId: number, tokens: readonly OnchainToken
   ...(BNB_MAINNET_TOKENS.length ? ([[56, BNB_MAINNET_TOKENS]] as const) : []),
 ];
 
-const marked = (t: OnchainToken) => Boolean(t.coingecko) && t.kind === "token" && t.id !== "weth";
+const marked = (t: OnchainToken) => (Boolean(t.coingecko) || Boolean(t.dexOnly)) && t.kind === "token" && t.id !== "weth";
 
 function uniqueByAddress(tokens: readonly OnchainToken[]): OnchainToken[] {
   const seen = new Set<string>();
@@ -29,9 +29,9 @@ function uniqueByAddress(tokens: readonly OnchainToken[]): OnchainToken[] {
   });
 }
 
-export const COINGECKO_MARKED: OnchainToken[] = uniqueByAddress(LISTED.flatMap(([, tokens]) => tokens.filter(marked)));
+export const COINGECKO_MARKED: OnchainToken[] = uniqueByAddress(LISTED.flatMap(([, tokens]) => tokens.filter((t) => marked(t) && Boolean(t.coingecko))));
 
-/** The same tokens by chain, for a lookup by address. */
+/** The same tokens by chain, for a lookup by address; also those DEX Screener alone prices (dexOnly). */
 export const MARKED_BY_CHAIN: { chainId: number; tokens: OnchainToken[] }[] = LISTED.map(([chainId, tokens]) => ({
   chainId,
   tokens: uniqueByAddress(tokens.filter(marked)),
