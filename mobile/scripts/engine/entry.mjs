@@ -43,6 +43,7 @@ import {
   quoteSwap,
   buildSwapIntent,
   readSwapOutcome,
+  buildSwapRefund,
   parseSwapRecovery,
   swapJson,
   swapRouterFor,
@@ -563,6 +564,32 @@ async function proveSwap(req) {
   };
 }
 
+/**
+ * Puts a swap's money waiting at its escrow back into the vault as its refund note
+ * (SDK buildSwapRefund): the same router call, which turns into the refund once the
+ * note is spent. Proves the refund note's shield again from its secret and finds the
+ * vault's payment to the escrow. A refusal (nothing waiting, no room in the vault)
+ * comes back as `stop`, never thrown.
+ */
+async function proveSwapRefund(req) {
+  const rec = parseSwapRecovery(req.recovery);
+  need(rec.chainId === req.chainId && ADDR.test(req.pool) && rec.pool.toLowerCase() === req.pool.toLowerCase(), 'network');
+  const timing = { loadMs: 0, proveMs: 0 };
+  let call;
+  try {
+    call = await buildSwapRefund(rec, { client: clientOf(rec.chainId, req.rpc), shieldProver: proverFor(req.files, timing) });
+  } catch (e) {
+    if (e instanceof SwapRefusedError) return { stop: stopOf(e) };
+    throw e;
+  }
+  return {
+    relay: { action: 'swap', ...swapJson(call.relay.body) },
+    wallet: { to: call.wallet.to, data: call.wallet.data },
+    loadMs: timing.loadMs,
+    proveMs: timing.proveMs,
+  };
+}
+
 /** Where a swap stands (SDK readSwapOutcome): swapped, refunded, waiting at its escrow, pending, reverted or closed. */
 async function swapOutcome(req) {
   const rec = parseSwapRecovery(req.recovery);
@@ -582,6 +609,7 @@ const OPS = {
   swapAssets: async (req) => swapAssets(req),
   swapQuote,
   proveSwap,
+  proveSwapRefund,
   swapOutcome,
   requestLink: async (req) => requestLink(req),
   readRequest: async (req) => readRequest(req),

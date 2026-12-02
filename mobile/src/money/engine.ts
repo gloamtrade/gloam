@@ -66,6 +66,8 @@ export const engine = {
     ask({ op: 'proveSwap', ...pool, note, assetOut, ...(quoteId ? { quoteId } : {}), files: { shield: CIRCUITS.shield, unshield: CIRCUITS.unshield } }),
   /** Where a swap stands, from its recovery record. */
   swapOutcome: (recovery: unknown, rpc: string[]) => ask({ op: 'swapOutcome', recovery, rpc }),
+  /** Puts a swap's money waiting at its escrow back as its refund note: the relay call, or why not. Nothing is sent. */
+  proveSwapRefund: (pool: PoolRef, recovery: unknown) => ask({ op: 'proveSwapRefund', ...pool, recovery, files: CIRCUITS.shield }),
   /** A payment request link's body (gloam.trade/r#<body>). */
   requestLink: (r: { to: string; chainId: number; asset: string; decimals: number; amount?: string; note?: string }) => ask({ op: 'requestLink', ...r }),
   /** A pasted request link, read back. */

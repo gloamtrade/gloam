@@ -32,7 +32,7 @@ import { MONEY_NETWORKS, type MoneyToken } from './config';
 import type { SwapStop } from './prover/types';
 import { clientFor, depositTokens, executeDeposit, planDeposit, vaultAbi, type DepositPlan } from './deposit';
 import { engine } from './engine';
-import { coinFamily, movesFromNotes, sentMoves, swapMoves } from './history';
+import { coinFamily, heldRefundMoves, movesFromNotes, sentMoves, swapMoves } from './history';
 import { resetIncoming, scanIncoming, type Incoming } from './incoming';
 import { findMyName } from './names';
 import { openIncomingPayment } from './receiveOpen';
@@ -55,6 +55,8 @@ import {
   quoteSwapOf,
   planSwap,
   executeSwap,
+  finishHeldRefunds,
+  heldRefund,
   type SwapPlan,
   type SwapQuoteView,
   type SwapResult,
@@ -288,12 +290,16 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
           ...movesFromNotes(all, prices).map((m) => (pendingIds.has(m.id) ? { ...m, state: 'arriving' as const, eta: 'Making it private' } : m)),
           ...sentMoves(mine, prices),
           ...swapMoves(mine, prices),
+          ...heldRefundMoves(mine, prices),
         ].sort((a, b) => b.at - a.at);
         setState({ status: 'ready', holdings, receiveTag: tag, savedAt: payload.savedAt ?? remote.t, error: phoneProblem, history });
         // Payments received here move to a note only this account knows, as on the web (sending on only).
         if (MONEY_SEND_LIVE && !phoneProblem && !securing.current) {
           securing.current = true;
-          secureReceived(all, address as Address, { store: phoneNotes, keys: keys.current.keys, engine })
+          const passDeps = { store: phoneNotes, keys: keys.current.keys, engine };
+          // Received payments move to fresh notes; swap refunds waiting at an escrow come back.
+          secureReceived(all, address as Address, passDeps)
+            .then(async (moved) => moved + (mine.some(heldRefund) ? await finishHeldRefunds(mine, passDeps) : 0))
             .then((moved) => moved > 0 && refresh())
             .finally(() => {
               securing.current = false;

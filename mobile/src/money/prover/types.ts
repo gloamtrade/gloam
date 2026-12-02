@@ -41,7 +41,9 @@ export type EngineRequest =
   /** A private swap of one whole note: both new notes and the three proofs. Nothing is sent. */
   | ({ op: 'proveSwap'; note: SpendNote; assetOut: string; quoteId?: string; files: { shield: Files; unshield: Files } } & PoolRef)
   /** Where a swap stands, from its recovery record. */
-  | { op: 'swapOutcome'; recovery: unknown; rpc: string[] };
+  | { op: 'swapOutcome'; recovery: unknown; rpc: string[] }
+  /** Puts a swap's money waiting at its escrow back as its refund note: the relay call. Nothing is sent. */
+  | ({ op: 'proveSwapRefund'; recovery: unknown; files: Files } & PoolRef);
 
 type Files = { wasm: ProveFile; zkey: ProveFile };
 
@@ -138,6 +140,7 @@ export type EngineAnswer = {
     proveMs: number;
   };
   swapOutcome: { state: SwapOutcomeState; held?: string };
+  proveSwapRefund: { stop: SwapStop } | { relay: SwapRelayBody; wallet: { to: Hex; data: Hex }; loadMs: number; proveMs: number };
   provePayment: { text: string; verifier: string; loadMs: number; proveMs: number };
   readRequest: { to: string; chainId: number; asset: Hex; amount?: string; note?: string; name?: string; partnerCode?: string };
   readClaim: { chainId: number; pool: Hex; asset: Hex; amountWei: string; secret: Hex; commitment: Hex; nullifier: Hex; note?: string; seed?: Hex };

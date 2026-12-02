@@ -56,6 +56,10 @@ export type PhoneNote = BackupNote & {
   sweptFrom?: { id: string; nullifier: string };
   /** On a swap's refund note: what finishing the refund needs (web LocalNote vaultSwap), so gloam.trade can finish it too. */
   vaultSwap?: SwapRefundInfo;
+  /** On a refund note this phone made: the SDK's recovery record, so the phone can finish the refund itself. */
+  swapRecovery?: unknown;
+  /** A refund found waiting at its swap's escrow: on its way back, or held while the vault has no room (web refundHeld). */
+  refundHeld?: 'returning' | 'blocked';
   /** A swap made from this phone (swap- ids): history only, never counted. */
   swapped?: { fromAsset: string; fromWei: string; toAsset: string; toWei: string; refunded?: boolean };
 };

@@ -36,6 +36,7 @@ const UNKNOWN_PAYER = 'Private payment';
 
 function headline(m: Move) {
   if (m.state === 'arriving' && m.who === UNKNOWN_PAYER) return 'A private payment on its way';
+  if (m.state === 'arriving' && m.kind === 'swap') return 'A swap refund on its way';
   if (m.state === 'arriving') return `Arriving ${m.who.replace(/^From /, 'from ')}`;
   if (m.who === 'Claim link') return 'Sent as a claim link';
   if (m.kind === 'in' && m.who === UNKNOWN_PAYER) return 'Received privately';
@@ -51,6 +52,7 @@ const BADGE: Record<Move['kind'], string> = { in: 'Private', out: 'Private', add
 
 function whoSees(m: Move) {
   if (m.state === 'arriving' && m.who === UNKNOWN_PAYER) return 'It counts once it is secured. Open gloam.trade to secure it.';
+  if (m.state === 'arriving' && m.kind === 'swap') return "The swap didn't go, so your money comes back privately. It counts once it lands.";
   if (m.who === 'Claim link') return 'Only you and whoever opened the link can see it.';
   if (m.kind === 'in' && m.who === UNKNOWN_PAYER) return 'Only you and whoever paid you can see this payment.';
   if (m.kind === 'in' || m.kind === 'out') return `Only you and ${m.who} can see this payment.`;

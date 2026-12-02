@@ -115,6 +115,37 @@ export function swapMoves(
   return out.sort((a, b) => b.at - a.at);
 }
 
+/** Swap refunds this phone is still bringing back, as arriving moves (web heldSwapRefunds). */
+export function heldRefundMoves(notes: (BackupNote & { sweepPending?: boolean; refundHeld?: 'returning' | 'blocked' })[], prices: Record<string, number>): Move[] {
+  const out: Move[] = [];
+  for (const n of notes) {
+    if (!/^swr-\d+$/.test(n.id ?? '') || !n.sweepPending || !n.refundHeld || n.status === 'recovered') continue;
+    const net = MONEY_NETWORKS.find((x) => x.chainId === n.chainId && x.pool.toLowerCase() === (n.pool ?? '').toLowerCase());
+    if (!net) continue;
+    let wei: bigint;
+    try {
+      wei = BigInt(n.amountWei || '0');
+    } catch {
+      continue;
+    }
+    const value = usdOf(net, n.asset, wei, prices);
+    if (!value || wei <= 0n) continue;
+    out.push({
+      id: n.id,
+      kind: 'swap',
+      who: 'Swap refund',
+      at: n.createdAt,
+      usd: value.usd,
+      coin: coinFamily(value.symbol) ?? 'USDC',
+      symbol: value.symbol,
+      network: net.name,
+      state: 'arriving',
+      eta: n.refundHeld === 'blocked' ? 'Waiting for room in the vault' : 'Coming back',
+    });
+  }
+  return out;
+}
+
 const shortAddress = (a: string) => (a.length > 14 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
 
 /** Payments sent and cash outs made from this phone (its own sealed records), newest first. */

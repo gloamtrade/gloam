@@ -13,7 +13,13 @@
  *     swapOutcome reads "swapped"
  *  4. someone sends the note's unshield alone first: the same swap call puts the
  *     money back as the refund note, and the phone counts the refund
- *  5. the vault's deposit limit lowered under the refund (the 1 December 2026
+ *  5. the vault with no room for the refund: the swap call reverts, the phone holds
+ *     the refund ("waiting for room"), and once there is room it proves the refund
+ *     (engine proveSwapRefund) and brings the money back through the relay
+ *  6. a swap the relay refused: both swap notes stay pending; within the hour
+ *     nothing moves, after it the note moves to a fresh note (ending its proofs)
+ *     and both swap notes retire
+ *  7. the vault's deposit limit lowered under the refund (the 1 December 2026
  *     report): the quote stops with refund_wont_fit and what would pass
  *
  * Nothing is broadcast to the real chain: anvil impersonates every account it
@@ -63,7 +69,8 @@ const { SNARKJS_SOURCE } = await import('../src/money/prover/snarkjs.generated')
 const spendMod = await import('../src/money/spend');
 const { keysFromSecret, openBackup } = await import('../src/money/recovery');
 const { sealBackup } = await import('../src/money/backupWrite');
-const { potsOf, planSwap, executeSwap, quoteSwapOf, swapTokensOn } = spendMod;
+const { potsOf, planSwap, executeSwap, quoteSwapOf, swapTokensOn, finishHeldRefunds, relayCallData, SWAP_UNSEEN_MS } = spendMod;
+const { heldRefundMoves } = await import('../src/money/history');
 type EngineAnswer = import('../src/money/prover/types').EngineAnswer;
 type PhoneNote = import('../src/money/vault/seal').PhoneNote;
 type SpendEngine = import('../src/money/spend').SpendEngine;
@@ -186,7 +193,8 @@ async function realNote(amount: bigint, id: string) {
 /** The engine as the app calls it, with the note's path handed in (the fork's tree would take a full log scan). */
 function engineWith(path: unknown): SpendEngine {
   return {
-    proveSend: () => Promise.reject(new Error('no sends here')),
+    proveSend: (pr, kind, n, opts = {}) =>
+      ask({ op: 'proveSend', ...pr, kind, note: n, path, ...(opts.amountPayWei !== undefined ? { amountPayWei: opts.amountPayWei.toString() } : {}), files: CIRCUITS.transfer }),
     proveCashOut: () => Promise.reject(new Error('no cash outs here')),
     cashOutCheck: async () => ({ problem: null }),
     leafOf: async () => ({ found: true }),
@@ -194,6 +202,7 @@ function engineWith(path: unknown): SpendEngine {
     swapQuote: (pr, assetIn, assetOut, amountIn) => ask({ op: 'swapQuote', ...pr, assetIn, assetOut, amountIn: amountIn.toString() }),
     proveSwap: (pr, n, assetOut, quoteId) => ask({ op: 'proveSwap', ...pr, note: n, path, assetOut, ...(quoteId ? { quoteId } : {}), files: { shield: CIRCUITS.shield, unshield: CIRCUITS.unshield } }),
     swapOutcome: (recovery, rpc) => ask({ op: 'swapOutcome', recovery, rpc }),
+    proveSwapRefund: (pr, recovery) => ask({ op: 'proveSwapRefund', ...pr, recovery, files: CIRCUITS.shield }),
   };
 }
 
@@ -320,7 +329,105 @@ ok(typeof same === 'string' && /two different/.test(same), 'a swap to the same c
   ok(byId('swap-')?.swapped?.refunded === true, 'the swap record says it was refunded');
 }
 
-// ---------------------------------------------------------------- 5. a deposit limit lowered under the refund
+// ---------------------------------------------------------------- 5. no room for the refund: held, then finished from the phone
+{
+  const { note, path } = await realNote(amount, '1700000000003-0xa3');
+  const base = engineWith(path);
+  // the relay, stood in for: sends whichever router call the engine made last (the swap, then the refund)
+  let lastCall: { to: Address; data: Hex } | null = null;
+  const engine: SpendEngine = {
+    ...base,
+    proveSwap: async (...a) => {
+      const s = await base.proveSwap!(...a);
+      lastCall = s.wallet;
+      return s;
+    },
+    proveSwapRefund: async (...a) => {
+      const r = await base.proveSwapRefund!(...a);
+      if ('wallet' in r) lastCall = r.wallet;
+      return r;
+    },
+  };
+  const relay = {
+    post: async (body: Record<string, unknown>) => {
+      if (body.action !== 'swap' || !lastCall) throw new spendMod.RelayError('Not a swap', 'bad_request');
+      const hash = (await raw('eth_sendTransaction', [{ from: RELAYER, to: lastCall.to, data: lastCall.data, gas: toHex(12_000_000n) }])) as Hex;
+      await raw('evm_mine').catch(() => {});
+      return { hash };
+    },
+  };
+  const store = memStore();
+  store.kept.push(note);
+  const fresh = await quoteSwapOf({ net, from: usdg, to: gloam, amountWei: amount }, engine);
+  const plan = await planSwap({ notes: store.kept, net, from: usdg, to: gloam, amountWei: amount, quote: fresh.quote!, owner: OWNER, engine, client, spent: async () => new Set() });
+  const sp = (plan.swap!.relay as Record<string, Record<string, string>>).spend;
+  await tx(STRANGER, VAULT, encodeFunctionData({ abi: vaultAbi, functionName: 'unshield', args: [sp.proof as Hex, sp.root as Hex, sp.nullifier as Hex, sp.asset as Address, plan.swap!.escrow, BigInt(sp.amount)] }));
+  const room = (await raw('evm_snapshot')) as string;
+  const [, total] = (await client.readContract({ address: VAULT, abi: vaultAbi, functionName: 'depositLimit', args: [usdg.address] })) as readonly [bigint, bigint];
+  await tx(GUARD, VAULT, encodeFunctionData({ abi: vaultAbi, functionName: 'lowerDepositLimit', args: [usdg.address, parseUnits('50', 6), total] }));
+  const deps = { store, keys, backup, client, engine, relay, networks: [net] };
+  const said = await executeSwap(plan, deps).then(
+    () => 'sent',
+    (e: Error) => e.message,
+  );
+  ok(/held for you/.test(said), `the unshield went alone and the vault has no room: the swap call reverts and the phone says the money is held (${said})`);
+  const refundNote = () => store.kept.find((n) => n.id.startsWith('swr-'))!;
+  ok(refundNote().refundHeld === 'blocked' && refundNote().sweepPending === true && refundNote().swapRecovery != null, 'the refund note is held, keeping the recovery record');
+  ok(store.kept.find((n) => n.id === note.id)?.status === 'recovered', 'the spent note is marked spent');
+  ok((await finishHeldRefunds(store.kept, deps)) === 0 && refundNote().refundHeld === 'blocked', 'with no room, the pass leaves it held (the SDK refuses: refund_wont_fit)');
+  const shown = heldRefundMoves(store.kept, {});
+  ok(shown.length === 1 && shown[0].state === 'arriving' && shown[0].eta === 'Waiting for room in the vault' && shown[0].usd === 99, 'history shows 99 USDG on its way, waiting for room');
+  await raw('evm_revert', [room]);
+  ok(((await client.readContract({ address: VAULT, abi: vaultAbi, functionName: 'depositLimit', args: [usdg.address] })) as readonly [bigint, bigint])[0] > parseUnits('50', 6), 'the vault has room again');
+  const back = await finishHeldRefunds(store.kept, deps);
+  ok(back === 1 && (await seen(plan.swap!.refund.commitment)), 'the next pass proves the refund on the phone and the relay brings it back');
+  ok(refundNote().sweepPending === false && refundNote().refundHeld === undefined && refundNote().status === 'open', 'the refund note counts');
+  ok(store.kept.find((n) => n.id.startsWith('sw-'))?.status === 'recovered', 'the new note that never landed is retired');
+  ok(store.kept.find((n) => n.id.startsWith('swap-'))?.swapped?.refunded === true, 'a refunded swap in history');
+  const pots = await potsOf(store.kept, async () => new Set([note.id]));
+  ok(pots.find((p) => p.token.symbol === 'USDG')?.totalWei === amount - amount / 100n && heldRefundMoves(store.kept, {}).length === 0, 'the balance holds the 99 USDG, nothing left arriving');
+  ok((await finishHeldRefunds(store.kept, deps)) === 0, 'a second pass has nothing to do');
+}
+
+// ---------------------------------------------------------------- 6. refused by the relay, nothing seen for an hour: the note moves
+{
+  const { note, path } = await realNote(amount, '1700000000004-0xa4');
+  const engine = engineWith(path);
+  const store = memStore();
+  store.kept.push(note);
+  const q6 = await quoteSwapOf({ net, from: usdg, to: gloam, amountWei: amount }, engine);
+  const plan = await planSwap({ notes: store.kept, net, from: usdg, to: gloam, amountWei: amount, quote: q6.quote!, owner: OWNER, engine, client, spent: async () => new Set() });
+  const refusing = {
+    post: async (): Promise<{ hash: Hex }> => {
+      throw new spendMod.RelayError('Refused', 'bad_request');
+    },
+  };
+  const said = await executeSwap(plan, { store, keys, backup, client, engine, relay: refusing }).then(
+    () => 'sent',
+    (e: Error) => e.message,
+  );
+  const swapNotes = () => store.kept.filter((n) => /^swr?-/.test(n.id));
+  ok(said === 'Refused' && swapNotes().length === 2 && swapNotes().every((n) => n.sweepPending), 'the relay refuses: both swap notes stay pending, never counted');
+  // the relay, stood in for: a private move is the vault call it sends
+  const relay = {
+    post: async (body: Record<string, unknown>) => {
+      if (body.action !== 'transfer') throw new spendMod.RelayError('Not a move', 'bad_request');
+      const hash = (await raw('eth_sendTransaction', [{ from: RELAYER, to: VAULT, data: relayCallData(body as never), gas: toHex(12_000_000n) }])) as Hex;
+      await raw('evm_mine').catch(() => {});
+      return { hash };
+    },
+  };
+  const deps = { store, keys, backup, client, engine, relay, networks: [net] };
+  ok((await finishHeldRefunds(store.kept, deps)) === 0 && !(await client.readContract({ address: VAULT, abi: vaultAbi, functionName: 'isSpent', args: [plan.swap!.nullifier] })), 'within the hour nothing moves');
+  for (const n of store.kept) if (n.id.startsWith('swr-')) n.createdAt -= SWAP_UNSEEN_MS + 1_000;
+  await finishHeldRefunds(store.kept, deps);
+  ok(await client.readContract({ address: VAULT, abi: vaultAbi, functionName: 'isSpent', args: [plan.swap!.nullifier] }), 'after an hour the note moves, so its swap proofs can never land');
+  const fresh = store.kept.find((n) => n.id.startsWith('swp-'));
+  ok(fresh && fresh.amountWei === amount.toString() && !fresh.sweepPending && (await seen(fresh.commitment)), 'all of it, to a fresh note only this account knows');
+  ok(swapNotes().every((n) => n.status === 'recovered' && !n.sweepPending), 'both swap notes retire');
+}
+
+// ---------------------------------------------------------------- 7. a deposit limit lowered under the refund
 {
   const [per, total] = (await client.readContract({ address: VAULT, abi: vaultAbi, functionName: 'depositLimit', args: [usdg.address] })) as readonly [bigint, bigint];
   const lowered = parseUnits('50', 6);
