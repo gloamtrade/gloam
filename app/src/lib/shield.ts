@@ -18,6 +18,7 @@ import type { DelayWindow } from "./relay/scheduled";
 import { scanDeposits } from "./depositScan";
 import { isElysiumFamilyChainId } from "./elysium";
 import { BNB_GAS_PRICE_FALLBACK, isBnbChainId } from "./bnb";
+import { ARC_GAS_PRICE_FALLBACK, isArcChainId } from "./arc";
 import {
   activeHashScheme,
   activePoolAddress,
@@ -282,9 +283,11 @@ export const APPROVE_GAS_LIMIT = 120_000n;
  * the vault's very first deposit, the dearest one, used about 1.69M gas (limit 1.9M),
  * a private send about 1.89M (limit 2.4M). Gas is about 0.05 gwei there, so the
  * headroom costs nothing: a wallet pays for the gas used.
+ *
+ * Arc too, while it is on: blocks every 0.51 s, and a wallet pays for the gas used.
  */
 export function gasFor(chainId: number, limit: bigint): bigint | undefined {
-  return chainId === 46630 || chainId === 4663 || isElysiumFamilyChainId(chainId) || isBnbChainId(chainId) ? limit : undefined;
+  return chainId === 46630 || chainId === 4663 || isElysiumFamilyChainId(chainId) || isBnbChainId(chainId) || isArcChainId(chainId) ? limit : undefined;
 }
 
 /** The least a native deposit leaves in the wallet for its gas: 0.00005, the fixed buffer every chain kept before. */
@@ -319,6 +322,20 @@ export function nativeGasReserve(chainId: number, gasPrice?: bigint | null): big
           : 0n;
   const need = SHIELD_BOUND_GAS_LIMIT * price * 3n;
   return need > NATIVE_GAS_FLOOR ? need : NATIVE_GAS_FLOOR;
+}
+
+/**
+ * Arc's gas coin is USDC itself: the ERC-20 the vault lists (6 decimals) and the
+ * native balance that pays gas (18) are the same money. So a USDC deposit there
+ * keeps back the approval's and the deposit's gas, at three times the gas price
+ * now (Arc's 40 gwei fallback while unread), in the ERC-20's 6 decimals, rounded
+ * up: about 0.15 USDC at 25 gwei. Elsewhere a token keeps nothing back for gas.
+ */
+export function arcUsdcGasReserve(gasPrice?: bigint | null): bigint {
+  const price = gasPrice && gasPrice > 0n ? gasPrice : ARC_GAS_PRICE_FALLBACK;
+  const wei = (APPROVE_GAS_LIMIT + SHIELD_BOUND_GAS_LIMIT) * price * 3n;
+  const step = 1_000_000_000_000n;
+  return (wei + step - 1n) / step;
 }
 
 export function isShieldDeployed(): boolean {

@@ -3,7 +3,7 @@
 import { http, createConfig, createStorage, cookieStorage } from "wagmi";
 import { injected } from "wagmi/connectors";
 import { robinhood, robinhoodTestnet } from "./chain";
-import { NETWORK_KEYS, baseMainnet, baseTestnet, bnbMainnet, elysiumMainnet, elysiumTestnet, ethereumMainnet, ethereumTestnet, getNetwork, tempoMainnet, tempoTestnet } from "./networks";
+import { NETWORK_KEYS, arcMainnet, baseMainnet, baseTestnet, bnbMainnet, elysiumMainnet, elysiumTestnet, ethereumMainnet, ethereumTestnet, getNetwork, tempoMainnet, tempoTestnet } from "./networks";
 import { BNB_BROWSER_ARCHIVE_RPC } from "./bnb";
 import { BLOCK_POLL_MS, readTransport } from "./readTransport";
 import { ORIGIN_CHAINS } from "./originChains";
@@ -46,6 +46,8 @@ const mainnetChains = [
   // Behind NEXT_PUBLIC_BNB_ENABLED and its pool (lib/bnb.ts). Until then BNB Chain is only a
   // bridge origin (below), as before.
   ...(NETWORK_KEYS.includes("bnb-mainnet") ? [bnbMainnet] : []),
+  // Behind NEXT_PUBLIC_ARC_ENABLED and its pool (lib/arc.ts). Until then Arc is not registered at all.
+  ...(NETWORK_KEYS.includes("arc-mainnet") ? [arcMainnet] : []),
 ];
 const baseTestnetChains = NETWORK_KEYS.includes("base") ? [baseTestnet] : [];
 const ethereumTestnetChains = NETWORK_KEYS.includes("ethereum") ? [ethereumTestnet] : [];
@@ -83,6 +85,7 @@ const chains = [
   typeof elysiumMainnet,
   typeof elysiumTestnet,
   typeof bnbMainnet,
+  typeof arcMainnet,
 ];
 
 // Ethereum's 12 s blocks: receipt waits look for a new one every 2 s. Keyed by
@@ -129,6 +132,11 @@ export const wagmiConfig = createConfig({
     // While it is off, 56 is a bridge origin only and the origin entry below replaces this one.
     [bnbMainnet.id]: NETWORK_KEYS.includes("bnb-mainnet")
       ? readTransport(getNetwork("bnb-mainnet"), { batch: { wait: 16 }, retryCount: 2 }, { proxy: rpcProxyUrl(bnbMainnet.id), archive: BNB_BROWSER_ARCHIVE_RPC })
+      : http(),
+    // Arc, once it is a network: its own public RPC (it keeps every log), then gloam.trade's proxy.
+    // While it is off, 5042 is not registered and this entry is never used.
+    [arcMainnet.id]: NETWORK_KEYS.includes("arc-mainnet")
+      ? rpcListTransport(arcMainnet.rpcUrls.default.http, { batch: { wait: 16 }, retryCount: 2 }, { proxy: rpcProxyUrl(arcMainnet.id) })
       : http(),
     // Elysium testnet: Kinetiq's RPC, then Conduit's. Only used once it is a network (registered above).
     [elysiumTestnet.id]: rpcListTransport(elysiumTestnet.rpcUrls.default.http, { batch: { wait: 16 }, retryCount: 2 }),

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ELYSIUM_ENABLED } from "@/lib/elysium";
 import { BNB_ENABLED } from "@/lib/bnb";
+import { ARC_ENABLED } from "@/lib/arc";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Footer } from "@/components/Footer";
@@ -194,6 +195,8 @@ export default function SecurityPage() {
               " Elysium's vault went live after the review. It is built from the same reviewed files, and its owner is a VaultOwnerGuard from the deploy, which the review did not cover."}
             {BNB_ENABLED &&
               " BNB Chain's vault went live after the review too, built from the same reviewed files and owned the same way."}
+            {ARC_ENABLED &&
+              " Arc's vault went live after the review too, built from the same reviewed files. Its owner is VaultOwnerGuardArc, the same guard without the sweep, which the review did not cover."}
           </p>
           <Link href="/verify#contracts" className="gl-arrowlink mt-5">
             Check the contracts <span aria-hidden>→</span>

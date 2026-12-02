@@ -24,6 +24,9 @@
  *
  * BNB Chain mainnet (56) is behind NEXT_PUBLIC_BNB_ENABLED, OFF unless set, and
  * needs its pool in (lib/bnb.ts). It has no Gloam testnet.
+ *
+ * Arc mainnet (5042) is behind NEXT_PUBLIC_ARC_ENABLED, OFF unless set, and needs
+ * its pool in (lib/arc.ts). It has no Gloam testnet.
  */
 import { defineChain, type Address, type Chain } from "viem";
 import {
@@ -46,6 +49,7 @@ import {
 import { baseSepoliaPool, ethereumSepoliaPayMemo, ethereumSepoliaPool, mainnetPool } from "./mainnet";
 import { ELYSIUM, ELYSIUM_CHAIN_ID, ELYSIUM_LOG_RANGE, ELYSIUM_TESTNET } from "./elysium";
 import { BNB, BNB_LOG_GUARD, BNB_LOG_RANGE } from "./bnb";
+import { ARC, ARC_LOG_RANGE } from "./arc";
 import { SHOW_TESTNETS } from "./showTestnets";
 
 export type NetworkKey =
@@ -59,10 +63,11 @@ export type NetworkKey =
   | "ethereum-mainnet"
   | "elysium-mainnet"
   | "elysium"
-  | "bnb-mainnet";
+  | "bnb-mainnet"
+  | "arc-mainnet";
 
 /** The chain a network runs on, testnet or mainnet: wallets, fees and logos follow it. */
-export type ChainFamily = "robinhood" | "tempo" | "base" | "ethereum" | "elysium" | "bnb";
+export type ChainFamily = "robinhood" | "tempo" | "base" | "ethereum" | "elysium" | "bnb" | "arc";
 
 /**
  * Elysium's chain id. Not public when it was added, so it is a number from
@@ -77,7 +82,7 @@ export type ElysiumChainId = number & { readonly __chain?: "elysium" };
  * narrow `chainId` to the configured ids. Mainnet ids are only registered with
  * wagmi once their pool is filled in (lib/wagmi.ts).
  */
-export type GloamChainId = 46630 | 42431 | 84532 | 11155111 | 4663 | 4217 | 8453 | 1 | 99801 | 56 | ElysiumChainId;
+export type GloamChainId = 46630 | 42431 | 84532 | 11155111 | 4663 | 4217 | 8453 | 1 | 99801 | 56 | 5042 | ElysiumChainId;
 
 /** Whether a network is deployed and safe for real shield/spend writes. */
 export type NetworkStatus = "live" | "planned";
@@ -332,6 +337,21 @@ export const bnbMainnet = defineChain({
 });
 
 /**
+ * Arc mainnet (5042), behind NEXT_PUBLIC_ARC_ENABLED (lib/arc.ts). Gas is paid in
+ * USDC, which the chain counts natively with 18 decimals; the vault reads it
+ * through its 6-decimal ERC-20 (0x3600...0000). Arc's own public RPC, which keeps
+ * every log. Never a keyed RPC: wallets read these.
+ */
+export const arcMainnet = defineChain({
+  id: 5042,
+  name: "Arc",
+  nativeCurrency: { name: "USDC", symbol: "USDC", decimals: 18 },
+  rpcUrls: { default: { http: [...(ARC?.rpcUrls ?? ["https://rpc.mainnet.arc.io"])] } },
+  blockExplorers: { default: { name: "Arc Explorer", url: ARC?.explorerUrl ?? "https://explorer.arc.io" } },
+  contracts: { multicall3: { address: "0xcA11bde05977b3631167028862bE2a173976CA11" } },
+});
+
+/**
  * Public RPCs above that trail the chain head: a network's history RPC (Ethereum
  * Sepolia's Tenderly gateway), which keeps every block but showed a new
  * receipt minutes late. It stays in its chain's list as the last head RPC to
@@ -362,6 +382,7 @@ const BASE_MAINNET_POOL = mainnetPool(8453);
 const ETHEREUM_MAINNET_POOL = mainnetPool(1);
 const ELYSIUM_MEMO = ELYSIUM?.payMemo ?? null;
 const BNB_MEMO = BNB?.payMemo ?? null;
+const ARC_MEMO = ARC?.payMemo ?? null;
 const BASE_SEPOLIA_POOL = baseSepoliaPool();
 const ETHEREUM_SEPOLIA_POOL = ethereumSepoliaPool();
 const ETHEREUM_SEPOLIA_MEMO = ethereumSepoliaPayMemo();
@@ -684,17 +705,44 @@ const NETWORKS: Record<NetworkKey, GloamNetwork> = {
     explorerTx: (hash) => `${bnbMainnet.blockExplorers.default.url}/tx/${hash}`,
     explorerAddress: (addr) => `${bnbMainnet.blockExplorers.default.url}/address/${addr}`,
   },
+  // Arc mainnet (DEPLOY-ARC.md): hidden until NEXT_PUBLIC_ARC_ENABLED is on and its pool is in
+  // (lib/arc.ts). Payments only, born guarded by VaultOwnerGuardArc (no sweep of the native
+  // balance, which on Arc is the USDC behind the notes). USDC alone, through its 6-decimal
+  // ERC-20; the native coin is the same USDC and is never listed. No testnet entry.
+  "arc-mainnet": {
+    key: "arc-mainnet",
+    label: "Arc",
+    family: "arc",
+    testnet: false,
+    stocks: false,
+    paymentsPool: true,
+    chain: arcMainnet,
+    chainId: 5042,
+    historyRpc: null,
+    pool: ARC?.pool ?? null,
+    deployBlock: ARC?.deployBlock ?? null,
+    ceremony: "production",
+    logRange: ARC_LOG_RANGE,
+    hashScheme: "poseidon",
+    primaryAsset: { symbol: "USDC", address: null, decimals: 18 },
+    stableAssets: [],
+    status: "live",
+    payMemo: ARC_MEMO ? { address: ARC_MEMO.address, deployBlock: ARC_MEMO.deployBlock, emitsPoster: false } : null,
+    note: "Mainnet: private USDC payments.",
+    explorerTx: (hash) => `${arcMainnet.blockExplorers.default.url}/tx/${hash}`,
+    explorerAddress: (addr) => `${arcMainnet.blockExplorers.default.url}/address/${addr}`,
+  },
 };
 
 const hasPool = (k: NetworkKey) => NETWORKS[k].pool !== null && NETWORKS[k].deployBlock !== null;
 
 /**
  * Mainnets whose pool is filled in, in the order every list shows them:
- * Robinhood Chain, Base, BNB Chain, then Tempo, Ethereum and Elysium. Solana,
+ * Robinhood Chain, Base, BNB Chain, then Tempo, Ethereum, Elysium and Arc. Solana,
  * not an EVM network, sits right after Base wherever it is listed
  * (solanaSlot). Empty before deploy day.
  */
-const MAINNET_KEYS: NetworkKey[] = (["robinhood-mainnet", "base-mainnet", "bnb-mainnet", "tempo-mainnet", "ethereum-mainnet", "elysium-mainnet"] as const).filter(hasPool);
+const MAINNET_KEYS: NetworkKey[] = (["robinhood-mainnet", "base-mainnet", "bnb-mainnet", "tempo-mainnet", "ethereum-mainnet", "elysium-mainnet", "arc-mainnet"] as const).filter(hasPool);
 
 /** The mainnets listed before Solana: Robinhood Chain and Base. */
 const BEFORE_SOLANA: readonly NetworkKey[] = ["robinhood-mainnet", "base-mainnet"];

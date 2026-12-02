@@ -26,6 +26,7 @@ import { displayAmount, displayAmountText } from "./amountShort";
 import type { ChainFamily, GloamNetwork } from "./networks";
 import { ELYSIUM } from "./elysium";
 import { BNB } from "./bnb";
+import { ARC } from "./arc";
 import { chainLogoSrc } from "./chainLogo";
 
 export type BridgeChainKind = "evm" | "svm" | "tvm" | "bvm";
@@ -81,6 +82,9 @@ export const BRIDGE_CHAINS: BridgeChain[] = [
   { id: 57073, name: "Ink", kind: "evm", tokens: [{ symbol: "ETH", address: "0x0000000000000000000000000000000000000000", decimals: 18, logo: "/brand/tokens/eth.png" }] },
   { id: 80094, name: "Berachain", kind: "evm", tokens: [{ symbol: "USDC", address: "0x549943e04f40284185054145c6e4e9568c1d3241", decimals: 6, logo: "/brand/tokens/usdc.png", stable: true }] },
   { id: 81457, name: "Blast", kind: "evm", tokens: [{ symbol: "ETH", address: "0x0000000000000000000000000000000000000000", decimals: 18, logo: "/brand/tokens/eth.png" }] },
+  // Arc, only while it is on (lib/arc): USDC through its ERC-20 (6 decimals). Live strict quotes
+  // on 2026-12-02 gave deposit addresses from it into USDC on Base, Ethereum, Arbitrum and Solana.
+  ...(ARC ? [{ id: ARC.chainId, name: "Arc", kind: "evm" as const, tokens: [{ symbol: "USDC", address: ARC.usdc.address.toLowerCase(), decimals: ARC.usdc.decimals, logo: "/brand/tokens/usdc.png", stable: true }] }] : []),
 ];
 
 export interface BridgeDestination {
@@ -137,6 +141,18 @@ export const BRIDGE_DESTINATIONS: Partial<Record<ChainFamily, BridgeDestination>
           chainId: BNB.chainId,
           chain: "BNB Chain",
           token: { symbol: "USDT", address: "0x55d398326f99059fF775485246999027B3197955", decimals: 18, logo: "/brand/tokens/usdt.png" },
+        },
+      }
+    : {}),
+  // Arc, while it is on (lib/arc): USDC through its ERC-20, 6 decimals. Live strict quotes on
+  // 2026-12-02: 20 USDC from Base came out at 19.973 USDC on Arc, from Ethereum 19.844, and
+  // 20 USDG from Robinhood Chain at 19.962, each in one step of about 1 to 3 s.
+  ...(ARC
+    ? {
+        arc: {
+          chainId: ARC.chainId,
+          chain: "Arc",
+          token: { symbol: "USDC", address: ARC.usdc.address, decimals: ARC.usdc.decimals, logo: "/brand/tokens/usdc.png" },
         },
       }
     : {}),
