@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AvatarCarousel } from '@/components/AvatarCarousel';
 import { AppleLogo, GoogleLogo } from '@/components/Brands';
 import { Button } from '@/components/Button';
+import { FreeInput } from '@/components/FreeInput';
 import { Glow } from '@/components/Glow';
 import { Intro } from '@/components/Intro';
 import { Segmented } from '@/components/Segmented';
@@ -354,8 +355,8 @@ export default function Welcome() {
         return (
         <Tray title="Recovery phrase" stepKey="phrase" onClose={close} onBack={() => setStep('import')}>
           <View style={{ paddingTop: 14, gap: 14 }}>
-            <TextInput
-              value={phrase}
+            <FreeInput
+              text={phrase}
               onChangeText={setPhrase}
               placeholder="Type or paste your words"
               placeholderTextColor={p.textFaint}

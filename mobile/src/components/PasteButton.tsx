@@ -40,14 +40,19 @@ export function PasteButton({ onText, look = 'pill' }: Props) {
           onPress={(data) => {
             if (data.type === 'text') take(data.text);
           }}
-          style={pill ? { width: 72, height: 32 } : { width: '100%', height: 50 }}
+          // Apple's control draws nothing (a blank tinted box) when its label doesn't fit; 72x32 was too small.
+          style={pill ? { width: 90, height: 36 } : { width: '100%', height: 50 }}
         />
       </View>
     );
   }
 
   if (look === 'button') {
-    return <Button label="Paste" kind="secondary" icon="copy" flex onPress={async () => take(await readText())} />;
+    return (
+      <View style={{ flex: 1 }}>
+        <Button label="Paste" kind="secondary" icon="copy" onPress={async () => take(await readText())} />
+      </View>
+    );
   }
   return (
     <Press

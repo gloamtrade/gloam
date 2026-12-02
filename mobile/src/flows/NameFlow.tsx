@@ -11,10 +11,11 @@
  */
 import * as Haptics from 'expo-haptics';
 import { useEffect, useState } from 'react';
-import { TextInput, View } from 'react-native';
+import { View } from 'react-native';
 import { formatUnits } from 'viem';
 
 import { Button } from '@/components/Button';
+import { FreeInput } from '@/components/FreeInput';
 import { Icon } from '@/components/Icon';
 import { DotMatrix } from '@/components/Loaders';
 import { Seal } from '@/components/Sealing';
@@ -48,8 +49,6 @@ export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: ()
   const { quoteName, planName, claimName, pots } = useMoney();
   const [step, setStep] = useState<Step>('pick');
   const [typed, setTyped] = useState('');
-  // What the field starts with when it mounts again (back from review). Set only on leaving, never while typing: RN syncs a changing defaultValue like a value.
-  const [seed, setSeed] = useState('');
   const [years, setYears] = useState<Years>('1');
   const [got, setGot] = useState<{ key: string; quote: NameQuote | null; problem: string | null } | null>(null);
   const [gloamWei, setGloamWei] = useState<{ total: bigint; largest: bigint } | null>(null);
@@ -148,7 +147,6 @@ export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: ()
         return;
       }
       setProblem(null);
-      setSeed(typed);
       setStep('checking');
     };
     return (
@@ -161,8 +159,8 @@ export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: ()
             <T size={20} tone="faint">
               @
             </T>
-            <TextInput
-              defaultValue={seed}
+            <FreeInput
+              text={typed}
               onChangeText={(v) => {
                 setTyped(v);
                 setProblem(null);

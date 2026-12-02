@@ -103,10 +103,18 @@ function fakeMoney(gloamUnits: string) {
       await wait(600);
       throw new Error('Preview: requests are not read here.');
     },
-    readClaim: async () => {
+    // Any gloam.trade/c# link reads as a 25 USDG claim; ending it in "claimed" or "pending" shows those states.
+    readClaim: async (text: string) => {
       await wait(800);
-      throw new Error('Preview: paste any link to see this step.');
+      if (!text.includes('/c#')) throw new Error('Preview: try gloam.trade/c#abc, or end it in claimed or pending.');
+      const state = text.endsWith('claimed') ? 'claimed' : text.endsWith('pending') ? 'pending' : 'ready';
+      return { net: rh, token: usdg, amountWei: parseUnits('25', 6), note: 'Lunch on me', received: {}, state };
     },
+    planClaim: async () => {
+      await wait(1500);
+      return { net: rh, dryRun: { ok: true, detail: null } };
+    },
+    claim: async () => wait(1500),
   };
 }
 

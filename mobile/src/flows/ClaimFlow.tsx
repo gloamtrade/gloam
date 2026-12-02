@@ -7,11 +7,12 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
-import { TextInput, View } from 'react-native';
+import { View } from 'react-native';
 import { formatUnits } from 'viem';
 
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
+import { FreeInput } from '@/components/FreeInput';
 import { DotMatrix } from '@/components/Loaders';
 import { PasteButton } from '@/components/PasteButton';
 import { Seal } from '@/components/Sealing';
@@ -44,6 +45,8 @@ export function ClaimFlow({ onClose }: { onClose: () => void }) {
   const { readClaim, planClaim, claim } = useMoney();
   const [step, setStep] = useState<Step>('paste');
   const [text, setText] = useState('');
+  // Bumped when Paste puts text in, so the field mounts again holding it.
+  const [pasted, setPasted] = useState(0);
   const [info, setInfo] = useState<ClaimInfo | null>(null);
   const [plan, setPlan] = useState<SecurePlan | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -112,6 +115,11 @@ export function ClaimFlow({ onClose }: { onClose: () => void }) {
 
   if (step === 'paste' || step === 'reading') {
     const reading = step === 'reading';
+    const next = () => {
+      if (!text.trim()) return;
+      setProblem(null);
+      setStep('reading');
+    };
     return (
       <Tray title="Claim a link" stepKey="paste" onClose={onClose} locked={reading}>
         <View style={{ paddingTop: 14, gap: 14 }}>
@@ -119,8 +127,9 @@ export function ClaimFlow({ onClose }: { onClose: () => void }) {
             Paste a Gloam claim link someone sent you. The money moves into your private balance.
           </T>
           <View style={{ minHeight: 52, borderRadius: 18, backgroundColor: p.surface, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 10 }}>
-            <TextInput
-              value={text}
+            <FreeInput
+              key={pasted}
+              text={text}
               editable={!reading}
               onChangeText={(v) => {
                 setText(v);
@@ -132,6 +141,9 @@ export function ClaimFlow({ onClose }: { onClose: () => void }) {
               autoCorrect={false}
               spellCheck={false}
               autoComplete="off"
+              keyboardType="url"
+              returnKeyType="next"
+              onSubmitEditing={next}
               style={{ flex: 1, fontFamily: font.regular, fontSize: 16, color: p.text, paddingVertical: 14 }}
             />
           </View>
@@ -153,19 +165,14 @@ export function ClaimFlow({ onClose }: { onClose: () => void }) {
                 look="button"
                 onText={(got) => {
                   setText(got);
+                  setPasted((n) => n + 1);
                   setProblem(null);
                 }}
               />
-              <Button
-                label="Next"
-                kind={text.trim() ? 'primary' : 'secondary'}
-                flex
-                onPress={() => {
-                  if (!text.trim()) return;
-                  setProblem(null);
-                  setStep('reading');
-                }}
-              />
+              {/* Wrapped so both halves split evenly: a flex Button's padding would make it the wider one. */}
+              <View style={{ flex: 1 }}>
+                <Button label="Next" kind={text.trim() ? 'primary' : 'secondary'} onPress={next} />
+              </View>
             </View>
           )}
         </View>
@@ -192,7 +199,7 @@ export function ClaimFlow({ onClose }: { onClose: () => void }) {
       </View>
       {info.note ? (
         <T size={14} tone="soft" style={{ textAlign: 'center' }}>
-          {`"${info.note}"`}
+          {`“${info.note}”`}
         </T>
       ) : null}
     </View>

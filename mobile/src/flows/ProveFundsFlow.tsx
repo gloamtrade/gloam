@@ -23,6 +23,7 @@ import { useMoney } from '@/money/MoneyProvider';
 import type { FundsProofOut } from '@/money/proofs';
 import type { Pot } from '@/money/spend';
 import { tokenLogo } from '@/money/tokenLogo';
+import { useSession } from '@/session';
 import { font, usePalette } from '@/theme';
 
 type Days = '1' | '7' | '30';
@@ -38,6 +39,7 @@ function two(v: bigint, decimals: number): string {
 export function ProveFundsFlow({ onClose }: { onClose: () => void }) {
   const p = usePalette();
   const { pots: readPots, proveFunds } = useMoney();
+  const { hidden } = useSession();
   const [pots, setPots] = useState<Pot[] | null>(null);
   const [at, setAt] = useState(0);
   const [typed, setTyped] = useState('');
@@ -71,7 +73,7 @@ export function ProveFundsFlow({ onClose }: { onClose: () => void }) {
             {`A proof for ${made.verifier}. Anyone with it can check it at gloam.trade/verify.`}
           </T>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 16, backgroundColor: p.surface }}>
-            <Icon name="seal" size={18} color={p.textSoft} />
+            <Icon name="link" size={18} color={p.textSoft} />
             <T size={14} tone="soft" numberOfLines={1} style={{ flex: 1 }}>
               {made.url ? 'gloam.trade/verify#proof=…' : 'gloamfunds1:…'}
             </T>
@@ -186,7 +188,7 @@ export function ProveFundsFlow({ onClose }: { onClose: () => void }) {
           </View>
         </View>
         <T size={12} tone="faint">
-          {`On ${pot.net.name}. Up to ${two(pot.totalWei, pot.token.decimals)} ${pot.token.symbol} here; one proof uses up to four of your balances.`}
+          {hidden ? `On ${pot.net.name}` : `Up to ${two(pot.totalWei, pot.token.decimals)} ${pot.token.symbol} on ${pot.net.name}`}
         </T>
         <View style={{ height: 52, borderRadius: 16, backgroundColor: p.surface, justifyContent: 'center', paddingHorizontal: 16 }}>
           <TextInput
@@ -199,9 +201,14 @@ export function ProveFundsFlow({ onClose }: { onClose: () => void }) {
             placeholder="Who is this for? e.g. Acme Bank"
             placeholderTextColor={p.textFaint}
             maxLength={64}
+            returnKeyType="done"
+            onSubmitEditing={() => void make()}
             style={{ fontFamily: font.regular, fontSize: 16, color: p.text }}
           />
         </View>
+        <T size={12} tone="faint" style={{ marginBottom: -4 }}>
+          Valid for
+        </T>
         <Segmented<Days>
           value={days}
           onChange={setDays}
@@ -212,7 +219,7 @@ export function ProveFundsFlow({ onClose }: { onClose: () => void }) {
           ]}
         />
         <T size={12} tone="faint">
-          They see that you held at least that much, the date and the network. It is a snapshot: it shows the money was there, not that it still is.
+          They see at least this much, the date and the network. A snapshot, not a live balance.
         </T>
         {problem ? (
           <T size={14} tone="danger">

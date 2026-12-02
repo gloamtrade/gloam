@@ -12,12 +12,13 @@ import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
-import { ScrollView, Share, TextInput, View } from 'react-native';
+import { ScrollView, Share, View } from 'react-native';
 import { formatUnits, isAddress, parseUnits } from 'viem';
 
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
 import { Keypad, nextAmount, TypedAmount } from '@/components/Keypad';
+import { FreeInput } from '@/components/FreeInput';
 import { PasteButton } from '@/components/PasteButton';
 import { DotMatrix, Orbit } from '@/components/Loaders';
 import { Press } from '@/components/Press';
@@ -72,6 +73,12 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
   const [typed, setTyped] = useState('0');
   const [shake, setShake] = useState(0);
   const [to, setTo] = useState('');
+  // Bumped whenever code (not typing) puts text in the address field, so the field mounts again holding it.
+  const [toSet, setToSet] = useState(0);
+  const putTo = (v: string) => {
+    setTo(v);
+    setToSet((n) => n + 1);
+  };
   const [problem, setProblem] = useState<string | null>(null);
   const [plan, setPlan] = useState<SendPlan | CashOutPlan | null>(null);
   const [denied, setDenied] = useState(0);
@@ -287,7 +294,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
         }
         setAt(i);
         if (info.amountWei !== null) setTyped(two(info.amountWei, info.token.decimals));
-        setTo(info.to);
+        putTo(info.to);
         setPayNote(info.note);
         setStep('checking');
       } catch (e) {
@@ -316,8 +323,9 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
       <Tray title={`${c.title} ${shown} to`} stepKey="to" onClose={onClose} onBack={checking ? undefined : () => setStep('amount')} locked={checking}>
         <View style={{ paddingTop: 16, gap: 18 }}>
           <View style={{ height: 52, borderRadius: 18, backgroundColor: p.surface, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 10 }}>
-            <TextInput
-              value={to}
+            <FreeInput
+              key={toSet}
+              text={to}
               editable={!checking}
               onChangeText={(v) => {
                 setTo(v);
@@ -338,7 +346,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
             {!raw && !checking ? (
               <PasteButton
                 onText={(got) => {
-                  setTo(got);
+                  putTo(got);
                   setAsLink(false);
                   setPayNote(undefined);
                   setProblem(null);
@@ -353,12 +361,12 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
           ) : null}
           {mode === 'send' && !checking ? (
             <>
-              <People title="Saved" list={people.saved} chosen={raw} onPick={(r) => { setAsLink(false); setTo(r); }} />
-              <People title="Recent" list={recent} chosen={raw} onPick={(r) => { setAsLink(false); setTo(r); }} />
+              <People title="Saved" list={people.saved} chosen={raw} onPick={(r) => { setAsLink(false); putTo(r); }} />
+              <People title="Recent" list={recent} chosen={raw} onPick={(r) => { setAsLink(false); putTo(r); }} />
               <Press
                 haptic="select"
                 onPress={() => {
-                  setTo('');
+                  putTo('');
                   setProblem(null);
                   setAsLink(true);
                 }}
