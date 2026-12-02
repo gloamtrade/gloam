@@ -195,7 +195,8 @@ export async function planNameClaim(p: {
   const client = p.client ?? clientFor(net);
   const now = p.now ?? Date.now();
   const base = { net, gloam, quote: p.quote, claim, spends, owner: p.owner };
-  if (BigInt(spends.amountWei) === p.quote.noteWei) {
+  // A note that backed a proof of funds moves first (the split path with no change): its nullifier is in that proof.
+  if (BigInt(spends.amountWei) === p.quote.noteWei && !spends.fundsProofAt) {
     const proof = await p.engine.proveNameClaim(poolOf(net), spendNoteOf(spends), claim);
     return { ...base, mode: 'whole', proof, split: null, dryRun: await dryRunCall(client, proof.wallet.to, proof.wallet.data, p.owner) };
   }

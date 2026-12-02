@@ -32,11 +32,12 @@ import { handOff } from '@/components/Tray';
 import { ClaimFlow } from '@/flows/ClaimFlow';
 import { ReceiveFlow } from '@/flows/ReceiveFlow';
 import { SwapFlow } from '@/flows/SwapFlow';
+import { ProveFundsFlow } from '@/flows/ProveFundsFlow';
 import { Avatar, SendFlow } from '@/flows/SendFlow';
 import { useSession } from '@/session';
 import { ease, usePalette } from '@/theme';
 
-type Open = null | 'send' | 'receive' | 'add' | 'balance' | 'cashout' | 'backup' | 'network' | 'receipt' | 'claim' | 'swap';
+type Open = null | 'send' | 'receive' | 'add' | 'balance' | 'cashout' | 'backup' | 'network' | 'receipt' | 'claim' | 'swap' | 'prove';
 
 /** Home keeps the last few; the rest live in History. */
 const RECENT = 5;
@@ -237,6 +238,7 @@ export default function Home() {
       {open === 'add' ? <AddFlow onClose={() => setOpen(null)} /> : null}
       {open === 'claim' ? <ClaimFlow onClose={() => setOpen(null)} /> : null}
       {open === 'swap' ? <SwapFlow onClose={() => setOpen(null)} /> : null}
+      {open === 'prove' ? <ProveFundsFlow onClose={() => setOpen(null)} /> : null}
       {open === 'balance' ? (
         <BalanceTray
           sealed={sealed}
@@ -248,6 +250,10 @@ export default function Home() {
           onSwap={() => {
             handOff();
             setOpen('swap');
+          }}
+          onProve={() => {
+            handOff();
+            setOpen('prove');
           }}
         />
       ) : null}

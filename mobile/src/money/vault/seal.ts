@@ -63,6 +63,12 @@ export type PhoneNote = BackupNote & {
   refundHeld?: 'returning' | 'blocked';
   /** On a name claim's refund note (nmr- ids): the claim it was made for, as the web keeps it, plus its escrow. */
   nameClaim?: NameRefundInfo;
+  /**
+   * When this note last backed a proof of funds (ms): its nullifier is in that proof, so
+   * a cash out, swap or name claim of the whole note moves it to a fresh note first
+   * (web LocalNote fundsProofAt, cashOutSplit spendPlanFor).
+   */
+  fundsProofAt?: number;
   /** A name claimed from this phone (name- ids): history only, never counted. */
   claimedName?: string;
   /** A swap made from this phone (swap- ids): history only, never counted. */

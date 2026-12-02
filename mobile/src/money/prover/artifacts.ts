@@ -7,7 +7,7 @@ import { GLOAM_ORIGIN } from '../config';
  * needed and checked against these SHA-256 fingerprints before use, so a
  * changed file can never make a proof.
  */
-export type CircuitName = 'unshield' | 'transfer' | 'shield' | 'receipt';
+export type CircuitName = 'unshield' | 'transfer' | 'shield' | 'receipt' | 'funds';
 
 type File = { url: string; sha256: string };
 
@@ -24,6 +24,11 @@ export const CIRCUITS: Record<CircuitName, { wasm: File; zkey: File }> = {
   receipt: {
     wasm: { url: `${GLOAM_ORIGIN}/circuits/receipt.wasm`, sha256: '14733e0d4f598d6b392ce8e955eae5624ace80932aa9acdb9298d26c6d1a8fc1' },
     zkey: { url: `${GLOAM_ORIGIN}/circuits/final/receipt_final.zkey`, sha256: 'b6b2352ecb393c7f0709177f89168d9d4fef53282fb24a98c1c08d9adb7cdd86' },
+  },
+  // The proof of funds circuit (web lib/proofs/artifacts: the shared .wasm, the ceremony's final key).
+  funds: {
+    wasm: { url: `${GLOAM_ORIGIN}/circuits/funds.wasm`, sha256: '92107909cf3beed082adfadc26195c450e071a8350632f38ef9f8aca40cac1eb' },
+    zkey: { url: `${GLOAM_ORIGIN}/circuits/final/funds_final.zkey`, sha256: 'e3fadcf8ce4aeaf07a6a96c2b74b6774ae0a8ba3c1aa4496a033c69f81b54228' },
   },
   shield: {
     wasm: { url: `${GLOAM_ORIGIN}/circuits/shield.wasm`, sha256: '58157ec90f8af891acfa998bd599511b4d5cd06803cea32ab28a6eea8a9b2336' },

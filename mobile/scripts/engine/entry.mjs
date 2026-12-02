@@ -24,6 +24,7 @@ import {
   decodeShortClaim,
   encodeShortRequest,
   buildReceiptWitness,
+  buildFundsWitness,
   proofContext,
   cleanReceiptLabel,
   decodeShortRequest,
@@ -451,6 +452,79 @@ async function provePayment(req) {
   return { text: 'gloampay1:' + toBase64(JSON.stringify(record)), verifier, loadMs: out.loadMs, proveMs: out.proveMs };
 }
 
+/**
+ * A proof of funds (web lib/proofs proveFunds, Prove > Funds): "I hold at least
+ * `threshold` of `asset`" from 1 to 4 unspent notes, over one synced tree, for one
+ * named reader until an expiry. Each note's nullifier is public in it, so the
+ * reader can check none is spent; nothing else about the notes shows. Returns the
+ * gloamfunds1: text the web encodes.
+ */
+async function proveFunds(req) {
+  need(Array.isArray(req.notes) && req.notes.length >= 1 && req.notes.length <= 4, 'notes (1 to 4)');
+  const notes = [];
+  for (const n of req.notes) notes.push(await spendNote({ note: n }));
+  need(ADDR.test(req.asset) && notes.every((n) => n.asset.toLowerCase() === req.asset.toLowerCase()), 'one asset');
+  need(UINT.test(req.thresholdWei) && BigInt(req.thresholdWei) > 0n, 'amount');
+  need(typeof req.verifier === 'string', 'who it is for');
+  const verifier = cleanReceiptLabel(req.verifier);
+  if (!verifier) throw new Error('Say who this proof is for.');
+  if (Array.from(verifier).length > 64) throw new Error('Keep the name under 64 characters.');
+  const now = Math.floor(Date.now() / 1000);
+  need(Number.isSafeInteger(req.expiresAt) && req.expiresAt > now, 'expiry');
+  const threshold = BigInt(req.thresholdWei);
+  const total = notes.reduce((s, n) => s + BigInt(n.amountWei), 0n);
+  if (total < threshold) throw new Error('These balances add up to less than the amount you want to prove.');
+  // One tree state for every note, so all paths share one root.
+  let paths;
+  if (Array.isArray(req.paths)) {
+    need(req.paths.length === notes.length, 'paths');
+    paths = await Promise.all(notes.map((n, i) => pathFor({ path: req.paths[i] }, n.commitment)));
+  } else {
+    const synced = await treeOf(req).sync();
+    paths = await Promise.all(
+      notes.map(async (n) => {
+        const index = synced.indexByCommitment.get(n.commitment.toLowerCase());
+        if (index === undefined) throw new Error('A balance is not in the vault yet. Wait for it to confirm, then try again.');
+        const p = await synced.pathForLeaf(index);
+        if (!p) throw new Error('Could not read the vault. Try again.');
+        return p;
+      }),
+    );
+  }
+  const context = proofContext({ kind: 'funds', chainId: req.chainId, pool: req.pool, verifier, expiresAt: req.expiresAt });
+  const w = await buildFundsWitness({ asset: req.asset, threshold, context, notes: notes.map((n, i) => ({ secretHex: n.secret, amount: BigInt(n.amountWei), path: paths[i] })) });
+  if (w.blocker) throw new Error(w.blocker);
+  // A spent note would fail at the verifier: say so now instead of making a dud.
+  const nullifiers = w.publicInputs.nullifiers.filter((x) => x !== 0n).map((x) => fieldToHex(x));
+  if (!req.path && !req.paths) {
+    const client = clientOf(req.chainId, req.rpc);
+    const spent = await Promise.all(nullifiers.map((x) => client.readContract({ address: req.pool, abi: IS_SPENT_ABI, functionName: 'isSpent', args: [x] })));
+    if (spent.some(Boolean)) throw new Error('One of these balances was already spent. Refresh and try again.');
+  }
+  need(req.files && req.files.wasm && req.files.zkey, 'circuit files');
+  const out = await window.gloamProve({ wasm: req.files.wasm, zkey: req.files.zkey, input: w.circomInput });
+  if (out.publicSignals.length !== w.publicSignals.length || out.publicSignals.some((s, i) => s !== w.publicSignals[i])) {
+    throw new Error('The proof did not come out as expected. Refresh and try again.');
+  }
+  const record = {
+    v: 1,
+    kind: 'funds',
+    chainId: req.chainId,
+    pool: req.pool,
+    verifier,
+    expiresAt: req.expiresAt,
+    asset: req.asset,
+    threshold: threshold.toString(),
+    root: fieldToHex(w.publicInputs.root),
+    nullifiers,
+    proof: out.proof,
+    publicSignals: out.publicSignals,
+  };
+  return { text: 'gloamfunds1:' + toBase64(JSON.stringify(record)), verifier, nullifiers, loadMs: out.loadMs, proveMs: out.proveMs };
+}
+
+const IS_SPENT_ABI = [{ type: 'function', name: 'isSpent', stateMutability: 'view', inputs: [{ type: 'bytes32' }], outputs: [{ type: 'bool' }] }];
+
 /** Base64 of UTF-8 text (web lib/proofs toBase64). */
 function toBase64(text) {
   let bin = '';
@@ -777,6 +851,7 @@ const OPS = {
   proveCashOut,
   readClaim,
   provePayment,
+  proveFunds,
   swapAssets: async (req) => swapAssets(req),
   swapQuote,
   proveSwap,

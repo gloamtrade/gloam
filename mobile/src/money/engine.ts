@@ -74,6 +74,9 @@ export const engine = {
   /** A name claim's waiting money put back as its refund note: the relay call. Nothing is sent. */
   proveNameRefund: (pool: PoolRef, claim: NameClaimFields, nullifier: string, amountWei: string, refund: SpendNote) =>
     ask({ op: 'proveNameRefund', ...pool, ...claim, nullifier, amountWei, refund, files: CIRCUITS.shield }),
+  /** A proof of funds (gloamfunds1:): at least `thresholdWei` of one asset from 1 to 4 notes, for one named reader until an expiry. */
+  proveFunds: (pool: PoolRef, notes: SpendNote[], asset: string, thresholdWei: bigint, p: { verifier: string; expiresAt: number }) =>
+    ask({ op: 'proveFunds', ...pool, notes, asset, thresholdWei: thresholdWei.toString(), verifier: p.verifier, expiresAt: p.expiresAt, files: CIRCUITS.funds }),
   /** A payment request link's body (gloam.trade/r#<body>). */
   requestLink: (r: { to: string; chainId: number; asset: string; decimals: number; amount?: string; note?: string }) => ask({ op: 'requestLink', ...r }),
   /** A pasted request link, read back. */

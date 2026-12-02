@@ -32,10 +32,10 @@ function useRows(): Row[] {
 }
 
 /** What makes up the private balance, and the way out. */
-export function BalanceTray({ sealed, onClose, onCashOut, onSwap }: { sealed: boolean; onClose: () => void; onCashOut: () => void; onSwap?: () => void }) {
+export function BalanceTray({ sealed, onClose, onCashOut, onSwap, onProve }: { sealed: boolean; onClose: () => void; onCashOut: () => void; onSwap?: () => void; onProve?: () => void }) {
   const p = usePalette();
   const rows = useRows();
-  const { swapCoins } = useMoney();
+  const { swapCoins, proveFunds } = useMoney();
   // Private swaps with real money only (the sample has none).
   const canSwap = MONEY_LIVE && Boolean(swapCoins) && Boolean(onSwap);
   return (
@@ -84,6 +84,11 @@ export function BalanceTray({ sealed, onClose, onCashOut, onSwap }: { sealed: bo
           {rows.length > 0 && canSwap ? <Button label="Swap" kind="secondary" icon="exchange" flex onPress={onSwap!} /> : null}
           {rows.length > 0 ? <Button label="Cash out" kind="secondary" flex={canSwap} onPress={onCashOut} /> : null}
         </View>
+        {rows.length > 0 && MONEY_LIVE && proveFunds && onProve ? (
+          <View style={{ marginTop: 4 }}>
+            <Button label="Prove your balance" kind="quiet" icon="seal" onPress={onProve} />
+          </View>
+        ) : null}
       </View>
     </Tray>
   );

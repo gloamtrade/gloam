@@ -26,6 +26,8 @@ export type EngineRequest =
   | ({ op: 'leafOf'; commitment: string } & PoolRef)
   /** A pasted claim link, read back: the payment it holds, with its commitment and nullifier. */
   | { op: 'readClaim'; text: string }
+  /** A proof of funds (gloamfunds1:): at least `thresholdWei` of one asset, from 1 to 4 unspent notes. */
+  | ({ op: 'proveFunds'; notes: SpendNote[]; asset: string; thresholdWei: string; verifier: string; expiresAt: number; files: Files } & PoolRef)
   /** A proof of payment (gloampay1:) for a payment note this account holds. */
   | ({ op: 'provePayment'; note: SpendNote; verifier: string; expiresAt: number; reveal: boolean; minAmountWei?: string; files: Files } & PoolRef)
   /** A payment request's short link body, for this account's Gloam address. */
@@ -161,6 +163,7 @@ export type EngineAnswer = {
   proveNameClaim: { relay: NameClaimRelayBody; wallet: { to: Hex; data: Hex }; refund: MadeNote; nullifier: Hex; escrow: Hex; loadMs: number; proveMs: number };
   proveNameRefund: { relay: NameClaimRelayBody; wallet: { to: Hex; data: Hex }; escrow: Hex; loadMs: number; proveMs: number };
   provePayment: { text: string; verifier: string; loadMs: number; proveMs: number };
+  proveFunds: { text: string; verifier: string; nullifiers: Hex[]; loadMs: number; proveMs: number };
   readRequest: { to: string; chainId: number; asset: Hex; amount?: string; note?: string; name?: string; partnerCode?: string };
   readClaim: { chainId: number; pool: Hex; asset: Hex; amountWei: string; secret: Hex; commitment: Hex; nullifier: Hex; note?: string; seed?: Hex };
 };

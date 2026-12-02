@@ -58,6 +58,8 @@ import {
   executeSwap,
   finishHeldRefunds,
   heldRefund,
+  proveFundsFor,
+  type FundsProofOut,
   type SwapPlan,
   type SwapQuoteView,
   type SwapResult,
@@ -127,6 +129,8 @@ export type Money = {
   readRequest: ((text: string) => Promise<PaymentRequestInfo>) | null;
   /** A proof of payment for a move (its history id), for one named reader until an expiry. */
   provePayment: ((moveId: string, p: { verifier: string; expiresAt: number; reveal: boolean; minAmountWei?: bigint }) => Promise<PaymentProofOut>) | null;
+  /** A proof of funds: at least `thresholdWei` of a coin on a network, for one named reader until an expiry. */
+  proveFunds: ((q: { chainId: number; symbol: string; thresholdWei: bigint; verifier: string; expiresAt: number }) => Promise<FundsProofOut>) | null;
   /** The coins a private swap can go between on a network (none where swaps are off). */
   swapCoins: ((chainId: number) => Promise<MoneyToken[]>) | null;
   /** What a swap gives now, or why it would stop, read only. */
@@ -169,6 +173,7 @@ const OFF: Money = {
   makeRequest: null,
   readRequest: null,
   provePayment: null,
+  proveFunds: null,
   swapCoins: null,
   quoteSwap: null,
   planSwap: null,
@@ -181,7 +186,9 @@ const OFF: Money = {
 /** The backup's notes, then the phone's own that the backup doesn't hold yet. */
 function combine(backup: BackupNote[], phone: PhoneNote[]): PhoneNote[] {
   const held = new Set(backup.map(noteKey));
-  return [...backup, ...phone.filter((n) => !held.has(noteKey(n)))];
+  // A note that backed a proof of funds is marked on the phone's copy; the backup's copy keeps that mark.
+  const proved = new Map(phone.filter((n) => n.fundsProofAt).map((n) => [noteKey(n), n.fundsProofAt!]));
+  return [...backup.map((b) => (proved.has(noteKey(b)) ? { ...b, fundsProofAt: proved.get(noteKey(b)) } : b)), ...phone.filter((n) => !held.has(noteKey(n)))];
 }
 
 /** Writes notes to the backup when sending is on; otherwise they wait on the phone (sealed) for the next pass. */
@@ -195,7 +202,7 @@ const Ctx = createContext<Money>(OFF);
 /** How often an open app reads the vaults again. */
 const EVERY_MS = 60_000;
 
-type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd' | 'pots' | 'planSend' | 'planLink' | 'send' | 'planCashOut' | 'cashOut' | 'readClaim' | 'planClaim' | 'claim' | 'sentLink' | 'planTakeBack' | 'makeRequest' | 'readRequest' | 'provePayment' | 'swapCoins' | 'quoteSwap' | 'planSwap' | 'swap' | 'quoteName' | 'planName' | 'claimName'> & { history: Move[] };
+type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd' | 'pots' | 'planSend' | 'planLink' | 'send' | 'planCashOut' | 'cashOut' | 'readClaim' | 'planClaim' | 'claim' | 'sentLink' | 'planTakeBack' | 'makeRequest' | 'readRequest' | 'provePayment' | 'proveFunds' | 'swapCoins' | 'quoteSwap' | 'planSwap' | 'swap' | 'quoteName' | 'planName' | 'claimName'> & { history: Move[] };
 
 /** A payment on its way as a row: no amount until it is secured and opened. */
 function arrivingMove(i: Incoming): Move {
@@ -528,6 +535,12 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
         }
       : null;
     const swap = ready ? (plan: SwapPlan) => after(executeSwap(plan, deps())) : null;
+    const proveFundsFn = ready
+      ? async (q: { chainId: number; symbol: string; thresholdWei: bigint; verifier: string; expiresAt: number }) => {
+          const { net, token } = tokenOn(q.chainId, q.symbol);
+          return proveFundsFor({ notes: allNotes.current, net, token, threshold: q.thresholdWei, verifier: q.verifier, expiresAt: q.expiresAt }, { engine, store: storeFor(address) });
+        }
+      : null;
     const quoteNameFn = ready ? (name: string, years: number) => quoteName(name, years, address) : null;
     const planName =
       ready && tag
@@ -560,6 +573,7 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
       quoteSwap,
       planSwap: planSwapFn,
       swap,
+      proveFunds: proveFundsFn,
       quoteName: quoteNameFn,
       planName,
       claimName,

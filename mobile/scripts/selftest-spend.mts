@@ -44,6 +44,7 @@ import {
   decodeShortRequest,
   proofContext,
   readReceiptSignals,
+  readFundsSignals,
   type GloamIntent,
 } from '@gloamtrade/sdk';
 import { createPublicClient, encodeFunctionData, fallback, http, type Address, type Hex } from 'viem';
@@ -81,6 +82,8 @@ import {
   readRequestLink,
   provePaymentFor,
   verifyLinkFor,
+  fundsNotesFor,
+  proveFundsFor,
   planCashOut,
   planSecure,
   planSend,
@@ -472,6 +475,59 @@ ok(keptProof.text.startsWith('gloampay1:') && keptProof.url?.includes('/verify#p
 await throwsWith(() => provePaymentFor({ ...kept, secret: '0x' }, { verifier: 'A', expiresAt, reveal: true }, proveEngine), /key isn't on this phone/, 'without its key a payment cannot be proven here');
 await throwsWith(() => provePaymentFor({ ...kept, id: 'chg-1' }, { verifier: 'A', expiresAt, reveal: true }, proveEngine), /Only payments/, 'change or a move is not a payment');
 ok(verifyLinkFor('x'.repeat(5000)) === null && verifyLinkFor('gloampay1:abc')!.endsWith('/verify#proof=gloampay1%3Aabc'), 'a proof too long for a link is pasted instead');
+
+// ---------------------------------------------------------------- 14. a proof of funds (gloamfunds1), checked with the ceremony's final funds key
+{
+  const madeB = await ask({ op: 'makeNote', amountWei: '7000000', asset: usdc.address });
+  const ib = await tree.insert(hexToField(madeB.commitment));
+  const toPath = (x: Awaited<ReturnType<typeof tree.path>>) => ({ leafIndex: x.leafIndex, leaf: x.leaf.toString(), pathElements: x.pathElements.map(String), pathIndices: x.pathIndices.map(String), root: x.root.toString() });
+  const pa = await tree.path(leafIndex);
+  const pb = await tree.path(ib);
+  const noteB = { secret: madeB.secret, commitment: madeB.commitment, amountWei: '7000000', asset: usdc.address };
+  const exp = Math.floor(Date.now() / 1000) + 7 * 24 * 3600;
+  const t1 = Date.now();
+  const funds = await ask({ op: 'proveFunds', ...pool, notes: [noteB, note], paths: [toPath(pb), toPath(pa)], asset: usdc.address, thresholdWei: '10000000', verifier: '  Acme   Bank ', expiresAt: exp, files: CIRCUITS.funds });
+  console.log(`funds proof: files ${funds.loadMs} ms, prove ${funds.proveMs} ms (total ${Date.now() - t1} ms)`);
+  ok(funds.text.startsWith('gloamfunds1:') && funds.verifier === 'Acme Bank' && funds.nullifiers.length === 2, 'a gloamfunds1 proof from two notes, for the cleaned label');
+  const fr = JSON.parse(Buffer.from(funds.text.slice('gloamfunds1:'.length), 'base64').toString('utf8'));
+  ok(JSON.stringify(Object.keys(fr)) === JSON.stringify(['v', 'kind', 'chainId', 'pool', 'verifier', 'expiresAt', 'asset', 'threshold', 'root', 'nullifiers', 'proof', 'publicSignals']), 'the record the web encodes, key for key');
+  ok(fr.kind === 'funds' && fr.chainId === 8453 && fr.threshold === '10000000' && fr.root.toLowerCase() === fieldToHex(pb.root).toLowerCase(), 'at least 10 USDC on Base, against the tree root');
+  ok(fr.nullifiers.map((x: string) => x.toLowerCase()).includes(spentNullifier.toLowerCase()), "each backing note's nullifier is public, so the reader can check none is spent");
+  const fsig = readFundsSignals(fr.publicSignals);
+  ok(fsig.threshold === 10_000_000n && fsig.context === proofContext({ kind: 'funds', chainId: 8453, pool: net.pool, verifier: 'Acme Bank', expiresAt: exp }), 'the threshold and the context (reader, expiry, network) are sealed in');
+  const fkeyBuf = Buffer.from(await (await fetch('https://www.gloam.trade/circuits/final/funds_vkey.json')).arrayBuffer());
+  ok(createHash('sha256').update(fkeyBuf).digest('hex') === 'aef4f1d41c28f9883e5c19cf40ba4cbab81af5d3abe208924afb558528f85241', "gloam.trade's final funds key, by fingerprint");
+  const fkey = JSON.parse(fkeyBuf.toString('utf8'));
+  ok(await snarkjs.groth16.verify(fkey, fr.publicSignals, fr.proof), "the proof checks out with the ceremony's final funds key");
+  const bumped = [...fr.publicSignals];
+  bumped[2] = '12000001';
+  ok(!(await snarkjs.groth16.verify(fkey, bumped, fr.proof)), 'and not with a higher amount');
+  await throwsWith(() => ask({ op: 'proveFunds', ...pool, notes: [noteB, note], paths: [toPath(pb), toPath(pa)], asset: usdc.address, thresholdWei: '12000001', verifier: 'A', expiresAt: exp, files: CIRCUITS.funds }), /add up to less/, 'more than the notes hold is refused');
+
+  // which notes back it, and the mark that moves them before a whole cash out
+  const tmplB = { ...mine[0], id: '1700000000010-0xb1', amountWei: '7000000', commitment: madeB.commitment, secret: madeB.secret };
+  const small = { ...mine[0], id: '1700000000011-0xb2', amountWei: '1000000', commitment: '0x0b2', secret: '0x' + '22'.repeat(31) };
+  const picked = fundsNotesFor([small, ...mine, tmplB], net, usdc, 10_000_000n);
+  ok(picked?.map((n) => n.id).join() === [tmplB.id, mine[0].id].join(), 'the largest notes first, as few as cover it');
+  ok(fundsNotesFor([small, ...mine, tmplB], net, usdc, 13_000_001n) === null, 'none when all of them fall short');
+  const kept: PhoneNote[] = [{ ...tmplB }];
+  const store = {
+    list: async () => kept,
+    add: async (n: PhoneNote[]) => (kept.push(...n), n.length),
+    update: async (id: string, patch: Partial<PhoneNote>) => {
+      const i = kept.findIndex((x) => x.id === id);
+      if (i >= 0) kept[i] = { ...kept[i], ...patch };
+    },
+    remove: async () => {},
+  };
+  const fake = { proveFunds: async () => ({ text: 'gloamfunds1:e30=', verifier: 'Acme', nullifiers: [] as Hex[], loadMs: 0, proveMs: 0 }) };
+  const made2 = await proveFundsFor({ notes: [small, ...mine, tmplB], net, token: usdc, threshold: 10_000_000n, verifier: 'Acme', expiresAt: exp }, { engine: fake, store, spent: noneSpent, now: 99 });
+  ok(made2.notes === 2 && made2.url?.includes('/verify#proof=gloamfunds1'), 'two notes back it; the verify link');
+  ok(kept.find((n) => n.id === tmplB.id)?.fundsProofAt === 99 && kept.find((n) => n.id === mine[0].id)?.fundsProofAt === 99, "both backing notes are marked: the phone's own, and a copy of the backup's");
+  await throwsWith(() => proveFundsFor({ notes: mine, net, token: usdc, threshold: 6_000_000n, verifier: 'A', expiresAt: exp }, { engine: fake, store, spent: noneSpent }), /Up to 5 USDC/, 'more than the balance says how much can be proven');
+  const markedWhole = await planCashOut({ notes: [{ ...mine[0], fundsProofAt: 99 }], net, token: usdc, amountWei: amount, to, owner, engine: testEngine, client, spent: noneSpent, now: 8 });
+  ok(markedWhole.mode === 'split' && markedWhole.split?.change === null && markedWhole.split.piece.amountWei === amount.toString(), 'a whole cash out of a marked note moves it to a fresh note first');
+}
 
 console.log(`selftest-spend: ${checks} checks passed`);
 process.exit(0);

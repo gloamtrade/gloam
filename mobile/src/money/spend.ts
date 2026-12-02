@@ -239,6 +239,7 @@ export type SpendEngine = {
   readClaim?: (text: string) => Promise<EngineAnswer['readClaim']>;
   requestLink?: (r: { to: string; chainId: number; asset: string; decimals: number; amount?: string; note?: string }) => Promise<EngineAnswer['requestLink']>;
   readRequest?: (text: string, tokens: { chainId: number; asset: string; decimals: number }[]) => Promise<EngineAnswer['readRequest']>;
+  proveFunds?: (pool: PoolRef, notes: SpendNote[], asset: string, thresholdWei: bigint, p: { verifier: string; expiresAt: number }) => Promise<EngineAnswer['proveFunds']>;
   swapAssets?: (chainId: number) => Promise<EngineAnswer['swapAssets']>;
   swapQuote?: (pool: PoolRef, assetIn: string, assetOut: string, amountIn: bigint) => Promise<EngineAnswer['swapQuote']>;
   proveSwap?: (pool: PoolRef, note: SpendNote, assetOut: string, quoteId?: string) => Promise<EngineAnswer['proveSwap']>;
@@ -556,7 +557,7 @@ export async function planCashOut(p: {
   const spends = await pickNote(p.notes, p.net, p.token, p.amountWei, p.spent);
   const client = p.client ?? clientFor(p.net);
   const now = p.now ?? Date.now();
-  if (BigInt(spends.amountWei) === p.amountWei) {
+  if (BigInt(spends.amountWei) === p.amountWei && !spends.fundsProofAt) {
     const unshield = await p.engine.proveCashOut(poolOf(p.net), spendNoteOf(spends), to, extra);
     const fee = { bps: unshield.fee.bps, fee: BigInt(unshield.fee.fee), receives: BigInt(unshield.fee.receives) };
     return { net: p.net, token: p.token, amountWei: p.amountWei, to, spends, fee, mode: 'whole', unshield, split: null, dryRun: await dryRun(client, p.net.pool, unshield.relay, p.owner) };
@@ -959,7 +960,8 @@ export async function planSwap(p: {
   const client = p.client ?? clientFor(p.net);
   const now = p.now ?? Date.now();
   const base = { net: p.net, from: p.from, to: p.to, amountWei: p.amountWei, quote: p.quote, spends, owner: p.owner };
-  if (BigInt(spends.amountWei) === p.amountWei) {
+  // A note that backed a proof of funds moves first (the split path with no change): its nullifier is in that proof.
+  if (BigInt(spends.amountWei) === p.amountWei && !spends.fundsProofAt) {
     const swap = await p.engine.proveSwap(poolOf(p.net), spendNoteOf(spends), p.to.address, p.quote.id);
     return { ...base, mode: 'whole', swap, split: null, dryRun: await dryRunSwap(client, swap, p.owner) };
   }
@@ -1133,4 +1135,64 @@ export async function finishHeldRefunds(notes: PhoneNote[], deps: SpendDeps & { 
     }
   }
   return back;
+}
+
+// ---------------------------------------------------------------- proof of funds (web Prove > Funds)
+
+/** The most notes one proof of funds can use (the funds circuit's slots). */
+export const FUNDS_MAX_NOTES = 4;
+
+/**
+ * The notes that back a proof of at least `threshold`: unspent notes of this coin
+ * on this network, largest first, as few as cover it (at most four). Null when no
+ * four cover it.
+ */
+export function fundsNotesFor(notes: PhoneNote[], net: MoneyNetwork, token: MoneyToken, threshold: bigint, spent: Set<string> = new Set()): PhoneNote[] | null {
+  const mine = notes
+    .filter((n) => spendable(n) && !n.sweepPending && !needsSecuring(n) && !spent.has(n.id))
+    .filter((n) => n.chainId === net.chainId && n.pool.toLowerCase() === net.pool.toLowerCase() && n.asset.toLowerCase() === token.address.toLowerCase())
+    .sort((a, b) => (BigInt(b.amountWei) > BigInt(a.amountWei) ? 1 : BigInt(b.amountWei) < BigInt(a.amountWei) ? -1 : 0));
+  const picked: PhoneNote[] = [];
+  let total = 0n;
+  for (const n of mine) {
+    if (total >= threshold || picked.length === FUNDS_MAX_NOTES) break;
+    picked.push(n);
+    total += BigInt(n.amountWei);
+  }
+  return total >= threshold && picked.length ? picked : null;
+}
+
+export type FundsProofOut = { text: string; url: string | null; verifier: string; notes: number };
+
+/**
+ * A proof of funds for one named reader until an expiry: it shows this account
+ * held at least `threshold` of the coin, never the balance or who. The notes that
+ * back it are marked, so a later cash out or swap of one moves it first.
+ */
+export async function proveFundsFor(
+  p: { notes: PhoneNote[]; net: MoneyNetwork; token: MoneyToken; threshold: bigint; verifier: string; expiresAt: number },
+  deps: { engine: Pick<SpendEngine, 'proveFunds'>; store: NoteStore; spent?: (net: MoneyNetwork, notes: PhoneNote[]) => Promise<Set<string>>; now?: number },
+): Promise<FundsProofOut> {
+  if (!deps.engine.proveFunds) throw new SpendRefused("Proofs of funds aren't in this build yet.");
+  if (p.threshold <= 0n) throw new SpendRefused('Enter an amount above zero.');
+  const candidates = p.notes.filter((n) => n.chainId === p.net.chainId && n.asset.toLowerCase() === p.token.address.toLowerCase());
+  const spent = await (deps.spent ?? spentOnChain)(p.net, candidates).catch(() => new Set<string>());
+  const backing = fundsNotesFor(p.notes, p.net, p.token, p.threshold, spent);
+  if (!backing) {
+    const all = fundsNotesFor(p.notes, p.net, p.token, 1n, spent);
+    const most = (all ?? []).reduce((s, n) => s + BigInt(n.amountWei), 0n);
+    throw new SpendRefused(
+      most > 0n ? `Up to ${show(most, p.token)} ${p.token.symbol} can be proven at once on ${p.net.name}.` : `No private ${p.token.symbol} on ${p.net.name} to prove.`,
+    );
+  }
+  const out = await deps.engine.proveFunds(poolOf(p.net), backing.map(spendNoteOf), p.token.address, p.threshold, { verifier: p.verifier, expiresAt: p.expiresAt });
+  // Marked on the phone's copy (a note from the backup gets one): the merge keeps the mark.
+  const now = deps.now ?? Date.now();
+  const kept = await deps.store.list().catch(() => [] as PhoneNote[]);
+  for (const n of backing) {
+    const mine = kept.find((k) => k.chainId === n.chainId && k.commitment.toLowerCase() === n.commitment.toLowerCase());
+    if (mine) await deps.store.update(mine.id, { fundsProofAt: now }).catch(() => undefined);
+    else await deps.store.add([{ ...n, fundsProofAt: now }]).catch(() => 0);
+  }
+  return { text: out.text, url: verifyLinkFor(out.text), verifier: out.verifier, notes: backing.length };
 }
