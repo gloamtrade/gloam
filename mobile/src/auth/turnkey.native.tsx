@@ -131,6 +131,17 @@ function Bridge({ ctx, children }: { ctx: Context<AuthApi>; children: ReactNode 
             return hash as `0x${string}`;
           }
         : null,
+      deleteAccount: signedIn
+        ? async () => {
+            const organizationId = tk.session?.organizationId;
+            // Only ever the person's own sub-organization, never Gloam's parent organization.
+            if (!organizationId || organizationId === TURNKEY.organizationId) throw new Error('No account session to delete');
+            // Nothing is exported first: the wallet was checked empty, and its keys go with the account.
+            await tk.deleteSubOrganization({ organizationId, deleteWithoutExport: true });
+            // The session's key on the phone goes too; the account behind it is already gone.
+            await tk.logout().catch(() => undefined);
+          }
+        : null,
       sendSponsored: signedIn
         ? async ({ chainId, to, data, value, coin }) => {
             const walletAccount = gloamAccount(tk.wallets);

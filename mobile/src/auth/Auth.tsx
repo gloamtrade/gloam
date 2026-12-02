@@ -22,6 +22,7 @@ const SAMPLE: AuthApi = {
   signMessage: null,
   sendTransaction: null,
   sendSponsored: null,
+  deleteAccount: null,
 };
 
 const Ctx = createContext<AuthApi>(SAMPLE);
