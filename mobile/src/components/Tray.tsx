@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { PanResponder, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { BackHandler, PanResponder, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
   Easing,
   FadeIn,
@@ -114,6 +114,19 @@ export function Tray({
   useEffect(() => {
     if (dragged) onClose();
   }, [dragged]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Android's back button does what the corner button does, and nothing while work runs, so
+  // it never leaves the app with a tray open. Held once per tray: the newest tray answers first.
+  const back = useRef<() => void>(() => {});
+  useEffect(() => {
+    back.current = locked ? () => {} : (onBack ?? onClose);
+  });
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      back.current();
+      return true;
+    });
+    return () => sub.remove();
+  }, []);
   const [pan] = useState(() =>
     PanResponder.create({
       onMoveShouldSetPanResponder: (_, g) => canDrag.get() && g.dy > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.5,
