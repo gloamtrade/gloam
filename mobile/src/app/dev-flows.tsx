@@ -4,7 +4,7 @@
  * and made-up answers, so how they look can be checked on a simulator without an
  * account. Nothing here reaches a chain or the relay.
  */
-import { Redirect } from 'expo-router';
+import { Redirect, Stack } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -153,6 +153,8 @@ export default function DevFlows() {
   ];
   return (
     <MoneyPreview value={money as never}>
+      {/* Pushed over Home, so on iOS 26 a sideways drag anywhere would pop it, the slide to confirm included. Edge swipe only. */}
+      <Stack.Screen options={{ fullScreenGestureEnabled: false }} />
       <ScrollView style={{ flex: 1, backgroundColor: p.bg }} contentContainerStyle={{ padding: 20, paddingTop: insets.top + 20, gap: 12 }}>
         <T size={20} weight="bold">
           Flow check

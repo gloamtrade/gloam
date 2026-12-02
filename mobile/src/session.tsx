@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { faceFrom, faceKey } from '@/data/avatars';
+import { ALL } from '@/data/networks';
 import { load, save } from '@/storage';
 
 /**
@@ -20,6 +21,11 @@ type Session = {
   /** Amounts shown as dots everywhere. */
   hidden: boolean;
   prefs: Prefs;
+  /** The network Home is looking at, or every network. Kept while the app is open. */
+  view: string;
+  setView: (n: string) => void;
+  /** Where Receive, Add, Send and Swap start: the network Home is on, else the default. */
+  startNetwork: string;
   setHidden: (v: boolean) => void;
   setPref: <K extends keyof Prefs>(k: K, v: Prefs[K]) => void;
   finish: (opts: { fresh: boolean; backedUp: boolean }) => void;
@@ -56,6 +62,9 @@ const Ctx = createContext<Session>({
   introSeen: false,
   hidden: false,
   prefs: PREFS,
+  view: ALL,
+  setView: () => {},
+  startNetwork: PREFS.defaultNetwork,
   setHidden: () => {},
   setPref: () => {},
   finish: () => {},
@@ -73,6 +82,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [introSeen, setIntroSeen] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [prefs, setPrefs] = useState<Prefs>(PREFS);
+  const [view, setView] = useState(ALL);
   const [ready, setReady] = useState(false);
 
   // Open where it was left: signed in, same face, same settings.
@@ -104,6 +114,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       introSeen,
       hidden,
       prefs,
+      view,
+      setView,
+      startNetwork: view === ALL ? prefs.defaultNetwork : view,
       setHidden,
       setPref: (k, v) => setPrefs((x) => ({ ...x, [k]: v })),
       finish: (o) => {
@@ -122,9 +135,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setAvatar(null);
         setHidden(false);
         setPrefs(PREFS);
+        setView(ALL);
       },
     }),
-    [onboarded, fresh, backedUp, avatar, introSeen, hidden, prefs],
+    [onboarded, fresh, backedUp, avatar, introSeen, hidden, prefs, view],
   );
   // Nothing renders until the saved state is back, so the app never flashes the wrong screen.
   if (!ready) return null;

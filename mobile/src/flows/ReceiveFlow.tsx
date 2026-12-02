@@ -30,9 +30,9 @@ export function ReceiveFlow({ onClose, onAdd, onClaim }: { onClose: () => void; 
   const [typed, setTyped] = useState('0');
   const [shake, setShake] = useState(0);
   const [copied, setCopied] = useState(false);
-  const { prefs } = useSession();
-  // Which network you'd like to be paid on; starts on your default.
-  const [netName, setNetName] = useState(prefs.defaultNetwork);
+  const { startNetwork } = useSession();
+  // Which network you'd like to be paid on; starts on the one Home is on, else your default.
+  const [netName, setNetName] = useState(startNetwork);
   const net = networkNamed(netName);
   const { tag, name } = useReceiveAddress();
   const address = tag ?? '';
@@ -181,6 +181,9 @@ export function ReceiveFlow({ onClose, onAdd, onClaim }: { onClose: () => void; 
       <View style={{ marginTop: 22 }}>
         <Button label="Share link" icon="share" onPress={() => Share.share({ message: `Pay me $${usd(value).whole}.${usd(value).cents} privately on Gloam: https://${reqLink}` }).catch(() => {})} />
       </View>
+      <View style={{ marginTop: 10 }}>
+        <Button label="Done" kind="secondary" onPress={onClose} />
+      </View>
     </Tray>
   );
 }
@@ -246,6 +249,9 @@ function LiveRequestLink({ network, symbol, amount, value, onClose, onBack }: { 
           kind={link ? 'primary' : 'secondary'}
           onPress={() => link && Share.share({ message: `Pay me $${usd(value).whole}.${usd(value).cents} privately on Gloam: ${link}` }).catch(() => {})}
         />
+      </View>
+      <View style={{ marginTop: 10 }}>
+        <Button label="Done" kind="secondary" onPress={onClose} />
       </View>
     </Tray>
   );

@@ -78,9 +78,9 @@ function SampleSendFlow({ mode, onClose, onDone, onReceipt }: SendProps) {
   const [to, setTo] = useState('');
   const [asLink, setAsLink] = useState(false);
   const [phase, setPhase] = useState<'proof' | 'send'>('proof');
-  const { prefs, hidden } = useSession();
-  // Starts on the coin that sits on your default network, when there is one.
-  const [coin, setCoin] = useState(() => Math.max(0, holdings.findIndex((h) => h.network === prefs.defaultNetwork)));
+  const { prefs, startNetwork, hidden } = useSession();
+  // Starts on the coin that sits on the network Home is on (else your default), when there is one.
+  const [coin, setCoin] = useState(() => Math.max(0, holdings.findIndex((h) => h.network === startNetwork)));
   const [made, setMade] = useState<Move | null>(null);
   const { coinBalance, moves } = useActivity();
   const people = usePeople();

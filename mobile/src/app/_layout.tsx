@@ -1,7 +1,6 @@
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -27,9 +26,9 @@ function Shell() {
   }, []);
   return (
     <>
-      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <AuthSync />
-      <Stack screenOptions={{ headerShown: false, animation: 'fade', contentStyle: { backgroundColor: p.bg } }} />
+      {/* The stack owns the status bar on iOS (view-controller based), so its style is set here, from the app's appearance. */}
+      <Stack screenOptions={{ headerShown: false, animation: 'fade', contentStyle: { backgroundColor: p.bg }, statusBarStyle: scheme === 'dark' ? 'light' : 'dark' }} />
       <TabBar />
       <ProverHost />
     </>

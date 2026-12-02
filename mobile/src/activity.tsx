@@ -2,11 +2,12 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 
 import { activity as seed, holdings, type Move } from '@/data/mock';
 import { MONEY_LIVE } from '@/data/mode';
+import { ALL } from '@/data/networks';
 import { useMoney } from '@/money/MoneyProvider';
 import { useSession } from '@/session';
 
 /** The network filter's "everything" value. */
-export const ALL = 'All networks';
+export { ALL };
 
 /**
  * The private balance and its history, shared by home, history, receipts and

@@ -47,13 +47,15 @@ const AWAY: Chain[] = [
 ];
 
 const DEPOSIT = '0x7a3f9c2b18e4d5a6f0b3c9e1d2a4b6c8e0f1c21e';
+/** Solana takes its own kind of address, never a 0x one. */
+const DEPOSIT_SOLANA = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
 
 export function AddFlow({ onClose }: { onClose: () => void }) {
   const p = usePalette();
   const [step, setStep] = useState<Step>('choose');
-  const { prefs } = useSession();
-  // Starts on your default network.
-  const [home, setHome] = useState(() => Math.max(0, HOME.findIndex((n) => n.name === prefs.defaultNetwork)));
+  const { startNetwork } = useSession();
+  // Starts on the network Home is on, else your default.
+  const [home, setHome] = useState(() => Math.max(0, HOME.findIndex((n) => n.name === startNetwork)));
   const [away, setAway] = useState(0);
   const [from, setFrom] = useState<'wallet' | 'exchange'>('wallet');
   /** Where the tracked deposit comes from: a Gloam network directly, or another chain bridged in. */
@@ -133,7 +135,7 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
       <Tray title={step === 'exchange' ? 'From an exchange' : 'From a wallet'} stepKey={step} onClose={onClose} onBack={() => setStep('choose')}>
         <View style={{ paddingTop: 14 }}>
           <Picker chain={c} label="Network" onPress={() => setStep('network')} />
-          <Deposit network={c.name} sample={DEPOSIT} note={`Send ${c.asset} on ${c.name}. The deposit is public; once it lands, where it goes next is not.`} />
+          <Deposit network={c.name} sample={c.name === 'Solana' ? DEPOSIT_SOLANA : DEPOSIT} note={`Send ${c.asset} on ${c.name}. The deposit is public; once it lands, where it goes next is not.`} />
           {/* With real money the balance updates by itself; the sample walks through the wait. */}
           {PREVIEW_MONEY || MONEY_LIVE ? null : (
             <View style={{ marginTop: 10 }}>

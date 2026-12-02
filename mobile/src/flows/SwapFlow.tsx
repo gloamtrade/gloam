@@ -55,7 +55,7 @@ function two(v: bigint, decimals: number): string {
 
 export function SwapFlow({ onClose }: { onClose: () => void }) {
   const p = usePalette();
-  const { prefs, hidden } = useSession();
+  const { prefs, startNetwork, hidden } = useSession();
   const { pots: readPots, swapCoins, quoteSwap, planSwap, swap } = useMoney();
   const [step, setStep] = useState<Step>('amount');
   const [froms, setFroms] = useState<From[] | null>(null);
@@ -91,7 +91,7 @@ export function SwapFlow({ onClose }: { onClose: () => void }) {
       (usable) => {
         if (!live) return;
         setFroms(usable);
-        const i = usable.findIndex((x) => x.pot.net.name === prefs.defaultNetwork);
+        const i = usable.findIndex((x) => x.pot.net.name === startNetwork);
         setAt(Math.max(0, i));
       },
       () => live && setReadError(true),
@@ -99,7 +99,7 @@ export function SwapFlow({ onClose }: { onClose: () => void }) {
     return () => {
       live = false;
     };
-  }, [readPots, swapCoins, prefs.defaultNetwork]);
+  }, [readPots, swapCoins, startNetwork]);
 
   const from = froms?.[at] ?? null;
   const pot = from?.pot ?? null;

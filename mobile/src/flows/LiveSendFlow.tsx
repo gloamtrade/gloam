@@ -66,7 +66,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
   const p = usePalette();
   const c = COPY[mode];
   const money = useMoney();
-  const { prefs, hidden } = useSession();
+  const { prefs, startNetwork, hidden } = useSession();
   const { moves } = useActivity();
   const people = usePeople();
   const [step, setStep] = useState<Step>('amount');
@@ -103,8 +103,8 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
         if (!live) return;
         const usable = list.filter((x) => x.largestWei > 0n);
         setPots(usable);
-        // Starts on your default network when there is money there.
-        const i = usable.findIndex((x) => x.net.name === prefs.defaultNetwork);
+        // Starts on the network Home is on (else your default) when there is money there.
+        const i = usable.findIndex((x) => x.net.name === startNetwork);
         setAt(Math.max(0, i));
       },
       () => live && setReadError(true),
@@ -112,7 +112,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
     return () => {
       live = false;
     };
-  }, [readPots, prefs.defaultNetwork]);
+  }, [readPots, startNetwork]);
 
   const pot = pots?.[at] ?? null;
   const dests = mode === 'cashout' && pot ? crossChainDestinations(pot.net.chainId, pot.token.address) : [];

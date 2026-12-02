@@ -187,7 +187,8 @@ export function Tray({
         </View>
         )}
         <ScrollView
-          style={{ flexGrow: 0, maxHeight: room }}
+          // Drawn past its edge while it doesn't scroll, so a glow behind a check isn't cut flat at the top.
+          style={{ flexGrow: 0, maxHeight: room, overflow: content > room ? 'hidden' : 'visible' }}
           scrollEnabled={content > room}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}

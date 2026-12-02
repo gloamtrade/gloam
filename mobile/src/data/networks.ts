@@ -11,8 +11,10 @@ export const NETWORKS: Network[] = [
   { name: 'Solana', logo: require('../../assets/chains/solana.png'), asset: 'USDC' },
   { name: 'Robinhood Chain', logo: require('../../assets/chains/robinhood.png'), asset: 'USDG' },
   { name: 'Tempo', logo: require('../../assets/chains/tempo.png'), asset: 'USDC.e' },
-  { name: 'Starknet', logo: require('../../assets/chains/starknet.svg'), asset: 'USDC' },
 ];
+
+/** Home's "every network" choice. */
+export const ALL = 'All networks';
 
 /** A network by name; the first one (Base) when the name is gone. */
 export function networkNamed(name: string): Network {

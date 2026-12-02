@@ -52,7 +52,8 @@ export default function Home() {
   const { moves, record, balanceOn } = useActivity();
   const auth = useAuth();
   const [receipt, setReceipt] = useState<Move | null>(null);
-  const [net, setNet] = useState(ALL);
+  // Kept in the session, so it holds across tabs and Receive, Add and Send start on it.
+  const net = session.view;
 
   const onNet = (m: Move) => net === ALL || (m.network ?? COIN_NETWORK[m.coin]) === net;
   const arriving = moves.find((m) => m.state === 'arriving' && onNet(m));
@@ -265,7 +266,7 @@ export default function Home() {
           sealed={sealed}
           onClose={() => setOpen(null)}
           onPick={(n) => {
-            setNet(n);
+            session.setView(n);
             setOpen(null);
           }}
         />
