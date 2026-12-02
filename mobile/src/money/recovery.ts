@@ -86,6 +86,11 @@ export type BackupNote = {
   /** local = the browser made it; chain = rebuilt from a public event (not money in). */
   source?: 'local' | 'chain';
   secured?: boolean;
+  /** Saved before its transaction was sent: out of the balance until the vault shows it (web LocalNote). */
+  sweepPending?: boolean;
+  txHash?: string;
+  /** When this note last backed a proof of funds (ms), as the web keeps it. */
+  fundsProofAt?: number;
 };
 
 export type BackupIdentity = { v: 1; createdAt: number; publicSpkiB64: string; privateJwk: JsonWebKey };

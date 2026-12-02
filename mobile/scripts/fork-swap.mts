@@ -379,6 +379,8 @@ ok(typeof same === 'string' && /two different/.test(same), 'a swap to the same c
   ok(/held for you/.test(said), `the unshield went alone and the vault has no room: the swap call reverts and the phone says the money is held (${said})`);
   const refundNote = () => store.kept.find((n) => n.id.startsWith('swr-'))!;
   ok(refundNote().refundHeld === 'blocked' && refundNote().sweepPending === true && refundNote().swapRecovery != null, 'the refund note is held, keeping the recovery record');
+  const sentRec = (refundNote().swapRecovery as { info?: { sent?: { hash?: string } } }).info?.sent;
+  ok(/^0x[0-9a-f]{64}$/i.test(sentRec?.hash ?? ''), `the recovery record carries the swap's hash (${sentRec?.hash?.slice(0, 10)}…)`);
   ok(store.kept.find((n) => n.id === note.id)?.status === 'recovered', 'the spent note is marked spent');
   ok((await finishHeldRefunds(store.kept, deps)) === 0 && refundNote().refundHeld === 'blocked', 'with no room, the pass leaves it held (the SDK refuses: refund_wont_fit)');
   const shown = heldRefundMoves(store.kept, {});

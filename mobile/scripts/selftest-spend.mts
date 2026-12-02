@@ -521,7 +521,12 @@ ok(verifyLinkFor('x'.repeat(5000)) === null && verifyLinkFor('gloampay1:abc')!.e
     remove: async () => {},
   };
   const fake = { proveFunds: async () => ({ text: 'gloamfunds1:e30=', verifier: 'Acme', nullifiers: [] as Hex[], loadMs: 0, proveMs: 0 }) };
-  const made2 = await proveFundsFor({ notes: [small, ...mine, tmplB], net, token: usdc, threshold: 10_000_000n, verifier: 'Acme', expiresAt: exp }, { engine: fake, store, spent: noneSpent, now: 99 });
+  let backedUp: { commitment: string; fundsProofAt?: number }[] = [];
+  const made2 = await proveFundsFor(
+    { notes: [small, ...mine, tmplB], net, token: usdc, threshold: 10_000_000n, verifier: 'Acme', expiresAt: exp },
+    { engine: fake, store, spent: noneSpent, now: 99, backup: async (m) => void (backedUp = m) },
+  );
+  ok(backedUp.length === 2 && backedUp.every((m) => m.fundsProofAt === 99) && backedUp.some((m) => m.commitment === mine[0].commitment), 'the backup copies get the same mark');
   ok(made2.notes === 2 && made2.url?.includes('/verify#proof=gloamfunds1'), 'two notes back it; the verify link');
   ok(kept.find((n) => n.id === tmplB.id)?.fundsProofAt === 99 && kept.find((n) => n.id === mine[0].id)?.fundsProofAt === 99, "both backing notes are marked: the phone's own, and a copy of the backup's");
   await throwsWith(() => proveFundsFor({ notes: mine, net, token: usdc, threshold: 6_000_000n, verifier: 'A', expiresAt: exp }, { engine: fake, store, spent: noneSpent }), /Up to 5 USDC/, 'more than the balance says how much can be proven');

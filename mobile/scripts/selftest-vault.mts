@@ -1,13 +1,14 @@
 /**
  * Notes at rest on the phone (src/money/vault): sealed under a key in secure
  * storage, nothing readable without it, any changed byte refused, and the store
- * never loses a change made at the same time as another.
+ * never loses a change made at the same time as another; the backup's copy and
+ * the phone's put together without hiding what the phone learned.
  *
  * Run: npx tsx scripts/selftest-vault.mts
  */
 import { webcrypto } from 'node:crypto';
 
-import { createNoteStore, type BlobStore } from '../src/money/vault/notes';
+import { combineNotes, createNoteStore, markNote, type BlobStore } from '../src/money/vault/notes';
 import type { KeyStore } from '../src/money/vault/keyStore';
 import { fromB64, openNotes, sealNotes, toB64, type PhoneNote } from '../src/money/vault/seal';
 
@@ -100,5 +101,41 @@ const lost = await store.list().then(
   (e: Error) => e.message,
 );
 ok(lost && /key is gone/.test(lost), 'a lost key is an error, never an empty list');
+
+// 5. The backup's copy with the phone's on top. The backup keeps a note the way it was saved (waiting, unspent).
+const saved = note(10, { sweepPending: true, refundHeld: 'returning' });
+const webNote = note(11, { fundsProofAt: 2_000 });
+const both = combineNotes(
+  [saved, webNote, note(12, { status: 'recovered' }), note(13, { sweepPending: true }), note(14, { secured: true })],
+  [
+    { ...saved, id: 'swr-1', sweepPending: false, txHash: '0xfeed' },
+    { ...webNote, id: 'copy-11', fundsProofAt: 1_000 },
+    note(12, { status: 'open' }),
+    note(13, { sweepPending: true, refundHeld: 'blocked' }),
+    note(14),
+    note(15, { sweepPending: true }),
+  ],
+);
+const at = (i: number) => both.find((n) => n.commitment === note(i).commitment)!;
+ok(both.length === 6, `one note per commitment, phone-only ones after: ${both.length}`);
+ok(at(10).sweepPending === false && at(10).id === 'swr-1' && at(10).txHash === '0xfeed', 'landed on the phone: counted, under the phone id');
+ok(at(10).refundHeld === undefined, 'a landed note is no longer held');
+ok(at(11).fundsProofAt === 2_000 && at(11).id === 'copy-11', 'the later proof time wins, whichever copy has it');
+ok(at(12).status === 'recovered', 'spent on either side is spent');
+ok(at(13).sweepPending === true && at(13).refundHeld === 'blocked', 'waiting on both: still waiting, the phone hold kept');
+ok(at(14).secured === true, 'secured on either side is secured');
+ok(at(15).sweepPending === true && both[5].commitment === note(15).commitment, 'a phone-only note comes last as it is');
+ok(combineNotes([saved], [])[0] === saved, 'a backup-only note is the backup copy');
+
+// 6. A mark on a note only the backup holds makes a phone copy; one the phone holds is updated in place.
+held = new Uint8Array(32).fill(3);
+mem.clear();
+const fresh = createNoteStore('0xAbC0000000000000000000000000000000000002', keys, blobs);
+await fresh.add([note(20)]);
+await markNote(fresh, { ...note(20), id: 'other-id' }, { status: 'recovered' });
+await markNote(fresh, note(21, { sweepPending: true }), { sweepPending: false, txHash: '0x1' });
+const marked = await fresh.list();
+ok(marked.length === 2 && marked.find((n) => n.id === note(20).id)?.status === 'recovered', 'same commitment, other id: the phone copy marked');
+ok(marked.find((n) => n.id === note(21).id)?.sweepPending === false && marked.find((n) => n.id === note(21).id)?.secret === SECRET, 'backup-only: a phone copy with the mark');
 
 console.log(`selftest-vault: ${checks} checks passed`);

@@ -329,10 +329,14 @@ export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: ()
       <View style={{ alignItems: 'center', paddingTop: 18, gap: 12 }}>
         <Seal done size={76} />
         <T size={20} weight="bold">
-          {result?.refunded ? 'Claim refunded' : `@${claimed} is yours`}
+          {result?.unsure ? 'Claim sent' : result?.refunded ? 'Claim refunded' : `@${claimed} is yours`}
         </T>
         <T size={14} tone="soft" style={{ textAlign: 'center', paddingHorizontal: 12 }}>
-          {result?.refunded ? "The claim didn't go, so your GLOAM came back to your private balance, less 1% in fees." : `People can pay you at @${claimed} now.`}
+          {result?.unsure
+            ? `The claim for @${claimed} landed. Your balance shows how it ended in a moment: the name, or your GLOAM back if it didn't go.`
+            : result?.refunded
+              ? "The claim didn't go, so your GLOAM came back to your private balance, less 1% in fees."
+              : `People can pay you at @${claimed} now.`}
         </T>
       </View>
       <View style={{ marginTop: 18 }}>

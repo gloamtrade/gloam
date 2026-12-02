@@ -26,7 +26,7 @@ import type { Move } from '@/data/mock';
 
 import type { Address, Hex } from 'viem';
 
-import { addNotesToBackup } from './backupWrite';
+import { addNotesToBackup, markBackupNotes, type BackupMark } from './backupWrite';
 import { pricesFor, readHoldings, tokenOf, type LiveHolding } from './balance';
 import { MONEY_NETWORKS, type MoneyToken } from './config';
 import type { SwapStop } from './prover/types';
@@ -74,7 +74,7 @@ import {
   type PaymentProofOut,
 } from './spend';
 import { fetchBackup, keysFromSecret, openBackup, receiveTagOf, recoveryMessageV2, secretFromSignature, type BackupIdentity, type BackupNote, type RecoveryKeys } from './recovery';
-import { createNoteStore, noteKey, type NoteStore } from './vault/notes';
+import { combineNotes, createNoteStore, markNote, noteKey, type NoteStore } from './vault/notes';
 import type { PhoneNote } from './vault/seal';
 
 export type MoneyStatus = 'off' | 'opening' | 'ready' | 'nobackup' | 'error';
@@ -183,19 +183,21 @@ const OFF: Money = {
   claimName: null,
 };
 
-/** The backup's notes, then the phone's own that the backup doesn't hold yet. */
-function combine(backup: BackupNote[], phone: PhoneNote[]): PhoneNote[] {
-  const held = new Set(backup.map(noteKey));
-  // A note that backed a proof of funds is marked on the phone's copy; the backup's copy keeps that mark.
-  const proved = new Map(phone.filter((n) => n.fundsProofAt).map((n) => [noteKey(n), n.fundsProofAt!]));
-  return [...backup.map((b) => (proved.has(noteKey(b)) ? { ...b, fundsProofAt: proved.get(noteKey(b)) } : b)), ...phone.filter((n) => !held.has(noteKey(n)))];
-}
-
 /** Writes notes to the backup when sending is on; otherwise they wait on the phone (sealed) for the next pass. */
 async function backUp(keys: RecoveryKeys, notes: PhoneNote[]) {
   if (!MONEY_SEND_LIVE || !notes.length) return;
   await addNotesToBackup(keys, notes).catch(() => undefined);
 }
+
+/** Puts what this phone learned (landed, proven) on the backup's own copies, so the web and a new phone see it too. Sending on only. */
+async function markInBackup(keys: RecoveryKeys, marks: BackupMark[]) {
+  if (!MONEY_SEND_LIVE || !marks.length) return;
+  await markBackupNotes(keys, marks).catch(() => undefined);
+}
+
+/** How long a deposit or move the vault never showed is still read for (and shown as on its way) before it is left alone. */
+const WAITING_READ_MS = 14 * 24 * 60 * 60_000;
+const WAITING_SHOWN_MS = 24 * 60 * 60_000;
 
 const Ctx = createContext<Money>(OFF);
 
@@ -281,21 +283,28 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
         } catch (e) {
           phoneProblem = e instanceof Error ? e.message : String(e);
         }
-        // A deposit sent from here counts once the vault shows its commitment.
+        // A deposit or move counts once the vault shows its commitment: every note still waiting, the
+        // phone's and the backup's (one saved from another device, or from this phone before a reinstall).
         const settled: PhoneNote[] = [];
-        for (const n of mine.filter((x) => x.sweepPending)) {
-          const net = MONEY_NETWORKS.find((x) => x.chainId === n.chainId);
+        const now = Date.now();
+        for (const n of combineNotes(payload.notes, mine)) {
+          if (!n.sweepPending || n.status === 'recovered' || now - n.createdAt > WAITING_READ_MS) continue;
+          const net = MONEY_NETWORKS.find((x) => x.chainId === n.chainId && x.pool.toLowerCase() === n.pool.toLowerCase());
           if (!net) continue;
           const seen = await clientFor(net)
             .readContract({ address: net.pool, abi: vaultAbi, functionName: 'commitmentSeen', args: [n.commitment as Hex] })
             .catch(() => false);
           if (!seen) continue;
-          await phoneNotes.update(n.id, { sweepPending: false });
-          n.sweepPending = false;
-          settled.push(n);
+          if (!phoneProblem) await markNote(phoneNotes, n, { sweepPending: false, refundHeld: undefined }).catch(() => undefined);
+          settled.push({ ...n, sweepPending: false, refundHeld: undefined });
         }
-        void backUp(keys.current.keys, settled);
-        const all = combine(payload.notes, mine);
+        if (settled.length && !phoneProblem) mine = await phoneNotes.list().catch(() => mine);
+        const marks = settled.map((n) => ({ chainId: n.chainId, commitment: n.commitment, landed: { txHash: n.txHash } }));
+        const backupKeys = keys.current.keys;
+        void backUp(backupKeys, settled).then(() => markInBackup(backupKeys, marks));
+        // Settled here even when the phone's store can't be written: this read already saw them land.
+        const landed = new Set(settled.map(noteKey));
+        const all = combineNotes(payload.notes, mine).map((n) => (landed.has(noteKey(n)) && n.sweepPending ? { ...n, sweepPending: false, refundHeld: undefined } : n));
         allNotes.current = all;
         const counted = all.filter((n) => !n.sweepPending);
         const prices = await pricesFor(all);
@@ -303,11 +312,15 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
         if (!live) return;
         const tag = receiveTagOf(payload);
         const pendingIds = new Set(all.filter((n) => n.sweepPending).map((n) => n.id));
+        // One the vault never showed in a day (a send refused after it was saved) stays out of view; it is still read for two weeks.
+        const stale = new Set(all.filter((n) => n.sweepPending && now - n.createdAt > WAITING_SHOWN_MS).map((n) => n.id));
         const history = [
-          ...movesFromNotes(all, prices).map((m) => (pendingIds.has(m.id) ? { ...m, state: 'arriving' as const, eta: 'Making it private' } : m)),
+          ...movesFromNotes(all, prices)
+            .filter((m) => !stale.has(m.id))
+            .map((m) => (pendingIds.has(m.id) ? { ...m, state: 'arriving' as const, eta: 'Making it private' } : m)),
           ...sentMoves(mine, prices),
           ...swapMoves(mine, prices),
-          ...heldRefundMoves(mine, prices),
+          ...heldRefundMoves(all, prices),
           ...nameMoves(mine, prices),
         ].sort((a, b) => b.at - a.at);
         setState({ status: 'ready', holdings, receiveTag: tag, savedAt: payload.savedAt ?? remote.t, error: phoneProblem, history });
@@ -315,10 +328,11 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
         if (MONEY_SEND_LIVE && !phoneProblem && !securing.current) {
           securing.current = true;
           const passDeps = { store: phoneNotes, keys: keys.current.keys, engine };
-          // Received payments move to fresh notes; swap refunds waiting at an escrow come back.
+          // Received payments move to fresh notes; swap and name refunds waiting at an escrow come back.
+          // Every note, not only the phone's: the one a refund was made from may be the backup's.
           secureReceived(all, address as Address, passDeps)
-            .then(async (moved) => moved + (mine.some(heldRefund) ? await finishHeldRefunds(mine, passDeps) : 0))
-            .then(async (moved) => moved + (mine.some(heldNameRefund) ? await finishNameRefunds(mine, passDeps) : 0))
+            .then(async (moved) => moved + (all.some(heldRefund) ? await finishHeldRefunds(all, passDeps) : 0))
+            .then(async (moved) => moved + (all.some(heldNameRefund) ? await finishNameRefunds(all, passDeps) : 0))
             .then((moved) => moved > 0 && refresh())
             .finally(() => {
               securing.current = false;
@@ -336,7 +350,6 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
         }
         const ids: BackupIdentity[] = [payload.receive?.current, ...(payload.receive?.previous ?? [])].filter((k): k is BackupIdentity => Boolean(k?.privateJwk));
         const known = new Set(all.map((n) => n.commitment).filter(Boolean));
-        const backupKeys = keys.current.keys;
         scanIncoming(ids, known)
           .then(async (list) => {
             // Each payment that checks out in the engine becomes a note (the web's imp-rx- note); the rest stay "Arriving".
@@ -538,7 +551,14 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
     const proveFundsFn = ready
       ? async (q: { chainId: number; symbol: string; thresholdWei: bigint; verifier: string; expiresAt: number }) => {
           const { net, token } = tokenOn(q.chainId, q.symbol);
-          return proveFundsFor({ notes: allNotes.current, net, token, threshold: q.thresholdWei, verifier: q.verifier, expiresAt: q.expiresAt }, { engine, store: storeFor(address) });
+          const k = keys.current?.keys;
+          // The notes it used are marked here and in the backup, and the balance reads again with the marks on.
+          return after(
+            proveFundsFor(
+              { notes: allNotes.current, net, token, threshold: q.thresholdWei, verifier: q.verifier, expiresAt: q.expiresAt },
+              { engine, store: storeFor(address), ...(k ? { backup: (marks: BackupMark[]) => markInBackup(k, marks) } : {}) },
+            ),
+          );
         }
       : null;
     const quoteNameFn = ready ? (name: string, years: number) => quoteName(name, years, address) : null;

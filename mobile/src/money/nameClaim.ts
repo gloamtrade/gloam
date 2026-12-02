@@ -41,6 +41,7 @@ import {
   type SpendEngine,
 } from './spend';
 import { spentOnChain } from './balance';
+import { markNote } from './vault/notes';
 import type { PhoneNote } from './vault/seal';
 
 /** The registrar on Robinhood Chain mainnet (web lib/nameClaim NAMES_REGISTRAR_ADDRESS). */
@@ -236,17 +237,40 @@ export function nameRecord(plan: Pick<NamePlan, 'net' | 'gloam' | 'quote'>, amou
   };
 }
 
-export type NameResult = { hash: Hex; refunded: boolean };
+/**
+ * How a claim ended. `unsure`: it was sent and landed, but whether the registry
+ * kept the money or the refund came back couldn't be read yet. The refund note
+ * stays waiting and the next refresh settles it either way.
+ */
+export type NameResult = { hash: Hex; refunded: boolean; unsure?: boolean };
+
+/** Whether the vault shows a commitment: true, false, or null when it couldn't be read after a few tries. */
+async function seenOrUnknown(client: PublicClient, pool: Address, commitment: string, sleep: (ms: number) => Promise<void>, tries = 3): Promise<boolean | null> {
+  for (let i = 0; i < tries; i++) {
+    try {
+      return (await client.readContract({ address: pool, abi: vaultAbi, functionName: 'commitmentSeen', args: [commitment as Hex] })) as boolean;
+    } catch {
+      if (i < tries - 1) await sleep(1_500);
+    }
+  }
+  return null;
+}
 
 async function waitLanded(client: PublicClient, hash: Hex) {
   return client.waitForTransactionReceipt({ hash, timeout: 180_000 });
 }
 
-/** Moves a note whose claim proofs went public to a fresh note only this account knows (web moveRevertedNotes). */
-async function retire(note: PhoneNote, net: MoneyNetwork, owner: Address, deps: SpendDeps & { engine: SpendEngine }) {
-  if ((await spentOnChain(net, [note])).has(note.id)) return;
+/**
+ * Moves a note whose claim proofs went public to a fresh note only this account
+ * knows (web moveRevertedNotes). True only when this move landed: a note already
+ * spent may have been spent by the claim itself, landing late.
+ */
+async function retire(note: PhoneNote, net: MoneyNetwork, owner: Address, deps: SpendDeps & { engine: SpendEngine }): Promise<boolean> {
+  if ((await spentOnChain(net, [note])).has(note.id)) return false;
   const secure = await planSecure({ received: note, net, owner, engine: deps.engine, client: deps.client });
-  if (secure.dryRun.ok) await executeSecure(secure, deps);
+  if (!secure.dryRun.ok) return false;
+  await executeSecure(secure, deps);
+  return true;
 }
 
 export async function executeNameClaim(plan: NamePlan, deps: SpendDeps & { engine: NameEngine }): Promise<NameResult> {
@@ -267,7 +291,7 @@ export async function executeNameClaim(plan: NamePlan, deps: SpendDeps & { engin
       for (const n of pending) await deps.store.remove(n.id).catch(() => undefined);
       throw new SpendRefused('Setting the amount aside reverted on the network. Nothing moved.');
     }
-    await deps.store.update(plan.spends.id, { status: 'recovered' });
+    await markNote(deps.store, plan.spends, { status: 'recovered' });
     if (change) await deps.store.update(change.id, { sweepPending: false, txHash: reply.hash });
     await deps.store.update(piece.id, { sweepPending: false, txHash: reply.hash });
     if (!deps.engine.proveNameClaim) throw new SpendRefused('The amount is set aside privately. Claim the name from Settings.');
@@ -294,18 +318,22 @@ export async function executeNameClaim(plan: NamePlan, deps: SpendDeps & { engin
   const refundNote = kept(proof.refund, plan.net, `nmr-${now}`, plan.owner, now, { sweptFrom: { id: spent.id, nullifier: proof.nullifier }, sweepPending: true, nameClaim: info });
   await saveFirst(deps, [refundNote]);
   const reply = await relay.post(proof.relay);
+  // The claim's hash on its refund note: whatever happens next, a later pass knows which claim it was.
+  await deps.store.update(refundNote.id, { txHash: reply.hash }).catch(() => undefined);
   const receipt = await waitLanded(client, reply.hash);
   if (receipt.status !== 'success') {
     if ((await spentOnChain(plan.net, [spent]).catch(() => new Set<string>())).has(spent.id)) {
-      await deps.store.update(spent.id, { status: 'recovered' });
+      await markNote(deps.store, spent, { status: 'recovered' });
       await deps.store.update(refundNote.id, { refundHeld: 'blocked' });
       throw new SpendRefused("The claim didn't go through. Your money is held for you and comes back to your balance on its own, less 1% in fees.");
     }
     await retire(spent, plan.net, plan.owner, deps).catch(() => undefined);
     throw new SpendRefused("The claim didn't go through, so nothing was paid. Your money is safe.");
   }
-  await deps.store.update(spent.id, { status: 'recovered', txHash: reply.hash });
-  const refunded = await client.readContract({ address: plan.net.pool, abi: vaultAbi, functionName: 'commitmentSeen', args: [refundNote.commitment as Hex] }).catch(() => false);
+  await markNote(deps.store, spent, { status: 'recovered', txHash: reply.hash });
+  const refunded = await seenOrUnknown(client, plan.net.pool, refundNote.commitment, sleep);
+  // Not read: the refund note may be money. It stays waiting (uncounted) until a refresh reads it, and no name is recorded yet.
+  if (refunded === null) return { hash: reply.hash, refunded: false, unsure: true };
   if (refunded) {
     await deps.store.update(refundNote.id, { sweepPending: false, txHash: reply.hash });
     return { hash: reply.hash, refunded: true };
@@ -313,6 +341,24 @@ export async function executeNameClaim(plan: NamePlan, deps: SpendDeps & { engin
   await deps.store.update(refundNote.id, { status: 'recovered', sweepPending: false });
   await deps.store.add([nameRecord(plan, BigInt(spent.amountWei), reply.hash)]).catch(() => 0);
   return { hash: reply.hash, refunded: false };
+}
+
+/** The name record for a claim a later pass found landed (the claim's hash is on its refund note). */
+function nameRecordOf(refund: PhoneNote, hash: string, now = Date.now()): PhoneNote {
+  return {
+    id: `name-${now}`,
+    chainId: refund.chainId,
+    pool: refund.pool,
+    asset: refund.asset,
+    amountWei: refund.nameClaim?.amount ?? refund.amountWei,
+    commitment: hash,
+    secret: '0x',
+    createdAt: refund.createdAt,
+    status: 'recovered',
+    source: 'local',
+    txHash: hash,
+    claimedName: refund.nameClaim?.name,
+  };
 }
 
 /** A name claim's refund note this phone made, still waiting to land. */
@@ -336,35 +382,47 @@ export async function finishNameRefunds(notes: PhoneNote[], deps: SpendDeps & { 
     if (!net || !nullifier || !info.escrow) continue;
     const client = deps.client ?? clientFor(net);
     try {
-      const [isSpent, held] = await Promise.all([
-        client.readContract({ address: net.pool, abi: isSpentAbi, functionName: 'isSpent', args: [nullifier as Hex] }),
-        client.readContract({ address: refund.asset as Address, abi: balanceOfAbi, functionName: 'balanceOf', args: [info.escrow] }),
+      // All three at one block, so a claim landing between two reads is never half seen.
+      const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
+      const [isSpent, held, refundSeen] = await Promise.all([
+        client.readContract({ address: net.pool, abi: isSpentAbi, functionName: 'isSpent', args: [nullifier as Hex], blockNumber }),
+        client.readContract({ address: refund.asset as Address, abi: balanceOfAbi, functionName: 'balanceOf', args: [info.escrow], blockNumber }),
+        client.readContract({ address: net.pool, abi: vaultAbi, functionName: 'commitmentSeen', args: [refund.commitment as Hex], blockNumber }),
       ]);
+      // The refund note landed (the registry gave the money back): it is money now, counted.
+      if (refundSeen) {
+        await markNote(deps.store, refund, { sweepPending: false, refundHeld: undefined });
+        back++;
+        continue;
+      }
       if (!isSpent) {
         if (Date.now() - refund.createdAt < SWAP_UNSEEN_MS) continue;
         const from = notes.find((n) => n.id === refund.sweptFrom?.id);
         if (!from || !refund.from) continue;
-        await retire(from, net, refund.from as Address, deps);
-        if ((await spentOnChain(net, [from])).has(from.id)) await deps.store.update(refund.id, { status: 'recovered', sweepPending: false, refundHeld: undefined });
+        // Only this move ends the claim's proofs for sure; a note found spent may be the claim landing late, read again next pass.
+        if (await retire(from, net, refund.from as Address, deps)) await markNote(deps.store, refund, { status: 'recovered', sweepPending: false, refundHeld: undefined });
         continue;
       }
-      // Spent and nothing waiting: the claim landed (or ran another way). This refund note never will.
+      // Spent, nothing waiting and no refund: the claim landed. This refund note never will; the name goes in history.
       if (held < BigInt(refund.amountWei)) {
-        await deps.store.update(refund.id, { status: 'recovered', sweepPending: false, refundHeld: undefined });
+        await markNote(deps.store, refund, { status: 'recovered', sweepPending: false, refundHeld: undefined });
+        const hash = refund.txHash;
+        if (hash && !notes.some((n) => n.claimedName && n.txHash?.toLowerCase() === hash.toLowerCase())) await deps.store.add([nameRecordOf(refund, hash)]).catch(() => 0);
+        back++;
         continue;
       }
       const claim: NameClaimFields = { registrar: info.registrar, name: info.name, keyX: info.keyX, keyY: info.keyY, holder: info.holder, years: Number(info.years) };
       const call = await engine.proveNameRefund(poolOf(net), claim, nullifier, info.amount, spendNoteOf(refund));
       const dry = await dryRunCall(client, call.wallet.to, call.wallet.data, (refund.from ?? info.holder) as Address);
       if (!dry.ok) {
-        await deps.store.update(refund.id, { refundHeld: 'blocked' });
+        await markNote(deps.store, refund, { refundHeld: 'blocked' });
         continue;
       }
-      await deps.store.update(refund.id, { refundHeld: 'returning' });
+      await markNote(deps.store, refund, { refundHeld: 'returning' });
       const reply = await relay.post(call.relay);
       const r = await waitLanded(client, reply.hash);
       if (r.status !== 'success') continue;
-      await deps.store.update(refund.id, { sweepPending: false, refundHeld: undefined, txHash: reply.hash });
+      await markNote(deps.store, refund, { sweepPending: false, refundHeld: undefined, txHash: reply.hash });
       back++;
     } catch {
       // Left for the next pass.

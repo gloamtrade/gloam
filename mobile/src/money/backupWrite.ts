@@ -47,7 +47,7 @@ export function restorable(n: BackupNote): boolean {
   return !n.id.startsWith('pay-') && n.status !== 'recovered';
 }
 
-const keyOf = (n: BackupNote) => `${n.chainId}:${n.commitment.toLowerCase()}`;
+const keyOf = (n: Pick<BackupNote, 'chainId' | 'commitment'>) => `${n.chainId}:${n.commitment.toLowerCase()}`;
 
 export type BackupServer = {
   get: (id: string) => Promise<{ c: string; n: number; t: number } | null>;
@@ -87,6 +87,63 @@ export async function addNotesToBackup(
     const res = await server.put({ id: keys.id, write: keys.write, c: sealBackup(keys, next), n: remote.n + 1, v: 2 });
     if (res.status >= 200 && res.status < 300 && res.data) return { n: res.data.n, added: fresh.length };
     // Another device saved first: read its copy and add on top of it.
+    if (res.status === 409) continue;
+    throw new Error(`The backup service answered ${res.status}`);
+  }
+  throw new Error('The backup kept changing while saving. Try again in a moment.');
+}
+
+/**
+ * What this phone learned about a note the backup already holds. Only marks that
+ * never undo another device's work: it landed (the vault shows it), and when it
+ * last backed a proof of funds (the later time wins).
+ */
+export type BackupMark = { chainId: number; commitment: string; landed?: { txHash?: string }; fundsProofAt?: number };
+
+/**
+ * Puts `marks` on the notes the backup holds, on top of the newest copy, the way
+ * adding does (read, open, change, seal, save as n + 1, again on 409). Notes it
+ * doesn't hold, and every other field, stay as they are; with nothing to change,
+ * nothing is saved.
+ */
+export async function markBackupNotes(
+  keys: RecoveryKeys,
+  marks: BackupMark[],
+  server: BackupServer = recoveryServer,
+  now: () => number = Date.now,
+): Promise<{ n: number | null; marked: number }> {
+  if (!marks.length) return { n: null, marked: 0 };
+  const want = new Map<string, BackupMark>();
+  for (const m of marks) {
+    const had = want.get(keyOf(m));
+    want.set(keyOf(m), {
+      ...m,
+      landed: had?.landed || m.landed ? { txHash: m.landed?.txHash ?? had?.landed?.txHash } : undefined,
+      fundsProofAt: Math.max(had?.fundsProofAt ?? 0, m.fundsProofAt ?? 0) || undefined,
+    });
+  }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const remote = await server.get(keys.id);
+    if (!remote) throw new NoBackupError();
+    const payload = openBackup(keys, remote.c);
+    let marked = 0;
+    const notes = payload.notes.map((n) => {
+      const m = want.get(keyOf(n));
+      if (!m) return n;
+      const patch: Partial<BackupNote> = {};
+      if (m.landed && n.sweepPending) {
+        patch.sweepPending = false;
+        if (m.landed.txHash && !n.txHash) patch.txHash = m.landed.txHash;
+      }
+      if (m.fundsProofAt && m.fundsProofAt > (n.fundsProofAt ?? 0)) patch.fundsProofAt = m.fundsProofAt;
+      if (!Object.keys(patch).length) return n;
+      marked++;
+      return { ...n, ...patch };
+    });
+    if (!marked) return { n: remote.n, marked: 0 };
+    const next: BackupPayload = { ...payload, savedAt: now(), notes };
+    const res = await server.put({ id: keys.id, write: keys.write, c: sealBackup(keys, next), n: remote.n + 1, v: 2 });
+    if (res.status >= 200 && res.status < 300 && res.data) return { n: res.data.n, marked };
     if (res.status === 409) continue;
     throw new Error(`The backup service answered ${res.status}`);
   }

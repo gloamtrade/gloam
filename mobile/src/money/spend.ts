@@ -23,14 +23,14 @@ import { encodeFunctionData, getAddress, isAddress, parseUnits, type Address, ty
 
 import { MONEY_SEND_LIVE } from '@/data/flags';
 
-import { addNotesToBackup, type BackupServer } from './backupWrite';
+import { addNotesToBackup, type BackupMark, type BackupServer } from './backupWrite';
 import { spendable, spentOnChain } from './balance';
 import { GLOAM_ORIGIN, MONEY_NETWORKS, type MoneyNetwork, type MoneyToken } from './config';
 import { clientFor, vaultAbi } from './deposit';
 import type { EngineAnswer, MadeNote, PoolRef, RelayBody, SendKind, SpendNote, SwapStop } from './prover/types';
 import { lookupName, nameFromPayInput, tagPoint, type NameRecord } from './names';
 import type { RecoveryKeys } from './recovery';
-import type { NoteStore } from './vault/notes';
+import { markNote, type NoteStore } from './vault/notes';
 import type { PhoneNote } from './vault/seal';
 
 // ---------------------------------------------------------------- the vault calls the relay sends
@@ -500,7 +500,7 @@ export async function executeSend(plan: SendPlan, deps: SpendDeps): Promise<{ ha
   const reply = await postOrUndo(relay, plan.proof.relay, deps, [...pending, ...(link ? [link] : [])]);
   await waitLanded(client, reply.hash, 'payment');
   if (plan.change) await deps.store.update(plan.change.id, { sweepPending: false, txHash: reply.hash });
-  await deps.store.update(plan.spends.id, { status: 'recovered' });
+  await markNote(deps.store, plan.spends, { status: 'recovered' });
   if (link) await deps.store.update(link.id, { txHash: reply.hash });
   else
     await deps.store
@@ -608,7 +608,7 @@ export async function executeCashOut(plan: CashOutPlan, owner: Address, deps: Sp
     await saveFirst(deps, pending);
     const reply = await postOrUndo(relay, proof.relay, deps, pending);
     await waitLanded(client, reply.hash, 'split');
-    await deps.store.update(plan.spends.id, { status: 'recovered' });
+    await markNote(deps.store, plan.spends, { status: 'recovered' });
     if (change) await deps.store.update(change.id, { sweepPending: false, txHash: reply.hash });
     await deps.store.update(piece.id, { sweepPending: false, txHash: reply.hash });
     const engine = deps.engine;
@@ -621,7 +621,7 @@ export async function executeCashOut(plan: CashOutPlan, owner: Address, deps: Sp
   if (!unshield) throw new SpendRefused('The cash out has no proof.');
   const reply = await relay.post(unshield.relay);
   await waitLanded(client, reply.hash, 'cash out');
-  await deps.store.update(spent.id, { status: 'recovered' });
+  await markNote(deps.store, spent, { status: 'recovered' });
   await deps.store.add([sentRecord('out', plan.net, plan.token, plan.amountWei, plan.to, reply.hash, reply.hash)]).catch(() => 0);
   return { hash: reply.hash };
 }
@@ -653,7 +653,7 @@ export async function executeSecure(plan: SecurePlan, deps: SpendDeps): Promise<
   const reply = await postOrUndo(relay, plan.proof.relay, deps, pending);
   await waitLanded(client, reply.hash, 'move');
   await deps.store.update(plan.fresh.id, { sweepPending: false, txHash: reply.hash });
-  await deps.store.update(plan.received.id, { status: 'recovered', secured: true });
+  await markNote(deps.store, plan.received, { status: 'recovered', secured: true });
   return { hash: reply.hash };
 }
 
@@ -1018,7 +1018,7 @@ export async function executeSwap(plan: SwapPlan, deps: SpendDeps): Promise<Swap
     await saveFirst(deps, pending);
     const reply = await postOrUndo(relay, proof.relay, deps, pending);
     await waitLanded(client, reply.hash, 'split');
-    await deps.store.update(plan.spends.id, { status: 'recovered' });
+    await markNote(deps.store, plan.spends, { status: 'recovered' });
     if (change) await deps.store.update(change.id, { sweepPending: false, txHash: reply.hash });
     await deps.store.update(piece.id, { sweepPending: false, txHash: reply.hash });
     const engine = deps.engine;
@@ -1035,11 +1035,13 @@ export async function executeSwap(plan: SwapPlan, deps: SpendDeps): Promise<Swap
   await saveFirst(deps, [outNote, refundNote]);
   // However this ends, both notes stay pending until one lands; a swap that shows nothing for an hour has its note moved (finishHeldRefunds).
   const reply = await relay.post(swap.relay);
+  // The record carries the swap's hash (SDK recordSent), so a later pass reads a revert as one, not as a swap still waiting.
+  if (swap.recovery != null) await deps.store.update(refundNote.id, { swapRecovery: withSent(swap.recovery, reply.hash, Date.now()) }).catch(() => undefined);
   const receipt = await client.waitForTransactionReceipt({ hash: reply.hash, timeout: 180_000 });
   if (receipt.status !== 'success') {
     // Someone sent the note's unshield alone and the vault won't take the refund yet: the money waits at the escrow.
     if ((await spentOnChain(plan.net, [spent]).catch(() => new Set<string>())).has(spent.id)) {
-      await deps.store.update(spent.id, { status: 'recovered' });
+      await markNote(deps.store, spent, { status: 'recovered' });
       await deps.store.update(refundNote.id, { refundHeld: 'blocked' });
       throw new SpendRefused("The swap didn't go through. Your money is held for you and comes back to your balance on its own.");
     }
@@ -1049,7 +1051,7 @@ export async function executeSwap(plan: SwapPlan, deps: SpendDeps): Promise<Swap
   }
   const seen = (c: string) => client.readContract({ address: plan.net.pool, abi: vaultAbi, functionName: 'commitmentSeen', args: [c as Hex] }).catch(() => false);
   const [outSeen, refundSeen] = await Promise.all([seen(outNote.commitment), seen(refundNote.commitment)]);
-  await deps.store.update(spent.id, { status: 'recovered', txHash: reply.hash });
+  await markNote(deps.store, spent, { status: 'recovered', txHash: reply.hash });
   // Neither shows yet: both stay pending, and the next refresh counts whichever landed.
   if (!outSeen && !refundSeen) return { hash: reply.hash, refunded: false, amountOutWei: BigInt(swap.amountOut) };
   const refunded = !outSeen;
@@ -1061,12 +1063,26 @@ export async function executeSwap(plan: SwapPlan, deps: SpendDeps): Promise<Swap
   return { hash: reply.hash, refunded, amountOutWei: BigInt(landed.amountWei) };
 }
 
-/** Moves a note whose swap proofs went public to a fresh note only this account knows (web claimSweep moveRevertedNotes). */
-async function retireNote(note: PhoneNote, plan: Pick<SwapPlan, 'net' | 'owner'>, deps: SpendDeps) {
-  if (!deps.engine) return;
-  if ((await spentOnChain(plan.net, [note])).has(note.id)) return;
+/**
+ * Moves a note whose swap proofs went public to a fresh note only this account
+ * knows (web claimSweep moveRevertedNotes). True only when this move landed: a
+ * note already spent may have been spent by the swap itself, landing late.
+ */
+async function retireNote(note: PhoneNote, plan: Pick<SwapPlan, 'net' | 'owner'>, deps: SpendDeps): Promise<boolean> {
+  if (!deps.engine) return false;
+  if ((await spentOnChain(plan.net, [note])).has(note.id)) return false;
   const secure = await planSecure({ received: note, net: plan.net, owner: plan.owner, engine: deps.engine, client: deps.client });
-  if (secure.dryRun.ok) await executeSecure(secure, deps);
+  if (!secure.dryRun.ok) return false;
+  await executeSecure(secure, deps);
+  return true;
+}
+
+/** The SDK recovery record with the swap's transaction in it (SDK recordSent: info.sent). Anything else comes back as it was. */
+export function withSent(recovery: unknown, hash: string, at: number): unknown {
+  if (!recovery || typeof recovery !== 'object') return recovery;
+  const r = recovery as { info?: unknown };
+  if (!r.info || typeof r.info !== 'object') return recovery;
+  return { ...r, info: { ...(r.info as object), sent: { hash, at } } };
 }
 
 // ---------------------------------------------------------------- a swap's refund, finished from the phone (web claimSweep finishHeldRefund)
@@ -1098,7 +1114,7 @@ export async function finishHeldRefunds(notes: PhoneNote[], deps: SpendDeps & { 
       const out = await engine.swapOutcome(refund.swapRecovery, net.rpc);
       // The swap landed, or its escrow was emptied another way: this refund note never will.
       if (out.state === 'swapped' || out.state === 'closed') {
-        await deps.store.update(refund.id, { status: 'recovered', sweepPending: false, refundHeld: undefined });
+        await markNote(deps.store, refund, { status: 'recovered', sweepPending: false, refundHeld: undefined });
         continue;
       }
       // Never went, reverted or ran out of time, with the note unspent: its proofs could still land later, so after an
@@ -1107,23 +1123,24 @@ export async function finishHeldRefunds(notes: PhoneNote[], deps: SpendDeps & { 
         if (out.state === 'pending' && Date.now() - refund.createdAt < SWAP_UNSEEN_MS) continue;
         const from = notes.find((n) => n.id === refund.sweptFrom?.id);
         if (!from || !refund.from) continue;
-        await retireNote(from, { net, owner: refund.from as Address }, deps);
-        if (!(await spentOnChain(net, [from])).has(from.id)) continue;
-        for (const n of notes) if ((n.id.startsWith('sw-') || n.id.startsWith('swr-')) && n.sweptFrom?.nullifier === refund.sweptFrom?.nullifier) await deps.store.update(n.id, { status: 'recovered', sweepPending: false, refundHeld: undefined });
+        // Only this move ends the swap's proofs for sure; a note found spent may be the swap landing late, read again next pass.
+        if (!(await retireNote(from, { net, owner: refund.from as Address }, deps))) continue;
+        for (const n of notes) if ((n.id.startsWith('sw-') || n.id.startsWith('swr-')) && n.sweptFrom?.nullifier === refund.sweptFrom?.nullifier) await markNote(deps.store, n, { status: 'recovered', sweepPending: false, refundHeld: undefined });
         continue;
       }
+      // exit_ready (the money waits at the escrow but less than the refund note): its way back is the v3 router's exit, not here yet.
       if (out.state !== 'refund_ready') continue;
       const call = await engine.proveSwapRefund(poolOf(net), refund.swapRecovery);
       if ('stop' in call) {
-        if (call.stop.code === 'refund_wont_fit') await deps.store.update(refund.id, { refundHeld: 'blocked' });
+        if (call.stop.code === 'refund_wont_fit') await markNote(deps.store, refund, { refundHeld: 'blocked' });
         continue;
       }
-      await deps.store.update(refund.id, { refundHeld: 'returning' });
+      await markNote(deps.store, refund, { refundHeld: 'returning' });
       const reply = await relay.post(call.relay);
       const client = deps.client ?? clientFor(net);
       await waitLanded(client, reply.hash, 'refund');
-      await deps.store.update(refund.id, { sweepPending: false, refundHeld: undefined, txHash: reply.hash });
-      for (const n of notes) if (n.id.startsWith('sw-') && n.sweptFrom?.nullifier === refund.sweptFrom?.nullifier) await deps.store.update(n.id, { status: 'recovered', sweepPending: false });
+      await markNote(deps.store, refund, { sweepPending: false, refundHeld: undefined, txHash: reply.hash });
+      for (const n of notes) if (n.id.startsWith('sw-') && n.sweptFrom?.nullifier === refund.sweptFrom?.nullifier) await markNote(deps.store, n, { status: 'recovered', sweepPending: false });
       const info = refund.vaultSwap;
       const tokens = [...net.stables, ...net.priced];
       const from = tokens.find((t) => t.address.toLowerCase() === refund.asset.toLowerCase());
@@ -1171,7 +1188,14 @@ export type FundsProofOut = { text: string; url: string | null; verifier: string
  */
 export async function proveFundsFor(
   p: { notes: PhoneNote[]; net: MoneyNetwork; token: MoneyToken; threshold: bigint; verifier: string; expiresAt: number },
-  deps: { engine: Pick<SpendEngine, 'proveFunds'>; store: NoteStore; spent?: (net: MoneyNetwork, notes: PhoneNote[]) => Promise<Set<string>>; now?: number },
+  deps: {
+    engine: Pick<SpendEngine, 'proveFunds'>;
+    store: NoteStore;
+    spent?: (net: MoneyNetwork, notes: PhoneNote[]) => Promise<Set<string>>;
+    /** Puts the marks on the backup's copies too (sending on only); a failure there never fails the proof. */
+    backup?: (marks: BackupMark[]) => Promise<unknown>;
+    now?: number;
+  },
 ): Promise<FundsProofOut> {
   if (!deps.engine.proveFunds) throw new SpendRefused("Proofs of funds aren't in this build yet.");
   if (p.threshold <= 0n) throw new SpendRefused('Enter an amount above zero.');
@@ -1186,13 +1210,9 @@ export async function proveFundsFor(
     );
   }
   const out = await deps.engine.proveFunds(poolOf(p.net), backing.map(spendNoteOf), p.token.address, p.threshold, { verifier: p.verifier, expiresAt: p.expiresAt });
-  // Marked on the phone's copy (a note from the backup gets one): the merge keeps the mark.
+  // Marked on the phone's copy (a note from the backup gets one): the merge keeps the mark. The backup's copy too.
   const now = deps.now ?? Date.now();
-  const kept = await deps.store.list().catch(() => [] as PhoneNote[]);
-  for (const n of backing) {
-    const mine = kept.find((k) => k.chainId === n.chainId && k.commitment.toLowerCase() === n.commitment.toLowerCase());
-    if (mine) await deps.store.update(mine.id, { fundsProofAt: now }).catch(() => undefined);
-    else await deps.store.add([{ ...n, fundsProofAt: now }]).catch(() => 0);
-  }
+  for (const n of backing) await markNote(deps.store, n, { fundsProofAt: now }).catch(() => undefined);
+  await deps.backup?.(backing.map((n) => ({ chainId: n.chainId, commitment: n.commitment, fundsProofAt: now }))).catch(() => undefined);
   return { text: out.text, url: verifyLinkFor(out.text), verifier: out.verifier, notes: backing.length };
 }

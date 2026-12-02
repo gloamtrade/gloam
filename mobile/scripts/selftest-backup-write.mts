@@ -8,13 +8,14 @@
  *  - added notes land, everything else in the backup is kept byte for byte
  *  - the phone and the web saving at the same moment: both notes survive
  *  - nothing new: no save; no backup: no save, a clear error
+ *  - marks (landed, proven) land only on notes held, only ever one way
  *  - the real server refuses to write with sending off
  *
  * Run: npx tsx scripts/selftest-backup-write.mts
  */
 import { webcrypto as wc } from 'node:crypto';
 
-import { addNotesToBackup, NoBackupError, recoveryServer, sealBackup, type BackupServer } from '../src/money/backupWrite';
+import { addNotesToBackup, markBackupNotes, NoBackupError, recoveryServer, sealBackup, type BackupServer } from '../src/money/backupWrite';
 import { keysFromSecret, openBackup, type BackupNote, type BackupPayload } from '../src/money/recovery';
 
 let checks = 0;
@@ -127,7 +128,34 @@ const none = await addNotesToBackup(keys, [note(1)], s3).then(
 );
 ok(none instanceof NoBackupError && s3.puts() === 0, 'no backup: no save, NoBackupError');
 
-// 6. The real server writes nothing with sending off.
+// 6. Marks: a note saved waiting lands, a proof time only moves later, nothing else changes.
+const waiting = { ...note(5), sweepPending: true };
+const s4 = server({ ...start, notes: [waiting, { ...note(6), fundsProofAt: 900 }, note(0)] } as BackupPayload);
+const m1 = await markBackupNotes(
+  keys,
+  [
+    { chainId: waiting.chainId, commitment: waiting.commitment.toUpperCase().replace('0X', '0x'), landed: { txHash: '0xabc' } },
+    { chainId: 8453, commitment: note(6).commitment, fundsProofAt: 500 },
+    { chainId: 8453, commitment: note(0).commitment, fundsProofAt: 1_000 },
+    { chainId: 8453, commitment: note(0).commitment, fundsProofAt: 800 },
+    { chainId: 8453, commitment: note(7).commitment, landed: {} },
+  ],
+  s4,
+  () => 77,
+);
+const p4 = s4.payload() as BackupPayload & typeof extra;
+const byId = (i: number) => p4.notes.find((x) => x.id === note(i).id)!;
+ok(m1.marked === 2 && s4.puts() === 1, `two notes marked in one save: ${JSON.stringify(m1)}`);
+ok(byId(5).sweepPending === false && byId(5).txHash === '0xabc', 'the waiting note landed, with its hash');
+ok(byId(6).fundsProofAt === 900, 'an older proof time never replaces a newer one');
+ok(byId(0).fundsProofAt === 1_000, 'the latest proof time of the marks wins');
+ok(p4.notes.length === 3 && byId(0).secret === note(0).secret && p4.someFutureField?.kept === true, 'no note added, everything else kept');
+const m2 = await markBackupNotes(keys, [{ chainId: 8453, commitment: note(5).commitment, landed: { txHash: '0xdef' } }], s4);
+ok(m2.marked === 0 && s4.puts() === 1 && byId(5).txHash === '0xabc', 'already marked: nothing saved');
+const m3 = await markBackupNotes(keys, [], s4);
+ok(m3.marked === 0 && s4.puts() === 1, 'no marks: no read, no save');
+
+// 7. The real server writes nothing with sending off.
 const refused = await recoveryServer.put({ id: keys.id, write: keys.write, c: 'x', n: 1, v: 2 }).then(
   () => null,
   (e: Error) => e.message,

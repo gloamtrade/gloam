@@ -83,3 +83,57 @@ export function createNoteStore(account: string, keys: KeyStore = deviceKeys, bl
       }),
   };
 }
+
+/**
+ * Every note the account has: the backup's copy, with what this phone learned
+ * about it on top, then the phone's own notes the backup doesn't hold yet.
+ *
+ * The backup is append only, so its copy of a note this phone saved keeps the
+ * marks it had when saved (waiting to land, unspent). Each mark here only ever
+ * moves one way, whichever device saw it first: a note is waiting only while
+ * both copies say so, spent once either does, secured once either does, and
+ * last proven at the later time. The phone's id wins, so a later change to the
+ * note lands on its copy.
+ */
+export function combineNotes(backup: PhoneNote[], phone: PhoneNote[]): PhoneNote[] {
+  const mine = new Map(phone.map((n) => [noteKey(n), n]));
+  const held = new Set<string>();
+  const out = backup.map((b) => {
+    const k = noteKey(b);
+    held.add(k);
+    const p = mine.get(k);
+    if (!p) return b;
+    const recovered = b.status === 'recovered' || p.status === 'recovered';
+    const waiting = Boolean(b.sweepPending) && Boolean(p.sweepPending) && !recovered;
+    const proved = Math.max(b.fundsProofAt ?? 0, p.fundsProofAt ?? 0);
+    const n: PhoneNote = {
+      ...b,
+      ...p,
+      status: recovered ? 'recovered' : (p.status ?? b.status),
+      sweepPending: waiting,
+      txHash: p.txHash ?? b.txHash,
+      leafIndex: p.leafIndex ?? b.leafIndex,
+      swapRecovery: p.swapRecovery ?? b.swapRecovery,
+    };
+    if (b.secured || p.secured) n.secured = true;
+    if (proved) n.fundsProofAt = proved;
+    else delete n.fundsProofAt;
+    // A refund that landed, or a note spent, is no longer held anywhere.
+    if (waiting) n.refundHeld = p.refundHeld ?? b.refundHeld;
+    else delete n.refundHeld;
+    return n;
+  });
+  return [...out, ...phone.filter((n) => !held.has(noteKey(n)))];
+}
+
+/**
+ * Marks a note on this phone. A note only the backup holds gets a phone copy
+ * carrying the mark (the backup is never rewritten for it): combineNotes puts
+ * the two together, so the mark shows everywhere this phone reads.
+ */
+export async function markNote(store: NoteStore, note: PhoneNote, patch: Partial<PhoneNote>): Promise<void> {
+  const held = await store.list();
+  const own = held.find((n) => n.id === note.id) ?? held.find((n) => noteKey(n) === noteKey(note));
+  if (own) await store.update(own.id, patch);
+  else await store.add([{ ...note, ...patch }]);
+}
