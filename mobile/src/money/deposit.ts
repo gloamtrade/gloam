@@ -461,13 +461,37 @@ export const DEPOSIT_NETWORKS = MONEY_NETWORKS;
 
 export type WalletHolding = { net: MoneyNetwork; token: DepositToken; balance: bigint };
 
+/**
+ * The coins Add can offer on a network: every listed coin, except one that opens
+ * with its limit while the vault's live limit for it is closed (or unread).
+ */
+export async function addableTokens(net: MoneyNetwork, c: PublicClient = clientFor(net)): Promise<DepositToken[]> {
+  const listed = [...net.stables, ...net.priced];
+  const gated = listed.filter((t) => t.opensWithLimit);
+  if (!gated.length) return depositTokens(net);
+  const on = await c.readContract({ address: net.pool, abi: vaultAbi, functionName: 'depositLimitsOn' }).catch(() => null);
+  const limits = await Promise.all(
+    gated.map((t) => c.readContract({ address: net.pool, abi: vaultAbi, functionName: 'depositLimit', args: [t.address] }).catch(() => null)),
+  );
+  const open = new Set(
+    gated
+      .filter((_, i) => {
+        const lim = limits[i] as readonly [bigint, bigint] | null;
+        // limits off: nothing is gated; unread: stays shut
+        return on === false || (on === true && lim !== null && lim[0] > 0n && lim[1] > 0n);
+      })
+      .map((t) => t.address.toLowerCase()),
+  );
+  return depositTokens(net).filter((t) => !gated.some((g) => g.address.toLowerCase() === t.address.toLowerCase()) || open.has(t.address.toLowerCase()));
+}
+
 /** What the Gloam wallet holds publicly that could be added, on every network, read only. */
 export async function readWalletHoldings(wallet: Address): Promise<WalletHolding[]> {
   const out: WalletHolding[] = [];
   await Promise.all(
     MONEY_NETWORKS.map(async (net) => {
       const c = clientFor(net);
-      const tokens = depositTokens(net);
+      const tokens = await addableTokens(net, c).catch(() => depositTokens(net).filter((t) => ![...net.stables, ...net.priced].find((x) => x.address === t.address)?.opensWithLimit));
       const got = await Promise.allSettled(
         tokens.map((t) => (t.native ? c.getBalance({ address: wallet }) : c.readContract({ address: t.address, abi: erc20Abi, functionName: 'balanceOf', args: [wallet] }))),
       );

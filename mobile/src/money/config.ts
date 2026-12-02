@@ -6,7 +6,17 @@
  * Solana (Privacy Rings) and Starknet (STRK20) keep balances in other systems
  * and are read through their own SDK entry points later.
  */
-export type MoneyToken = { symbol: string; address: `0x${string}`; decimals: number };
+export type MoneyToken = {
+  symbol: string;
+  address: `0x${string}`;
+  decimals: number;
+  /**
+   * Listed before the vault takes it (web lib/tokens opensWithLimit): its deposit
+   * limit is queued through the vault's 3-day notice. Add offers it only while the
+   * vault's live limit is open; balances, sends and cash outs never depend on it.
+   */
+  opensWithLimit?: true;
+};
 
 /**
  * A token valued at its market price: `coingecko` is its price id, CoinGecko's
@@ -108,7 +118,12 @@ export const MONEY_NETWORKS: MoneyNetwork[] = [
     pool: VAULT_2,
     rpc: ['https://rpc.elysium.kinetiq.xyz'],
     stables: [{ symbol: 'USDC', address: '0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65', decimals: 6 }],
-    priced: [nativeOf('HYPE', 'hyperliquid')],
+    priced: [
+      nativeOf('HYPE', 'hyperliquid'),
+      { symbol: 'KNTQ', address: '0xe45a355d9e9cAd2aD85F2d03E3eE3102A036acF0', decimals: 18, coingecko: 'kinetiq', opensWithLimit: true },
+      // Cloak: no CoinGecko listing yet, so gloam.trade's own marks price it (web lib/tokens dexOnly).
+      { symbol: 'CLOAK', address: '0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877', decimals: 18, coingecko: 'mark:0x5ded55d1b995088658fd9cd7c4df7d7005a8d877', opensWithLimit: true },
+    ],
     memo: { address: '0xB99DB19CdEAF3779013a75F2Cb7a13d0eecd075a', deployBlock: 6_033_047n },
     logSpan: 5_000_000n,
     lookbackSec: WEEK,
