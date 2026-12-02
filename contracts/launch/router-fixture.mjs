@@ -21,6 +21,7 @@ const CHAINS = [
   [8453, "Base"],
   [1, "Ethereum"],
   [4217, "Tempo"],
+  [99901, "Elysium"],
 ];
 const parsePools = (text) =>
   [...text.matchAll(/\((0x[0-9a-fA-F]{40}), (0x[0-9a-fA-F]{40}), (\d+)[^,]*, (-?\d+)[^,]*, (0x[0-9a-fA-F]{40})\)/g)].map((m) => ({

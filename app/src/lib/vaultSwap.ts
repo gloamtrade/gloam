@@ -18,7 +18,7 @@
  * through either still finishes.
  *
  * v3 (GloamVaultSwapV4c, and GloamVaultSwapTempo2 on Tempo) adds native ETH notes,
- * Base and Ethereum, and an exit for money a refund can't bring back. It is off
+ * Base, Ethereum and Elysium, and an exit for money a refund can't bring back. It is off
  * until a router address is filled into VAULT_SWAP_V3_LIVE, chain by chain
  * (DEPLOY-ROUTER.md). Its escrow key has two more fields, so a swap is built for the
  * router it goes through.
@@ -69,6 +69,7 @@ export const VAULT_SWAP_V3_ADDRESS: Record<number, Address> = {
   8453: "0x3A99f461bdbfc86fbd4e84ee80Bfb2fd73f3576a",
   1: "0x2E0c06Ac42Cc6f0ecC3eDc86bC0d67F3c2DC7E6A",
   4217: "0x991efFC6cA44BD578000d32C1351d78298BdBC0a",
+  99901: "0x06B8b9F610257CF19FdD9Cdbb5663A194B4824B8",
 };
 
 /**
@@ -80,7 +81,7 @@ export const VAULT_SWAP_V3_ADDRESS: Record<number, Address> = {
  * there, so a refund or an exit of a swap made through it is refused. To stop swaps on a
  * chain, take its pools off instead.
  */
-export const VAULT_SWAP_V3_LIVE: Record<number, Address | null> = { 4663: null, 8453: null, 1: null, 4217: null };
+export const VAULT_SWAP_V3_LIVE: Record<number, Address | null> = { 4663: null, 8453: null, 1: null, 4217: null, 99901: null };
 
 function v3On(chainId: number): boolean {
   const at = VAULT_SWAP_V3_LIVE[chainId];
@@ -103,7 +104,7 @@ export const swapV3Live = v3On;
 
 /** The mainnets with private swaps now, for the sentences that name them: "Robinhood Chain and Tempo". */
 export function swapMainnets(): string {
-  const names = ["Robinhood Chain", "Tempo", ...(v3On(8453) ? ["Base"] : []), ...(v3On(1) ? ["Ethereum"] : [])];
+  const names = ["Robinhood Chain", "Tempo", ...(v3On(8453) ? ["Base"] : []), ...(v3On(1) ? ["Ethereum"] : []), ...(v3On(99901) ? ["Elysium"] : [])];
   return names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
@@ -115,8 +116,9 @@ export const VAULT_SWAP_ROUTERS: Record<number, Address | null> = {
   4217: v3Address(4217) ?? TEMPO_ROUTER,
   8453: v3Address(8453),
   1: v3Address(1),
-  // Elysium and BNB Chain (56): not yet. No router is deployed on either, so swaps are
-  // off there (their ids are not listed, which reads as null) and the copy says "not yet".
+  99901: v3Address(99901),
+  // BNB Chain (56): not yet. No router is deployed there, so swaps are off (its id is not
+  // listed, which reads as null) and the copy says "not yet".
 };
 
 /**
@@ -142,6 +144,8 @@ export const RH_V4_QUOTER: Address = "0x8dc178efb8111bb0973dd9d722ebeff267c98f94
 /** Uniswap's V4Quoter on Base and Ethereum: its poolManager() names the PoolManager v3 is fixed to (checked 2026-10-31). */
 const BASE_V4_QUOTER: Address = "0x0d5e0f971ed27fbff6c2837bf31316121532048d";
 const ETHEREUM_V4_QUOTER: Address = "0x52f0e24d1c21c8a0cb1e5a5dd6198556bd9e1203";
+/** Uniswap's V4Quoter on Elysium (Uniswap/contracts deployments/99901.md): its poolManager() names the PoolManager v3 is fixed to (checked 2026-12-02). */
+const ELYSIUM_V4_QUOTER: Address = "0x379f556c5a748bd7cc9baf0f7a344094ac1814f5";
 
 export const RH_MULTICALL3: Address = "0xcA11bde05977b3631167028862bE2a173976CA11";
 
@@ -359,6 +363,10 @@ const ETH_USDT: Address = "0xdAC17F958D2ee523a2206206994597C13D831ec7";
 const ETH_USDG: Address = "0xe343167631d89B6Ffc58B88d6b7fB0228795491D";
 const ETH_EURC: Address = "0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c";
 const ETH_WETH: Address = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2";
+const ELY_USDC: Address = "0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65";
+const ELY_KNTQ: Address = "0xe45a355d9e9cAd2aD85F2d03E3eE3102A036acF0";
+/** WHYPE, the PositionManager's WETH9() on Elysium. No vault asset: every Elysium pool holds native HYPE. */
+const ELY_WHYPE: Address = "0xbA876237B0F021A6c6D852d6c26E107997cC5E81";
 
 const hookless = (currency0: Address, currency1: Address, fee: number, tickSpacing: number): PoolKey => ({
   currency0,
@@ -404,8 +412,20 @@ export const ETHEREUM_SWAP_POOLS: readonly PoolKey[] = [
   hookless(ETH_EURC, ETH_USDC, 300, 6),
 ];
 
+/**
+ * v3's pools on Elysium, the same way, quoted on chain 2026-12-02: the two HYPE / USDC pools
+ * within 1% at $500 both ways, and HYPE / KNTQ 0.3% (KNTQ reaches USDC through HYPE). Left out:
+ * the thinner HYPE / USDC pools, CLOAK (its hookless pools charge 50% to 85%) and WHYPE (every
+ * deep pool of it has a hook).
+ */
+export const ELYSIUM_SWAP_POOLS: readonly PoolKey[] = [
+  hookless(NATIVE, ELY_USDC, 3000, 60),
+  hookless(NATIVE, ELY_USDC, 1500, 15),
+  hookless(NATIVE, ELY_KNTQ, 3000, 60),
+];
+
 /** The dollar stablecoins, whose pairs barely move, so a swap between two asks a thinner buffer. 6 decimals each. */
-export const DOLLARS: readonly Address[] = [RH_USDG, BASE_USDC, BASE_USDT, ETH_USDC, ETH_USDT, ETH_USDG];
+export const DOLLARS: readonly Address[] = [RH_USDG, BASE_USDC, BASE_USDT, ETH_USDC, ETH_USDT, ETH_USDG, ELY_USDC];
 
 // ---------------------------------------------------------------- Tempo (Stablecoin DEX)
 
@@ -422,6 +442,8 @@ const TEMPO_SWAP_ASSETS: readonly Address[] = [
 const RH_SWAP_ASSETS_V3: readonly Address[] = [RH_USDG, NATIVE, ...RH_SWAP_ASSETS_V2.slice(1), ...RH_SWAP_ASSETS_V2_QUEUED];
 const BASE_SWAP_ASSETS: readonly Address[] = [BASE_USDC, BASE_USDT, BASE_EURC, NATIVE];
 const ETHEREUM_SWAP_ASSETS: readonly Address[] = [ETH_USDC, ETH_USDT, ETH_USDG, ETH_EURC, NATIVE];
+/** Elysium: native HYPE is address(0). */
+const ELYSIUM_SWAP_ASSETS: readonly Address[] = [ELY_USDC, NATIVE, ELY_KNTQ];
 
 /** The assets a new swap can go between, per chain (the current router's list). */
 export const VAULT_SWAP_ASSETS: Record<number, readonly Address[]> = {
@@ -430,6 +452,7 @@ export const VAULT_SWAP_ASSETS: Record<number, readonly Address[]> = {
 };
 if (v3On(8453)) VAULT_SWAP_ASSETS[8453] = BASE_SWAP_ASSETS;
 if (v3On(1)) VAULT_SWAP_ASSETS[1] = ETHEREUM_SWAP_ASSETS;
+if (v3On(99901)) VAULT_SWAP_ASSETS[99901] = ELYSIUM_SWAP_ASSETS;
 
 // ---------------------------------------------------------------- routers
 
@@ -459,6 +482,7 @@ function routerV3(chainId: number): SwapRouter | null {
   if (chainId === 4217) return { address, venue: "tempo", version: 3, pools: [], maxHops: 0, weth: null, assets: TEMPO_SWAP_ASSETS, quoter: null };
   if (chainId === 8453) return { address, venue: "v4", version: 3, pools: BASE_SWAP_POOLS, maxHops: 3, weth: BASE_WETH, assets: BASE_SWAP_ASSETS, quoter: BASE_V4_QUOTER };
   if (chainId === 1) return { address, venue: "v4", version: 3, pools: ETHEREUM_SWAP_POOLS, maxHops: 3, weth: ETH_WETH, assets: ETHEREUM_SWAP_ASSETS, quoter: ETHEREUM_V4_QUOTER };
+  if (chainId === 99901) return { address, venue: "v4", version: 3, pools: ELYSIUM_SWAP_POOLS, maxHops: 3, weth: ELY_WHYPE, assets: ELYSIUM_SWAP_ASSETS, quoter: ELYSIUM_V4_QUOTER };
   return {
     address,
     venue: "v4",
@@ -1300,7 +1324,7 @@ export function valueGapBps(payUsd: number, getUsd: number): number | null {
   return Math.max(0, Math.round((1 - getUsd / payUsd) * 10_000));
 }
 
-const CHECKED_CHAINS: readonly number[] = [8453, 1];
+const CHECKED_CHAINS: readonly number[] = [8453, 1, 99901];
 
 /** Whether quotes on a chain are held to IMPACT_STOP_BPS and PEG_STOP_BPS. */
 export function swapChecked(chainId: number): boolean {

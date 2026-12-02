@@ -65,6 +65,9 @@ function testnetPhrase(): string {
 /** Elysium's vault sits at the address the other mainnets share, when its deployer nonce was 0 (DEPLOY-ELYSIUM.md). */
 const ELYSIUM_SAME_VAULT = ELYSIUM !== null && ELYSIUM.pool.toLowerCase() === "0x39e28cde55cab798874746ac52cb4b5cc99a0194";
 
+/** The v3 chains still waiting for their swap router, for the overview sentence. */
+const SWAPLESS = [...(swapV3Live(8453) ? [] : ["Base"]), ...(swapV3Live(1) ? [] : ["Ethereum"]), ...(ELYSIUM && !swapV3Live(99901) ? ["Elysium"] : [])];
+
 /** A mainnet swap router, or "Not deployed" where there is none. */
 function SwapRouterAddress({ chainId }: { chainId: MainnetChainId }) {
   const r = VAULT_SWAP_ROUTERS[chainId];
@@ -131,9 +134,9 @@ export default function DocsNetworksPage() {
         <Link href="/docs/private-swaps">Private swaps</Link>{" "}
         run through a separate router on {swapMainnets()}, which uses
         only the vault&apos;s normal calls
-        {swapV3Live(8453) && swapV3Live(1)
+        {SWAPLESS.length === 0
           ? "."
-          : `; ${[...(swapV3Live(8453) ? [] : ["Base"]), ...(swapV3Live(1) ? [] : ["Ethereum"])].join(" and ")} ${swapV3Live(8453) || swapV3Live(1) ? "has" : "have"} no swap router yet.`}
+          : `; ${joinNames(SWAPLESS)} ${SWAPLESS.length === 1 ? "has" : "have"} no swap router yet.`}
       </p>
       <div className="overflow-x-auto">
         <table>
@@ -300,7 +303,7 @@ export default function DocsNetworksPage() {
               <td>
                 <SwapRouterAddress chainId={1} />
               </td>
-              {ELYSIUM && <td>Not deployed</td>}
+              {ELYSIUM && <td>{VAULT_SWAP_ROUTERS[99901] ? <code>{VAULT_SWAP_ROUTERS[99901]}</code> : "Not deployed"}</td>}
               {BNB && <td>Not deployed</td>}
             </tr>
             <tr>
@@ -309,7 +312,7 @@ export default function DocsNetworksPage() {
               <td>Tempo&apos;s stablecoin exchange (the four stablecoins)</td>
               <td>{swapV3Live(8453) ? "Uniswap v4 (USDC, USDT, EURC, ETH)" : "Not yet"}</td>
               <td>{swapV3Live(1) ? "Uniswap v4 (USDC, USDT, USDG, EURC, ETH)" : "Not yet"}</td>
-              {ELYSIUM && <td>Not yet</td>}
+              {ELYSIUM && <td>{swapV3Live(99901) ? "Uniswap v4 (HYPE, USDC, KNTQ)" : "Not yet"}</td>}
               {BNB && <td>Not yet</td>}
             </tr>
             <tr>
@@ -444,7 +447,7 @@ export default function DocsNetworksPage() {
         <li>
           <strong>Fees.</strong> Direct deposits and private payments are free. A
           cash out costs {CASH_OUT_FEE_PERCENT}, kept by the pool. A private swap pays the same {CASH_OUT_FEE_PERCENT}
-          on the amount swapped, plus a price buffer (0.5% on Robinhood Chain,
+          on the amount swapped, plus a price buffer (0.5% on Robinhood Chain{swapV3Live(99901) ? " and Elysium" : ""},
           0.1% on Tempo{swapV3Live(8453) || swapV3Live(1) ? ", and on Base and Ethereum 0.1% between two dollar stablecoins and 0.5% otherwise" : ""})
           whose unused part goes to the swap treasury. Money{" "}
           <Link href="/docs/bridge#costs">bridged in from another chain</Link> pays
@@ -952,7 +955,8 @@ export default function DocsNetworksPage() {
                 </li>
                 <li>
                   <strong>Bring money over</strong> into Elysium USDC from other chains through
-                  Relay, or swap HYPE into USDC on Elysium. Private swaps are not on Elysium yet.
+                  Relay, or swap HYPE into USDC on Elysium.{" "}
+                  {swapV3Live(99901) ? "Private swaps between HYPE, USDC and KNTQ run on Uniswap v4 there." : "Private swaps are not on Elysium yet."}
                 </li>
               </ul>
             </>
