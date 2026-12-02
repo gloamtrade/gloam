@@ -415,7 +415,7 @@ export function SwapFlow({ onClose }: { onClose: () => void }) {
 
   if (step === 'checked') {
     return (
-      <Tray title="" stepKey="checked" onClose={onClose}>
+      <Tray bare stepKey="checked" onClose={onClose}>
         <View style={{ alignItems: 'center', paddingTop: 18, gap: 10 }}>
           <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
             <Icon name="check" size={28} color={p.text} />
@@ -436,7 +436,7 @@ export function SwapFlow({ onClose }: { onClose: () => void }) {
 
   const refunded = Boolean(result?.refunded);
   return (
-    <Tray title="" stepKey="done" onClose={onClose}>
+    <Tray bare stepKey="done" onClose={onClose}>
       <View style={{ alignItems: 'center', paddingTop: 18, gap: 12 }}>
         <Seal done size={76} />
         <T size={20} weight="bold">

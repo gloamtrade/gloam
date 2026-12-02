@@ -73,7 +73,7 @@ export function BackupTray({ onClose }: { onClose: () => void }) {
 
   if (step === 'saved') {
     return (
-      <Tray title="" stepKey="saved" onClose={onClose}>
+      <Tray bare stepKey="saved" onClose={onClose}>
         <View style={{ alignItems: 'center', paddingVertical: 22, gap: 16 }}>
           <Seal done />
           <View style={{ alignItems: 'center', gap: 4 }}>

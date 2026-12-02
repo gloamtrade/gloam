@@ -320,7 +320,7 @@ function SampleSendFlow({ mode, onClose, onDone, onReceipt }: SendProps) {
 
   if (step === 'done') {
     return (
-      <Tray title="" stepKey="done" onClose={onClose}>
+      <Tray bare stepKey="done" onClose={onClose}>
         <View style={{ alignItems: 'center', paddingTop: 18, gap: 16 }}>
           <Seal done size={76} />
           <View style={{ alignItems: 'center', gap: 4 }}>

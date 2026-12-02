@@ -80,6 +80,7 @@ export function Tray({
   onBack,
   children,
   locked,
+  bare,
 }: {
   title?: string;
   stepKey: string;
@@ -88,6 +89,8 @@ export function Tray({
   children: ReactNode;
   /** Work in progress (signing in, sealing a payment): no close button, and the backdrop ignores taps. */
   locked?: boolean;
+  /** An end step that its own button closes (Done): no header row, so one way out shows, not two. */
+  bare?: boolean;
 }) {
   useTrayPresence();
   const p = usePalette();
@@ -165,6 +168,7 @@ export function Tray({
           borderWidth: StyleSheet.hairlineWidth,
           borderColor: p.line,
         }}>
+        {bare ? null : (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 36 }}>
           <Animated.View key={`t-${stepKey}`} entering={FadeIn.duration(220)}>
             <T size={18} weight="bold">
@@ -181,6 +185,7 @@ export function Tray({
           </Press>
           )}
         </View>
+        )}
         <ScrollView
           style={{ flexGrow: 0, maxHeight: room }}
           scrollEnabled={content > room}

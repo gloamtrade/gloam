@@ -326,7 +326,7 @@ export default function Welcome() {
         );
       case 'saved':
         return (
-        <Tray title="" stepKey="saved" onClose={() => done(true, true)}>
+        <Tray bare stepKey="saved" onClose={() => done(true, true)}>
           <View style={{ alignItems: 'center', paddingVertical: 22, gap: 16 }}>
             <Seal done />
             <View style={{ alignItems: 'center', gap: 4 }}>
