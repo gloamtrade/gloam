@@ -77,6 +77,17 @@ for (const net of MONEY_NETWORKS) {
   ok(asked.length === 2 && asked.some((u) => u.endsWith('/api/token-marks')), 'one read of each');
   const onlyGecko = await usdPrices(['ethereum'], 10 ** 13 + 1, fake);
   ok(onlyGecko.ethereum === 3000 && !('mark:' in onlyGecko), 'no marked id, no marks in the answer');
+  // an id CoinGecko leaves out is not asked again on every refresh while the read is fresh
+  const before = asked.length;
+  const unlisted = await usdPrices(['ethereum', 'not-listed-yet'], 10 ** 13 + 2, fake);
+  const again = await usdPrices(['ethereum', 'not-listed-yet'], 10 ** 13 + 3, fake);
+  ok(asked.length === before + 1 && unlisted.ethereum === 3000 && again.ethereum === 3000 && !('not-listed-yet' in again), 'an unlisted id is asked once per fresh read, not every time');
+  // a price from a read that keeps failing is not shown forever
+  const down = (async () => new Response('{}', { status: 503 })) as typeof fetch;
+  const hourLater = await usdPrices(['ethereum', 'mark:0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877'], 10 ** 13 + 60 * 60_000, down);
+  ok(hourLater.ethereum === 3000 && hourLater['mark:0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877'] === 0.0000715, 'an hour of failed reads keeps the last good prices');
+  const dayLater = await usdPrices(['ethereum', 'mark:0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877'], 10 ** 13 + 7 * 60 * 60_000, down);
+  ok(!('ethereum' in dayLater) && !('mark:0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877' in dayLater), 'after six hours without a fresh read, the old prices are dropped');
 }
 {
   // the fixed list: what is asked (and so what comes back) does not depend on what is held

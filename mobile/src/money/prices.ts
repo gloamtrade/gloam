@@ -12,8 +12,11 @@ import { GLOAM_ORIGIN } from './config';
 const API = 'https://api.coingecko.com/api/v3/simple/price';
 const MARKS = `${GLOAM_ORIGIN}/api/token-marks`;
 const FRESH_MS = 5 * 60_000;
+/** A price older than this is not shown: the token leaves the balance until a fresh one is read. */
+export const STALE_MS = 6 * 60 * 60_000;
 
-let cache: { at: number; prices: Record<string, number> } = { at: 0, prices: {} };
+/** Ids asked in the last read (CoinGecko leaves out ids it doesn't list; those aren't asked again until the read is old). */
+let cache: { at: number; asked: Set<string>; prices: Record<string, { usd: number; at: number }> } = { at: 0, asked: new Set(), prices: {} };
 let marks: { at: number; byAddress: Record<string, number> } = { at: 0, byAddress: {} };
 
 /** gloam.trade's marks, by lowercase address: the same answer for everyone, so asking says nothing about a wallet. */
@@ -31,6 +34,7 @@ async function markPrices(ids: string[], now: number, get: typeof fetch): Promis
     }
   }
   const out: Record<string, number> = {};
+  if (now - marks.at > STALE_MS) return out;
   for (const id of ids) {
     const v = marks.byAddress[id.slice('mark:'.length).toLowerCase()];
     if (v !== undefined) out[id] = v;
@@ -47,26 +51,30 @@ export async function usdPrices(ids: string[], now = Date.now(), get: typeof fet
 }
 
 async function geckoPrices(want: string[], now: number, get: typeof fetch): Promise<Record<string, number>> {
-  const missing = want.filter((id) => !(id in cache.prices));
-  if (now - cache.at < FRESH_MS && !missing.length) return pick(cache.prices, want);
+  const fresh = now - cache.at < FRESH_MS;
+  if (fresh && want.every((id) => cache.asked.has(id))) return pick(want, now);
   try {
     const res = await get(`${API}?ids=${encodeURIComponent(want.join(','))}&vs_currencies=usd`, { headers: { Accept: 'application/json' } });
-    if (!res.ok) return pick(cache.prices, want);
+    if (!res.ok) return pick(want, now);
     const j = (await res.json()) as Record<string, { usd?: unknown }>;
-    const next: Record<string, number> = { ...cache.prices };
+    const prices = { ...cache.prices };
     for (const id of want) {
       const v = j?.[id]?.usd;
-      if (typeof v === 'number' && Number.isFinite(v) && v > 0) next[id] = v;
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0) prices[id] = { usd: v, at: now };
     }
-    cache = { at: now, prices: next };
-    return pick(next, want);
+    cache = { at: now, asked: new Set([...(fresh ? cache.asked : []), ...want]), prices };
+    return pick(want, now);
   } catch {
-    return pick(cache.prices, want);
+    return pick(want, now);
   }
 }
 
-function pick(all: Record<string, number>, ids: string[]): Record<string, number> {
+/** The cached prices for `ids` that are young enough to show. */
+function pick(ids: string[], now: number): Record<string, number> {
   const out: Record<string, number> = {};
-  for (const id of ids) if (all[id] !== undefined) out[id] = all[id];
+  for (const id of ids) {
+    const p = cache.prices[id];
+    if (p && now - p.at <= STALE_MS) out[id] = p.usd;
+  }
   return out;
 }
