@@ -680,7 +680,7 @@ export async function executeCashOut(plan: CashOutPlan, owner: Address, deps: Sp
     unshield = await engine.proveCashOut(poolOf(plan.net), spendNoteOf(piece), plan.to, { tokens: tokensOn(plan.net), payMemo: plan.net.memo?.address ?? null });
     spent = piece;
     // The split can take a while: Relay's order must still have hours left before the unshield goes.
-    if (orderProblem()) throw new SpendRefused("The amount is set aside privately, but Relay's price ran out. Cash it out again from your balance.");
+    if (orderProblem()) throw new SpendRefused("The amount is set aside privately, but the price for the other chain ran out. Cash it out again from your balance.");
   }
   if (!unshield) throw new SpendRefused('The cash out has no proof.');
   const reply = await relay.post(unshield.relay);

@@ -300,7 +300,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
                 <View style={{ flex: 1 }}>
                   <T size={16}>{o.chain}</T>
                   <T size={14} tone="soft">
-                    {o.id ? `${o.symbol}, through Relay` : `${o.symbol}, same chain`}
+                    {o.symbol}
                   </T>
                 </View>
                 {picked ? <Icon name="check" size={20} color={p.text} /> : null}
@@ -522,7 +522,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
         </View>
         <View style={{ marginTop: 22, borderRadius: 20, backgroundColor: p.surface, paddingHorizontal: 16 }}>
           <Line label="Fee" value={cash ? `${two(cash.fee.fee, pot.token.decimals)} ${sym} (${feePercent(cash.fee.bps)})` : 'Free'} />
-          {order ? <Line label="Relay fee" value={`About $${order.feeUsd.toFixed(2)}`} /> : null}
+          {order ? <Line label="Network fee" value={`About $${order.feeUsd.toFixed(2)}`} /> : null}
           {order ? (
             <Line label="They get" value={`About ${two(BigInt(order.receive.amountRaw), order.destination.decimals)} ${order.destination.symbol}`} />
           ) : cash ? (
@@ -532,7 +532,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
         </View>
         {order ? (
           <T size={12} tone="faint" style={{ marginTop: 10, paddingHorizontal: 4 }}>
-            {`At least ${two(BigInt(order.receive.minimumRaw), order.destination.decimals)} ${order.destination.symbol} arrives. If Relay can't deliver it, the ${sym} comes back to your wallet, publicly.`}
+            {`At least ${two(BigInt(order.receive.minimumRaw), order.destination.decimals)} ${order.destination.symbol} arrives. If it can't land, the ${sym} comes back to your wallet, publicly.`}
           </T>
         ) : null}
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, justifyContent: 'center', marginVertical: 16, paddingHorizontal: 4 }}>
@@ -593,7 +593,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
           </T>
           <T size={14} tone="soft" style={{ textAlign: 'center', paddingHorizontal: 12 }}>
             {order
-              ? `The proof was made on this phone, Relay priced the trip to ${order.destination.chain}, and ${pot.net.name} accepted it in a dry run. Sending is off in this build, so nothing moved.`
+              ? `The proof was made on this phone, the move to ${order.destination.chain} was priced, and ${pot.net.name} accepted it in a dry run. Sending is off in this build, so nothing moved.`
               : `The proof was made on this phone and ${pot.net.name} accepted it in a dry run. Sending is off in this build, so nothing moved.`}
           </T>
         </View>

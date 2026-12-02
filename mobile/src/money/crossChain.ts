@@ -178,7 +178,7 @@ export function crossChainProblem(
   if (q.sourceChainId !== c.chainId || q.asset.toLowerCase() !== c.asset.toLowerCase()) return stale;
   if (q.destination.id !== c.destinationId) return stale;
   if (!isAddress(q.depositAddress) || q.depositAddress.toLowerCase() !== c.to.toLowerCase()) {
-    return "This cash out isn't going to the address Relay gave. Nothing was sent. Try again.";
+    return "This cash out isn't going to the right address. Nothing was sent. Try again.";
   }
   if (cashOutNet(c.gross, c.feeBps).toString() !== q.amountIn) {
     return 'The amount no longer matches the price for the other chain. Nothing was sent. Try again.';
@@ -199,9 +199,9 @@ export async function requestCrossChainQuote(p: { networkKey: string; asset: str
       body: JSON.stringify({ network: p.networkKey, asset: p.asset, amount: p.amount.toString(), destination: p.destination, recipient: p.recipient, refundTo: p.refundTo }),
     });
   } catch {
-    throw new Error("Couldn't reach Relay. Check your connection and try again.");
+    throw new Error("Couldn't get a price for the other chain. Check your connection and try again.");
   }
   const json = (await res.json().catch(() => null)) as { ok?: boolean; data?: CrossChainQuote; error?: { message?: string } } | null;
-  if (!res.ok || !json?.ok || !json.data) throw new Error(json?.error?.message ?? "Relay couldn't price this right now. Try again.");
+  if (!res.ok || !json?.ok || !json.data) throw new Error(json?.error?.message ?? "Couldn't price the move to the other chain right now. Try again.");
   return json.data;
 }
