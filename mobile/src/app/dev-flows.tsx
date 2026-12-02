@@ -18,6 +18,7 @@ import { NameFlow } from '@/flows/NameFlow';
 import { ProveFundsFlow } from '@/flows/ProveFundsFlow';
 import { SwapFlow } from '@/flows/SwapFlow';
 import { MONEY_NETWORKS } from '@/money/config';
+import { crossChainDestination } from '@/money/crossChain';
 import { MoneyPreview } from '@/money/MoneyProvider';
 import type { NamePlan, NameQuote } from '@/money/nameClaim';
 import type { Pot } from '@/money/spend';
@@ -92,10 +93,24 @@ function fakeMoney(gloamUnits: string) {
       await wait(1400);
       return { payee: { label: 'a claim link' }, link: { url: 'https://www.gloam.trade/c#preview' }, dryRun: { ok: true, detail: null } };
     },
-    planCashOut: async (q: { to: string; amountWei: bigint }) => {
+    // To another chain: a made-up Relay price, 99.4% of what reaches Relay arriving, 99% at least.
+    planCashOut: async (q: { to: string; amountWei: bigint; land?: string }) => {
       await wait(1400);
       const fee = (q.amountWei * 50n) / 10_000n;
-      return { to: q.to.trim(), fee: { fee, receives: q.amountWei - fee, bps: 50 }, dryRun: { ok: true, detail: null } };
+      const plan = { to: q.to.trim(), fee: { fee, receives: q.amountWei - fee, bps: 50 }, dryRun: { ok: true, detail: null } };
+      const dest = crossChainDestination(q.land);
+      if (!dest) return plan;
+      const scale = 10n ** BigInt(dest.token.decimals - 6);
+      const net = (q.amountWei - fee) * scale;
+      const crossChain = {
+        depositAddress: '0x4c1D000000000000000000000000000000007e1a',
+        destination: { id: dest.id, chainId: dest.chainId, chain: dest.chain, symbol: dest.token.symbol, decimals: dest.token.decimals },
+        recipient: q.to.trim(),
+        refundTo: '0x8E7400000000000000000000000000000000a1b2',
+        receive: { amountRaw: ((net * 994n) / 1000n).toString(), minimumRaw: ((net * 990n) / 1000n).toString() },
+        feeUsd: 0.04,
+      };
+      return { ...plan, to: crossChain.depositAddress, crossChain };
     },
     send: async () => wait(1500),
     cashOut: async () => wait(1500),

@@ -42,6 +42,7 @@ import {
   executeSecure,
   executeSend,
   planCashOut,
+  planCrossChainCashOut,
   planClaim,
   planLink,
   planTakeBack,
@@ -109,7 +110,8 @@ export type Money = {
   /** Sends a planned payment or link. Refuses while MONEY_SEND_LIVE is off. */
   send: ((plan: SendPlan) => Promise<{ hash: Hex }>) | null;
   /** A cash out to a wallet, with the vault's fee read live, proved and dry-run, read only. */
-  planCashOut: ((p: { chainId: number; symbol: string; amountWei: bigint; to: string }) => Promise<CashOutPlan>) | null;
+  /** `land`: to another chain through Relay (money/crossChain), with `to` the address there. */
+  planCashOut: ((p: { chainId: number; symbol: string; amountWei: bigint; to: string; land?: string }) => Promise<CashOutPlan>) | null;
   /** Sends a planned cash out. Refuses while MONEY_SEND_LIVE is off. */
   cashOut: ((plan: CashOutPlan) => Promise<{ hash: Hex }>) | null;
   /** Reads a pasted claim link and checks it with the vault, read only. */
@@ -482,8 +484,11 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
       : null;
     const send = ready ? (plan: SendPlan) => after(executeSend(plan, deps())) : null;
     const planCashOutFn = ready
-      ? async (q: { chainId: number; symbol: string; amountWei: bigint; to: string }) => {
+      ? async (q: { chainId: number; symbol: string; amountWei: bigint; to: string; land?: string }) => {
           const { net, token } = tokenOn(q.chainId, q.symbol);
+          if (q.land) {
+            return planCrossChainCashOut({ notes: allNotes.current, net, token, amountWei: q.amountWei, destination: q.land, recipient: q.to, owner: address, engine });
+          }
           return planCashOut({ notes: allNotes.current, net, token, amountWei: q.amountWei, to: q.to, owner: address, engine });
         }
       : null;

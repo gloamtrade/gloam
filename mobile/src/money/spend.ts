@@ -28,6 +28,16 @@ import { MONEY_SEND_LIVE } from '@/data/flags';
 
 import { addNotesToBackup, type BackupServer } from './backupWrite';
 import { spendable, spentOnChain } from './balance';
+import {
+  cashOutNet,
+  crossChainAmountProblem,
+  crossChainDestination,
+  crossChainProblem,
+  crossChainSource,
+  requestCrossChainQuote,
+  validCrossChainRecipient,
+  type CrossChainQuote,
+} from './crossChain';
 import { GLOAM_ORIGIN, MONEY_NETWORKS, type MoneyNetwork, type MoneyToken } from './config';
 import { clientFor, vaultAbi } from './deposit';
 import type { EngineAnswer, MadeNote, PoolRef, RelayBody, SendKind, SpendNote } from './prover/types';
@@ -534,6 +544,8 @@ export type CashOutPlan = {
   unshield: EngineAnswer['proveCashOut'] | null;
   split: { proof: EngineAnswer['proveSend']; piece: PhoneNote; change: PhoneNote | null } | null;
   dryRun: DryRun;
+  /** To another chain: Relay's order, whose deposit address is `to` (./crossChain). */
+  crossChain?: CrossChainQuote;
 };
 
 /** The tokens a cash out must never be sent to on this network (the coins Gloam lists there). */
@@ -584,6 +596,46 @@ export async function planCashOut(p: {
   };
 }
 
+/**
+ * A cash out that lands on another chain (./crossChain): the vault's fee is
+ * read first, gloam.trade prices exactly what the vault will pay Relay, and the
+ * cash out is planned to Relay's one-time deposit address. The quote is checked
+ * against the ask before the proof, and against the plan after it.
+ */
+export async function planCrossChainCashOut(p: {
+  notes: PhoneNote[];
+  net: MoneyNetwork;
+  token: MoneyToken;
+  amountWei: bigint;
+  destination: string;
+  recipient: string;
+  owner: Address;
+  engine: SpendEngine;
+  client?: PublicClient;
+}): Promise<CashOutPlan> {
+  const dest = crossChainDestination(p.destination);
+  const source = crossChainSource(p.net.chainId, p.token.address);
+  if (!dest || !source || dest.chainId === p.net.chainId) throw new SpendRefused(`${p.token.symbol} on ${p.net.name} can't go to another chain.`);
+  const recipient = p.recipient.trim();
+  if (!validCrossChainRecipient(dest, recipient)) {
+    throw new SpendRefused(dest.kind === 'svm' ? "That isn't a Solana address. Check it and paste it again." : `Paste a 0x address to receive it on ${dest.chain}.`);
+  }
+  const client = p.client ?? clientFor(p.net);
+  const bps = await readFeeBps(client, p.net.pool);
+  const amount = cashOutNet(p.amountWei, bps);
+  const tooMuch = crossChainAmountProblem(amount, source.decimals);
+  if (tooMuch) throw new SpendRefused(tooMuch);
+  const quote = await requestCrossChainQuote({ networkKey: source.networkKey, asset: source.address, amount, destination: dest.id, recipient, refundTo: p.owner });
+  const ask = { chainId: p.net.chainId, asset: source.address, gross: p.amountWei, destinationId: dest.id, recipient, refundTo: p.owner };
+  const before = crossChainProblem(quote, { ...ask, feeBps: bps, to: quote.depositAddress });
+  if (before) throw new SpendRefused(before);
+  const plan = await planCashOut({ notes: p.notes, net: p.net, token: p.token, amountWei: p.amountWei, to: quote.depositAddress, owner: p.owner, engine: p.engine, client });
+  // The plan's own fee and address: the proof pays exactly Relay's order, or nothing goes.
+  const after = crossChainProblem(quote, { ...ask, feeBps: plan.fee.bps, to: plan.to });
+  if (after) throw new SpendRefused(after);
+  return { ...plan, crossChain: quote };
+}
+
 /** gloam.trade's screening for a cash out (lib/screeningClient): the address it goes to, and the wallet. */
 async function screenCashOut(plan: CashOutPlan, owner: Address) {
   const res = await fetch(`${GLOAM_ORIGIN}/api/screen`, {
@@ -598,6 +650,13 @@ async function screenCashOut(plan: CashOutPlan, owner: Address) {
 export async function executeCashOut(plan: CashOutPlan, owner: Address, deps: SpendDeps): Promise<{ hash: Hex }> {
   mustSend();
   if (!plan.dryRun.ok) throw new SpendRefused(plan.dryRun.detail ?? 'The cash out would fail.');
+  const order = plan.crossChain;
+  const orderProblem = () =>
+    order
+      ? crossChainProblem(order, { chainId: plan.net.chainId, asset: order.asset, gross: plan.amountWei, feeBps: plan.fee.bps, to: plan.to, destinationId: order.destination.id, recipient: order.recipient, refundTo: owner })
+      : null;
+  const stale = orderProblem();
+  if (stale) throw new SpendRefused(stale);
   await screenCashOut(plan, owner);
   const relay = deps.relay ?? relayServer;
   const client = deps.client ?? clientFor(plan.net);
@@ -620,6 +679,8 @@ export async function executeCashOut(plan: CashOutPlan, owner: Address, deps: Sp
     for (let i = 0; i < 8 && !(await engine.leafOf(poolOf(plan.net), piece.commitment)).found; i++) await sleep(2_000);
     unshield = await engine.proveCashOut(poolOf(plan.net), spendNoteOf(piece), plan.to, { tokens: tokensOn(plan.net), payMemo: plan.net.memo?.address ?? null });
     spent = piece;
+    // The split can take a while: Relay's order must still have hours left before the unshield goes.
+    if (orderProblem()) throw new SpendRefused("The amount is set aside privately, but Relay's price ran out. Cash it out again from your balance.");
   }
   if (!unshield) throw new SpendRefused('The cash out has no proof.');
   const reply = await relay.post(unshield.relay);

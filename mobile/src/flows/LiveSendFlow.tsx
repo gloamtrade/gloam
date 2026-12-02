@@ -6,7 +6,9 @@
  * moved.
  *
  * Send: to an @name or a Gloam address, privately, no Gloam fee.
- * Cash out: to a wallet address, with the vault's fee read live.
+ * Cash out: to a wallet address, with the vault's fee read live. A stablecoin
+ * Relay takes from its chain can land on another chain instead (Solana, Base,
+ * Ethereum, Arbitrum, BNB Chain), priced by gloam.trade (money/crossChain).
  */
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
@@ -30,6 +32,7 @@ import { MONEY_SEND_LIVE } from '@/data/flags';
 import { BIO_NAME } from '@/data/platform';
 import { networkNamed } from '@/data/networks';
 import { useActivity } from '@/activity';
+import { crossChainDestinations, looksSolana, validCrossChainRecipient } from '@/money/crossChain';
 import { useMoney } from '@/money/MoneyProvider';
 import { classifyRecipient, feePercent, type CashOutPlan, type Pot, type SendPlan } from '@/money/spend';
 import { tokenLogo } from '@/money/tokenLogo';
@@ -41,7 +44,7 @@ import { font, usePalette } from '@/theme';
 import { Face } from './SendFlow';
 
 type Mode = 'send' | 'cashout';
-type Step = 'amount' | 'to' | 'checking' | 'review' | 'sending' | 'checked' | 'done';
+type Step = 'amount' | 'to' | 'lands' | 'checking' | 'review' | 'sending' | 'checked' | 'done';
 
 const COPY = {
   send: { title: 'Send', placeholder: '@name or Gloam address', slide: 'Slide to send', confirm: 'Confirm this payment', sending: 'Sending privately', done: 'Sent' },
@@ -87,6 +90,8 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
   const [copied, setCopied] = useState(false);
   const [payNote, setPayNote] = useState<string | undefined>(undefined);
   const [readingRequest, setReadingRequest] = useState(false);
+  // Cash out only: the destination id when it lands on another chain, null for this chain.
+  const [land, setLand] = useState<string | null>(null);
   const { pots: readPots, planSend, planLink, planCashOut, send, cashOut, readRequest } = money;
 
   // What there is to spend, read once when the flow opens.
@@ -110,6 +115,8 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
   }, [readPots, prefs.defaultNetwork]);
 
   const pot = pots?.[at] ?? null;
+  const dests = mode === 'cashout' && pot ? crossChainDestinations(pot.net.chainId, pot.token.address) : [];
+  const dest = dests.find((d) => d.id === land) ?? null;
   const amount = (() => {
     if (!pot) return 0n;
     try {
@@ -123,7 +130,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
   useEffect(() => {
     if (step !== 'checking' || !pot) return;
     let live = true;
-    const q = { chainId: pot.net.chainId, symbol: pot.token.symbol, amountWei: amount, to: to.trim(), ...(payNote ? { payNote } : {}) };
+    const q = { chainId: pot.net.chainId, symbol: pot.token.symbol, amountWei: amount, to: to.trim(), ...(payNote ? { payNote } : {}), ...(dest ? { land: dest.id } : {}) };
     const made = mode === 'cashout' ? planCashOut?.(q) : asLink ? planLink?.(q) : planSend?.(q);
     if (!made) return;
     made.then(
@@ -263,6 +270,48 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
   const shown = `${pot.stable ? '$' : ''}${two(amount, pot.token.decimals)}${pot.stable ? '' : ` ${sym}`}`;
   const raw = to.trim();
 
+  if (step === 'lands') {
+    // This chain first, then every chain Relay can take it to.
+    const options = [
+      { id: null, chain: pot.net.name, logo: networkNamed(pot.net.name).logo, symbol: sym },
+      ...dests.map((d) => ({ id: d.id, chain: d.chain, logo: d.logo, symbol: d.token.symbol })),
+    ];
+    return (
+      <Tray title="Lands on" stepKey="lands" onClose={onClose} onBack={() => setStep('to')}>
+        <ScrollView style={{ maxHeight: 440, marginTop: 8 }} showsVerticalScrollIndicator={false}>
+          {options.map((o, i) => {
+            const picked = o.id === (dest?.id ?? null);
+            return (
+              <Press
+                key={o.id ?? 'here'}
+                haptic="select"
+                accessibilityLabel={`${o.chain}, ${o.symbol}`}
+                accessibilityState={{ selected: picked }}
+                onPress={() => {
+                  // A Solana address can't stay when the money goes to a 0x chain, and the reverse.
+                  const next = dests.find((d) => d.id === o.id) ?? null;
+                  if ((next?.kind === 'svm') !== (dest?.kind === 'svm')) putTo('');
+                  setLand(o.id);
+                  setProblem(null);
+                  setStep('to');
+                }}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: p.line }}>
+                <Image source={o.logo} style={{ width: 34, height: 34, borderRadius: 10 }} />
+                <View style={{ flex: 1 }}>
+                  <T size={16}>{o.chain}</T>
+                  <T size={14} tone="soft">
+                    {o.id ? `${o.symbol}, through Relay` : `${o.symbol}, same chain`}
+                  </T>
+                </View>
+                {picked ? <Icon name="check" size={20} color={p.text} /> : null}
+              </Press>
+            );
+          })}
+        </ScrollView>
+      </Tray>
+    );
+  }
+
   if (step === 'to' || step === 'checking') {
     // What the field holds, checked as you type: a wallet address belongs in Cash out, and the reverse.
     const r = mode === 'send' ? classifyRecipient(raw) : null;
@@ -273,14 +322,24 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
           : r?.kind === 'bad' && raw.length > 3
             ? r.why
             : null
-        : raw && !isAddress(raw) && raw.length >= 42
-          ? "That address doesn't check out. Copy it again."
-          : raw.startsWith('gloamr1') || raw.startsWith('@')
-            ? 'That is a Gloam address. Use Send to pay it privately.'
-            : null;
+        : raw.startsWith('gloamr1') || raw.startsWith('@')
+          ? 'That is a Gloam address. Use Send to pay it privately.'
+          : dest?.kind === 'svm'
+            ? raw.startsWith('0x') && raw.length >= 42
+              ? 'That is a 0x address. Paste the Solana address that gets the USDC.'
+              : raw.length >= 32 && !validCrossChainRecipient(dest, raw)
+                ? "That isn't a Solana address. Check it and paste it again."
+                : null
+            : looksSolana(raw) && !raw.startsWith('0x')
+              ? dests.some((d) => d.kind === 'svm')
+                ? 'That is a Solana address. Pick Solana under Lands on.'
+                : `That is a Solana address. A cash out on ${pot.net.name} needs a 0x address.`
+              : raw && !isAddress(raw) && raw.length >= 42
+                ? "That address doesn't check out. Copy it again."
+                : null;
     // A payment request link (gloam.trade/r#...) pasted here fills in who, the coin and the amount.
     const isRequest = mode === 'send' && /\/r(#|%23)[0-9A-Za-z]{8,}/.test(raw);
-    const ready = mode === 'send' ? asLink || isRequest || r?.kind === 'gloam' || r?.kind === 'name' : isAddress(raw);
+    const ready = mode === 'send' ? asLink || isRequest || r?.kind === 'gloam' || r?.kind === 'name' : dest ? validCrossChainRecipient(dest, raw) : isAddress(raw);
     const fillFromRequest = async () => {
       if (!readRequest || !pots) return;
       setProblem(null);
@@ -333,7 +392,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
                 setPayNote(undefined);
                 setProblem(null);
               }}
-              placeholder={c.placeholder}
+              placeholder={dest?.kind === 'svm' ? 'Solana address' : dest ? `Wallet address on ${dest.chain}` : c.placeholder}
               placeholderTextColor={p.textFaint}
               autoCapitalize="none"
               autoCorrect={false}
@@ -399,16 +458,27 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
               </Press>
             </>
           ) : mode === 'cashout' ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 52, borderRadius: 16, paddingHorizontal: 14, backgroundColor: p.surface }}>
-              <Image source={networkNamed(pot.net.name).logo} style={{ width: 24, height: 24, borderRadius: 7 }} />
-              <T size={14} tone="soft" style={{ flex: 1 }}>
-                Lands on {pot.net.name} as
+            <Press
+              haptic="select"
+              disabled={dests.length === 0 || checking}
+              onPress={() => setStep('lands')}
+              accessibilityLabel={`Lands on ${dest?.chain ?? pot.net.name} as ${dest?.token.symbol ?? sym}${dests.length ? '. Change where it lands' : ''}`}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: p.surface }}>
+              <Image source={dest?.logo ?? networkNamed(pot.net.name).logo} style={{ width: 28, height: 28, borderRadius: 8 }} />
+              <View style={{ flex: 1 }}>
+                <T size={12} tone="faint">
+                  Lands on
+                </T>
+                <T size={16} weight="medium" numberOfLines={1}>
+                  {dest?.chain ?? pot.net.name}
+                </T>
+              </View>
+              {(dest ? tokenLogo(dest.token.symbol) : logo) ? <Image source={dest ? tokenLogo(dest.token.symbol) : logo} style={{ width: 20, height: 20, borderRadius: 10 }} /> : null}
+              <T size={14} tone="soft">
+                {dest?.token.symbol ?? sym}
               </T>
-              {logo ? <Image source={logo} style={{ width: 20, height: 20, borderRadius: 10 }} /> : null}
-              <T size={16} weight="medium">
-                {sym}
-              </T>
-            </View>
+              {dests.length ? <Icon name="chevron" size={14} color={p.textFaint} /> : null}
+            </Press>
           ) : null}
           {isRequest && !problem && !checking ? (
             <T size={14} tone="soft">
@@ -431,7 +501,8 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
   }
 
   if (!plan) return null;
-  const who = 'payee' in plan ? (plan.link ? 'a claim link' : plan.payee.label) : short(plan.to);
+  const order = 'fee' in plan ? (plan.crossChain ?? null) : null;
+  const who = 'payee' in plan ? (plan.link ? 'a claim link' : plan.payee.label) : short(order?.recipient ?? plan.to);
 
   if (step === 'review' || step === 'sending') {
     const cash = 'fee' in plan ? plan : null;
@@ -445,14 +516,25 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
             {logo ? <Image source={logo} style={{ width: 20, height: 20, borderRadius: 10 }} /> : null}
             <T size={16} tone="soft">
               {sym} {'link' in plan && plan.link ? 'as' : 'to'} {who}
+              {order ? ` on ${order.destination.chain}` : ''}
             </T>
           </View>
         </View>
         <View style={{ marginTop: 22, borderRadius: 20, backgroundColor: p.surface, paddingHorizontal: 16 }}>
           <Line label="Fee" value={cash ? `${two(cash.fee.fee, pot.token.decimals)} ${sym} (${feePercent(cash.fee.bps)})` : 'Free'} />
-          {cash ? <Line label="They get" value={`${two(cash.fee.receives, pot.token.decimals)} ${sym}`} /> : null}
+          {order ? <Line label="Relay fee" value={`About $${order.feeUsd.toFixed(2)}`} /> : null}
+          {order ? (
+            <Line label="They get" value={`About ${two(BigInt(order.receive.amountRaw), order.destination.decimals)} ${order.destination.symbol}`} />
+          ) : cash ? (
+            <Line label="They get" value={`${two(cash.fee.receives, pot.token.decimals)} ${sym}`} />
+          ) : null}
           <Line label="Checked" value={plan.dryRun.ok ? `Goes through on ${pot.net.name}` : 'Would fail'} last />
         </View>
+        {order ? (
+          <T size={12} tone="faint" style={{ marginTop: 10, paddingHorizontal: 4 }}>
+            {`At least ${two(BigInt(order.receive.minimumRaw), order.destination.decimals)} ${order.destination.symbol} arrives. If Relay can't deliver it, the ${sym} comes back to your wallet, publicly.`}
+          </T>
+        ) : null}
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, justifyContent: 'center', marginVertical: 16, paddingHorizontal: 4 }}>
           <View style={{ width: 6, height: 6, borderRadius: 3, marginTop: 7, backgroundColor: p.seal }} />
           <T size={14} tone="seal" style={{ flexShrink: 1 }}>
@@ -510,7 +592,9 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
             Checked, not sent
           </T>
           <T size={14} tone="soft" style={{ textAlign: 'center', paddingHorizontal: 12 }}>
-            {`The proof was made on this phone and ${pot.net.name} accepted it in a dry run. Sending is off in this build, so nothing moved.`}
+            {order
+              ? `The proof was made on this phone, Relay priced the trip to ${order.destination.chain}, and ${pot.net.name} accepted it in a dry run. Sending is off in this build, so nothing moved.`
+              : `The proof was made on this phone and ${pot.net.name} accepted it in a dry run. Sending is off in this build, so nothing moved.`}
           </T>
         </View>
         <View style={{ marginTop: 18 }}>
@@ -532,7 +616,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
           {hidden ? '••••' : shown}
         </T>
         <T size={14} tone="soft">
-          {'fee' in plan ? `To ${who}, after the fee` : 'link' in plan && plan.link ? 'Anyone with the link can claim it' : `To ${who}, privately`}
+          {order ? `To ${who} on ${order.destination.chain}, after the fees` : 'fee' in plan ? `To ${who}, after the fee` : 'link' in plan && plan.link ? 'Anyone with the link can claim it' : `To ${who}, privately`}
         </T>
       </View>
       {'link' in plan && plan.link ? (
