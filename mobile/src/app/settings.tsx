@@ -19,6 +19,7 @@ import { handOff, Tray } from '@/components/Tray';
 import { FEMALE, MALE, shuffled } from '@/data/avatars';
 import { useIdentity } from '@/money/addresses';
 import { BackupTray, Words } from '@/flows/BackupTray';
+import { DeleteAccountTray } from '@/flows/DeleteAccountTray';
 import { Avatar, Face } from '@/flows/SendFlow';
 import { personLabel, usePeople } from '@/people';
 import { networkNamed } from '@/data/networks';
@@ -35,7 +36,7 @@ import { allowNotifications, notificationsAllowed } from '@/notify';
 import { confirmWithBiometrics } from '@/security/biometrics';
 import { ease, usePalette, useTheme, type Appearance } from '@/theme';
 
-type Open = null | 'backup' | 'phrase' | 'face' | 'signout' | 'people' | 'network' | 'name' | 'swap';
+type Open = null | 'backup' | 'phrase' | 'face' | 'signout' | 'delete' | 'people' | 'network' | 'name' | 'swap';
 
 const LOCK: { value: Prefs['autoLock']; label: string }[] = [
   { value: 'now', label: 'At once' },
@@ -206,8 +207,13 @@ export default function Settings() {
           Payroll, swaps and partner tools live on gloam.trade. {buildLabel()}.
         </T>
 
-        <View style={{ marginTop: 18 }}>
+        <View style={{ marginTop: 18, gap: 4 }}>
           <Button label="Sign out" kind="secondary" onPress={() => setOpen('signout')} />
+          <Press haptic="select" onPress={() => setOpen('delete')} style={{ alignSelf: 'center', paddingVertical: 12 }}>
+            <T size={14} weight="medium" tone="danger">
+              Delete account
+            </T>
+          </Press>
         </View>
       </ScrollView>
 
@@ -215,6 +221,7 @@ export default function Settings() {
       {open === 'phrase' ? <PhraseTray faceId={s.prefs.faceId} onClose={() => setOpen(null)} /> : null}
       {open === 'face' ? <FaceTray onClose={() => setOpen(null)} /> : null}
       {open === 'people' ? <PeopleTray onClose={() => setOpen(null)} /> : null}
+      {open === 'delete' ? <DeleteAccountTray onClose={() => setOpen(null)} /> : null}
       {open === 'name' ? (
         <NameFlow
           onClose={() => setOpen(null)}

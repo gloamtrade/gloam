@@ -35,6 +35,13 @@ export type AuthApi = {
    * with MONEY_SEND_LIVE on. Null in the sample flow.
    */
   sendSponsored: ((p: { chainId: number; to: `0x${string}`; data?: `0x${string}`; value?: bigint; coin: string }) => Promise<`0x${string}`>) | null;
+  /**
+   * Deletes this account at Turnkey for good: the person's own sub-organization,
+   * its login methods and the Gloam wallet's keys, signed with their own session,
+   * then clears the session on the phone. Only Settings calls it, after
+   * src/money/accountFunds found nothing left in the account. Null in the sample flow.
+   */
+  deleteAccount: (() => Promise<void>) | null;
 };
 
 /** A message fit to show, from whatever the sign-in threw. */
