@@ -22,6 +22,7 @@ import { Icon } from '@/components/Icon';
 import { Keypad, nextAmount, TypedAmount } from '@/components/Keypad';
 import { FreeInput } from '@/components/FreeInput';
 import { PasteButton } from '@/components/PasteButton';
+import { CAN_SCAN, ScanView } from '@/components/Scan';
 import { DotMatrix, Orbit } from '@/components/Loaders';
 import { Press } from '@/components/Press';
 import { Seal } from '@/components/Sealing';
@@ -33,8 +34,10 @@ import { BIO_NAME } from '@/data/platform';
 import { networkNamed } from '@/data/networks';
 import { useActivity } from '@/activity';
 import { crossChainDestinations, looksSolana, validCrossChainRecipient } from '@/money/crossChain';
+import { MONEY_NETWORKS } from '@/money/config';
 import { useMoney } from '@/money/MoneyProvider';
 import { classifyRecipient, feePercent, type CashOutPlan, type Pot, type SendPlan } from '@/money/spend';
+import { readScanned } from '@/money/scanned';
 import { tokenLogo } from '@/money/tokenLogo';
 import { personLabel, usePeople } from '@/people';
 import { confirmWithBiometrics } from '@/security/biometrics';
@@ -44,10 +47,10 @@ import { font, usePalette } from '@/theme';
 import { Face } from './SendFlow';
 
 type Mode = 'send' | 'cashout';
-type Step = 'amount' | 'to' | 'lands' | 'checking' | 'review' | 'sending' | 'checked' | 'done';
+type Step = 'amount' | 'to' | 'scan' | 'lands' | 'checking' | 'review' | 'sending' | 'checked' | 'done';
 
 const COPY = {
-  send: { title: 'Send', placeholder: '@name or Gloam address', slide: 'Slide to send', confirm: 'Confirm this payment', sending: 'Sending privately', done: 'Sent' },
+  send: { title: 'Send', placeholder: '@name or address', slide: 'Slide to send', confirm: 'Confirm this payment', sending: 'Sending privately', done: 'Sent' },
   cashout: { title: 'Cash out', placeholder: 'Wallet address', slide: 'Slide to cash out', confirm: 'Confirm this cash out', sending: 'On its way', done: 'On its way' },
 };
 
@@ -312,6 +315,38 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
     );
   }
 
+  if (step === 'scan') {
+    // A code read by the camera fills the field the way Paste does; the field's own checks still apply.
+    const took = (text: string) => {
+      const s = readScanned(text);
+      setAsLink(false);
+      setPayNote(undefined);
+      setProblem(null);
+      if (s.kind === 'claim') setProblem("That's a claim link. Open it from Receive, under Claim a link.");
+      else if (s.kind === 'request' && mode !== 'send') setProblem("That's a payment request. Pay it from Send.");
+      else if (s.kind === 'unknown') setProblem("That code isn't an address or a Gloam link.");
+      else if (s.kind === 'to' && s.chainId && mode === 'cashout' && pot && s.chainId !== (dest?.chainId ?? pot.net.chainId)) {
+        // An exchange's code can name its network. Paying that address on another one can lose the money, so it isn't filled in.
+        const named = dests.find((d) => d.chainId === s.chainId)?.chain ?? MONEY_NETWORKS.find((n) => n.chainId === s.chainId)?.name;
+        const here = dest?.chain ?? pot.net.name;
+        setProblem(
+          named
+            ? `That code is for ${named}, and this cash out lands on ${here}.${dests.some((d) => d.chainId === s.chainId) ? ` Pick ${named} under Lands on, then scan again.` : ''}`
+            : `That code is for another network, and this cash out lands on ${here}.`,
+        );
+      } else putTo(s.text);
+      setStep('to');
+    };
+    return (
+      <Tray title="Scan a code" stepKey="scan" onClose={onClose} onBack={() => setStep('to')}>
+        <ScanView
+          hint={mode === 'send' ? 'A Gloam address, an @name or a payment request.' : dest?.kind === 'svm' ? 'A Solana address.' : 'A wallet address.'}
+          onCode={took}
+        />
+      </Tray>
+    );
+  }
+
   if (step === 'to' || step === 'checking') {
     // What the field holds, checked as you type: a wallet address belongs in Cash out, and the reverse.
     const r = mode === 'send' ? classifyRecipient(raw) : null;
@@ -411,6 +446,11 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
                   setProblem(null);
                 }}
               />
+            ) : null}
+            {!raw && !checking && CAN_SCAN ? (
+              <Press haptic="select" hitSlop={8} onPress={() => setStep('scan')} accessibilityLabel="Scan a code" style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: p.bg, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="scan" size={18} color={p.text} />
+              </Press>
             ) : null}
             {raw && !checking ? (
               <Press

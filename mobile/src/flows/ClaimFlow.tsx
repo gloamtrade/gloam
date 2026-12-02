@@ -15,6 +15,8 @@ import { Icon } from '@/components/Icon';
 import { FreeInput } from '@/components/FreeInput';
 import { DotMatrix } from '@/components/Loaders';
 import { PasteButton } from '@/components/PasteButton';
+import { Press } from '@/components/Press';
+import { CAN_SCAN, ScanView } from '@/components/Scan';
 import { Seal } from '@/components/Sealing';
 import { SlideToConfirm } from '@/components/Slide';
 import { T } from '@/components/T';
@@ -23,13 +25,14 @@ import { MONEY_SEND_LIVE } from '@/data/flags';
 import { networkNamed } from '@/data/networks';
 import { BIO_NAME } from '@/data/platform';
 import { useMoney } from '@/money/MoneyProvider';
+import { readScanned } from '@/money/scanned';
 import type { ClaimInfo, SecurePlan } from '@/money/spend';
 import { tokenLogo } from '@/money/tokenLogo';
 import { confirmWithBiometrics } from '@/security/biometrics';
 import { useSession } from '@/session';
 import { font, usePalette } from '@/theme';
 
-type Step = 'paste' | 'reading' | 'show' | 'checking' | 'review' | 'claiming' | 'checked' | 'done';
+type Step = 'paste' | 'scan' | 'reading' | 'show' | 'checking' | 'review' | 'claiming' | 'checked' | 'done';
 
 /** A token amount, two decimals, cut down; dust shows as <0.01. */
 function two(v: bigint, decimals: number): string {
@@ -113,6 +116,27 @@ export function ClaimFlow({ onClose }: { onClose: () => void }) {
     };
   }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  if (step === 'scan') {
+    // A claim link read by the camera goes straight to checking it.
+    const took = (got: string) => {
+      const s = readScanned(got);
+      if (s.kind !== 'claim') {
+        setProblem(s.kind === 'request' ? "That's a payment request. Pay it from Send." : "That code isn't a claim link.");
+        setStep('paste');
+        return;
+      }
+      setText(s.text);
+      setPasted((n) => n + 1);
+      setProblem(null);
+      setStep('reading');
+    };
+    return (
+      <Tray title="Scan a claim link" stepKey="scan" onClose={onClose} onBack={() => setStep('paste')}>
+        <ScanView hint="The QR code of a Gloam claim link." onCode={took} />
+      </Tray>
+    );
+  }
+
   if (step === 'paste' || step === 'reading') {
     const reading = step === 'reading';
     const next = () => {
@@ -146,6 +170,11 @@ export function ClaimFlow({ onClose }: { onClose: () => void }) {
               onSubmitEditing={next}
               style={{ flex: 1, fontFamily: font.regular, fontSize: 16, color: p.text, paddingVertical: 14 }}
             />
+            {!text.trim() && !reading && CAN_SCAN ? (
+              <Press haptic="select" hitSlop={8} onPress={() => setStep('scan')} accessibilityLabel="Scan a claim link" style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: p.bg, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="scan" size={18} color={p.text} />
+              </Press>
+            ) : null}
           </View>
           {problem ? (
             <T size={14} tone="danger">

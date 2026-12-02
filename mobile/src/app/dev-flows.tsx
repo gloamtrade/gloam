@@ -13,6 +13,7 @@ import { parseUnits } from 'viem';
 import { Button } from '@/components/Button';
 import { T } from '@/components/T';
 import { ClaimFlow } from '@/flows/ClaimFlow';
+import { ReceiveFlow } from '@/flows/ReceiveFlow';
 import { LiveSendFlow } from '@/flows/LiveSendFlow';
 import { NameFlow } from '@/flows/NameFlow';
 import { ProveFundsFlow } from '@/flows/ProveFundsFlow';
@@ -27,7 +28,7 @@ import type { Pot } from '@/money/spend';
 import type { SwapPlan, SwapQuoteView } from '@/money/swap';
 import { usePalette } from '@/theme';
 
-type Open = null | 'send' | 'cashout' | 'swap' | 'swap-short' | 'name' | 'name-short' | 'prove' | 'claim' | 'bridge-arb' | 'bridge-sol';
+type Open = null | 'send' | 'cashout' | 'swap' | 'swap-short' | 'name' | 'name-short' | 'prove' | 'claim' | 'receive' | 'bridge-arb' | 'bridge-sol';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const rh = MONEY_NETWORKS.find((n) => n.chainId === 4663)!;
@@ -78,6 +79,8 @@ function fakeMoney(gloamUnits: string) {
   const pots = [pot(rh, usdg, '250', '180'), pot(rh, gloam, gloamUnits), pot(tempo, usdce, '40')];
   return {
     depositAddress: '0x4c1D000000000000000000000000000000007e1a',
+    receiveTag: 'gloamr1.MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpreview7x5Ag',
+    makeRequest: async () => (await wait(900), 'https://www.gloam.trade/r#preview8Kd93LmQ2x'),
     pots: async () => (await wait(400), pots),
     swapCoins: async (chainId: number) => (chainId === 4663 ? [usdg, gloam] : chainId === 4217 ? [...tempo.stables] : []),
     quoteSwap: async (q: { from: string; to: string; amountWei: bigint }) => {
@@ -185,6 +188,7 @@ export default function DevFlows() {
     { key: 'name-short', label: '@name, not enough GLOAM' },
     { key: 'prove', label: 'Prove your balance' },
     { key: 'claim', label: 'Claim a link' },
+    { key: 'receive', label: 'Receive and request' },
     { key: 'bridge-arb', label: 'Bring over from Arbitrum' },
     { key: 'bridge-sol', label: 'Bring over from Solana' },
   ];
@@ -210,6 +214,7 @@ export default function DevFlows() {
       {open === 'name' || open === 'name-short' ? <NameFlow onClose={close} onSwap={() => setOpen('swap')} /> : null}
       {open === 'prove' ? <ProveFundsFlow onClose={close} /> : null}
       {open === 'claim' ? <ClaimFlow onClose={close} /> : null}
+      {open === 'receive' ? <ReceiveFlow onClose={close} onAdd={close} /> : null}
       {open === 'bridge-arb' || open === 'bridge-sol' ? (
         <BridgeInFlow key={open} api={fakeBridge()} from={bridgeSource(open === 'bridge-arb' ? 'Arbitrum' : 'Solana')!} onClose={close} onBack={close} onAddPrivately={close} />
       ) : null}

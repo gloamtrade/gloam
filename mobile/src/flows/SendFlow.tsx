@@ -10,6 +10,7 @@ import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
 import { Keypad, nextAmount, TypedAmount } from '@/components/Keypad';
 import { Press } from '@/components/Press';
+import { CAN_SCAN, ScanView } from '@/components/Scan';
 import { DotMatrix } from '@/components/Loaders';
 import { Seal } from '@/components/Sealing';
 import { SlideToConfirm } from '@/components/Slide';
@@ -21,13 +22,14 @@ import { claimLinkFor, holdings, usd, type Move } from '@/data/mock';
 import { MONEY_LIVE } from '@/data/mode';
 import { cashOutFee, CASH_OUT_FEE_PERCENT } from '@/data/fees';
 import { networkNamed } from '@/data/networks';
+import { readScanned } from '@/money/scanned';
 import { useActivity } from '@/activity';
 import { personLabel, usePeople } from '@/people';
 import { confirmWithBiometrics } from '@/security/biometrics';
 import { useSession } from '@/session';
 import { font, usePalette } from '@/theme';
 
-type Step = 'amount' | 'to' | 'review' | 'sealing' | 'done';
+type Step = 'amount' | 'to' | 'scan' | 'review' | 'sealing' | 'done';
 type Mode = 'send' | 'cashout';
 
 const COPY = {
@@ -188,6 +190,21 @@ function SampleSendFlow({ mode, onClose, onDone, onReceipt }: SendProps) {
     );
   }
 
+  if (step === 'scan') {
+    return (
+      <Tray title="Scan a code" stepKey="scan" onClose={onClose} onBack={() => setStep('to')}>
+        <ScanView
+          hint={mode === 'send' ? 'A Gloam address, an @name or a payment request.' : 'A wallet address.'}
+          onCode={(text) => {
+            const s = readScanned(text);
+            if (s.kind === 'to') setTo(s.text);
+            setStep('to');
+          }}
+        />
+      </Tray>
+    );
+  }
+
   if (step === 'to') {
     const ready = asLink || to.trim().length > 1;
     return (
@@ -217,7 +234,11 @@ function SampleSendFlow({ mode, onClose, onDone, onReceipt }: SendProps) {
               autoComplete="off"
               style={{ flex: 1, fontFamily: font.regular, fontSize: 16, color: p.text }}
             />
-            <Icon name="scan" size={22} color={p.textSoft} />
+            {CAN_SCAN ? (
+              <Press haptic="select" hitSlop={8} onPress={() => setStep('scan')} accessibilityLabel="Scan a code">
+                <Icon name="scan" size={22} color={p.textSoft} />
+              </Press>
+            ) : null}
           </View>
 
           {mode === 'send' ? (

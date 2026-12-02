@@ -56,7 +56,15 @@
           "faceIDPermission": "Gloam uses Face ID to open the app and to confirm payments."
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Gloam uses the camera to scan payment codes.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

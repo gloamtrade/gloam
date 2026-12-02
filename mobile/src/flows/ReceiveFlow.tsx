@@ -164,7 +164,7 @@ export function ReceiveFlow({ onClose, onAdd, onClaim }: { onClose: () => void; 
   return (
     <Tray title="" stepKey="link" onClose={onClose} onBack={() => setStep('request')}>
       <View style={{ alignItems: 'center', paddingTop: 6, gap: 6 }}>
-        <Seal done size={64} />
+        <RequestCode link={`https://${reqLink}`} />
         <T size={14} tone="soft" style={{ marginTop: 10 }}>
           Request ready
         </T>
@@ -211,7 +211,7 @@ function LiveRequestLink({ network, symbol, amount, value, onClose, onBack }: { 
   return (
     <Tray title="" stepKey="link" onClose={onClose} onBack={onBack}>
       <View style={{ alignItems: 'center', paddingTop: 6, gap: 6 }}>
-        <Seal done={Boolean(link)} size={64} />
+        {link ? <RequestCode link={link} /> : <Seal done={false} size={64} />}
         <T size={14} tone="soft" style={{ marginTop: 10 }}>
           {link ? 'Request ready' : problem ? "Couldn't make the request" : 'Making the request'}
         </T>
@@ -254,6 +254,16 @@ function LiveRequestLink({ network, symbol, amount, value, onClose, onBack }: { 
         <Button label="Done" kind="secondary" onPress={onClose} />
       </View>
     </Tray>
+  );
+}
+
+/** The request as a code, so someone standing next to you can scan it with Gloam and pay. Always dark on white. */
+function RequestCode({ link }: { link: string }) {
+  const p = usePalette();
+  return (
+    <View accessibilityLabel="QR code for this request" style={{ padding: 14, borderRadius: 24, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: p.line }}>
+      <QR value={link} size={156} ink="#0B0C0E" paper="#FFFFFF" />
+    </View>
   );
 }
 
