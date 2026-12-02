@@ -353,6 +353,20 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
                 }}
               />
             ) : null}
+            {raw && !checking ? (
+              <Press
+                haptic="select"
+                hitSlop={8}
+                onPress={() => {
+                  putTo('');
+                  setPayNote(undefined);
+                  setProblem(null);
+                }}
+                accessibilityLabel="Clear the address"
+                style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: p.bg, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="close" size={14} color={p.textSoft} />
+              </Press>
+            ) : null}
           </View>
           {problem || (hint && !asLink) ? (
             <T size={14} tone="danger">
