@@ -17,6 +17,8 @@ const usd = (n: number) => `$${n.toLocaleString("en-US")}`;
 
 /** "a, b and c" */
 const listed = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
+/** "a, b or c" */
+const listedOr = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`);
 
 /** What the bridge lands as on each chain that has one. */
 const LANDS = listed([
@@ -26,7 +28,7 @@ const LANDS = listed([
 ]);
 
 /** Where a cash out can leave for another chain (lib/cashOutCrossChain CROSS_CHAIN_SOURCES). */
-const XCHAIN_FROM = BNB_ENABLED ? "Robinhood Chain, Base, Ethereum or BNB Chain" : "Robinhood Chain, Base or Ethereum";
+const XCHAIN_FROM = listedOr(["Robinhood Chain", "Base", "Ethereum", ...(BNB_ENABLED ? ["BNB Chain"] : []), ...(ELYSIUM_ENABLED ? ["Elysium (USDC)"] : [])]);
 
 export default function DocsBridgePage() {
   return (

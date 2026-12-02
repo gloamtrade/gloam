@@ -17,6 +17,8 @@
  *    destination; the dollar bounds, the Relay request, the order's exact
  *    amount and the fee split all in 18 decimals, read from a real strict quote
  *    from BNB Chain USDT into Base USDC (captured 2026-11-22), one wei off refused;
+ *  - Elysium: only its USDC leaves (HYPE, KNTQ and CLOAK have no strict
+ *    deposit addresses at Relay);
  *  - crossChainProblem refuses a proof call that isn't bound to the quote:
  *    another address, another amount, a moved fee, another chain or asset;
  *  - the copy carries no em dashes.
@@ -54,6 +56,7 @@ async function test(name: string, fn: () => void | Promise<void>) {
 const USDG_RH = "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168";
 const USDC_TEMPO = "0x20c000000000000000000000b9537d11c60e8b50";
 const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+const USDC_ELY = "0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65";
 const RECIPIENT = "0x1111111111111111111111111111111111111111";
 const REFUND = "0x2222222222222222222222222222222222222222";
 const NOW = Date.UTC(2026, 10, 9, 12, 0, 0);
@@ -104,6 +107,15 @@ await test("Tempo, testnets, ETH and unknown assets get no cross-chain option", 
   assert.deepEqual(crossChainDestinations(8453, "0x0000000000000000000000000000000000000000"), []);
   assert.deepEqual(crossChainDestinations(4663, "0xDcD80000000000000000000000000000000724d0"), []);
   assert.equal(crossChainSource(4663, USDG_RH)?.symbol, "USDG");
+});
+
+await test("Elysium: USDC leaves for any destination, HYPE and its other coins stay", () => {
+  assert.deepEqual(crossChainSource(99901, USDC_ELY), { symbol: "USDC", address: USDC_ELY.toLowerCase(), decimals: 6 });
+  assert.equal(crossChainDestinations(99901, USDC_ELY).length, CROSS_CHAIN_DESTINATIONS.length);
+  assert.deepEqual(crossChainDestinations(99901, "0x0000000000000000000000000000000000000000"), []);
+  assert.deepEqual(crossChainDestinations(99901, "0xe45a355d9e9cAd2aD85F2d03E3eE3102A036acF0"), []);
+  assert.deepEqual(crossChainDestinations(99901, "0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877"), []);
+  assert.deepEqual(crossChainDestinations(99801, USDC_ELY), []);
 });
 
 await test("every destination is USDC, USDT or USDG with an id the API can look up, 6 decimals or 18 on BNB Chain", () => {
@@ -488,6 +500,8 @@ if (process.env.XCHAIN_LIVE === "1") {
     ["bnb-usdt", 1, "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"],
     ["xlayer-usdg", 4663, USDG_RH],
     ["xlayer-usdc", 8453, USDC_BASE],
+    ["base-usdc", 99901, USDC_ELY],
+    ["solana-usdc", 99901, USDC_ELY],
   ] as const) {
     await test(`live: a strict quote ${chainId} to ${id} reads clean`, async () => {
       const destination = crossChainDestination(id)!;
@@ -505,6 +519,16 @@ if (process.env.XCHAIN_LIVE === "1") {
       console.log(`    ${r.quote.receive.amount} ${r.quote.destination.symbol} on ${r.quote.destination.chain}, at least ${r.quote.receive.minimum}, deposit ${r.quote.depositAddress}`);
     });
   }
+  await test("live: Elysium HYPE has no strict deposit addresses (why only its USDC leaves)", async () => {
+    const res = await fetch("https://api.relay.link/quote", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(crossChainRelayBody({ sourceChainId: 99901, asset: "0x0000000000000000000000000000000000000000", amount: 10n ** 18n, destination: base, recipient: RECIPIENT, refundTo: REFUND })),
+    });
+    const body = (await res.json()) as { message?: string };
+    assert.equal(res.ok, false);
+    assert.match(String(body.message), /deposit address/i);
+  });
   await test("live: Tempo has no strict deposit addresses (why it is left out)", async () => {
     const res = await fetch("https://api.relay.link/quote", {
       method: "POST",
