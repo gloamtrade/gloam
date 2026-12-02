@@ -1,12 +1,15 @@
-import { useState, type ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { PanResponder, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
   Easing,
   FadeIn,
   FadeInRight,
   LinearTransition,
   makeMutable,
+  runOnJS,
   SlideInDown,
+  useAnimatedStyle,
+  useSharedValue,
   withTiming,
   type EntryAnimationsValues,
   type ExitAnimationsValues,
@@ -96,6 +99,31 @@ export function Tray({
   const { height: screen } = useWindowDimensions();
   const room = Math.max(160, screen - insets.top - 12 - bottom - 20 - 22 - 36);
   const [content, setContent] = useState(0);
+  // Drag down to close, like any sheet: off while work runs, while typing, and when the step scrolls.
+  const dragY = useSharedValue(0);
+  const canDrag = useSharedValue(false);
+  const gone = useSharedValue(screen);
+  const [dragged, setDragged] = useState(false);
+  useEffect(() => {
+    canDrag.set(!locked && keyboard === 0 && content <= room);
+    gone.set(screen);
+  }, [locked, keyboard, content, room, screen, canDrag, gone]);
+  useEffect(() => {
+    if (dragged) onClose();
+  }, [dragged]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [pan] = useState(() =>
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) => canDrag.get() && g.dy > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.5,
+      onPanResponderMove: (_, g) => dragY.set(g.dy > 0 ? g.dy : g.dy / 5),
+      onPanResponderRelease: (_, g) => {
+        if (g.dy > 110 || (g.dy > 30 && g.vy > 0.8)) {
+          dragY.set(withTiming(gone.get(), { duration: 200, easing: slideOutEase }, (done) => done && runOnJS(setDragged)(true)));
+        } else dragY.set(withTiming(0, motion));
+      },
+      onPanResponderTerminate: () => dragY.set(withTiming(0, motion)),
+    }),
+  );
+  const dragStyle = useAnimatedStyle(() => ({ transform: [{ translateY: dragY.value }] }));
   // Opened by another tray: keep the backdrop as it is and grow out of the old sheet.
   const [from] = useState(fromHandOff);
   const trayIn = (() => {
@@ -114,7 +142,9 @@ export function Tray({
       <Animated.View entering={from ? undefined : FadeIn.duration(200)} exiting={scrimOut} style={[StyleSheet.absoluteFill, { backgroundColor: p.scrim }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={locked ? undefined : onClose} accessibilityLabel="Close" disabled={locked} />
       </Animated.View>
+      <Animated.View style={[StyleSheet.absoluteFill, dragStyle]} pointerEvents="box-none">
       <Animated.View
+        {...pan.panHandlers}
         entering={trayIn}
         exiting={trayOut}
         layout={morph}
@@ -161,6 +191,7 @@ export function Tray({
             {children}
           </Animated.View>
         </ScrollView>
+      </Animated.View>
       </Animated.View>
     </View>
   );

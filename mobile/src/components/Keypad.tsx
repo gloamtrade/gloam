@@ -57,7 +57,7 @@ export function TypedAmount({ value, shakeKey, prefix = '$' }: { value: string; 
   return (
     <Animated.View style={[{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', height: 62 }, anim]}>
       {prefix ? (
-        <T size={size} weight="light" tone="soft" tight tnum={false}>
+        <T size={size} weight="light" tone="soft" tight tnum={false} style={{ marginRight: Math.round(size * 0.12) }}>
           {prefix}
         </T>
       ) : null}
