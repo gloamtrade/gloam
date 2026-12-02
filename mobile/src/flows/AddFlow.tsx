@@ -12,6 +12,10 @@ import { Elapsed, Orbit } from '@/components/Loaders';
 import { Seal } from '@/components/Sealing';
 import { NETWORKS } from '@/data/networks';
 import { MONEY_LIVE, PREVIEW_MONEY } from '@/data/mode';
+import { BridgeInFlow } from '@/flows/BridgeIn';
+import { BRIDGE_SOURCES, bridgeSource, OPEN_BRIDGE_KEY, OPEN_BRIDGE_TTL_MS, type OpenBridge } from '@/money/bridgeIn';
+import { MONEY_NETWORKS } from '@/money/config';
+import { load } from '@/storage';
 import { useDepositAddress } from '@/money/addresses';
 import { OwnWalletAdd } from '@/flows/OwnWalletAdd';
 import { notifyArrived } from '@/notify';
@@ -46,6 +50,13 @@ const AWAY: Chain[] = [
   { name: 'Monad', logo: require('../../assets/chains/monad.png'), asset: 'USDC' },
 ];
 
+/** With real money: the chains a deposit address can come from (money/bridgeIn), Solana included. */
+const AWAY_LIVE: Chain[] = BRIDGE_SOURCES.map((s) => ({ name: s.name, logo: s.logo, asset: s.coins[0].symbol }));
+/** Real money, real addresses: never in a build that only signs in for real. */
+const BRIDGE_LIVE = MONEY_LIVE && !PREVIEW_MONEY;
+/** A network the app lists but whose money comes over to a Gloam network first (Solana). */
+const bridgedIn = (name: string) => BRIDGE_LIVE && !MONEY_NETWORKS.some((n) => n.name === name) && bridgeSource(name) !== null;
+
 const DEPOSIT = '0x7a3f9c2b18e4d5a6f0b3c9e1d2a4b6c8e0f1c21e';
 /** Solana takes its own kind of address, never a 0x one. */
 const DEPOSIT_SOLANA = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
@@ -60,13 +71,56 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
   const [from, setFrom] = useState<'wallet' | 'exchange'>('wallet');
   /** Where the tracked deposit comes from: a Gloam network directly, or another chain bridged in. */
   const [direct, setDirect] = useState(false);
+  const away$ = BRIDGE_LIVE ? AWAY_LIVE : AWAY;
+  /** A bridge order still on its way, kept on the phone (money/bridgeIn). */
+  const [open, setOpen] = useState<OpenBridge | null>(null);
+  const [resume, setResume] = useState<OpenBridge | null>(null);
+  /** What "Add it privately" opens on after a bridge lands. */
+  const [ownStart, setOwnStart] = useState<{ chainId: number; token: string } | undefined>(undefined);
+  useEffect(() => {
+    if (!BRIDGE_LIVE) return;
+    let live = true;
+    load<OpenBridge>(OPEN_BRIDGE_KEY).then((o) => {
+      if (live && o?.requestId && Date.now() - o.at < OPEN_BRIDGE_TTL_MS && bridgeSource(o.from)) setOpen(o);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const toBridge = (name: string) => {
+    setAway(Math.max(0, away$.findIndex((c) => c.name === name)));
+    setResume(null);
+    setStep('bridge');
+  };
 
   if (step === 'choose') {
     return (
       <Tray title="Add money" stepKey="choose" onClose={onClose}>
         <View style={{ paddingTop: 14, gap: 10 }}>
           {/* With real money: what already sits in the Gloam wallet is made private from here. */}
-          {MONEY_LIVE ? <Option icon="seal" title="From your Gloam wallet" sub="Make what it holds private" onPress={() => setStep('own')} /> : null}
+          {open ? (
+            <Option
+              icon="clock"
+              title={`On its way from ${open.from}`}
+              sub={`${open.amount} ${open.symbol}, to ${open.land}`}
+              onPress={() => {
+                setAway(Math.max(0, away$.findIndex((c) => c.name === open.from)));
+                setResume(open);
+                setStep('bridge');
+              }}
+            />
+          ) : null}
+          {MONEY_LIVE ? (
+            <Option
+              icon="seal"
+              title="From your Gloam wallet"
+              sub="Make what it holds private"
+              onPress={() => {
+                setOwnStart(undefined);
+                setStep('own');
+              }}
+            />
+          ) : null}
           <Option
             icon="wallet"
             title="From a wallet"
@@ -76,7 +130,7 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
               setStep('wallet');
             }}
           />
-          <Option icon="exchange" title="From another chain" sub="Bitcoin, Tron, Zcash and more" onPress={() => setStep('chain')} />
+          <Option icon="exchange" title="From another chain" sub={BRIDGE_LIVE ? 'Solana, Bitcoin, Tron and more' : 'Bitcoin, Tron, Zcash and more'} onPress={() => setStep('chain')} />
           <Option
             icon="bank"
             title="From an exchange"
@@ -91,10 +145,10 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
     );
   }
 
-  if (step === 'own') return <OwnWalletAdd onClose={onClose} onBack={() => setStep('choose')} />;
+  if (step === 'own') return <OwnWalletAdd start={ownStart} onClose={onClose} onBack={() => setStep('choose')} />;
 
   if (step === 'network' || step === 'chain') {
-    const list = step === 'network' ? HOME : AWAY;
+    const list = step === 'network' ? HOME : away$;
     const chosen = step === 'network' ? home : away;
     return (
       <Tray
@@ -108,7 +162,11 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
               key={c.name}
               haptic="select"
               onPress={() => {
-                if (step === 'network') {
+                if (step === 'network' && bridgedIn(c.name)) {
+                  // Money on Solana comes over to a Gloam network first.
+                  setHome(i);
+                  toBridge(c.name);
+                } else if (step === 'network') {
                   setHome(i);
                   setStep(from);
                 } else {
@@ -135,7 +193,16 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
       <Tray title={step === 'exchange' ? 'From an exchange' : 'From a wallet'} stepKey={step} onClose={onClose} onBack={() => setStep('choose')}>
         <View style={{ paddingTop: 14 }}>
           <Picker chain={c} label="Network" onPress={() => setStep('network')} />
-          <Deposit network={c.name} sample={c.name === 'Solana' ? DEPOSIT_SOLANA : DEPOSIT} note={`Send ${c.asset} on ${c.name}. The deposit is public; once it lands, where it goes next is not.`} />
+          {bridgedIn(c.name) ? (
+            <View style={{ marginTop: 16, gap: 12 }}>
+              <T size={14} tone="soft" style={{ paddingHorizontal: 4 }}>
+                {`Money on ${c.name} comes over to a Gloam network first, then you add it privately.`}
+              </T>
+              <Button label={`Bring it over from ${c.name}`} onPress={() => toBridge(c.name)} />
+            </View>
+          ) : (
+            <Deposit network={c.name} sample={c.name === 'Solana' ? DEPOSIT_SOLANA : DEPOSIT} note={`Send ${c.asset} on ${c.name}. The deposit is public; once it lands, where it goes next is not.`} />
+          )}
           {/* With real money the balance updates by itself; the sample walks through the wait. */}
           {PREVIEW_MONEY || MONEY_LIVE ? null : (
             <View style={{ marginTop: 10 }}>
@@ -152,6 +219,26 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
         </View>
       </Tray>
     );
+  }
+
+  if (step === 'bridge' && BRIDGE_LIVE) {
+    const src = bridgeSource(resume?.from ?? away$[away].name);
+    if (src) {
+      return (
+        <BridgeInFlow
+          key={resume?.requestId ?? src.name}
+          from={src}
+          resume={resume ?? undefined}
+          onClose={onClose}
+          onBack={() => setStep(resume ? 'choose' : 'chain')}
+          onAddPrivately={(start) => {
+            setOpen(null);
+            setOwnStart(start);
+            setStep('own');
+          }}
+        />
+      );
+    }
   }
 
   if (step === 'bridge') {

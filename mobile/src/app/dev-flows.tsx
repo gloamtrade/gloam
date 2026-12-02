@@ -18,6 +18,8 @@ import { NameFlow } from '@/flows/NameFlow';
 import { ProveFundsFlow } from '@/flows/ProveFundsFlow';
 import { SwapFlow } from '@/flows/SwapFlow';
 import { MONEY_NETWORKS } from '@/money/config';
+import { BridgeInFlow, type BridgeApi } from '@/flows/BridgeIn';
+import { bridgeSource, type BridgeQuote } from '@/money/bridgeIn';
 import { crossChainDestination } from '@/money/crossChain';
 import { MoneyPreview } from '@/money/MoneyProvider';
 import type { NamePlan, NameQuote } from '@/money/nameClaim';
@@ -25,7 +27,7 @@ import type { Pot } from '@/money/spend';
 import type { SwapPlan, SwapQuoteView } from '@/money/swap';
 import { usePalette } from '@/theme';
 
-type Open = null | 'send' | 'cashout' | 'swap' | 'swap-short' | 'name' | 'name-short' | 'prove' | 'claim';
+type Open = null | 'send' | 'cashout' | 'swap' | 'swap-short' | 'name' | 'name-short' | 'prove' | 'claim' | 'bridge-arb' | 'bridge-sol';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const rh = MONEY_NETWORKS.find((n) => n.chainId === 4663)!;
@@ -39,10 +41,43 @@ function pot(net: typeof rh, token: typeof usdg, units: string, largest?: string
   return { net, token, stable: net.stables.includes(token), totalWei: total, largestWei: largest ? parseUnits(largest, token.decimals) : total, waitingWei: 0n };
 }
 
+/**
+ * A stand-in bridge: an order that fits whatever was asked, an address nobody
+ * should pay (it is shown on a dev screen), and a status that walks from
+ * waiting to done over three checks.
+ */
+function fakeBridge(): BridgeApi {
+  let checks = 0;
+  return {
+    quote: async (a) => {
+      await wait(900);
+      const amount = a.amount.trim();
+      const out = a.coin.stable ? (Number(amount) * 0.9987).toFixed(6) : '61.2';
+      const q: BridgeQuote = {
+        requestId: `0x${'5e'.repeat(32)}`,
+        depositAddress: a.from.kind === 'svm' ? 'DepositXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX' : '0x00000000000000000000000000000000DeadBeef',
+        tx: null,
+        send: { amount, symbol: a.coin.symbol, chain: a.from.name, chainId: a.from.id, usd: a.coin.stable ? Number(amount) : 61.4 },
+        receive: { amount: out, minimum: (Number(out) * 0.995).toFixed(6), symbol: a.land.symbol, chain: a.land.name },
+        feeUsd: 0.03,
+        appFee: null,
+        timeSec: a.from.kind === 'svm' ? 25 : 12,
+        bitcoin: false,
+      };
+      return q;
+    },
+    status: async () => {
+      checks += 1;
+      return { stage: checks < 2 ? 'waiting' : checks < 3 ? 'moving' : 'done', outTx: null };
+    },
+  };
+}
+
 /** The stand-in: sample pots, a quote that follows the amount, a plan that checks out. */
 function fakeMoney(gloamUnits: string) {
   const pots = [pot(rh, usdg, '250', '180'), pot(rh, gloam, gloamUnits), pot(tempo, usdce, '40')];
   return {
+    depositAddress: '0x4c1D000000000000000000000000000000007e1a',
     pots: async () => (await wait(400), pots),
     swapCoins: async (chainId: number) => (chainId === 4663 ? [usdg, gloam] : chainId === 4217 ? [...tempo.stables] : []),
     quoteSwap: async (q: { from: string; to: string; amountWei: bigint }) => {
@@ -150,6 +185,8 @@ export default function DevFlows() {
     { key: 'name-short', label: '@name, not enough GLOAM' },
     { key: 'prove', label: 'Prove your balance' },
     { key: 'claim', label: 'Claim a link' },
+    { key: 'bridge-arb', label: 'Bring over from Arbitrum' },
+    { key: 'bridge-sol', label: 'Bring over from Solana' },
   ];
   return (
     <MoneyPreview value={money as never}>
@@ -173,6 +210,9 @@ export default function DevFlows() {
       {open === 'name' || open === 'name-short' ? <NameFlow onClose={close} onSwap={() => setOpen('swap')} /> : null}
       {open === 'prove' ? <ProveFundsFlow onClose={close} /> : null}
       {open === 'claim' ? <ClaimFlow onClose={close} /> : null}
+      {open === 'bridge-arb' || open === 'bridge-sol' ? (
+        <BridgeInFlow key={open} api={fakeBridge()} from={bridgeSource(open === 'bridge-arb' ? 'Arbitrum' : 'Solana')!} onClose={close} onBack={close} onAddPrivately={close} />
+      ) : null}
     </MoneyPreview>
   );
 }

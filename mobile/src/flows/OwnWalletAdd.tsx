@@ -10,7 +10,7 @@ import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { parseUnits, type Address } from 'viem';
+import { formatUnits, parseUnits, type Address } from 'viem';
 
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
@@ -33,8 +33,15 @@ import { usePalette } from '@/theme';
 
 type Step = 'pick' | 'amount' | 'checking' | 'review' | 'sending' | 'done' | 'checked';
 
+/** A whole balance as a typed amount, cut to two places so it never asks for more than is there. */
+function allOf(v: bigint, decimals: number): string {
+  const [whole, frac = ''] = formatUnits(v, decimals).split('.');
+  const cut = frac.slice(0, 2).replace(/0+$/, '');
+  return cut ? `${whole}.${cut}` : whole;
+}
 
-export function OwnWalletAdd({ onClose, onBack }: { onClose: () => void; onBack: () => void }) {
+
+export function OwnWalletAdd({ onClose, onBack, start }: { onClose: () => void; onBack: () => void; start?: { chainId: number; token: string } }) {
   const p = usePalette();
   const money = useMoney();
   const { prefs } = useSession();
@@ -54,13 +61,24 @@ export function OwnWalletAdd({ onClose, onBack }: { onClose: () => void; onBack:
     if (!money.depositAddress) return;
     let live = true;
     readWalletHoldings(money.depositAddress as Address).then(
-      (l) => live && setList(l.sort((a, b) => a.net.name.localeCompare(b.net.name))),
+      (l) => {
+        if (!live) return;
+        const sorted = l.sort((a, b) => a.net.name.localeCompare(b.net.name));
+        setList(sorted);
+        // After a bridge lands: open on the coin it landed as, with all of it typed in.
+        const h = start && sorted.find((x) => x.net.chainId === start.chainId && x.token.address.toLowerCase() === start.token.toLowerCase());
+        if (h) {
+          setPick(h);
+          setTyped(allOf(h.balance, h.token.decimals));
+          setStep('amount');
+        }
+      },
       (e) => live && setReadError(e instanceof Error ? e.message : String(e)),
     );
     return () => {
       live = false;
     };
-  }, [money.depositAddress]);
+  }, [money.depositAddress, start]);
 
   // Planning makes the note and its proof and simulates the calls: it runs once per "Next".
   useEffect(() => {
