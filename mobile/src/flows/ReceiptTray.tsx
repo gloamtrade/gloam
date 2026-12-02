@@ -28,7 +28,7 @@ type Step = 'receipt' | 'prove' | 'proving' | 'proved';
 
 /** Only a payment between two people (or a link) can be proved; adds and cash outs are on the chain already. */
 export function canProve(m: Move) {
-  return (m.kind === 'in' || m.kind === 'out') && m.state !== 'arriving';
+  return (m.kind === 'in' || m.kind === 'out') && m.state !== 'arriving' && !m.claimed;
 }
 
 /** Who paid is never known for a payment the backup holds (the payer is private too). */
@@ -36,7 +36,8 @@ const UNKNOWN_PAYER = 'Private payment';
 
 function headline(m: Move) {
   if (m.state === 'arriving' && m.who === UNKNOWN_PAYER) return 'A private payment on its way';
-  if (m.state === 'arriving' && m.kind === 'swap') return 'A swap refund on its way';
+  if (m.state === 'arriving' && m.kind === 'swap') return m.who === 'Name claim refund' ? 'A name claim refund on its way' : 'A swap refund on its way';
+  if (m.claimed) return `Claimed @${m.claimed}`;
   if (m.state === 'arriving') return `Arriving ${m.who.replace(/^From /, 'from ')}`;
   if (m.who === 'Claim link') return 'Sent as a claim link';
   if (m.kind === 'in' && m.who === UNKNOWN_PAYER) return 'Received privately';
@@ -52,7 +53,8 @@ const BADGE: Record<Move['kind'], string> = { in: 'Private', out: 'Private', add
 
 function whoSees(m: Move) {
   if (m.state === 'arriving' && m.who === UNKNOWN_PAYER) return 'It counts once it is secured. Open gloam.trade to secure it.';
-  if (m.state === 'arriving' && m.kind === 'swap') return "The swap didn't go, so your money comes back privately. It counts once it lands.";
+  if (m.state === 'arriving' && m.kind === 'swap') return "It didn't go through, so your money comes back privately. It counts once it lands.";
+  if (m.claimed) return 'Nobody can see which wallet paid for it. The name and who holds it are public, like any name.';
   if (m.who === 'Claim link') return 'Only you and whoever opened the link can see it.';
   if (m.kind === 'in' && m.who === UNKNOWN_PAYER) return 'Only you and whoever paid you can see this payment.';
   if (m.kind === 'in' || m.kind === 'out') return `Only you and ${m.who} can see this payment.`;
@@ -75,7 +77,7 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
   const logo = moveCoin(move);
   const ref = receiptNo(move.id);
   const link = proofLinkFor(move);
-  const person = move.who.startsWith('@');
+  const person = move.who.startsWith('@') && !move.claimed;
 
   useEffect(() => {
     if (step !== 'proving') return;
@@ -214,7 +216,7 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
           </Line>
         ) : null}
         <Line label="Fee">
-          <T size={14}>{move.kind === 'swap' ? `${CASH_OUT_FEE_PERCENT} vault fee, plus the pool's` : move.kind === 'cashout' ? (sealed ? CASH_OUT_FEE_PERCENT : `$${usd(cashOutFee(move.usd)).whole}.${usd(cashOutFee(move.usd)).cents} (${CASH_OUT_FEE_PERCENT})`) : 'Free'}</T>
+          <T size={14}>{move.claimed ? `${CASH_OUT_FEE_PERCENT} vault fee` : move.kind === 'swap' ? `${CASH_OUT_FEE_PERCENT} vault fee, plus the pool's` : move.kind === 'cashout' ? (sealed ? CASH_OUT_FEE_PERCENT : `$${usd(cashOutFee(move.usd)).whole}.${usd(cashOutFee(move.usd)).cents} (${CASH_OUT_FEE_PERCENT})`) : 'Free'}</T>
         </Line>
         {move.kind === 'cashout' && !sealed ? (
           <Line label="They got">

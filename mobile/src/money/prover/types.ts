@@ -43,7 +43,24 @@ export type EngineRequest =
   /** Where a swap stands, from its recovery record. */
   | { op: 'swapOutcome'; recovery: unknown; rpc: string[] }
   /** Puts a swap's money waiting at its escrow back as its refund note: the relay call. Nothing is sent. */
-  | ({ op: 'proveSwapRefund'; recovery: unknown; files: Files } & PoolRef);
+  | ({ op: 'proveSwapRefund'; recovery: unknown; files: Files } & PoolRef)
+  /** A private name claim from one whole note: the relay call and its refund note. Nothing is sent. */
+  | ({ op: 'proveNameClaim'; note: SpendNote; files: { shield: Files; unshield: Files } } & NameClaimFields & PoolRef)
+  /** A name claim's waiting money put back as its refund note: the relay call. Nothing is sent. */
+  | ({ op: 'proveNameRefund'; nullifier: string; amountWei: string; refund: SpendNote; files: Files } & NameClaimFields & PoolRef);
+
+/** A name claim as the registrar takes it (web NameClaimClaim), and the registrar. */
+export type NameClaimFields = { registrar: string; name: string; keyX: string; keyY: string; holder: string; years: number };
+
+/** A name claim's relay body (web relayNameClaim), amounts as strings. */
+export type NameClaimRelayBody = {
+  action: 'nameClaim';
+  chainId: number;
+  registrar: Hex;
+  spend: { proof: Hex; root: Hex; nullifier: Hex; amount: string };
+  claim: { name: string; keyX: Hex; keyY: Hex; holder: Hex; years: string };
+  refund: { proof: Hex; commitment: Hex; amount: string };
+};
 
 type Files = { wasm: ProveFile; zkey: ProveFile };
 
@@ -141,6 +158,8 @@ export type EngineAnswer = {
   };
   swapOutcome: { state: SwapOutcomeState; held?: string };
   proveSwapRefund: { stop: SwapStop } | { relay: SwapRelayBody; wallet: { to: Hex; data: Hex }; loadMs: number; proveMs: number };
+  proveNameClaim: { relay: NameClaimRelayBody; wallet: { to: Hex; data: Hex }; refund: MadeNote; nullifier: Hex; escrow: Hex; loadMs: number; proveMs: number };
+  proveNameRefund: { relay: NameClaimRelayBody; wallet: { to: Hex; data: Hex }; escrow: Hex; loadMs: number; proveMs: number };
   provePayment: { text: string; verifier: string; loadMs: number; proveMs: number };
   readRequest: { to: string; chainId: number; asset: Hex; amount?: string; note?: string; name?: string; partnerCode?: string };
   readClaim: { chainId: number; pool: Hex; asset: Hex; amountWei: string; secret: Hex; commitment: Hex; nullifier: Hex; note?: string; seed?: Hex };

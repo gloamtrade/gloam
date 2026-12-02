@@ -461,7 +461,7 @@ async function postOrUndo(relay: RelayServer, body: RelayBody, deps: SpendDeps, 
 }
 
 /** Saves notes a spend makes before anything is sent: sealed on the phone, then in the backup. If the backup refuses, nothing is sent. */
-async function saveFirst(deps: SpendDeps, notes: PhoneNote[]) {
+export async function saveFirst(deps: SpendDeps, notes: PhoneNote[]) {
   if (!notes.length) return;
   await deps.store.add(notes);
   try {

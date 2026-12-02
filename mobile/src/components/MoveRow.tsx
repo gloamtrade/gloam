@@ -27,6 +27,7 @@ export function moveCoin(m: Move): Coin | undefined {
 
 /** What a row is called: the person, the link, or what happened. */
 export function moveTitle(m: Move) {
+  if (m.claimed) return `Claimed @${m.claimed}`;
   if (m.who.startsWith('@') || m.who === 'Claim link') return m.who;
   if (m.kind === 'cashout') return 'Cash out';
   return m.who.replace(/^From /, '');
@@ -36,7 +37,7 @@ export function moveTitle(m: Move) {
 export function MoveRow({ move, sealed, onPress, clock }: { move: Move; sealed: boolean; onPress?: () => void; /** Under a day header: show the time, not the day again. */ clock?: boolean }) {
   const p = usePalette();
   const k = KIND[move.kind];
-  const person = move.who.startsWith('@');
+  const person = move.who.startsWith('@') && !move.claimed;
   const link = move.who === 'Claim link';
   const when = move.state === 'arriving' ? 'Arriving' : clock ? time(move.at) : whenLabel(move.at);
   const sub =
@@ -60,7 +61,7 @@ export function MoveRow({ move, sealed, onPress, clock }: { move: Move; sealed: 
           <Avatar name={move.who.slice(1)} size={44} />
         ) : (
           <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
-            <Icon name={link ? 'link' : k.icon} size={20} color={p.text} />
+            <Icon name={link ? 'link' : move.claimed ? 'person' : k.icon} size={20} color={p.text} />
           </View>
         )}
         <View style={{ position: 'absolute', right: -3, bottom: -3, width: 22, height: 22, borderRadius: 11, backgroundColor: p.bg, alignItems: 'center', justifyContent: 'center' }}>

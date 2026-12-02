@@ -7,6 +7,7 @@
  */
 import { gcm } from '@noble/ciphers/aes';
 
+import type { NameRefundInfo } from '../nameClaim';
 import type { SwapRefundInfo } from '../prover/types';
 import type { BackupNote } from '../recovery';
 
@@ -60,6 +61,10 @@ export type PhoneNote = BackupNote & {
   swapRecovery?: unknown;
   /** A refund found waiting at its swap's escrow: on its way back, or held while the vault has no room (web refundHeld). */
   refundHeld?: 'returning' | 'blocked';
+  /** On a name claim's refund note (nmr- ids): the claim it was made for, as the web keeps it, plus its escrow. */
+  nameClaim?: NameRefundInfo;
+  /** A name claimed from this phone (name- ids): history only, never counted. */
+  claimedName?: string;
   /** A swap made from this phone (swap- ids): history only, never counted. */
   swapped?: { fromAsset: string; fromWei: string; toAsset: string; toWei: string; refunded?: boolean };
 };

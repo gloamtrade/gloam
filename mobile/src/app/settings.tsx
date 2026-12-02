@@ -26,12 +26,15 @@ import { NetworkList } from '@/flows/NetworkTray';
 import { useAuth } from '@/auth/Auth';
 import { useSession, type Prefs } from '@/session';
 import { buildLabel } from '@/data/build';
-import { PREVIEW_MONEY } from '@/data/mode';
+import { MONEY_LIVE, PREVIEW_MONEY } from '@/data/mode';
+import { useMoney } from '@/money/MoneyProvider';
+import { NameFlow } from '@/flows/NameFlow';
+import { SwapFlow } from '@/flows/SwapFlow';
 import { allowNotifications, notificationsAllowed } from '@/notify';
 import { confirmWithBiometrics } from '@/security/biometrics';
 import { ease, usePalette, useTheme, type Appearance } from '@/theme';
 
-type Open = null | 'backup' | 'phrase' | 'face' | 'signout' | 'people' | 'network';
+type Open = null | 'backup' | 'phrase' | 'face' | 'signout' | 'people' | 'network' | 'name' | 'swap';
 
 const LOCK: { value: Prefs['autoLock']; label: string }[] = [
   { value: 'now', label: 'At once' },
@@ -51,6 +54,9 @@ export default function Settings() {
   const [open, setOpen] = useState<Open>(null);
   const [copied, setCopied] = useState(false);
   const people = usePeople();
+  const money = useMoney();
+  // With real money on and no @name yet: claim one here, paid privately.
+  const canClaim = MONEY_LIVE && money.status === 'ready' && !money.name && Boolean(money.planName);
 
   // If the phone has turned Gloam's notifications off, the switch says so.
   useEffect(() => {
@@ -103,6 +109,18 @@ export default function Settings() {
             <Icon name={copied ? 'check' : 'copy'} size={14} color={p.textSoft} />
           </Press>
           )}
+          {canClaim ? (
+            <Press
+              haptic="select"
+              onPress={() => setOpen('name')}
+              accessibilityLabel="Get your @name"
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, paddingHorizontal: 14, height: 34, borderRadius: 17, backgroundColor: p.surface }}>
+              <Icon name="person" size={15} color={p.text} />
+              <T size={14} weight="medium">
+                Get your @name
+              </T>
+            </Press>
+          ) : null}
         </View>
 
         <Section title="Security">
@@ -196,6 +214,16 @@ export default function Settings() {
       {open === 'phrase' ? <PhraseTray faceId={s.prefs.faceId} onClose={() => setOpen(null)} /> : null}
       {open === 'face' ? <FaceTray onClose={() => setOpen(null)} /> : null}
       {open === 'people' ? <PeopleTray onClose={() => setOpen(null)} /> : null}
+      {open === 'name' ? (
+        <NameFlow
+          onClose={() => setOpen(null)}
+          onSwap={() => {
+            handOff();
+            setOpen('swap');
+          }}
+        />
+      ) : null}
+      {open === 'swap' ? <SwapFlow onClose={() => setOpen(null)} /> : null}
       {open === 'network' ? (
         <Tray title="Default network" stepKey="network" onClose={() => setOpen(null)}>
           <NetworkList

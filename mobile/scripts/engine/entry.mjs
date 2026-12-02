@@ -50,8 +50,10 @@ import {
   vaultSwapAssets,
   isSwapAsset,
   SwapRefusedError,
+  SWAP_ESCROW_INIT_CODE,
+  refundAmountFor,
 } from '@gloamtrade/sdk';
-import { createPublicClient, defineChain, fallback, http } from 'viem';
+import { concatHex, createPublicClient, defineChain, encodeAbiParameters, encodeFunctionData, fallback, getContractAddress, http, keccak256, stringToBytes } from 'viem';
 
 const HEX32 = /^0x[0-9a-fA-F]{1,64}$/;
 const ADDR = /^0x[0-9a-fA-F]{40}$/;
@@ -597,6 +599,175 @@ async function swapOutcome(req) {
   return { state: out.state, ...(out.held != null ? { held: String(out.held) } : {}) };
 }
 
+// ---------------------------------------------------------------- private name claims (web lib/nameClaim, lib/nameClaimRun)
+
+/** What a claim's escrow is derived from (GloamNamesRegistrar.EscrowKey). */
+const NAME_KEY = [
+  { name: 'nullifier', type: 'bytes32' },
+  { name: 'amount', type: 'uint256' },
+  { name: 'nameHash', type: 'bytes32' },
+  { name: 'keyX', type: 'bytes32' },
+  { name: 'keyY', type: 'bytes32' },
+  { name: 'holder', type: 'address' },
+  { name: 'years_', type: 'uint256' },
+  { name: 'refundCommitment', type: 'bytes32' },
+  { name: 'refundAmount', type: 'uint256' },
+];
+const NAME_SPEND = [
+  { name: 'proof', type: 'bytes' },
+  { name: 'root', type: 'bytes32' },
+  { name: 'nullifier', type: 'bytes32' },
+  { name: 'amount', type: 'uint256' },
+];
+const NAME_CLAIM = [
+  { name: 'name', type: 'string' },
+  { name: 'keyX', type: 'bytes32' },
+  { name: 'keyY', type: 'bytes32' },
+  { name: 'holder', type: 'address' },
+  { name: 'years_', type: 'uint256' },
+];
+const NAME_REFUND = [
+  { name: 'proof', type: 'bytes' },
+  { name: 'commitment', type: 'bytes32' },
+  { name: 'amount', type: 'uint256' },
+];
+const REGISTRAR_ABI = [
+  { type: 'function', name: 'escrowFor', stateMutability: 'view', inputs: [{ name: 'k', type: 'tuple', components: NAME_KEY }], outputs: [{ type: 'address' }] },
+  {
+    type: 'function',
+    name: 'claim',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 's', type: 'tuple', components: NAME_SPEND },
+      { name: 'c', type: 'tuple', components: NAME_CLAIM },
+      { name: 'r', type: 'tuple', components: NAME_REFUND },
+    ],
+    outputs: [{ type: 'uint256' }],
+  },
+];
+/** The refunding branch never reads the spend proof or root (web finishNameClaimRefund). */
+const UNUSED_PROOF = '0x' + '00'.repeat(64);
+const UNUSED_ROOT = '0x' + '00'.repeat(32);
+
+function nameClaimOf(req) {
+  need(ADDR.test(req.registrar) && ADDR.test(req.holder), 'registrar');
+  need(typeof req.name === 'string' && /^[a-z0-9_]{3,20}$/.test(req.name), 'name');
+  need(HEX32.test(req.keyX) && HEX32.test(req.keyY), 'key');
+  need(Number.isInteger(req.years) && req.years >= 1 && req.years <= 10, 'years');
+  return { name: req.name, keyX: req.keyX, keyY: req.keyY, holder: req.holder, years_: BigInt(req.years) };
+}
+
+/** The claim's escrow: the registrar's CREATE2 SwapEscrow over the claim's key, holding the note's coin. */
+function nameEscrow(registrar, asset, claim, nullifier, amount, refundCommitment, refundAmount) {
+  const key = {
+    nullifier,
+    amount,
+    nameHash: keccak256(stringToBytes(claim.name)),
+    keyX: claim.keyX,
+    keyY: claim.keyY,
+    holder: claim.holder,
+    years_: claim.years_,
+    refundCommitment,
+    refundAmount,
+  };
+  const salt = keccak256(encodeAbiParameters([{ type: 'tuple', components: NAME_KEY }], [key]));
+  const bytecode = concatHex([SWAP_ESCROW_INIT_CODE, encodeAbiParameters([{ type: 'address' }], [asset])]);
+  return { key, escrow: getContractAddress({ opcode: 'CREATE2', from: registrar, salt, bytecode }) };
+}
+
+const nameRelayBody = (req, spend, claim, refund) => ({
+  action: 'nameClaim',
+  chainId: req.chainId,
+  registrar: req.registrar,
+  spend: { proof: spend.proof, root: spend.root, nullifier: spend.nullifier, amount: String(spend.amount) },
+  claim: { name: claim.name, keyX: claim.keyX, keyY: claim.keyY, holder: claim.holder, years: String(claim.years_) },
+  refund: { proof: refund.proof, commitment: refund.commitment, amount: String(refund.amount) },
+});
+
+/**
+ * A private name claim from one whole GLOAM note (web runPrivateNameClaim steps 2
+ * to 4): the refund note (the note less 1%), the claim's escrow checked against the
+ * registrar's own escrowFor, the note's unshield proved to that escrow, and the
+ * refund note's shield proof. Nothing is sent.
+ */
+async function proveNameClaim(req) {
+  const note = await spendNote(req);
+  const claim = nameClaimOf(req);
+  need(req.files && req.files.shield && req.files.unshield, 'circuit files');
+  const client = clientOf(req.chainId, req.rpc);
+  const amount = BigInt(note.amountWei);
+  const back = await makeBoundNotePoseidon(refundAmountFor(amount), note.asset);
+  const backAmount = refundAmountFor(amount);
+  const nullifier = fieldToHex(await noteNullifierPoseidon(hexToField(note.secret), hexToField(note.commitment)));
+  const { key, escrow } = nameEscrow(req.registrar, note.asset, claim, nullifier, amount, back.commitment, backAmount);
+  const says = await client.readContract({ address: req.registrar, abi: REGISTRAR_ABI, functionName: 'escrowFor', args: [key] });
+  if (says.toLowerCase() !== escrow.toLowerCase()) throw new Error("This claim's address didn't check out, so nothing was proved. Try again.");
+  const path = await pathFor(req, note.commitment);
+  const timing = { loadMs: 0, proveMs: 0 };
+  const intent = await buildUnshieldIntent({
+    secretHex: note.secret,
+    amountWei: amount,
+    asset: note.asset,
+    to: escrow,
+    path,
+    prove: proverFor(req.files.unshield, timing),
+    poolAddress: req.pool,
+    chainId: req.chainId,
+  });
+  const [proof, root, spentNullifier] = intent.exec.args;
+  need(spentNullifier.toLowerCase() === nullifier.toLowerCase(), 'note (its nullifier)');
+  const shield = await proverFor(req.files.shield, timing)({
+    commitment: hexToField(back.commitment).toString(),
+    amount: backAmount.toString(),
+    asset: toField(BigInt(note.asset)).toString(),
+    secret: hexToField(back.secret).toString(),
+  });
+  const spend = { proof, root, nullifier, amount };
+  const refund = { proof: shield.proofBytes, commitment: back.commitment, amount: backAmount };
+  return {
+    relay: nameRelayBody(req, spend, claim, refund),
+    wallet: { to: req.registrar, data: encodeFunctionData({ abi: REGISTRAR_ABI, functionName: 'claim', args: [spend, claim, refund] }) },
+    refund: exportOf({ ...back, amountWei: backAmount, asset: note.asset }),
+    nullifier,
+    escrow,
+    loadMs: timing.loadMs,
+    proveMs: timing.proveMs,
+  };
+}
+
+/**
+ * A name claim's money waiting at its escrow, put back as its refund note (web
+ * finishNameClaimRefund): the same claim sent again takes the registrar's refunding
+ * branch. Only the refund note's shield proof is made, again, from its secret.
+ */
+async function proveNameRefund(req) {
+  const claim = nameClaimOf(req);
+  need(HEX32.test(req.nullifier), 'nullifier');
+  need(UINT.test(req.amountWei), 'amount');
+  const r = req.refund;
+  need(r && HEX32.test(r.secret) && HEX32.test(r.commitment) && UINT.test(r.amountWei) && ADDR.test(r.asset), 'refund note');
+  need(req.files && req.files.wasm, 'circuit files');
+  const c = await noteCommitmentPoseidon(hexToField(r.secret), BigInt(r.amountWei), r.asset);
+  need(fieldToHex(c).toLowerCase() === r.commitment.toLowerCase(), 'refund note (it does not open its commitment)');
+  const timing = { loadMs: 0, proveMs: 0 };
+  const shield = await proverFor(req.files, timing)({
+    commitment: c.toString(),
+    amount: r.amountWei,
+    asset: toField(BigInt(r.asset)).toString(),
+    secret: hexToField(r.secret).toString(),
+  });
+  const spend = { proof: UNUSED_PROOF, root: UNUSED_ROOT, nullifier: req.nullifier, amount: BigInt(req.amountWei) };
+  const refund = { proof: shield.proofBytes, commitment: r.commitment, amount: BigInt(r.amountWei) };
+  const { escrow } = nameEscrow(req.registrar, r.asset, claim, req.nullifier, BigInt(req.amountWei), r.commitment, BigInt(r.amountWei));
+  return {
+    relay: nameRelayBody(req, spend, claim, refund),
+    wallet: { to: req.registrar, data: encodeFunctionData({ abi: REGISTRAR_ABI, functionName: 'claim', args: [spend, claim, refund] }) },
+    escrow,
+    loadMs: timing.loadMs,
+    proveMs: timing.proveMs,
+  };
+}
+
 const OPS = {
   ping: async () => ({ pong: true, sdk: SDK_VERSION }),
   makeNote,
@@ -611,6 +782,8 @@ const OPS = {
   proveSwap,
   proveSwapRefund,
   swapOutcome,
+  proveNameClaim,
+  proveNameRefund,
   requestLink: async (req) => requestLink(req),
   readRequest: async (req) => readRequest(req),
   cashOutCheck: async (req) => ({ problem: cashOutProblem(req) }),

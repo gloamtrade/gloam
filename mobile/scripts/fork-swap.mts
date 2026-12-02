@@ -71,9 +71,13 @@ const { keysFromSecret, openBackup } = await import('../src/money/recovery');
 const { sealBackup } = await import('../src/money/backupWrite');
 const { potsOf, planSwap, executeSwap, quoteSwapOf, swapTokensOn, finishHeldRefunds, relayCallData, SWAP_UNSEEN_MS } = spendMod;
 const { heldRefundMoves } = await import('../src/money/history');
+const { quoteName, planNameClaim, executeNameClaim, finishNameRefunds } = await import('../src/money/nameClaim');
+const { lookupName } = await import('../src/money/names');
+const { generateReceiveKey } = await import('@gloamtrade/sdk');
 type EngineAnswer = import('../src/money/prover/types').EngineAnswer;
 type PhoneNote = import('../src/money/vault/seal').PhoneNote;
 type SpendEngine = import('../src/money/spend').SpendEngine;
+type NameEngine = import('../src/money/nameClaim').NameEngine;
 
 // ---------------------------------------------------------------- the WebView, as this process
 const g = globalThis as Record<string, unknown>;
@@ -163,13 +167,13 @@ async function nextLeafPath() {
 }
 
 /** A real note: a real shield proof from the phone's engine, a real deposit into the live vault on the fork. */
-async function realNote(amount: bigint, id: string) {
-  const made = await ask({ op: 'makeNote', amountWei: amount.toString(), asset: usdg.address });
-  const shield = await ask({ op: 'proveShield', secret: made.secret, commitment: made.commitment, amountWei: amount.toString(), asset: usdg.address, files: CIRCUITS.shield });
+async function realNote(amount: bigint, id: string, coin: { address: `0x${string}` } = usdg) {
+  const made = await ask({ op: 'makeNote', amountWei: amount.toString(), asset: coin.address });
+  const shield = await ask({ op: 'proveShield', secret: made.secret, commitment: made.commitment, amountWei: amount.toString(), asset: coin.address, files: CIRCUITS.shield });
   const at = await nextLeafPath();
-  await tx(POOL_MANAGER, usdg.address, encodeFunctionData({ abi: tokenAbi, functionName: 'transfer', args: [DEPOSITOR, amount] }));
-  await tx(DEPOSITOR, usdg.address, encodeFunctionData({ abi: tokenAbi, functionName: 'approve', args: [VAULT, amount] }));
-  const dep = await tx(DEPOSITOR, VAULT, encodeFunctionData({ abi: vaultAbi, functionName: 'shieldBound', args: [usdg.address, amount, made.commitment, shield.proofBytes] }));
+  await tx(POOL_MANAGER, coin.address, encodeFunctionData({ abi: tokenAbi, functionName: 'transfer', args: [DEPOSITOR, amount] }));
+  await tx(DEPOSITOR, coin.address, encodeFunctionData({ abi: tokenAbi, functionName: 'approve', args: [VAULT, amount] }));
+  const dep = await tx(DEPOSITOR, VAULT, encodeFunctionData({ abi: vaultAbi, functionName: 'shieldBound', args: [coin.address, amount, made.commitment, shield.proofBytes] }));
   if (dep.status !== 'success') throw new Error('deposit reverted');
   const root = (await client.readContract({ address: VAULT, abi: vaultAbi, functionName: 'currentRoot' })) as Hex;
   const path = { leafIndex: Number(at.index), leaf: hexToField(made.commitment).toString(), pathElements: at.elements.map(String), pathIndices: at.indices.map(String), root: BigInt(root).toString() };
@@ -177,7 +181,7 @@ async function realNote(amount: bigint, id: string) {
     id,
     chainId: net.chainId,
     pool: net.pool,
-    asset: usdg.address,
+    asset: coin.address,
     amountWei: amount.toString(),
     commitment: made.commitment,
     secret: made.secret,
@@ -191,7 +195,7 @@ async function realNote(amount: bigint, id: string) {
 
 // ---------------------------------------------------------------- the phone's side
 /** The engine as the app calls it, with the note's path handed in (the fork's tree would take a full log scan). */
-function engineWith(path: unknown): SpendEngine {
+function engineWith(path: unknown): NameEngine {
   return {
     proveSend: (pr, kind, n, opts = {}) =>
       ask({ op: 'proveSend', ...pr, kind, note: n, path, ...(opts.amountPayWei !== undefined ? { amountPayWei: opts.amountPayWei.toString() } : {}), files: CIRCUITS.transfer }),
@@ -203,6 +207,8 @@ function engineWith(path: unknown): SpendEngine {
     proveSwap: (pr, n, assetOut, quoteId) => ask({ op: 'proveSwap', ...pr, note: n, path, assetOut, ...(quoteId ? { quoteId } : {}), files: { shield: CIRCUITS.shield, unshield: CIRCUITS.unshield } }),
     swapOutcome: (recovery, rpc) => ask({ op: 'swapOutcome', recovery, rpc }),
     proveSwapRefund: (pr, recovery) => ask({ op: 'proveSwapRefund', ...pr, recovery, files: CIRCUITS.shield }),
+    proveNameClaim: (pr, n, claim) => ask({ op: 'proveNameClaim', ...pr, note: n, path, ...claim, files: { shield: CIRCUITS.shield, unshield: CIRCUITS.unshield } }),
+    proveNameRefund: (pr, claim, nullifier, amountWei, refund) => ask({ op: 'proveNameRefund', ...pr, ...claim, nullifier, amountWei, refund, files: CIRCUITS.shield }),
   };
 }
 
@@ -437,6 +443,86 @@ ok(typeof same === 'string' && /two different/.test(same), 'a swap to the same c
   ok(stopped.stop?.code === 'refund_wont_fit' && stopped.stop.maxIn && BigInt(stopped.stop.maxIn) <= (lowered * 100n) / 99n + 3n, `a 100 USDG swap stops before any proof: ${stopped.stop?.code}, at most ${stopped.stop?.maxIn ? fmt(BigInt(stopped.stop.maxIn), 6) : '?'} USDG`);
   const fits = await quoteSwapOf({ net, from: usdg, to: gloam, amountWei: BigInt(stopped.stop!.maxIn!) }, probe);
   ok(fits.quote && fits.quote.amountOut > 0n, 'and the amount it names quotes');
+}
+
+// ---------------------------------------------------------------- 8. a private @name claim, paid from a GLOAM note
+{
+  const key = await generateReceiveKey();
+  const nameA = `fork${Date.now().toString(36).slice(-6)}a`;
+  const quote = await quoteName(nameA, 1, OWNER, client);
+  ok(quote.price > 0n && quote.noteWei > quote.price && quote.feeBps > 0, `@${nameA} for a year: ${fmt(quote.price, 18)} GLOAM, a note of ${fmt(quote.noteWei, 18)} with the vault's fee`);
+  const taken = await quoteName('robinhood', 1, OWNER, client).then(() => 'quoted', (e: Error) => e.message);
+  ok(/can't be claimed/.test(taken), 'a blocked name is refused');
+  const { note, path } = await realNote(quote.noteWei, '1700000000005-0xa5', gloam);
+  const base = engineWith(path);
+  let lastCall: { to: Address; data: Hex } | null = null;
+  const engine: NameEngine = {
+    ...base,
+    proveNameClaim: async (...a) => {
+      const r = await base.proveNameClaim!(...a);
+      lastCall = r.wallet;
+      return r;
+    },
+    proveNameRefund: async (...a) => {
+      const r = await base.proveNameRefund!(...a);
+      lastCall = r.wallet;
+      return r;
+    },
+  };
+  const relay = {
+    post: async (body: Record<string, unknown>) => {
+      if (body.action !== 'nameClaim' || !lastCall) throw new spendMod.RelayError('Not a claim', 'bad_request');
+      const hash = (await raw('eth_sendTransaction', [{ from: RELAYER, to: lastCall.to, data: lastCall.data, gas: toHex(12_000_000n) }])) as Hex;
+      await raw('evm_mine').catch(() => {});
+      return { hash };
+    },
+  };
+  const store = memStore();
+  store.kept.push(note);
+  const plan = await planNameClaim({ notes: store.kept, quote, tag: key.tag, owner: OWNER, engine, nets: [net], client, spent: async () => new Set() });
+  ok(plan.mode === 'whole' && plan.proof && plan.dryRun.ok, `the claim is proved on the engine and the registrar's call dry-runs (${plan.dryRun.detail ?? 'ok'})`);
+  ok(plan.proof!.relay.action === 'nameClaim' && plan.proof!.relay.claim.name === nameA && plan.proof!.relay.claim.holder === OWNER && plan.proof!.relay.spend.amount === quote.noteWei.toString(), 'the relay body: the name, the holder, the whole note');
+  ok(BigInt(plan.proof!.refund.amountWei) === quote.noteWei - quote.noteWei / 100n, 'the refund note is the note less 1%');
+  const deps = { store, keys, backup, client, engine, relay, networks: [net] };
+  const res = await executeNameClaim(plan, deps);
+  const rec = await lookupName(nameA, client);
+  ok(!res.refunded && rec && rec !== 'failed' && rec.tag === key.tag && rec.holder.toLowerCase() === OWNER.toLowerCase(), `@${nameA} is registered to this Gloam address, held by the wallet`);
+  ok(store.kept.find((n) => n.id === note.id)?.status === 'recovered' && store.kept.find((n) => n.id.startsWith('nmr-'))?.status === 'recovered', 'the GLOAM note is spent and its refund note retired');
+  ok(store.kept.find((n) => n.id.startsWith('name-'))?.claimedName === nameA, 'a record of the claim for history');
+  ok(openBackup(keys, blob.c).notes.some((n) => n.id.startsWith('nmr-')), 'the refund note was in the backup before the claim went out');
+  const again = await quoteName(nameA, 1, STRANGER, client).then(() => 'quoted', (e: Error) => e.message);
+  ok(/taken/.test(again), 'the name is taken for anyone else now');
+
+  // the note's unshield sent alone first, and no room in the vault: held, then back once there is room
+  const nameB = `fork${Date.now().toString(36).slice(-6)}b`;
+  const qb = await quoteName(nameB, 1, OWNER, client);
+  const b = await realNote(qb.noteWei, '1700000000006-0xa6', gloam);
+  const engineB: NameEngine = { ...engine, ...engineWith(b.path), proveNameClaim: engine.proveNameClaim, proveNameRefund: engine.proveNameRefund };
+  // the wrapped ops above prove over the first note's path: wrap again for this one
+  const baseB = engineWith(b.path);
+  engineB.proveNameClaim = async (...a) => {
+    const r = await baseB.proveNameClaim!(...a);
+    lastCall = r.wallet;
+    return r;
+  };
+  const storeB = memStore();
+  storeB.kept.push(b.note);
+  const planB = await planNameClaim({ notes: storeB.kept, quote: qb, tag: key.tag, owner: OWNER, engine: engineB, nets: [net], client, spent: async () => new Set() });
+  const sp = planB.proof!.relay.spend;
+  await tx(STRANGER, VAULT, encodeFunctionData({ abi: vaultAbi, functionName: 'unshield', args: [sp.proof, sp.root, sp.nullifier, gloam.address, planB.proof!.escrow, BigInt(sp.amount)] }));
+  const room = (await raw('evm_snapshot')) as string;
+  const [, gTotal] = (await client.readContract({ address: VAULT, abi: vaultAbi, functionName: 'depositLimit', args: [gloam.address] })) as readonly [bigint, bigint];
+  await tx(GUARD, VAULT, encodeFunctionData({ abi: vaultAbi, functionName: 'lowerDepositLimit', args: [gloam.address, 1n, gTotal] }));
+  const depsB = { store: storeB, keys, backup, client, engine: engineB, relay, networks: [net] };
+  const said = await executeNameClaim(planB, depsB).then(() => 'claimed', (e: Error) => e.message);
+  const nmr = () => storeB.kept.find((n) => n.id.startsWith('nmr-'))!;
+  ok(/held for you/.test(said) && nmr().refundHeld === 'blocked' && nmr().sweepPending, `the unshield went alone and the vault has no room: the claim reverts, the refund is held (${said})`);
+  ok((await finishNameRefunds(storeB.kept, depsB)) === 0 && nmr().refundHeld === 'blocked', 'with no room, the pass leaves it held');
+  await raw('evm_revert', [room]);
+  const backB = await finishNameRefunds(storeB.kept, depsB);
+  ok(backB === 1 && nmr().sweepPending === false && nmr().status === 'open' && (await seen(nmr().commitment)), `once there is room the phone proves the refund and the relay brings back ${fmt(BigInt(nmr().amountWei), 18)} GLOAM`);
+  const recB = await lookupName(nameB, client);
+  ok(recB === null, `@${nameB} was never registered`);
 }
 
 console.log(`fork-swap: ${checks} checks passed`);

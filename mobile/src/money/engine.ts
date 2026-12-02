@@ -7,7 +7,7 @@
  */
 import { CIRCUITS } from './prover/artifacts';
 import { ask } from './prover/run';
-import type { EngineAnswer, PoolRef, SendKind, SpendNote } from './prover/types';
+import type { EngineAnswer, NameClaimFields, PoolRef, SendKind, SpendNote } from './prover/types';
 
 type Hex = `0x${string}`;
 
@@ -68,6 +68,12 @@ export const engine = {
   swapOutcome: (recovery: unknown, rpc: string[]) => ask({ op: 'swapOutcome', recovery, rpc }),
   /** Puts a swap's money waiting at its escrow back as its refund note: the relay call, or why not. Nothing is sent. */
   proveSwapRefund: (pool: PoolRef, recovery: unknown) => ask({ op: 'proveSwapRefund', ...pool, recovery, files: CIRCUITS.shield }),
+  /** A private name claim from one whole note: the relay call and its refund note. Nothing is sent. */
+  proveNameClaim: (pool: PoolRef, note: SpendNote, claim: NameClaimFields) =>
+    ask({ op: 'proveNameClaim', ...pool, note, ...claim, files: { shield: CIRCUITS.shield, unshield: CIRCUITS.unshield } }),
+  /** A name claim's waiting money put back as its refund note: the relay call. Nothing is sent. */
+  proveNameRefund: (pool: PoolRef, claim: NameClaimFields, nullifier: string, amountWei: string, refund: SpendNote) =>
+    ask({ op: 'proveNameRefund', ...pool, ...claim, nullifier, amountWei, refund, files: CIRCUITS.shield }),
   /** A payment request link's body (gloam.trade/r#<body>). */
   requestLink: (r: { to: string; chainId: number; asset: string; decimals: number; amount?: string; note?: string }) => ask({ op: 'requestLink', ...r }),
   /** A pasted request link, read back. */

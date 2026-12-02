@@ -119,7 +119,7 @@ export function swapMoves(
 export function heldRefundMoves(notes: (BackupNote & { sweepPending?: boolean; refundHeld?: 'returning' | 'blocked' })[], prices: Record<string, number>): Move[] {
   const out: Move[] = [];
   for (const n of notes) {
-    if (!/^swr-\d+$/.test(n.id ?? '') || !n.sweepPending || !n.refundHeld || n.status === 'recovered') continue;
+    if (!/^(swr|nmr)-\d+$/.test(n.id ?? '') || !n.sweepPending || !n.refundHeld || n.status === 'recovered') continue;
     const net = MONEY_NETWORKS.find((x) => x.chainId === n.chainId && x.pool.toLowerCase() === (n.pool ?? '').toLowerCase());
     if (!net) continue;
     let wei: bigint;
@@ -133,7 +133,7 @@ export function heldRefundMoves(notes: (BackupNote & { sweepPending?: boolean; r
     out.push({
       id: n.id,
       kind: 'swap',
-      who: 'Swap refund',
+      who: n.id.startsWith('nmr-') ? 'Name claim refund' : 'Swap refund',
       at: n.createdAt,
       usd: value.usd,
       coin: coinFamily(value.symbol) ?? 'USDC',
@@ -144,6 +144,36 @@ export function heldRefundMoves(notes: (BackupNote & { sweepPending?: boolean; r
     });
   }
   return out;
+}
+
+/** Names claimed from this phone (its own name- records): what the claim paid. */
+export function nameMoves(notes: (BackupNote & { claimedName?: string })[], prices: Record<string, number>): Move[] {
+  const out: Move[] = [];
+  for (const n of notes) {
+    if (!n?.claimedName || !/^name-\d+$/.test(n.id)) continue;
+    const net = MONEY_NETWORKS.find((x) => x.chainId === n.chainId && x.pool.toLowerCase() === (n.pool ?? '').toLowerCase());
+    if (!net) continue;
+    let wei: bigint;
+    try {
+      wei = BigInt(n.amountWei || '0');
+    } catch {
+      continue;
+    }
+    // GLOAM may have no price yet: the claim still shows, at no dollar value
+    const value = usdOf(net, n.asset, wei, prices);
+    out.push({
+      id: n.id,
+      kind: 'out',
+      who: `@${n.claimedName}`,
+      claimed: n.claimedName,
+      at: n.createdAt,
+      usd: value?.usd ?? 0,
+      coin: 'USDG',
+      symbol: value?.symbol ?? 'GLOAM',
+      network: net.name,
+    });
+  }
+  return out.sort((a, b) => b.at - a.at);
 }
 
 const shortAddress = (a: string) => (a.length > 14 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);

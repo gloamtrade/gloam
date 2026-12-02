@@ -6,7 +6,7 @@
  */
 import { usdOf } from '../src/money/balance';
 import { MONEY_NETWORKS } from '../src/money/config';
-import { moneyInKind, movesFromNotes, swapMoves } from '../src/money/history';
+import { heldRefundMoves, moneyInKind, movesFromNotes, nameMoves, swapMoves } from '../src/money/history';
 import type { BackupNote } from '../src/money/recovery';
 
 let checks = 0;
@@ -91,5 +91,18 @@ ok(sw.kind === 'swap' && sw.who === 'USDG to GLOAM' && sw.symbol === 'GLOAM' && 
 const back = swaps.find((m) => m.id === 'swap-2')!;
 ok(back.who === 'Swap refunded' && back.symbol === 'USDG' && back.usd === 99, 'a refunded swap is the refund, in the coin it gave');
 ok(swaps[0].gave?.amount === '5' && swapMoves([swapNote('swap-9', { fromAsset: usdg.address, fromWei: '1000000', toAsset: gloam.address, toWei: '1' }, 1)], {}).length === 0, 'no price for what came in, no row');
+
+// names claimed from the phone, and refunds still coming back
+const named = nameMoves([{ ...note('name-5', { chainId: rh.chainId, pool: rh.pool, asset: gloam.address, amountWei: '5025125628140703517', createdAt: 50, secret: '0x', status: 'recovered' }), claimedName: 'duke' }], {});
+ok(named.length === 1 && named[0].claimed === 'duke' && named[0].who === '@duke' && named[0].kind === 'out' && named[0].usd === 0 && named[0].symbol === 'GLOAM', 'a claimed name shows even with no GLOAM price');
+const held = heldRefundMoves(
+  [
+    { ...note('nmr-7', { chainId: rh.chainId, pool: rh.pool, asset: gloam.address, amountWei: '4974874371859296482', createdAt: 70 }), sweepPending: true, refundHeld: 'blocked' as const },
+    { ...note('swr-8', { chainId: rh.chainId, pool: rh.pool, asset: usdg.address, amountWei: '99000000', createdAt: 80 }), sweepPending: true, refundHeld: 'returning' as const },
+    { ...note('swr-9', { chainId: rh.chainId, pool: rh.pool, asset: usdg.address, amountWei: '99000000', createdAt: 90 }), sweepPending: true },
+  ],
+  { gloam: 1 },
+);
+ok(held.length === 2 && held.some((m) => m.who === 'Name claim refund' && m.eta === 'Waiting for room in the vault') && held.some((m) => m.who === 'Swap refund' && m.eta === 'Coming back' && m.usd === 99), 'held refunds show as arriving; a pending note with nothing held does not');
 
 console.log(`selftest-history: ok (${checks} checks)`);

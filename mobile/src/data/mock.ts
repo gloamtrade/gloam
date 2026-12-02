@@ -39,6 +39,8 @@ export type Move = {
   network?: string;
   /** The amount can't be shown yet (a payment on its way that only gloam.trade can open). */
   hiddenAmount?: boolean;
+  /** A @name this account claimed (the move paid for it). */
+  claimed?: string;
   /** A swap: what it gave, two decimals ("100 USDG"); `usd`, `symbol` and `coin` are what came in. */
   gave?: { symbol: string; amount: string };
 };

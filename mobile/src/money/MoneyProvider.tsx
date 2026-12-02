@@ -30,9 +30,10 @@ import { addNotesToBackup } from './backupWrite';
 import { pricesFor, readHoldings, tokenOf, type LiveHolding } from './balance';
 import { MONEY_NETWORKS, type MoneyToken } from './config';
 import type { SwapStop } from './prover/types';
+import { executeNameClaim, finishNameRefunds, heldNameRefund, planNameClaim, quoteName, type NamePlan, type NameQuote, type NameResult } from './nameClaim';
 import { clientFor, depositTokens, executeDeposit, planDeposit, vaultAbi, type DepositPlan } from './deposit';
 import { engine } from './engine';
-import { coinFamily, heldRefundMoves, movesFromNotes, sentMoves, swapMoves } from './history';
+import { coinFamily, heldRefundMoves, movesFromNotes, nameMoves, sentMoves, swapMoves } from './history';
 import { resetIncoming, scanIncoming, type Incoming } from './incoming';
 import { findMyName } from './names';
 import { openIncomingPayment } from './receiveOpen';
@@ -134,6 +135,12 @@ export type Money = {
   planSwap: ((q: { chainId: number; from: string; to: string; amountWei: bigint; quote: SwapQuoteView }) => Promise<SwapPlan>) | null;
   /** Sends a planned swap. Refuses while MONEY_SEND_LIVE is off. */
   swap: ((plan: SwapPlan) => Promise<SwapResult>) | null;
+  /** Whether a @name is free for this account and what it takes, read only. */
+  quoteName: ((name: string, years: number) => Promise<NameQuote>) | null;
+  /** A private name claim, proved and dry-run (a larger GLOAM note is split first, at send time), read only. */
+  planName: ((quote: NameQuote) => Promise<NamePlan>) | null;
+  /** Sends a planned name claim. Refuses while MONEY_SEND_LIVE is off. */
+  claimName: ((plan: NamePlan) => Promise<NameResult>) | null;
 };
 
 const OFF: Money = {
@@ -166,6 +173,9 @@ const OFF: Money = {
   quoteSwap: null,
   planSwap: null,
   swap: null,
+  quoteName: null,
+  planName: null,
+  claimName: null,
 };
 
 /** The backup's notes, then the phone's own that the backup doesn't hold yet. */
@@ -185,7 +195,7 @@ const Ctx = createContext<Money>(OFF);
 /** How often an open app reads the vaults again. */
 const EVERY_MS = 60_000;
 
-type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd' | 'pots' | 'planSend' | 'planLink' | 'send' | 'planCashOut' | 'cashOut' | 'readClaim' | 'planClaim' | 'claim' | 'sentLink' | 'planTakeBack' | 'makeRequest' | 'readRequest' | 'provePayment' | 'swapCoins' | 'quoteSwap' | 'planSwap' | 'swap'> & { history: Move[] };
+type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd' | 'pots' | 'planSend' | 'planLink' | 'send' | 'planCashOut' | 'cashOut' | 'readClaim' | 'planClaim' | 'claim' | 'sentLink' | 'planTakeBack' | 'makeRequest' | 'readRequest' | 'provePayment' | 'swapCoins' | 'quoteSwap' | 'planSwap' | 'swap' | 'quoteName' | 'planName' | 'claimName'> & { history: Move[] };
 
 /** A payment on its way as a row: no amount until it is secured and opened. */
 function arrivingMove(i: Incoming): Move {
@@ -291,6 +301,7 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
           ...sentMoves(mine, prices),
           ...swapMoves(mine, prices),
           ...heldRefundMoves(mine, prices),
+          ...nameMoves(mine, prices),
         ].sort((a, b) => b.at - a.at);
         setState({ status: 'ready', holdings, receiveTag: tag, savedAt: payload.savedAt ?? remote.t, error: phoneProblem, history });
         // Payments received here move to a note only this account knows, as on the web (sending on only).
@@ -300,6 +311,7 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
           // Received payments move to fresh notes; swap refunds waiting at an escrow come back.
           secureReceived(all, address as Address, passDeps)
             .then(async (moved) => moved + (mine.some(heldRefund) ? await finishHeldRefunds(mine, passDeps) : 0))
+            .then(async (moved) => moved + (mine.some(heldNameRefund) ? await finishNameRefunds(mine, passDeps) : 0))
             .then((moved) => moved > 0 && refresh())
             .finally(() => {
               securing.current = false;
@@ -516,6 +528,12 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
         }
       : null;
     const swap = ready ? (plan: SwapPlan) => after(executeSwap(plan, deps())) : null;
+    const quoteNameFn = ready ? (name: string, years: number) => quoteName(name, years, address) : null;
+    const planName =
+      ready && tag
+        ? (quote: NameQuote) => planNameClaim({ notes: allNotes.current, quote, tag, owner: address, engine })
+        : null;
+    const claimName = ready ? (plan: NamePlan) => after(executeNameClaim(plan, deps())) : null;
     return {
       ...rest,
       moves,
@@ -542,6 +560,9 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
       quoteSwap,
       planSwap: planSwapFn,
       swap,
+      quoteName: quoteNameFn,
+      planName,
+      claimName,
     };
   }, [on, state, incoming, name, auth.address, refresh, sendTx, sponsorTx, storeFor]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
