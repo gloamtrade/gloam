@@ -51,6 +51,19 @@ const ANSWERS: { q: string; a: ReactNode }[] = [
     a: "We never ask for your recovery phrase, backup, keys or a payment to fix anything. The team isn't responsible for deals made in direct messages.",
   },
   {
+    q: "How do I delete my account?",
+    a: (
+      <>
+        In the Gloam app, open Settings and tap Delete account. Move any money out first: the app won't delete an
+        account that still holds a balance. You can also write to{" "}
+        <a href={`mailto:${EMAIL}`} className={inlineLink}>
+          {EMAIL}
+        </a>{" "}
+        from the email you signed in with, and we will delete it for you.
+      </>
+    ),
+  },
+  {
     q: "I found a security issue",
     a: (
       <>
