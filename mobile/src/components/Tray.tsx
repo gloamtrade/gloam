@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
   Easing,
   FadeIn,
@@ -96,6 +96,19 @@ export function Tray({
   const { height: screen } = useWindowDimensions();
   const room = Math.max(160, screen - insets.top - 12 - bottom - 20 - 22 - 36);
   const [content, setContent] = useState(0);
+  // Android's back button does what the corner button does, and nothing while work runs, so
+  // it never leaves the app with a tray open. Held once per tray: the newest tray answers first.
+  const back = useRef<() => void>(() => {});
+  useEffect(() => {
+    back.current = locked ? () => {} : (onBack ?? onClose);
+  });
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      back.current();
+      return true;
+    });
+    return () => sub.remove();
+  }, []);
   // Opened by another tray: keep the backdrop as it is and grow out of the old sheet.
   const [from] = useState(fromHandOff);
   const trayIn = (() => {
