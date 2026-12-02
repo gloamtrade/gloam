@@ -4,7 +4,6 @@
  * proves moving all of it to a fresh note only this account knows, and
  * dry-runs that, before the slide. Sending happens only with MONEY_SEND_LIVE on.
  */
-import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
@@ -14,6 +13,7 @@ import { formatUnits } from 'viem';
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
 import { DotMatrix } from '@/components/Loaders';
+import { PasteButton } from '@/components/PasteButton';
 import { Seal } from '@/components/Sealing';
 import { SlideToConfirm } from '@/components/Slide';
 import { T } from '@/components/T';
@@ -148,17 +148,11 @@ export function ClaimFlow({ onClose }: { onClose: () => void }) {
             </View>
           ) : (
             <View style={{ flexDirection: 'row', gap: 10 }}>
-              <Button
-                label="Paste"
-                kind="secondary"
-                icon="copy"
-                flex
-                onPress={async () => {
-                  const got = await Clipboard.getStringAsync().catch(() => '');
-                  if (got) {
-                    setText(got);
-                    setProblem(null);
-                  }
+              <PasteButton
+                look="button"
+                onText={(got) => {
+                  setText(got);
+                  setProblem(null);
                 }}
               />
               <Button
@@ -254,9 +248,9 @@ export function ClaimFlow({ onClose }: { onClose: () => void }) {
           <Line label="Fee" value="Free" />
           <Line label="Checked" value={plan.dryRun.ok ? `Goes through on ${info.net.name}` : 'Would fail'} last />
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center', marginVertical: 14 }}>
-          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p.seal }} />
-          <T size={14} tone="seal">
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, justifyContent: 'center', marginVertical: 14, paddingHorizontal: 4 }}>
+          <View style={{ width: 6, height: 6, borderRadius: 3, marginTop: 7, backgroundColor: p.seal }} />
+          <T size={14} tone="seal" style={{ flexShrink: 1 }}>
             It moves to a note only you can spend.
           </T>
         </View>
@@ -266,7 +260,7 @@ export function ClaimFlow({ onClose }: { onClose: () => void }) {
           </T>
         ) : denied > 0 ? (
           <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
-            {`${BIO_NAME} didn't match. Slide again to try once more.`}
+            {`Not confirmed with ${BIO_NAME}. Slide again to try.`}
           </T>
         ) : null}
         {step === 'claiming' ? (

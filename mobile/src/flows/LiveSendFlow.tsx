@@ -18,6 +18,7 @@ import { formatUnits, isAddress, parseUnits } from 'viem';
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
 import { Keypad, nextAmount, TypedAmount } from '@/components/Keypad';
+import { PasteButton } from '@/components/PasteButton';
 import { DotMatrix, Orbit } from '@/components/Loaders';
 import { Press } from '@/components/Press';
 import { Seal } from '@/components/Sealing';
@@ -193,6 +194,8 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
 
   if (step === 'amount') {
     const over = amount > pot.largestWei;
+    // Max takes the biggest single note; say so when that is less than the balance.
+    const atMost = amount > 0n && amount === parseUnits(two(pot.largestWei, pot.token.decimals).replace('<0.01', '0'), pot.token.decimals) && pot.largestWei < pot.totalWei;
     const overText = amount > pot.totalWei ? 'More than your balance' : `Up to ${two(pot.largestWei, pot.token.decimals)} in one ${mode === 'send' ? 'send' : 'cash out'}`;
     return (
       <Tray title={c.title} stepKey="amount" onClose={onClose}>
@@ -214,12 +217,14 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
               </T>
             </Press>
             <T size={14} tone={over ? 'danger' : 'faint'}>
-              {over ? overText : hidden ? 'Balance hidden' : `${two(pot.largestWei, pot.token.decimals)} on ${pot.net.name}`}
+              {over ? overText : atMost ? `Most one ${mode === 'send' ? 'send' : 'cash out'} can take` : hidden ? 'Balance hidden' : `${two(pot.totalWei, pot.token.decimals)} on ${pot.net.name}`}
             </T>
             <Press
               haptic="select"
+              hitSlop={8}
+              accessibilityLabel="Use the most you can"
               onPress={() => setTyped(two(pot.largestWei, pot.token.decimals).replace('<0.01', '0'))}
-              style={{ paddingHorizontal: 10, height: 28, borderRadius: 14, justifyContent: 'center', backgroundColor: p.surface }}>
+              style={{ paddingHorizontal: 12, height: 32, borderRadius: 16, justifyContent: 'center', backgroundColor: p.surface }}>
               <T size={12} weight="medium">
                 Max
               </T>
@@ -303,6 +308,15 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
       if (!people.has(m.to) && !recent.some((x) => x.toLowerCase() === m.to!.toLowerCase())) recent.push(m.to);
     }
     const checking = step === 'checking';
+    const next = () => {
+      if (!ready || checking || readingRequest) return;
+      if (isRequest) {
+        void fillFromRequest();
+        return;
+      }
+      setProblem(null);
+      setStep('checking');
+    };
     return (
       <Tray title={`${c.title} ${shown} to`} stepKey="to" onClose={onClose} onBack={checking ? undefined : () => setStep('amount')} locked={checking}>
         <View style={{ paddingTop: 16, gap: 18 }}>
@@ -320,8 +334,20 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
               placeholderTextColor={p.textFaint}
               autoCapitalize="none"
               autoCorrect={false}
+              returnKeyType="next"
+              onSubmitEditing={next}
               style={{ flex: 1, fontFamily: font.regular, fontSize: 16, color: p.text }}
             />
+            {!raw && !checking ? (
+              <PasteButton
+                onText={(got) => {
+                  setTo(got);
+                  setAsLink(false);
+                  setPayNote(undefined);
+                  setProblem(null);
+                }}
+              />
+            ) : null}
           </View>
           {problem || (hint && !asLink) ? (
             <T size={14} tone="danger">
@@ -378,19 +404,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
               </T>
             </View>
           ) : (
-            <Button
-              label="Next"
-              kind={ready ? 'primary' : 'secondary'}
-              onPress={() => {
-                if (!ready) return;
-                if (isRequest) {
-                  void fillFromRequest();
-                  return;
-                }
-                setProblem(null);
-                setStep('checking');
-              }}
-            />
+            <Button label="Next" kind={ready ? 'primary' : 'secondary'} onPress={next} />
           )}
         </View>
       </Tray>
@@ -411,7 +425,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
             {logo ? <Image source={logo} style={{ width: 20, height: 20, borderRadius: 10 }} /> : null}
             <T size={16} tone="soft">
-              {sym} to {who}
+              {sym} {'link' in plan && plan.link ? 'as' : 'to'} {who}
             </T>
           </View>
         </View>
@@ -420,9 +434,9 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
           {cash ? <Line label="They get" value={`${two(cash.fee.receives, pot.token.decimals)} ${sym}`} /> : null}
           <Line label="Checked" value={plan.dryRun.ok ? `Goes through on ${pot.net.name}` : 'Would fail'} last />
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center', marginVertical: 16 }}>
-          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p.seal }} />
-          <T size={14} tone="seal">
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, justifyContent: 'center', marginVertical: 16, paddingHorizontal: 4 }}>
+          <View style={{ width: 6, height: 6, borderRadius: 3, marginTop: 7, backgroundColor: p.seal }} />
+          <T size={14} tone="seal" style={{ flexShrink: 1 }}>
             {cash
               ? 'The amount and address are public. That it came from you is not.'
               : 'link' in plan && plan.link
@@ -436,7 +450,7 @@ export function LiveSendFlow({ mode, onClose }: { mode: Mode; onClose: () => voi
           </T>
         ) : denied > 0 ? (
           <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
-            {`${BIO_NAME} didn't match. Slide again to try once more.`}
+            {`Not confirmed with ${BIO_NAME}. Slide again to try.`}
           </T>
         ) : null}
         {step === 'sending' ? (

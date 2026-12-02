@@ -129,7 +129,7 @@ export function SentLinkPanel({ moveId }: { moveId: string }) {
         </T>
       ) : denied > 0 ? (
         <T size={14} tone="danger" style={{ textAlign: 'center' }}>
-          {`${BIO_NAME} didn't match. Slide again to try once more.`}
+          {`Not confirmed with ${BIO_NAME}. Slide again to try.`}
         </T>
       ) : null}
       {busy ? (

@@ -1,6 +1,6 @@
 /**
- * Development and test builds only: the real-money flows (swap, @name, proof of
- * funds, claim a link) rendered against a stand-in money layer with sample pots
+ * Development and test builds only: the real-money flows (send, cash out, swap,
+ * @name, proof of funds, claim a link) rendered against a stand-in money layer with sample pots
  * and made-up answers, so how they look can be checked on a simulator without an
  * account. Nothing here reaches a chain or the relay.
  */
@@ -13,6 +13,7 @@ import { parseUnits } from 'viem';
 import { Button } from '@/components/Button';
 import { T } from '@/components/T';
 import { ClaimFlow } from '@/flows/ClaimFlow';
+import { LiveSendFlow } from '@/flows/LiveSendFlow';
 import { NameFlow } from '@/flows/NameFlow';
 import { ProveFundsFlow } from '@/flows/ProveFundsFlow';
 import { SwapFlow } from '@/flows/SwapFlow';
@@ -23,7 +24,7 @@ import type { Pot } from '@/money/spend';
 import type { SwapPlan, SwapQuoteView } from '@/money/swap';
 import { usePalette } from '@/theme';
 
-type Open = null | 'swap' | 'swap-short' | 'name' | 'name-short' | 'prove' | 'claim';
+type Open = null | 'send' | 'cashout' | 'swap' | 'swap-short' | 'name' | 'name-short' | 'prove' | 'claim';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const rh = MONEY_NETWORKS.find((n) => n.chainId === 4663)!;
@@ -82,6 +83,26 @@ function fakeMoney(gloamUnits: string) {
       await wait(1200);
       return { text: 'gloamfunds1:preview', url: 'https://www.gloam.trade/verify#proof=gloamfunds1:preview', verifier: q.verifier.trim(), notes: 2 };
     },
+    planSend: async (q: { to: string }) => {
+      await wait(1400);
+      const to = q.to.trim();
+      return { payee: { label: to.startsWith('@') ? to : `${to.slice(0, 10)}…${to.slice(-4)}` }, dryRun: { ok: true, detail: null } };
+    },
+    planLink: async () => {
+      await wait(1400);
+      return { payee: { label: 'a claim link' }, link: { url: 'https://www.gloam.trade/c#preview' }, dryRun: { ok: true, detail: null } };
+    },
+    planCashOut: async (q: { to: string; amountWei: bigint }) => {
+      await wait(1400);
+      const fee = (q.amountWei * 50n) / 10_000n;
+      return { to: q.to.trim(), fee: { fee, receives: q.amountWei - fee, bps: 50 }, dryRun: { ok: true, detail: null } };
+    },
+    send: async () => wait(1500),
+    cashOut: async () => wait(1500),
+    readRequest: async () => {
+      await wait(600);
+      throw new Error('Preview: requests are not read here.');
+    },
     readClaim: async () => {
       await wait(800);
       throw new Error('Preview: paste any link to see this step.');
@@ -99,6 +120,8 @@ export default function DevFlows() {
   if (!__DEV__ && process.env.EXPO_PUBLIC_DEV_TOOLS !== '1') return <Redirect href="/" />;
   const close = () => setOpen(null);
   const rows: { key: Open; label: string }[] = [
+    { key: 'send', label: 'Send' },
+    { key: 'cashout', label: 'Cash out' },
     { key: 'swap', label: 'Swap' },
     { key: 'name', label: 'Get your @name' },
     { key: 'name-short', label: '@name, not enough GLOAM' },
@@ -120,6 +143,7 @@ export default function DevFlows() {
           ))}
         </View>
       </ScrollView>
+      {open === 'send' || open === 'cashout' ? <LiveSendFlow mode={open} onClose={close} /> : null}
       {open === 'swap' || open === 'swap-short' ? <SwapFlow onClose={close} /> : null}
       {open === 'name' || open === 'name-short' ? <NameFlow onClose={close} onSwap={() => setOpen('swap')} /> : null}
       {open === 'prove' ? <ProveFundsFlow onClose={close} /> : null}

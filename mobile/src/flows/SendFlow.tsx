@@ -286,9 +286,9 @@ function SampleSendFlow({ mode, onClose, onDone, onReceipt }: SendProps) {
           {mode === 'cashout' ? <Line label="They get" value={`$${usd(value - cashOutFee(value)).whole}.${usd(value - cashOutFee(value)).cents}`} /> : null}
           <Line label="Arrives" value={mode === 'cashout' ? 'In about a minute' : 'Instantly'} last />
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center', marginVertical: 16 }}>
-          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p.seal }} />
-          <T size={14} tone="seal">
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, justifyContent: 'center', marginVertical: 16, paddingHorizontal: 4 }}>
+          <View style={{ width: 6, height: 6, borderRadius: 3, marginTop: 7, backgroundColor: p.seal }} />
+          <T size={14} tone="seal" style={{ flexShrink: 1 }}>
             {mode === 'cashout'
               ? 'The amount and address are public. That it came from you is not.'
               : asLink
@@ -298,7 +298,7 @@ function SampleSendFlow({ mode, onClose, onDone, onReceipt }: SendProps) {
         </View>
         {denied > 0 ? (
           <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
-            {`${BIO_NAME} didn't match. Slide again to try once more.`}
+            {`Not confirmed with ${BIO_NAME}. Slide again to try.`}
           </T>
         ) : null}
         <SlideToConfirm
