@@ -237,6 +237,10 @@ export default function Home() {
         <SendFlow
           mode={open}
           onClose={() => setOpen(null)}
+          onAdd={() => {
+            handOff();
+            setOpen('add');
+          }}
           onDone={record}
           onReceipt={(m) => {
             handOff();

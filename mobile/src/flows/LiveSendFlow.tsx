@@ -44,7 +44,7 @@ import { confirmWithBiometrics } from '@/security/biometrics';
 import { useSession } from '@/session';
 import { font, usePalette } from '@/theme';
 
-import { Face } from './SendFlow';
+import { Face, NothingToSpend } from './SendFlow';
 
 type Mode = 'send' | 'cashout';
 type Step = 'amount' | 'to' | 'scan' | 'lands' | 'checking' | 'review' | 'sending' | 'checked' | 'done';
@@ -70,9 +70,11 @@ type LiveSendProps = {
   onClose: () => void;
   /** A payment request link to pay: the flow opens on it and reads it once the balance is in. */
   start?: string;
+  /** Opens Add money, offered when there is nothing to spend. */
+  onAdd?: () => void;
 };
 
-export function LiveSendFlow({ mode, onClose, start }: LiveSendProps) {
+export function LiveSendFlow({ mode, onClose, start, onAdd }: LiveSendProps) {
   const p = usePalette();
   const c = COPY[mode];
   const money = useMoney();
@@ -82,6 +84,8 @@ export function LiveSendFlow({ mode, onClose, start }: LiveSendProps) {
   const [step, setStep] = useState<Step>(start ? 'to' : 'amount');
   const [pots, setPots] = useState<Pot[] | null>(null);
   const [readError, setReadError] = useState(false);
+  // Bumped by Try again, so the balance is read once more.
+  const [readTry, setReadTry] = useState(0);
   const [at, setAt] = useState(0);
   const [typed, setTyped] = useState('0');
   const [shake, setShake] = useState(0);
@@ -122,7 +126,7 @@ export function LiveSendFlow({ mode, onClose, start }: LiveSendProps) {
     return () => {
       live = false;
     };
-  }, [readPots, startNetwork]);
+  }, [readPots, startNetwork, readTry]);
 
   const pot = pots?.[at] ?? null;
   const dests = mode === 'cashout' && pot ? crossChainDestinations(pot.net.chainId, pot.token.address) : [];
@@ -216,25 +220,27 @@ export function LiveSendFlow({ mode, onClose, start }: LiveSendProps) {
     void fillFromRequest(start);
   }, [pots]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  if (pots && !pot) return <NothingToSpend mode={mode} onClose={onClose} onAdd={onAdd} />;
   if (!pots || !pot) {
     return (
       <Tray title={c.title} stepKey="loading" onClose={onClose}>
-        {!pots && !readError ? (
+        {readError ? (
+          <View style={{ marginTop: 16, gap: 16 }}>
+            <T size={14} tone="danger" announce>
+              {"Couldn't read your balance. Check your connection and try again."}
+            </T>
+            <Button
+              label="Try again"
+              kind="secondary"
+              onPress={() => {
+                setReadError(false);
+                setReadTry((n) => n + 1);
+              }}
+            />
+          </View>
+        ) : (
           <View style={{ alignItems: 'center', paddingVertical: 32 }}>
             <Orbit size={36} />
-          </View>
-        ) : readError ? (
-          <T size={14} tone="danger" announce style={{ marginTop: 16 }}>
-            {"Couldn't read your balance. Check your connection and try again."}
-          </T>
-        ) : (
-          <View style={{ marginTop: 16, padding: 16, borderRadius: 18, backgroundColor: p.surface, gap: 4 }}>
-            <T size={16} weight="medium">
-              Nothing private to {mode === 'send' ? 'send' : 'cash out'} yet
-            </T>
-            <T size={14} tone="soft">
-              Add money first, then come back here.
-            </T>
           </View>
         )}
       </Tray>
