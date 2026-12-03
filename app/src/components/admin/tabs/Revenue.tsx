@@ -3,6 +3,7 @@
 import { shortAddress } from "@/lib/chain";
 import { getNetwork } from "@/lib/networks";
 import type { NetworkMetrics, Windowed } from "@/lib/onchainMetrics";
+import { STARKNET_ADMIN_ON } from "@/lib/starknetPrivacy/metrics";
 import { ArrowUpRight } from "@/components/ui/ArrowUpRight";
 import { MetricCard } from "../cards";
 import { DayBars, StemChart } from "../charts";
@@ -17,6 +18,9 @@ export function RevenueTab({ side, bridgeFeeBps }: { side: Side; bridgeFeeBps: n
   if (!oc || !rev || !revenue) {
     return <Loading label={`${isMain ? "Revenue" : "Fees"} appear after the next chain read. Press Refresh.`} />;
   }
+  // Starknet's fees are in the totals; its own row says what they are, the cash-out row keeps the vaults' alone.
+  const sn = STARKNET_ADMIN_ON ? side.starknet : null;
+  const snFees = sn?.revenue.fees ?? { d1: 0, d7: 0, d30: 0, all: 0 };
   const noPrice = notInDollars(nets, (m) => adminName(getNetwork(m.key)));
   const word = isMain ? "Revenue" : "Fees";
   const kept = isMain ? "fees kept" : "testnet, not revenue";
@@ -40,15 +44,21 @@ export function RevenueTab({ side, bridgeFeeBps }: { side: Side; bridgeFeeBps: n
     <Panel title="Cash-out fees by asset" sub={`Fee now: ${feeLine || "no vault read"}`}>
       <DataTable
         headers={["Network", "Asset", "Earned", "USD", "Cash-outs", "Waiting", "Collected"]}
-        rows={nets.flatMap((m) =>
-          (m.revenue?.feeRows ?? []).map((r) => [adminName(getNetwork(m.key)), r.symbol, fmtAmount(r.earned), fmtUsd(r.earnedUsd), n(r.count), r.owed == null ? "Unknown" : fmtAmount(r.owed), fmtAmount(r.collected)])
-        )}
+        rows={[
+          ...nets.flatMap((m) =>
+            (m.revenue?.feeRows ?? []).map((r) => [adminName(getNetwork(m.key)), r.symbol, fmtAmount(r.earned), fmtUsd(r.earnedUsd), n(r.count), r.owed == null ? "Unknown" : fmtAmount(r.owed), fmtAmount(r.collected)])
+          ),
+          ...(sn?.revenue.feeRows ?? []).map((r) => [sn!.label, r.symbol, fmtAmount(r.earned), fmtUsd(r.earnedUsd), n(r.count), "None", fmtAmount(r.collected)]),
+        ]}
         empty="No cash-out fees yet"
         minWidth={560}
       />
       <Note>
         Waiting fees sit in the vault until someone calls collectFees(asset), which sends them to the fee recipient
         {nets[0]?.revenue?.feeRecipient ? ` ${shortAddress(nets[0].revenue.feeRecipient, 4)}` : ""}. Anyone can call it; the destination is fixed.
+        {sn
+          ? ` On ${sn.label} Gloam's relay is paid at once, on every add, private payment and cash-out and on money moved in or out through Circle, so nothing waits; its count is transactions that paid a fee.`
+          : ""}
       </Note>
     </Panel>
   );
@@ -106,7 +116,7 @@ export function RevenueTab({ side, bridgeFeeBps }: { side: Side; bridgeFeeBps: n
           {
             label: isMain ? `${word} since launch` : `${word}, all time`,
             value: fmtUsd(revenue.total.all),
-            sub: isMain ? "cash-out fees since 21 Oct, 13:00 UTC" : kept,
+            sub: isMain ? `${sn ? "fees" : "cash-out fees"} since 21 Oct, 13:00 UTC` : kept,
             tone: "sealed",
           },
         ]}
@@ -118,12 +128,24 @@ export function RevenueTab({ side, bridgeFeeBps }: { side: Side; bridgeFeeBps: n
           rows={[
             [
               "Cash-out fees",
-              fmtUsd(rev.fees.d1),
-              fmtUsd(rev.fees.d7),
-              fmtUsd(rev.fees.d30),
-              fmtUsd(rev.fees.all),
+              fmtUsd(rev.fees.d1 - snFees.d1),
+              fmtUsd(rev.fees.d7 - snFees.d7),
+              fmtUsd(rev.fees.d30 - snFees.d30),
+              fmtUsd(rev.fees.all - snFees.all),
               `Kept by the ${isMain ? "mainnet" : "testnet"} vaults on each cash-out (${feeLine || "no vault read"})`,
             ],
+            ...(sn
+              ? [
+                  [
+                    `${sn.label} relay fees`,
+                    fmtUsd(snFees.d1),
+                    fmtUsd(snFees.d7),
+                    fmtUsd(snFees.d30),
+                    fmtUsd(snFees.all),
+                    "Paid to Gloam's relay as charged: a flat fee on each add, private payment and cash-out, and on money moved in or out through Circle",
+                  ],
+                ]
+              : []),
             ...(isMain
               ? [
                   [
@@ -234,7 +256,8 @@ export function RevenueTab({ side, bridgeFeeBps }: { side: Side; bridgeFeeBps: n
           dense
         />
         <Note>
-          {isMain ? "Mainnet only, from the launch at 13:00 UTC on 21 Oct" : "Testnets only"}. Revenue is cash-out fees, a private swap&apos;s included. Deposits
+          {isMain ? "Mainnet only, from the launch at 13:00 UTC on 21 Oct" : "Testnets only"}. Revenue is cash-out fees, a private swap&apos;s included
+          {sn ? `, and the fees ${sn.label}'s relay was paid` : ""}. Deposits
           and cash-outs are dollar volume; transactions count deposits, private transfers, cash-outs and private swaps (one each).
           {isMain
             ? ` Creator fees on launch day include trades from before 13:00, and are placed in days by block${

@@ -585,7 +585,7 @@ console.log("The page");
     "the page says adds a wallet paid for itself count from the day this shipped"
   );
   ok(/withSolana\(evmAgg, solana\)/.test(side) && /solana\?\.recent/.test(side), "the mainnet totals and the feed have Solana in");
-  ok(/SolanaTicks/.test(streams), "the vault activity card has a Solana row");
+  ok(/<SideTicks key="solana" net=\{sol\} \/>/.test(streams), "the vault activity card has a Solana row");
   const add = client.slice(client.indexOf("export async function addToPrivate"), client.indexOf("export type SendOptions"));
   ok(/if \(r\.state === "landed"\) \{\n\s*noteWalletAdd\(signature\);/.test(add) && (add.match(/noteWalletAdd/g) ?? []).length === 1, "addToPrivate reports an add once it lands, wallet-paid or relay-paid, and only then");
   ok(/void fetch\([\s\S]{0,300}keepalive: true[\s\S]{0,40}\.catch\(\(\) => \{\}\)/.test(report) && !/await/.test(report), "without waiting on it, and a failure changes nothing");

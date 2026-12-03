@@ -130,7 +130,10 @@ jobs:
       # tamper and wrong chain refused. Starknet Quest: the link hash, the account's own
       # signature (every wrong key, account and wallet refused), open and deposit read from
       # the pool's events counting only the relay's transactions, first link wins, the
-      # check's answer and its caches.
+      # check's answer and its caches. /admin: the relay's real mainnet history (fixtures),
+      # each kind of relay transaction read from its receipt (adds, payments never summed,
+      # cash-outs, Circle bring-ins and burns, fees as charged), the figures and net in,
+      # the mainnet totals with Starknet in, reading the relay over reads, and the page.
       # No network. The devnet end to ends (scripts/e2e-starknet-devnet.mts,
       # scripts/e2e-starknet-sdk-devnet.mts for the SDK, scripts/e2e-starknet-prove-devnet.mts
       # for Prove) run locally.
@@ -151,6 +154,7 @@ jobs:
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-cctp-solana.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-cctp-out.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-quest.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-metrics.mts
 
       # Every token amount the app shows: two places, cut down and never rounded up,
       # "<0.01" for dust, "0.00" for zero, thousands separators, 6- and 18-decimal
