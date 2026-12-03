@@ -17,7 +17,7 @@ import { Icon } from '@/components/Icon';
 import { Keypad, nextAmount, placesFor, TypedAmount, typedOf } from '@/components/Keypad';
 import { DotMatrix, Orbit } from '@/components/Loaders';
 import { Press } from '@/components/Press';
-import { Seal } from '@/components/Sealing';
+import { Seal, SuccessMark } from '@/components/Sealing';
 import { SlideToConfirm } from '@/components/Slide';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
@@ -336,9 +336,7 @@ export function OwnWalletAdd({ onClose, onBack, start }: { onClose: () => void; 
     return (
       <Tray bare stepKey="checked" onClose={onClose}>
         <View style={{ alignItems: 'center', paddingTop: 18, gap: 10 }}>
-          <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
-            <Icon name="check" size={28} color={p.text} />
-          </View>
+          <SuccessMark size={64} tone="plain" haptic />
           <T size={20} weight="bold">
             Checked, not sent
           </T>
