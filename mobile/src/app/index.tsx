@@ -11,7 +11,6 @@ import { Icon } from '@/components/Icon';
 import { Orbit } from '@/components/Loaders';
 import { Press } from '@/components/Press';
 import { T } from '@/components/T';
-import { GlassFill } from '@/components/Glass';
 import { goTab } from '@/components/TabBar';
 import { Glow } from '@/components/Glow';
 import { me, type Move } from '@/data/mock';
@@ -71,8 +70,7 @@ export default function Home() {
             haptic="select"
             onPress={() => setOpen('network')}
             accessibilityLabel={`Network: ${net}`}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, paddingLeft: 8, paddingRight: 12, borderRadius: 20, overflow: 'hidden' }}>
-            <GlassFill radius={20} interactive />
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, paddingLeft: 8, paddingRight: 12, borderRadius: 20, backgroundColor: p.surface }}>
             <View>{chosen ? <Image source={chosen.logo} style={{ width: 24, height: 24, borderRadius: 7 }} /> : <NetworkStack size={22} />}</View>
             <T size={14} weight="medium">
               {net}
@@ -86,8 +84,7 @@ export default function Home() {
               haptic="select"
               onPress={() => session.setHidden(!sealed)}
               accessibilityLabel={sealed ? 'Show amounts' : 'Hide amounts'}
-              style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-              <GlassFill radius={20} interactive />
+              style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: p.surface }}>
               <View>
                 <Icon name={sealed ? 'eyeOff' : 'eye'} size={20} color={p.text} />
               </View>
@@ -128,7 +125,7 @@ export default function Home() {
         </Press>
 
         <View style={{ marginTop: 26, flexDirection: 'row', gap: 10 }}>
-          <Button label="Receive" kind="secondary" glass flex onPress={() => setOpen('receive')} />
+          <Button label="Receive" kind="secondary" flex onPress={() => setOpen('receive')} />
           <Button label="Send" flex onPress={() => setOpen('send')} />
         </View>
 

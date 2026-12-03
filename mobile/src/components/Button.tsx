@@ -3,7 +3,6 @@ import { useRef, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, Easing } from 'react-native-reanimated';
 
-import { GlassFill, hasLiquidGlass } from '@/components/Glass';
 import { Icon, type IconName } from '@/components/Icon';
 import { Press } from '@/components/Press';
 import { T } from '@/components/T';
@@ -16,7 +15,6 @@ export function Button({
   icon,
   leading,
   flex,
-  glass,
   busy,
 }: {
   label: string;
@@ -25,13 +23,11 @@ export function Button({
   icon?: IconName;
   leading?: ReactNode;
   flex?: boolean;
-  glass?: boolean;
   /** Waiting on the network: a small spinner in place of the icon, and taps do nothing. */
   busy?: boolean;
 }) {
   const p = usePalette();
-  const onGlass = glass && hasLiquidGlass;
-  const bg = onGlass ? 'transparent' : kind === 'primary' ? p.ink : kind === 'secondary' ? p.surface : 'transparent';
+  const bg = kind === 'primary' ? p.ink : kind === 'secondary' ? p.surface : 'transparent';
   const tone = kind === 'primary' ? 'onInk' : 'text';
   return (
     <Press
@@ -49,9 +45,7 @@ export function Button({
         justifyContent: 'center',
         gap: 8,
         paddingHorizontal: 20,
-        overflow: onGlass ? 'hidden' : undefined,
       }}>
-      {onGlass ? <GlassFill radius={25} interactive /> : null}
       {busy ? (
         <ActivityIndicator size="small" color={kind === 'primary' ? p.onInk : p.text} />
       ) : leading || icon ? (
