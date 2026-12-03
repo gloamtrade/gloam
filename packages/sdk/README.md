@@ -534,7 +534,7 @@ Agents pay for tools and data over HTTP 402. The pattern that won Colosseum (MCP
 
 Two rules keep the money safe:
 
-- **The payment note is sealed to the payee.** `payTo` must be the payee's receive tag (`gloamr1.…`). `buildGloamPayment` encrypts the payment note to it, so the agent, a proxy or a log that sees the `X-PAYMENT` header cannot open it. A `payTo` that is not a receive tag is refused.
+- **The payment note is sealed to the payee.** `payTo` must be the payee's receive tag (`gloamr2.…` or `gloamr1.…`). `buildGloamPayment` encrypts the payment note to it, so the agent, a proxy or a log that sees the `X-PAYMENT` header cannot open it. A `payTo` that is not a receive tag is refused.
 - **The payee sweeps before it serves.** The payer created the payment note, so it knows the secret too and could spend it back after being served. `settleGloamPayment` opens the note, verifies it, and moves it into a fresh note only the payee knows. Grant access only when it returns `grantAccess: true`. A `verifyGloamPayment` on its own always says `final: false`.
 - **The payment is bound to its payee (from 0.7.0).** `buildGloamPayment` adds `payload.binding`, an HMAC keyed by the payment note's secret over the chain, pool, receive tag and note. A sealed ticket can also be public (a payment made with the app or `buildPrivatePaymentWithReceipt` posts it on the payment board), and anyone could copy it into an X-PAYMENT header; it has no binding, so `settleGloamPayment` refuses it. A payer older than the binding sends none: pass `allowUnbound: true` to take such payments anyway. `checkGloamPaymentBinding` runs the check on its own.
 
@@ -552,7 +552,7 @@ import {
   artifactProver,
 } from "@gloamtrade/sdk";
 
-// Server, once: a receive key. Share the tag; keep privateJwk secret, server-side.
+// Server, once: a receive key. Share the tag; keep the whole key (privateJwk, mlkemSeed) secret, server-side.
 const seller = await generateReceiveKey();
 
 // Server: price a resource. This is the 402 challenge.
@@ -641,7 +641,7 @@ With both `gloam-private` and `gloam-cashout` offered, `chooseGloamX402Scheme` k
 
 New in 0.2.0. A service can ask to be paid privately, with a note on each payment (an invoice number, an agent ID), and credit each payment by its note. Only your key reads the note, and nothing on chain ties the payer to it.
 
-1. **Hold a receive key.** `generateReceiveKey()` gives you a Gloam address (`gloamr1.…`) to share and a private key to keep on your server.
+1. **Hold a receive key.** `generateReceiveKey()` gives you a Gloam address (`gloamr2.…`, post-quantum) to share and a private key to keep on your server.
 2. **Make a request link** with `buildPaymentRequestLink`: the same link the Gloam app makes, with your address, the network, the token, an optional amount and a note of up to 80 characters. A longer note is refused, not cut.
 3. **The payer pays it** from their private balance in Gloam. The note travels inside the payment, sealed to your address.
 4. **Find it.** Where the network has a payment-message board, `scanIncomingPayments` returns every payment sealed to your key, with its amount, token and note. It only returns payments that are in the vault and not yet spent, read at one block, and it splits any block range the node refuses. Resume from `scannedTo + 1`.
@@ -655,7 +655,7 @@ import {
 } from "@gloamtrade/sdk";
 
 const net = mainnetNetwork("robinhood")!;
-const key = await generateReceiveKey();       // keep key.privateJwk secret
+const key = await generateReceiveKey();       // keep the whole key secret, mlkemSeed included
 const usdg = findRequestAsset(net, "USDG")!;  // the token you credit
 
 const link = buildPaymentRequestLink({
@@ -895,8 +895,11 @@ verifyGloamCashout({ txHash, quote, openQuoteIds?, rpcUrl?, client? }) // gatewa
 ### Receive tags and sweeps
 
 ```ts
-generateReceiveKey(): Promise<ReceiveKey>                    // { tag: "gloamr1.…", privateJwk }
-isReceiveTag(s) / assertReceiveTag(s)                        // strict: gloamr1. + a P-256 public key
+generateReceiveKey(opts?): Promise<ReceiveKey>              // { tag: "gloamr2.…", privateJwk, mlkemSeed }; { postQuantum: false } for gloamr1
+upgradeReceiveKey(key): ReceiveKey                           // add the ML-KEM half; the old gloamr1 tag still opens
+classicReceiveTag(tag): string | null                        // the gloamr1 form of the same P-256 key
+isOwnReceiveTag(payTo, key): boolean                         // the key's tag, or its old gloamr1 form
+isReceiveTag(s) / isPostQuantumReceiveTag(s) / assertReceiveTag(s)  // strict: P-256 on the curve, ML-KEM key FIPS 203 checked
 sealToReceiveTag(text, tag) / openSealedTicket(sealed, key)  // gloam2t.… tickets, app-compatible
 encodeNotePackage / decodeNotePackage                        // gloam1.… note packages, app-compatible
 sweepReceivedNote(p): Promise<SweepResult>                   // move a received note into a fresh one

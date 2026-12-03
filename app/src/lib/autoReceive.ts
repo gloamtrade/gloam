@@ -1,7 +1,7 @@
 /**
  * Payments to your Gloam address land in your private balance on their own.
  *
- * Someone who pays a Gloam address (gloamr1…, or a name that points to one)
+ * Someone who pays a Gloam address (gloamr2… or gloamr1…, or a name that points to one)
  * posts the payment's code, encrypted to that address, on the network's
  * payment-memo board. Only the browser holding the address's receive key can
  * open it. This reads the board and, for every payment that opens with this

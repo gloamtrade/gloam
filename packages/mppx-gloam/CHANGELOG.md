@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0 (3 December 2026)
+
+- **Post-quantum recipients.** A charge's recipient may be a `gloamr2.…` tag (ML-KEM-768 and P-256). The server settles a charge to its own tag or to the old `gloamr1.…` form of the same key, and refuses any other tag.
+- Depends on `@gloamtrade/sdk` 0.12.0.
+
 ## 0.6.1 (30 November 2026)
 
 Fixes from Gloam's 30 November review. In each case before, a payer could pay and not be served, or a route could be paid on another route's terms; none let anyone be served without paying.

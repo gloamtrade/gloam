@@ -258,11 +258,11 @@ export const TOOLS: Tool[] = [
     name: "gloam_create_payment_request",
     title: "Create a payment request link",
     description:
-      "Make a link that asks someone to pay your Gloam address privately. It opens Pay in the Gloam app with the address, amount, asset and note filled in; the payer checks and sends. The details ride after the # of the link, so the payer's browser never sends them to a server. Needs your public Gloam address (gloamr1.…), never a key.",
+      "Make a link that asks someone to pay your Gloam address privately. It opens Pay in the Gloam app with the address, amount, asset and note filled in; the payer checks and sends. The details ride after the # of the link, so the payer's browser never sends them to a server. Needs your public Gloam address (gloamr2.… or gloamr1.…), never a key.",
     inputSchema: {
       type: "object",
       properties: {
-        to: { type: "string", description: "Your Gloam address to be paid at, gloamr1.… (public; find it in the app under Receive)." },
+        to: { type: "string", description: "Your Gloam address to be paid at, gloamr2.… or gloamr1.… (public; find it in the app under Receive)." },
         network: { ...NETWORK_PROP, default: "robinhood" },
         asset: {
           type: "string",
@@ -598,7 +598,7 @@ function paymentRequest(args: Args, ctx: ToolContext): CallToolResult {
   const to = optString(args, "to", 600)?.trim();
   if (!to || !isValidRequestTag(to)) {
     return fail(
-      `to must be your full Gloam address, starting gloamr1. It is public and safe to share. Find it in the app under Receive: ${ctx.origin}/app/vault?tab=move&mode=receive`
+      `to must be your full Gloam address, starting gloamr2. or gloamr1. It is public and safe to share. Find it in the app under Receive: ${ctx.origin}/app/vault?tab=move&mode=receive`
     );
   }
   const network = optNetwork(args, "robinhood")!;
@@ -833,7 +833,7 @@ function mppHowTo(args: Args): CallToolResult {
       : `      network: "robinhood",                               // ETH by default; for USDG:\n      currency: "${USDG}", decimals: 6,`;
   const charge = {
     steps: [
-      "Make a receive key once with generateReceiveKey() from @gloamtrade/sdk and keep it on the server. Its tag (gloamr1.…) is what payers pay to; the key itself never leaves your server.",
+      "Make a receive key once with generateReceiveKey() from @gloamtrade/sdk and keep it on the server. Its tag (gloamr2.…, post-quantum) is what payers pay to; the key itself never leaves your server.",
       "Add the gloam method to mppx. Routes answer 402 with a WWW-Authenticate: Payment challenge, then check the payer's credential.",
       "Before serving, the server sweeps the payment into a fresh note only it knows (save that note in beforeSubmit: it is the money). Until the sweep confirms, the payer could spend the payment back, so access waits for it.",
     ],
@@ -995,7 +995,7 @@ function mppHowToMainnet(role: "pay" | "charge" | "both", network: NetworkKey): 
 if (!net) throw new Error("${where} pool not published yet");`;
   const charge = {
     steps: [
-      "Make a receive key once with generateReceiveKey() from @gloamtrade/sdk and keep it on the server. Its tag (gloamr1.…) is what payers pay to; the key itself never leaves your server.",
+      "Make a receive key once with generateReceiveKey() from @gloamtrade/sdk and keep it on the server. Its tag (gloamr2.…, post-quantum) is what payers pay to; the key itself never leaves your server.",
       "Add the gloam method to mppx. Routes answer 402 with a WWW-Authenticate: Payment challenge, then check the payer's credential.",
       "Before serving, the server sweeps the payment into a fresh note only it knows (save that note in beforeSubmit: it is the money). Until the sweep confirms, the payer could spend the payment back, so access waits for it.",
       "The sweep is proved with the final keys, as on every mainnet vault: circuitArtifactUrls(\"transfer\", net.chainId) names them. In Node, snarkjs reads local files only, so download them first, check them against CIRCUIT_SHA256, and pass their paths to artifactProver.",

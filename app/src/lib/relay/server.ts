@@ -602,7 +602,7 @@ export function asAmount(v: unknown): bigint {
 /**
  * Largest payment message the relay posts, in bytes. The memo board itself
  * takes up to 8192 (GloamPayMemo.MAX_MEMO), but a real message is always a
- * sealed ticket, and the largest one is 1739 bytes:
+ * sealed ticket, and the largest one is 3155 bytes (post-quantum):
  *
  *   note JSON   376 bytes with no note (pool and asset addresses, a 78-digit
  *               amount, the secret and the commitment), plus the chain
@@ -611,17 +611,19 @@ export function asAmount(v: unknown): bigint {
  *               JSON escapes them (a lone surrogate becomes \uXXXX; emoji are
  *               4), so 480. Total 877.
  *   gloam1.     7 + base64url(877) = 7 + 1170 = 1177
- *   sealed      2 + 91 (P-256 key) + 12 (IV) + 1177 + 16 (GCM tag) = 1298
- *   gloam2t.    8 + base64url(1298) = 8 + 1731 = 1739
+ *   sealed      to a gloamr2 address: 2 (marker) + 65 (P-256 key) + 1088
+ *               (ML-KEM-768 ciphertext) + 12 (IV) + 1177 + 16 (GCM tag) = 2360;
+ *               to a gloamr1 address: 2 + 91 (P-256 key) + 12 + 1177 + 16 = 1298
+ *   gloam2t.    8 + base64url(2360) = 8 + 3147 = 3155 (classic: 8 + 1731 = 1739)
  *
- * The app pads every ticket before sealing it (lib/receiveTag padSealed) to
- * 512, 1024 or at most 1177 bytes, so padding never takes one past 1739.
+ * Every ticket is padded before it is sealed (the SDK's sealToReceiveTag, the
+ * same steps as lib/receiveTag padSealed) to 512, 1024 or at most 1177 bytes,
+ * so padding never takes one past 3155.
  *
- * 2048 leaves 309 bytes over that worst case (over 550 for a note of real
- * characters), and a junk message costs the relay a quarter of what the board
- * would take.
+ * 3584 leaves 429 bytes over that worst case, and a junk message costs the
+ * relay under half of what the board would take.
  */
-export const RELAY_MEMO_MAX_BYTES = 2048;
+export const RELAY_MEMO_MAX_BYTES = 3584;
 
 export function asMemo(v: unknown): Hex {
   if (typeof v !== "string") throw new RelayError("Invalid payment message.");

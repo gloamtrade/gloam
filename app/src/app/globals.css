@@ -2047,7 +2047,7 @@ html[data-theme="dark"],
     padding-top: 1.25rem;
     padding-bottom: 1.25rem;
   }
-  .gl-sheet-compact .gl-sheet-qr {
+  .gl-sheet-compact .gl-sheet-qr:not(.gl-qr-dense) {
     width: 112px;
     height: 112px;
   }

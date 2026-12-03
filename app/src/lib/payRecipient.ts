@@ -1,7 +1,7 @@
 /**
  * What the Pay box's recipient field holds (components/app/MoveView).
  *
- * Pay makes a private note for a Gloam address (gloamr1.…). A plain 0x address
+ * Pay makes a private note for a Gloam address (gloamr2.… or gloamr1.…). A plain 0x address
  * or an ENS name has no receive key, so it is not paid with a note: Pay hands
  * it to Cash out, which already sends from the private balance to any address.
  * This file only classifies the text; it moves no money and reads no chain.
@@ -10,7 +10,7 @@
  */
 import { getAddress, isAddress, type Address } from "viem";
 import { normalize, toCoinType } from "viem/ens";
-import { RECEIVE_TAG_PREFIX } from "./receiveTag";
+import { classicAddress, isReceiveTag } from "./receiveTag";
 import { nameFromPayInput } from "./gloamNames";
 
 export type PayRecipient =
@@ -52,7 +52,7 @@ export function ensCandidate(input: string): string | null {
 export function classifyPayRecipient(input: string): PayRecipient {
   const text = input.trim();
   if (!text) return { kind: "empty" };
-  if (text.startsWith(RECEIVE_TAG_PREFIX)) return { kind: "gloam" };
+  if (isReceiveTag(text)) return { kind: "gloam" };
   const gloamName = nameFromPayInput(text);
   if (gloamName) return { kind: "name", name: gloamName };
   if (isAddress(text)) return { kind: "address", address: text as Address };
@@ -69,7 +69,7 @@ export function isWalletRecipient(r: PayRecipient): boolean {
 
 /**
  * Said under To when it is the payer's own Gloam address (their @name, or their
- * gloamr1 address). Paying yourself stays allowed: it makes a fresh note that no
+ * gloamr2 or gloamr1 address). Paying yourself stays allowed: it makes a fresh note that no
  * longer links back to the deposit, which lib/proofs/prove.ts asks people to do
  * before proving a balance that came straight from one.
  */
@@ -80,7 +80,11 @@ export const OWN_GLOAM_ADDRESS_NOTE =
 export function isOwnGloamAddress(payTag: string, ownTag: string | null | undefined): boolean {
   const to = payTag.trim();
   const own = (ownTag ?? "").trim();
-  return to !== "" && own !== "" && to === own;
+  if (to === "" || own === "") return false;
+  if (to === own) return true;
+  // The same key in its other form: an @name gives the gloamr1 form of a gloamr2 address.
+  const a = classicAddress(to);
+  return a !== null && a === classicAddress(own);
 }
 
 /** The Cash out fields a Pay hand-off fills. Nothing else about Cash out changes. */

@@ -584,11 +584,11 @@ sent.attribution; // "on_landing": counted once it lands`}</code>
         <code>{`curl https://gloam.trade/api/v1/payment-requests \\
   -H "Authorization: Bearer $GLOAM_API_KEY" \\
   -H "Content-Type: application/json" \\
-  -d '{ "to": "gloamr1.AbC...", "network": "robinhood-mainnet", "asset": "USDG",
+  -d '{ "to": "gloamr2.AbC...", "network": "robinhood-mainnet", "asset": "USDG",
         "amount": "1250", "note": "Invoice 042", "name": "Acme",
         "partnerCode": "<your link code>" }'
 
-# 201: data.url = "https://gloam.trade/app/vault?tab=move&mode=pay#to=gloamr1...&amount=1250&asset=0x5fc5...&p=<your link code>"`}</code>
+# 201: data.url = "https://gloam.trade/app/vault?tab=move&mode=pay#to=gloamr2...&amount=1250&asset=0x5fc5...&p=<your link code>"`}</code>
       </pre>
       <p>
         <code>partnerCode</code> is optional: one of your account&apos;s live link

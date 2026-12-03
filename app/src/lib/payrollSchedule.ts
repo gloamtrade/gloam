@@ -35,7 +35,7 @@ export type ScheduleCadence =
 
 export type SchedulePerson = {
   name: string;
-  /** Gloam address (gloamr1…), a Gloam name ("@ada", looked up each payday) or "" for a claim link */
+  /** Gloam address (gloamr2… or gloamr1…), a Gloam name ("@ada", looked up each payday) or "" for a claim link */
   recipient: string;
   kind: PayeeKind;
   /** raw units of the schedule's asset */

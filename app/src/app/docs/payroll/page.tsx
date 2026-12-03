@@ -115,13 +115,13 @@ export default function DocsPayrollPage() {
       <p>One person per line. A header row is optional.</p>
       <pre>
         <code>{`name,gloam_address,amount
-Duke,gloamr1.7fQk...x9Wd,6000
+Duke,gloamr2.BMAW...x9Wd,6000
 Yomi,,4800
 Robin,gloamr1.3mPz...c4Ta,4200`}</code>
       </pre>
       <ul>
         <li>
-          <strong>Gloam address</strong> (starts with <code>gloamr1.</code>):
+          <strong>Gloam address</strong> (starts with <code>gloamr2.</code> or <code>gloamr1.</code>):
           they are paid directly, and the payment lands in their private
           balance on its own the next time their app is open.
         </li>

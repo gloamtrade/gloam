@@ -10,7 +10,7 @@ const STATE_LABEL: Record<LinkCodeView["state"], string> = { live: "Live", revok
 function examples(origin: string, code: string) {
   const o = origin || "https://gloam.trade";
   return {
-    pay: `${o}/app/vault?tab=move&mode=pay#to=<0x… or gloamr1…>&amount=25&asset=USDG&chain=robinhood-mainnet&p=${code}`,
+    pay: `${o}/app/vault?tab=move&mode=pay#to=<0x… or gloamr…>&amount=25&asset=USDG&chain=robinhood-mainnet&p=${code}`,
     swap: `${o}/app/vault?tab=swap#from=USDG&to=GLOAM&amount=100&chain=robinhood-mainnet&p=${code}`,
   };
 }

@@ -42,7 +42,7 @@ export default function DocsPrivatePayPage() {
           {
             n: "1",
             title: "Receive tag",
-            body: "Recipient publishes gloamr1… (shielded identity, not a public 0x transfer target).",
+            body: "Recipient publishes a Gloam address, gloamr2… (post-quantum) or gloamr1…: a shielded identity, not a public 0x transfer target.",
           },
           {
             n: "2",
@@ -52,7 +52,7 @@ export default function DocsPrivatePayPage() {
           {
             n: "3",
             title: "Encrypted package",
-            body: "Ticket sealed to their tag (gloam2t), posted on the network's memo board, where only their app can open it.",
+            body: "Ticket sealed to their address (gloam2t): with ML-KEM-768 and P-256 for gloamr2, P-256 for gloamr1. Posted on the network's memo board, where only their app can open it.",
           },
           {
             n: "4",

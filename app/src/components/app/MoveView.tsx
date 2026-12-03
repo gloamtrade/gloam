@@ -48,7 +48,9 @@ import {
   paymentCodeIn,
 } from "@/lib/notePackage";
 import {
+  classicAddress,
   getOrCreateReceiveIdentity,
+  isReceiveTag,
   isValidReceiveTag,
   encryptTicketForTag,
   rotateReceiveIdentity,
@@ -63,7 +65,6 @@ import {
 import {
   fetchPaymentMemos,
   isPayMemoLive,
-  MEMO_GAS_LIMIT,
   payMemoAddress,
   payMemoAbi,
   ticketToMemoBytes,
@@ -225,18 +226,18 @@ const TO_KINDS = [
 
 const TO_PLACEHOLDER: Record<ToKind, string> = {
   name: "theirname",
-  gloam: "gloamr1…",
+  gloam: "gloamr…",
   wallet: "0x… or name.eth",
 };
 
 /**
  * The kind the text itself says, else the one picked. Only text that can be
- * nothing else switches it: a gloamr1 address, "@name", a full 0x address or
+ * nothing else switches it: a gloamr2 or gloamr1 address, "@name", a full 0x address or
  * an ENS name (it has a dot). "0xsam" could be a name, so the pick stands.
  */
 function toKindOf(text: string, picked: ToKind): ToKind {
   const t = text.trim();
-  if (t.startsWith("gloamr1.")) return "gloam";
+  if (isReceiveTag(t)) return "gloam";
   if (t.startsWith("@")) return "name";
   if (/^0x[0-9a-fA-F]{40}$/.test(t) || t.includes(".")) return "wallet";
   return picked;
@@ -409,7 +410,7 @@ export function MoveView() {
   const payRecipient = useMemo(() => classifyPayRecipient(recipientTag), [recipientTag]);
   /**
    * What the To box holds, picked in its dropdown: a Gloam name (typed without "@"),
-   * a Gloam address, or a wallet (0x or ENS). Pasting a gloamr1 or 0x address, or an
+   * a Gloam address, or a wallet (0x or ENS). Pasting a Gloam (gloamr) or 0x address, or an
    * ENS name, switches it by itself; plain text follows the pick. A name is kept as
    * "@name" underneath, so everything downstream reads it the same way.
    */
@@ -892,7 +893,6 @@ export function MoveView() {
                 abi: payMemoAbi,
                 functionName: "postMemo",
                 args: [m.paymentCommitment, ticketToMemoBytes(m.ticket)],
-                gas: gasFor(network.chainId, MEMO_GAS_LIMIT),
                 chainId: network.chainId,
               });
               return;
@@ -919,7 +919,6 @@ export function MoveView() {
           abi: payMemoAbi,
           functionName: "postMemo",
           args: [m.paymentCommitment, ticketToMemoBytes(m.ticket)],
-          gas: gasFor(network.chainId, MEMO_GAS_LIMIT),
           chainId: network.chainId,
         });
         return;
@@ -1940,7 +1939,7 @@ export function MoveView() {
         const tag = payTag;
         if (!isValidReceiveTag(tag)) {
           throw new Error(
-            "Paste their Gloam address (it starts with gloamr1) to pay them privately."
+            "Paste their Gloam address (it starts with gloamr) to pay them privately."
           );
         }
         const plain = encodeNotePackage(pack);
@@ -3016,7 +3015,7 @@ export function MoveView() {
                         onChange={(e) => {
                           const v = toValue(e.target.value.trim(), pickedToKind);
                           setRecipientTag(v);
-                          if (v.startsWith("gloamr1.") || v.startsWith("@")) setPayStyle("direct");
+                          if (isReceiveTag(v) || v.startsWith("@")) setPayStyle("direct");
                           else if (v === "") setPayStyle("direct");
                         }}
                         placeholder={TO_PLACEHOLDER[toKind]}
@@ -3094,7 +3093,7 @@ export function MoveView() {
                           </>
                         )}
                       </div>
-                    ) : recipientTag.trim().startsWith("gloamr1.") && !isValidReceiveTag(recipientTag) ? (
+                    ) : isReceiveTag(recipientTag) && !isValidReceiveTag(recipientTag) ? (
                       <p role="alert" className="mt-2 text-[12.5px] leading-relaxed text-danger">
                         That Gloam address looks incomplete or mistyped. Copy it again from their Receive page.
                       </p>
@@ -3125,7 +3124,7 @@ export function MoveView() {
                         {OWN_GLOAM_ADDRESS_NOTE}
                       </p>
                     )}
-                    {(contacts.length > 0 || recipientTag.trim().startsWith("gloamr1.")) && (
+                    {(contacts.length > 0 || isReceiveTag(recipientTag)) && (
                       <div className="mt-3 flex flex-wrap items-center gap-1.5">
                         {contacts.map((c) => (
                           <button
@@ -3141,7 +3140,7 @@ export function MoveView() {
                             {c.label}
                           </button>
                         ))}
-                        {recipientTag.trim().startsWith("gloamr1.") && (
+                        {isReceiveTag(recipientTag) && (
                           <button
                             type="button"
                             className="h-10 rounded-full px-3 text-[13px] font-medium text-foreground transition-colors hover:bg-surface"
@@ -3918,7 +3917,8 @@ export function MoveView() {
                         </button>
                       </div>
                     </div>
-                    <GloamNameCard tag={myIdentity.tag} />
+                    {/* @names hold the P-256 key only, so a name points at the address's classic form */}
+                    <GloamNameCard tag={classicAddress(myIdentity.tag) ?? myIdentity.tag} />
                     <div className="mt-3">
                       <PaymentTicketShare
                         code={myIdentity.tag}

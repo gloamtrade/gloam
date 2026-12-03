@@ -42,7 +42,7 @@ import {
   SIGNED_OUT_BALANCE_MESSAGE,
   summaryDecimals,
 } from "@/lib/shield";
-import { MEMO_GAS_LIMIT, isPayMemoLive, payMemoAbi, payMemoAddress } from "@/lib/payMemo";
+import { isPayMemoLive, payMemoAbi, payMemoAddress } from "@/lib/payMemo";
 import {
   relayFor,
   relayMemo,
@@ -625,7 +625,6 @@ export function PayrollView() {
                   abi: payMemoAbi,
                   functionName: "postMemo",
                   args: [m.paymentCommitment, m.memo],
-                  gas: gasFor(network.chainId, MEMO_GAS_LIMIT),
                   chainId: network.chainId,
                 });
               // Heads-ups go through the relay whenever it is up: no wallet prompt per person. A run sent

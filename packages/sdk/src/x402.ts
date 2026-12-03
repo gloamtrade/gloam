@@ -9,7 +9,7 @@
  *
  * Scheme "gloam-private" is settle-then-prove and self-custodial:
  *   1. Server answers 402 with GloamPaymentRequirements (amount, asset, payTo).
- *      payTo is the payee's receive tag (gloamr1.…).
+ *      payTo is the payee's receive tag (gloamr2.… or gloamr1.…).
  *   2. The agent builds a private send (transfer) of the required amount to the
  *      payee from a note it already holds, and broadcasts it ITSELF. No operator
  *      or facilitator ever holds the agent's key or funds.
@@ -94,7 +94,7 @@ export interface GloamPaymentRequirements {
   asset: Address;
   /** Human label for the asset, e.g. "USD" or "ETH". */
   assetSymbol: string;
-  /** The payee's receive tag (gloamr1.…). The payment note is sealed to it. */
+  /** The payee's receive tag (gloamr2.… or gloamr1.…). The payment note is sealed to it. */
   payTo: string;
   /** The resource being paid for (URL or MCP tool id). */
   resource: string;
@@ -110,7 +110,7 @@ export interface BuildRequirementsParams {
   amountWei: bigint;
   asset?: Address;
   assetSymbol?: string;
-  /** Your receive tag (gloamr1.…), from generateReceiveKey() or the Gloam app. Required. */
+  /** Your receive tag (gloamr2.… or gloamr1.…), from generateReceiveKey() or the Gloam app. Required. */
   payTo: string;
   resource: string;
   description?: string;

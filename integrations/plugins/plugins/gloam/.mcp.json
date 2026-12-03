@@ -4,7 +4,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@gloamtrade/mcp@0.12.1"
+        "@gloamtrade/mcp@0.13.0"
       ]
     }
   }

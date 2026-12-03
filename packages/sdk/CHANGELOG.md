@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.12.0 (3 December 2026)
+
+**Post-quantum receive keys.** Payments to a Gloam address are sealed twice, with ML-KEM-768 (FIPS 203) and P-256, so opening one takes both. A payment recorded today stays closed to anyone who later breaks P-256 but not ML-KEM-768.
+
+- `generateReceiveKey()` makes a post-quantum key by default. Its tag is `gloamr2.…` (the P-256 point and the ML-KEM-768 encapsulation key, 1,674 characters) and it carries `mlkemSeed`: 64 random bytes, as secret as `privateJwk`. Store the whole key. `generateReceiveKey({ postQuantum: false })` still makes a classic `gloamr1.…` key.
+- `sealToReceiveTag` seals to a `gloamr2.…` tag with both: the AES-GCM key comes from HKDF-SHA256 over the ML-KEM and P-256 shared secrets, bound to both public keys and the ML-KEM ciphertext. Tickets stay `gloam2t.…`; a post-quantum one starts with a marker that an older SDK refuses as corrupt instead of misreading. Padding is as before; the largest ticket is 3,155 bytes (classic 1,739).
+- `upgradeReceiveKey(key)` adds an ML-KEM half to a classic key. The P-256 key stays, so payments to its old `gloamr1.…` tag still open. `classicReceiveTag(tag)` gives that form. `isOwnReceiveTag(payTo, key)` accepts a key's tag or its old `gloamr1.…` form, never another `gloamr2.…` tag.
+- `settleGloamPayment` settles a payment priced to the payee's old `gloamr1.…` tag with the upgraded key. Before, a key whose tag changed refused it.
+- `openSealedTicket` needs the whole key, `mlkemSeed` included, for a post-quantum ticket. A bare `privateJwk` is refused with a message that says so.
+- `isReceiveTag`, `assertReceiveTag` and the new `isPostQuantumReceiveTag` check that the P-256 point is on the curve and that the ML-KEM key passes the FIPS 203 modulus check.
+- A short request link carries the P-256 point only, so a `gloamr2.…` request keeps its long link.
+- **Payers need 0.12.0 or later to pay a `gloamr2.…` address.** Older SDKs refuse the tag before anything moves. `gloamr1.…` addresses work with every version.
+- New dependency: `@noble/post-quantum` 0.7.1.
+
 ## 0.11.1 (30 November 2026)
 
 Security fixes from Gloam's 30 November review.

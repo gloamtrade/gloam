@@ -360,6 +360,18 @@ export class NoteStore {
     return this.read().receiveKey;
   }
 
+  /**
+   * Give the stored receive key its ML-KEM half when it has none (the SDK's
+   * upgradeReceiveKey). The P-256 key and the scan start stay as they are.
+   */
+  upgradeReceiveKey(upgrade: (key: ReceiveKey) => ReceiveKey): ReceiveKey {
+    return this.mutate((d) => {
+      if (!d.receiveKey) throw new Error("No receive key to upgrade.");
+      if (!d.receiveKey.mlkemSeed) d.receiveKey = upgrade(d.receiveKey);
+      return d.receiveKey;
+    });
+  }
+
   /** Save a receive key unless one is there; returns the one in the store. `fromBlock` is where incoming scans can start. */
   keepReceiveKey(key: ReceiveKey, chainId: number, fromBlock: bigint): ReceiveKey {
     return this.mutate((d) => {

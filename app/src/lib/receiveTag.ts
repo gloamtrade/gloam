@@ -1,16 +1,31 @@
 /**
  * Sticky Gloam receive tags, “direct” private pay like a shielded address.
  *
- * Recipient publishes:  gloamr1.<b64url SPKI>
- * Sender encrypts ticket to tag → gloam2t.<b64url payload>
- * Only the tag owner can open the ticket (ECDH P-256 + AES-GCM).
+ * Recipient publishes:  gloamr2.<b64url P-256 point | ML-KEM-768 key>   post-quantum
+ *                   or  gloamr1.<b64url SPKI>                            classic, P-256 only
+ * Sender seals a ticket to the tag → gloam2t.<b64url payload>
+ * Only the tag owner can open the ticket: to a gloamr2 tag it is sealed with
+ * ML-KEM-768 and P-256 (both are needed to open it), to a gloamr1 tag with
+ * P-256. The formats and the sealing are the SDK's (@gloamtrade/sdk
+ * receiveTag), so the app and the SDK can never drift apart.
  *
- * On-chain transfer is unchanged; ciphertext is still handed off off-chain
- * (QR/share) until we add an on-chain memo field. UX is address-like for the sender.
+ * An address upgrades on its own (NEXT_PUBLIC_PQ_ADDRESSES): the same P-256
+ * key gains an ML-KEM half, so the gloamr1 address people already have keeps
+ * working and opens here as before.
  *
- * The tag's private key is sealed at rest like the notes (see storage below).
+ * The tag's private keys are sealed at rest like the notes (see storage below).
  */
 
+import {
+  classicReceiveTag,
+  isPostQuantumTicket,
+  isReceiveTag as isWholeReceiveTag,
+  newMlkemSeed,
+  openSealedTicket,
+  receiveKeyTag,
+  sealToReceiveTag,
+  type ReceiveKeyJwk,
+} from "@gloamtrade/sdk";
 import { accountShown, scopedKey, SignedOutError, writableKey } from "./accountSlot";
 import { readDemo } from "./demoFlag";
 import { resetReceiveCursors } from "./receiveCursor";
@@ -25,8 +40,20 @@ export const ID_KEY = "gloam.receive.identity.v1";
 export const PREV_KEY = "gloam.receive.identity.prev.v1";
 /** Fired on window whenever the receive key changes (recovery backs it up). */
 export const RECEIVE_IDENTITY_EVENT = "gloam:receive-identity";
+/** A classic Gloam address (P-256 only). @names point at this form. */
 export const RECEIVE_TAG_PREFIX = "gloamr1.";
+/** A post-quantum Gloam address (ML-KEM-768 and P-256). */
+export const PQ_RECEIVE_TAG_PREFIX = "gloamr2.";
 export const PAY_TO_TAG_PREFIX = "gloam2t.";
+
+/**
+ * Whether addresses upgrade to post-quantum (gloamr2). Off, every address
+ * stays gloamr1 and nothing new is made; payments sealed to a gloamr2 address
+ * are sealed and opened either way.
+ */
+export function pqAddressesOn(): boolean {
+  return process.env.NEXT_PUBLIC_PQ_ADDRESSES === "1";
+}
 
 function b64urlEncode(bytes: Uint8Array): string {
   let bin = "";
@@ -43,12 +70,6 @@ function b64urlDecode(s: string): Uint8Array {
   return out;
 }
 
-function buf(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
-  const out = new Uint8Array(bytes.byteLength);
-  out.set(bytes);
-  return out;
-}
-
 export type ReceiveIdentity = {
   /** Share this, like a shielded receive address */
   tag: string;
@@ -60,6 +81,12 @@ export type StoredIdentity = {
   createdAt: number;
   privateJwk: JsonWebKey;
   publicSpkiB64: string;
+  /**
+   * The ML-KEM-768 half: a 64-byte seed, base64url, drawn at random (never
+   * derived from the P-256 key, which a quantum computer could recover from the
+   * address). Absent on a key that has not upgraded. Backed up with the rest.
+   */
+  mlkemSeed?: string;
 };
 
 async function generateIdentity(): Promise<StoredIdentity> {
@@ -77,6 +104,7 @@ async function generateIdentity(): Promise<StoredIdentity> {
     createdAt: Date.now(),
     privateJwk,
     publicSpkiB64: b64urlEncode(spki),
+    ...(pqAddressesOn() ? { mlkemSeed: newMlkemSeed() } : {}),
   };
 }
 
@@ -176,11 +204,63 @@ async function savePrevious(list: StoredIdentity[]) {
 
 function validStored(s: unknown): s is StoredIdentity {
   const x = s as StoredIdentity | null;
-  return Boolean(x && x.v === 1 && x.privateJwk && typeof x.publicSpkiB64 === "string");
+  return Boolean(
+    x && x.v === 1 && x.privateJwk && typeof x.publicSpkiB64 === "string" && (x.mlkemSeed === undefined || typeof x.mlkemSeed === "string")
+  );
+}
+
+/**
+ * The address a stored key answers to: gloamr2 once it has an ML-KEM half and
+ * addresses upgrade, else gloamr1. A seed that will not make a key falls back
+ * to the gloamr1 address, which the same key always opens.
+ */
+export function tagOfStored(s: Pick<StoredIdentity, "privateJwk" | "publicSpkiB64" | "mlkemSeed">): string {
+  if (s.mlkemSeed && pqAddressesOn()) {
+    try {
+      return receiveKeyTag({ privateJwk: s.privateJwk as ReceiveKeyJwk, mlkemSeed: s.mlkemSeed });
+    } catch {
+      /* the classic address below */
+    }
+  }
+  return RECEIVE_TAG_PREFIX + s.publicSpkiB64;
 }
 
 function identityOf(s: StoredIdentity): ReceiveIdentity {
-  return { tag: RECEIVE_TAG_PREFIX + s.publicSpkiB64, createdAt: s.createdAt };
+  return { tag: tagOfStored(s), createdAt: s.createdAt };
+}
+
+/**
+ * Whether key `a` holds everything key `b` does: the same P-256 key, and b's
+ * ML-KEM half if it has one. A key with an ML-KEM half covers its own
+ * P-256-only form; two halves made on two devices are two different keys.
+ */
+function covers(a: StoredIdentity, b: StoredIdentity): boolean {
+  return a.publicSpkiB64 === b.publicSpkiB64 && (!b.mlkemSeed || a.mlkemSeed === b.mlkemSeed);
+}
+
+/**
+ * What a backup must still hold for each of these keys (lib/recovery): the
+ * P-256 key, with its ML-KEM half when it has one. `held` lists what a set of
+ * keys stands for, a key with an ML-KEM half its P-256-only form too.
+ */
+export function receiveKeyIds(keys: (StoredIdentity | null | undefined)[], held = false): string[] {
+  return keys.flatMap((k) => {
+    if (!k) return [];
+    const full = k.mlkemSeed ? `${k.publicSpkiB64}.${k.mlkemSeed}` : k.publicSpkiB64;
+    return held && k.mlkemSeed ? [full, k.publicSpkiB64] : [full];
+  });
+}
+
+/** The earlier keys without any the current key or an earlier entry already covers. */
+function tidy(current: StoredIdentity | null, list: StoredIdentity[]): StoredIdentity[] {
+  const out: StoredIdentity[] = [];
+  for (const k of list) {
+    if (current && covers(current, k)) continue;
+    if (out.some((x) => covers(x, k))) continue;
+    for (let i = out.length - 1; i >= 0; i--) if (covers(k, out[i]!)) out.splice(i, 1);
+    out.push(k);
+  }
+  return out;
 }
 
 /** Every receive key on this browser, for the recovery backup. */
@@ -198,17 +278,28 @@ export function importReceiveKeys(data: { current?: unknown; previous?: unknown 
   return serial(async () => {
     if (!data || typeof window === "undefined") return;
     const restored = validStored(data.current) ? data.current : null;
-    const { current: local, previous: prev } = await loadKeys();
+    const { current: local, previous } = await loadKeys();
     const incoming = Array.isArray(data.previous) ? data.previous.filter(validStored) : [];
+    let current = local;
+    let prev = [...previous];
+    if (restored && !(local && covers(local, restored))) {
+      if (local && local.publicSpkiB64 === restored.publicSpkiB64 && !local.mlkemSeed) {
+        // The same key, and the backup has its ML-KEM half: take it, so this browser opens what was sent to it.
+        current = { ...local, mlkemSeed: restored.mlkemSeed };
+      } else {
+        if (local) prev.unshift(local);
+        current = restored;
+      }
+    }
     for (const p of incoming) {
-      if (!prev.some((x) => x.publicSpkiB64 === p.publicSpkiB64)) prev.push(p);
+      if (current && current.publicSpkiB64 === p.publicSpkiB64 && !current.mlkemSeed && p.mlkemSeed) {
+        // This browser's key, upgraded on another device first: one post-quantum address for both.
+        current = { ...current, mlkemSeed: p.mlkemSeed };
+      } else prev.push(p);
     }
-    if (restored && local && local.publicSpkiB64 !== restored.publicSpkiB64) {
-      if (!prev.some((x) => x.publicSpkiB64 === local.publicSpkiB64)) prev.unshift(local);
-    }
-    const current = restored ?? local;
-    await savePrevious(prev.filter((p) => p.publicSpkiB64 !== current?.publicSpkiB64));
-    if (restored && local?.publicSpkiB64 !== restored.publicSpkiB64) await saveCurrent(restored);
+    prev = tidy(current, prev);
+    await savePrevious(prev);
+    if (current && current !== local) await saveCurrent(current);
     // payments to these keys may sit on blocks already read without them: read every board again
     resetReceiveCursors();
   });
@@ -222,9 +313,19 @@ export function importReceiveKeys(data: { current?: unknown; previous?: unknown 
 export function getOrCreateReceiveIdentity(): Promise<ReceiveIdentity> {
   return serial(async () => {
     if (typeof window !== "undefined" && (scopedKey(ID_KEY) === null || !accountShown())) throw new SignedOutError();
-    let { current } = await loadKeys();
+    const keys = await loadKeys();
+    const previous = keys.previous;
+    let current = keys.current;
     if (!current) {
       current = await generateIdentity();
+      await saveCurrent(current);
+    } else if (pqAddressesOn() && !current.mlkemSeed) {
+      // Upgrade in place: the same P-256 key gains an ML-KEM half, so the old
+      // gloamr1 address keeps working. One another device already made (from a
+      // backup) is reused, so both devices give out the same address.
+      const made = previous.find((p) => p.publicSpkiB64 === current!.publicSpkiB64 && p.mlkemSeed);
+      current = { ...current, mlkemSeed: made?.mlkemSeed ?? newMlkemSeed() };
+      if (made) await savePrevious(tidy(current, previous));
       await saveCurrent(current);
     }
     return identityOf(current);
@@ -236,8 +337,8 @@ export function rotateReceiveIdentity(): Promise<ReceiveIdentity> {
   return serial(async () => {
     if (scopedKey(ID_KEY) === null || !accountShown()) throw new SignedOutError();
     const { current: old, previous } = await loadKeys();
-    if (old && !previous.some((p) => p.publicSpkiB64 === old.publicSpkiB64)) {
-      await savePrevious([old, ...previous]);
+    if (old && !previous.some((p) => covers(p, old))) {
+      await savePrevious(tidy(null, [old, ...previous]));
     }
     const s = await generateIdentity();
     await saveCurrent(s);
@@ -246,8 +347,26 @@ export function rotateReceiveIdentity(): Promise<ReceiveIdentity> {
   });
 }
 
+/** Starts like a Gloam address (gloamr2. or gloamr1.); whether it is a whole one is isValidReceiveTag's call. */
 export function isReceiveTag(input: string): boolean {
-  return input.trim().startsWith(RECEIVE_TAG_PREFIX);
+  const t = input.trim();
+  return t.startsWith(PQ_RECEIVE_TAG_PREFIX) || t.startsWith(RECEIVE_TAG_PREFIX);
+}
+
+/** A post-quantum Gloam address (gloamr2.). */
+export function isPostQuantumAddress(input: string): boolean {
+  return input.trim().startsWith(PQ_RECEIVE_TAG_PREFIX) && isValidReceiveTag(input);
+}
+
+/**
+ * A whole Gloam address, not just the prefix: gloamr2. with a P-256 key on the
+ * curve and an ML-KEM-768 key that passes the FIPS 203 check, or gloamr1. with
+ * a P-256 key on the curve. "gloamr1.", "gloamr1.invalid" or a key off the
+ * curve fail here, so a payroll row or a payment is refused when it is entered,
+ * not after it is proven.
+ */
+export function isValidReceiveTag(input: string): boolean {
+  return typeof input === "string" && isWholeReceiveTag(input);
 }
 
 /** DER header of a P-256 public key (SPKI), then 0x04 for an uncompressed point. */
@@ -256,54 +375,25 @@ const P256_SPKI_HEAD = [
   0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00, 0x04,
 ];
 
-// P-256: y^2 = x^3 - 3x + b over the prime field p.
-const P256_P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
-const P256_B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
-
-const toBig = (bytes: Uint8Array) => BigInt(`0x${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`);
-
-/** Whether the uncompressed point x | y (32 bytes each) is on P-256. */
-function onP256(xy: Uint8Array): boolean {
-  if (xy.length !== 64) return false;
-  const x = toBig(xy.subarray(0, 32));
-  const y = toBig(xy.subarray(32));
-  if (x >= P256_P || y >= P256_P) return false;
-  const rhs = (((((x * x) % P256_P) * x - 3n * x + P256_B) % P256_P) + P256_P) % P256_P;
-  return (y * y) % P256_P === rhs;
-}
-
-/**
- * A whole Gloam address: gloamr1. followed by a P-256 public key that decodes,
- * not just the prefix, and whose point is on the curve. "gloamr1.",
- * "gloamr1.invalid" or a key off the curve fail here, so a payroll row or a
- * payment is refused when it is entered, not after it is proven (sealing to a
- * key off the curve fails with "Invalid keyData").
- */
-export function isValidReceiveTag(input: string): boolean {
-  const t = input.trim();
-  if (!t.startsWith(RECEIVE_TAG_PREFIX)) return false;
-  const body = t.slice(RECEIVE_TAG_PREFIX.length);
-  if (!/^[A-Za-z0-9_-]{120,124}$/.test(body)) return false;
-  let bytes: Uint8Array;
-  try {
-    bytes = b64urlDecode(body);
-  } catch {
-    return false;
-  }
-  return bytes.length === 91 && P256_SPKI_HEAD.every((b, i) => bytes[i] === b) && onP256(bytes.subarray(P256_SPKI_HEAD.length));
-}
-
 const toHex32 = (bytes: Uint8Array): `0x${string}` =>
   `0x${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
 
 /**
- * The point (x, y) inside a whole Gloam address, as two 32-byte hex words: what
- * the GloamNames registry stores for a name. null when the address is not whole.
+ * The P-256 point (x, y) inside a whole Gloam address, as two 32-byte hex
+ * words: what the GloamNames registry stores for a name. A gloamr2 address
+ * gives its P-256 point (names carry the classic key). null when the address
+ * is not whole.
  */
 export function receiveTagPoint(tag: string): { x: `0x${string}`; y: `0x${string}` } | null {
-  if (!isValidReceiveTag(tag)) return null;
-  const xy = b64urlDecode(tag.trim().slice(RECEIVE_TAG_PREFIX.length)).subarray(P256_SPKI_HEAD.length);
+  const classic = classicReceiveTag(tag);
+  if (!classic) return null;
+  const xy = b64urlDecode(classic.slice(RECEIVE_TAG_PREFIX.length)).subarray(P256_SPKI_HEAD.length);
   return { x: toHex32(xy.subarray(0, 32)), y: toHex32(xy.subarray(32)) };
+}
+
+/** The gloamr1 form of a whole Gloam address (the same P-256 key), or null. */
+export function classicAddress(tag: string): string | null {
+  return classicReceiveTag(tag);
 }
 
 /**
@@ -327,63 +417,6 @@ export function isPayToTagPackage(input: string): boolean {
   return input.trim().startsWith(PAY_TO_TAG_PREFIX);
 }
 
-function parseTagSpki(tag: string): Uint8Array {
-  const t = tag.trim();
-  if (!t.startsWith(RECEIVE_TAG_PREFIX)) {
-    throw new Error("Not a Gloam receive tag (expected gloamr1…).");
-  }
-  const body = t.slice(RECEIVE_TAG_PREFIX.length);
-  if (body.length < 40) throw new Error("Receive tag looks truncated.");
-  return b64urlDecode(body);
-}
-
-async function importRecipientPublic(spki: Uint8Array): Promise<CryptoKey> {
-  return crypto.subtle.importKey(
-    "spki",
-    buf(spki),
-    { name: "ECDH", namedCurve: "P-256" },
-    false,
-    []
-  );
-}
-
-async function importOurPrivate(jwk: JsonWebKey): Promise<CryptoKey> {
-  return crypto.subtle.importKey(
-    "jwk",
-    jwk,
-    { name: "ECDH", namedCurve: "P-256" },
-    false,
-    ["deriveBits"]
-  );
-}
-
-async function ecdhAesKey(
-  privateKey: CryptoKey,
-  publicKey: CryptoKey
-): Promise<CryptoKey> {
-  const bits = await crypto.subtle.deriveBits(
-    { name: "ECDH", public: publicKey },
-    privateKey,
-    256
-  );
-  // HKDF for domain separation
-  const base = await crypto.subtle.importKey("raw", bits, "HKDF", false, [
-    "deriveKey",
-  ]);
-  return crypto.subtle.deriveKey(
-    {
-      name: "HKDF",
-      hash: "SHA-256",
-      salt: new Uint8Array(0),
-      info: buf(new TextEncoder().encode("gloam-pay-to-tag-v1")),
-    },
-    base,
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt", "decrypt"]
-  );
-}
-
 /** Sealed tickets grow in steps of this many bytes before they are encrypted. */
 const SEAL_PAD_STEP = 512;
 /**
@@ -397,8 +430,8 @@ const SEAL_PAD_MAX = 1177;
 /**
  * Pads a ticket with spaces to the next 512-byte step (512, 1024, then 1177),
  * so a payment message's length on the public board no longer gives away how
- * many digits the amount has or how long the note is. Readers trim it: the
- * app's and the SDK's decodeNotePackage, and decryptTicketWithLocalTag here.
+ * many digits the amount has or how long the note is. Readers trim it. The SDK's
+ * sealToReceiveTag pads exactly this way before it seals.
  */
 export function padSealed(raw: Uint8Array): Uint8Array {
   const size = Math.min(Math.ceil(raw.length / SEAL_PAD_STEP) * SEAL_PAD_STEP, SEAL_PAD_MAX);
@@ -409,52 +442,23 @@ export function padSealed(raw: Uint8Array): Uint8Array {
 }
 
 /**
- * Encrypt a payment ticket JSON string for a receive tag, padded (padSealed).
- * Returns gloam2t.… for handoff (QR/share), only tag owner can open.
+ * Seal a payment ticket (a gloam1. package or JSON) to a Gloam address, padded:
+ * with ML-KEM-768 and P-256 to a gloamr2 address, with P-256 to a gloamr1 one.
+ * Returns gloam2t.…, which only the address's owner can open.
  */
-export async function encryptTicketForTag(
-  plainTicketJsonOrGloam1: string,
-  recipientTag: string
-): Promise<string> {
-  const theirSpki = parseTagSpki(recipientTag);
-  const theirPub = await importRecipientPublic(theirSpki);
-
-  const ephem = await crypto.subtle.generateKey(
-    { name: "ECDH", namedCurve: "P-256" },
-    true,
-    ["deriveBits"]
-  );
-  const ephemSpki = new Uint8Array(
-    await crypto.subtle.exportKey("spki", ephem.publicKey)
-  );
-  const aes = await ecdhAesKey(ephem.privateKey, theirPub);
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const cipher = new Uint8Array(
-    await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv: buf(iv) },
-      aes,
-      buf(padSealed(new TextEncoder().encode(plainTicketJsonOrGloam1)))
-    )
-  );
-
-  // layout: ephemLen(2 BE) | ephemSpki | iv(12) | cipher
-  if (ephemSpki.length > 0xffff) throw new Error("ephem key too large");
-  const out = new Uint8Array(2 + ephemSpki.length + 12 + cipher.length);
-  out[0] = (ephemSpki.length >> 8) & 0xff;
-  out[1] = ephemSpki.length & 0xff;
-  out.set(ephemSpki, 2);
-  out.set(iv, 2 + ephemSpki.length);
-  out.set(cipher, 2 + ephemSpki.length + 12);
-  return PAY_TO_TAG_PREFIX + b64urlEncode(out);
+export async function encryptTicketForTag(plainTicketJsonOrGloam1: string, recipientTag: string): Promise<string> {
+  if (!isValidReceiveTag(recipientTag)) {
+    throw new Error("Not a whole Gloam address (gloamr2… or gloamr1…).");
+  }
+  return sealToReceiveTag(plainTicketJsonOrGloam1, recipientTag.trim());
 }
 
 /**
- * Decrypt gloam2t.… using this browser’s receive identity. Returns the ticket
- * as it was sealed, without the padding.
+ * Decrypt gloam2t.… using this browser’s receive keys. Returns the ticket as it
+ * was sealed, without the padding. A post-quantum ticket is tried only with
+ * keys that have an ML-KEM half, a classic one once per P-256 key.
  */
-export async function decryptTicketWithLocalTag(
-  sealed: string
-): Promise<string> {
+export async function decryptTicketWithLocalTag(sealed: string): Promise<string> {
   const s = sealed.trim();
   if (!s.startsWith(PAY_TO_TAG_PREFIX)) {
     throw new Error("Not a pay-to-tag package (gloam2t…).");
@@ -467,35 +471,26 @@ export async function decryptTicketWithLocalTag(
     if (scopedKey(ID_KEY) === null) throw new SignedOutError();
     throw new Error("No receive tag in this browser, generate one under Claim.");
   }
-  const raw = b64urlDecode(s.slice(PAY_TO_TAG_PREFIX.length));
+  let raw: Uint8Array;
+  try {
+    raw = b64urlDecode(s.slice(PAY_TO_TAG_PREFIX.length));
+  } catch {
+    throw new Error("Corrupt pay-to-tag package.");
+  }
   if (raw.length < 2 + 12 + 16) throw new Error("Corrupt pay-to-tag package.");
-  const ephemLen = (raw[0]! << 8) | raw[1]!;
-  if (raw.length < 2 + ephemLen + 12 + 1) throw new Error("Corrupt package length.");
-  const ephemSpki = raw.slice(2, 2 + ephemLen);
-  const iv = raw.slice(2 + ephemLen, 2 + ephemLen + 12);
-  const cipher = raw.slice(2 + ephemLen + 12);
-
-  const ephemPub = await importRecipientPublic(ephemSpki);
+  const pq = isPostQuantumTicket(s);
   // The current key first, then earlier ones (payments sent to an older address).
+  const tried = new Set<string>();
   for (const key of keys) {
+    if (pq ? !key.mlkemSeed : tried.has(key.publicSpkiB64)) continue;
+    tried.add(key.publicSpkiB64);
     try {
-      const ourPriv = await importOurPrivate(key.privateJwk);
-      const aes = await ecdhAesKey(ourPriv, ephemPub);
-      const plain = new Uint8Array(
-        await crypto.subtle.decrypt(
-          { name: "AES-GCM", iv: buf(iv) },
-          aes,
-          buf(cipher)
-        )
-      );
-      return new TextDecoder().decode(plain).trimEnd();
+      return await openSealedTicket(s, { tag: "", privateJwk: key.privateJwk as ReceiveKeyJwk, mlkemSeed: key.mlkemSeed });
     } catch {
       /* not for this key */
     }
   }
-  throw new Error(
-    "Could not open this ticket with your tag, it was encrypted for someone else."
-  );
+  throw new Error("Could not open this ticket with your tag, it was encrypted for someone else.");
 }
 
 export function shortTag(tag: string, head = 14, tail = 8): string {
