@@ -24,6 +24,7 @@
  * Run: npx tsx scripts/selftest-spend.mts
  * (on a slow connection: GLOAM_CIRCUITS_DIR=<a checkout>/app/public/circuits npx tsx scripts/selftest-spend.mts)
  */
+import './stub-images.mts';
 import { createHash } from 'node:crypto';
 import vm from 'node:vm';
 import * as snarkjs from 'snarkjs';

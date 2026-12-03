@@ -29,6 +29,7 @@
  * Run (needs foundry's anvil):
  *   GLOAM_CIRCUITS_DIR=<a checkout>/app/public/circuits npx tsx scripts/fork-swap.mts
  */
+import './stub-images.mts';
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
