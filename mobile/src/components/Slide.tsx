@@ -11,6 +11,12 @@ const H = 56;
 const KNOB = 48;
 const PAD = (H - KNOB) / 2;
 
+/** "Slide to send" is an instruction for fingers; a screen reader names the action itself: "Send". */
+function spoken(label: string) {
+  const action = label.replace(/^slide to /i, '');
+  return action.charAt(0).toUpperCase() + action.slice(1);
+}
+
 /**
  * Slide to confirm. The knob follows the finger and ink fills the track behind
  * it; past the end it locks with a success tap. Let go early and it springs
@@ -70,11 +76,18 @@ export function SlideToConfirm({ label, onDone }: { label: string; onDone: () =>
   return (
     <View
       onLayout={(e) => setW(e.nativeEvent.layout.width)}
-      accessibilityRole="adjustable"
-      accessibilityLabel={label}
+      // A screen reader can't slide: it hears the action as a button ("Send, double-tap to confirm"),
+      // and the double-tap is the deliberate second step the slide gives everyone else.
+      accessible
+      accessibilityRole="button"
+      accessibilityLabel={spoken(label)}
+      accessibilityHint="Double-tap to confirm"
       accessibilityActions={[{ name: 'activate' }]}
-      onAccessibilityAction={() => {
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName !== 'activate' || done.get()) return;
         done.set(true);
+        x.set(withTiming(max, motion));
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         onDone();
       }}
       style={{ height: H, borderRadius: H / 2, backgroundColor: p.surface, justifyContent: 'center', overflow: 'hidden' }}>

@@ -401,7 +401,7 @@ function People({ title, list, chosen, onPick }: { title: string; list: string[]
       </T>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14 }}>
         {list.map((r) => (
-          <Press key={r} haptic="select" onPress={() => onPick(r)} accessibilityLabel={`Pay ${personLabel(r)}`} style={{ alignItems: 'center', gap: 6, width: 60 }}>
+          <Press key={r} haptic="select" onPress={() => onPick(r)} accessibilityLabel={`Pay ${personLabel(r)}`} accessibilityState={{ selected: chosen.toLowerCase() === r.toLowerCase() }} style={{ alignItems: 'center', gap: 6, width: 60 }}>
             <Face to={r} selected={chosen.toLowerCase() === r.toLowerCase()} size={48} />
             <T size={12} tone="soft" numberOfLines={1}>
               {personLabel(r)}

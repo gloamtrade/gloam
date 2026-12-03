@@ -99,6 +99,7 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
             <Press
               key={c.name}
               haptic="select"
+              accessibilityState={{ selected: step === 'network' && i === chosen }}
               onPress={() => {
                 if (step === 'network') {
                   setHome(i);
