@@ -31,6 +31,8 @@ export type IconName =
   | 'doc'
   | 'clock'
   | 'sun'
+  | 'moon'
+  | 'contrast'
   | 'person'
   | 'home'
   | 'gear';
@@ -150,6 +152,13 @@ export function Icon({ name, size = 22, color }: { name: IconName; size?: number
         <>
           <Circle cx="12" cy="12" r="3.8" {...s} />
           <Path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4" {...s} />
+        </>
+      )}
+      {name === 'moon' && <Path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1Z" {...s} />}
+      {name === 'contrast' && (
+        <>
+          <Circle cx="12" cy="12" r="8" {...s} />
+          <Path d="M12 4a8 8 0 0 1 0 16Z" fill={color} />
         </>
       )}
       {name === 'seal' && (
