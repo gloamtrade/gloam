@@ -161,7 +161,7 @@ export default function Settings() {
         </Section>
 
         <T size={12} tone="faint" style={{ marginTop: 14, paddingHorizontal: 4 }}>
-          Payroll, swaps and partner tools live on gloam.trade. {buildLabel()}.
+          Payroll and partner tools live on gloam.trade. {buildLabel()}.
         </T>
 
         <View style={{ marginTop: 18 }}>
