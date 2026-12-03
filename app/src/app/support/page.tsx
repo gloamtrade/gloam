@@ -59,7 +59,14 @@ const ANSWERS: { q: string; a: ReactNode }[] = [
         <a href={`mailto:${EMAIL}`} className={inlineLink}>
           {EMAIL}
         </a>{" "}
-        from the email you signed in with, and we will delete it for you.
+        from the email you signed in with, and we will delete it for you. Deleting removes your account and wallet at
+        Turnkey, your recovery backup on our servers and the app&rsquo;s data on that phone. Payments already made stay on
+        the blockchain, which nobody can erase, and our hosting provider&rsquo;s request logs are gone within 30 days. The
+        details are in section 13 of the{" "}
+        <Link href="/privacy" className={inlineLink}>
+          privacy policy
+        </Link>
+        .
       </>
     ),
   },
