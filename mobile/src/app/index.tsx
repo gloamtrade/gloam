@@ -83,13 +83,14 @@ export default function Home() {
             <Press
               haptic="select"
               onPress={() => session.setHidden(!sealed)}
+              hitSlop={4}
               accessibilityLabel={sealed ? 'Show amounts' : 'Hide amounts'}
               style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: p.surface }}>
               <View>
                 <Icon name={sealed ? 'eyeOff' : 'eye'} size={20} color={p.text} />
               </View>
             </Press>
-            <Press haptic="select" onPress={() => goTab('/settings')} accessibilityLabel="Settings">
+            <Press haptic="select" hitSlop={4} onPress={() => goTab('/settings')} accessibilityLabel="Settings">
               <Avatar name={me.name} size={40} source={session.avatar ?? undefined} />
             </Press>
           </View>
@@ -138,7 +139,7 @@ export default function Home() {
               onPress={() => openReceipt(arriving)}
               accessibilityLabel={spokenMove(arriving, sealed, arriving.eta ? `arriving, ${arriving.eta.toLowerCase()}` : 'arriving')}
               accessibilityHint="Opens the receipt"
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 22, backgroundColor: p.surface }}>
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 20, backgroundColor: p.surface }}>
             <Orbit size={40} />
             <View style={{ flex: 1 }}>
               <T size={16} weight="medium" numberOfLines={stack ? 2 : 1}>
@@ -159,8 +160,8 @@ export default function Home() {
         ) : null}
 
         {!session.backedUp && !auth.live ? (
-          <Press haptic="select" onPress={() => setOpen('backup')} style={{ marginTop: 28, flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 22, borderWidth: 1.5, borderColor: p.line }}>
-            <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
+          <Press haptic="select" onPress={() => setOpen('backup')} style={{ marginTop: 28, flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 20, backgroundColor: p.surface }}>
+            <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: p.bg, alignItems: 'center', justifyContent: 'center' }}>
               <Icon name="key" size={20} color={p.text} />
             </View>
             <View style={{ flex: 1 }}>

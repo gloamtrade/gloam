@@ -5,6 +5,8 @@ import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTimin
 
 import { motion, usePalette } from '@/theme';
 
+const OFF = 'rgba(120,120,128,0.32)';
+
 const W = 46;
 const H = 28;
 const K = 22;
@@ -16,7 +18,8 @@ export function Toggle({ value, onChange, label }: { value: boolean; onChange: (
   useEffect(() => {
     t.set(withTiming(value ? 1 : 0, motion));
   }, [value, t]);
-  const track = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(t.value, [0, 1], [p.line, p.seal]) }));
+  // Off is a translucent grey (iOS systemFill): it reads on light and dark rows alike, where the line colour all but vanishes.
+  const track = useAnimatedStyle(() => ({ backgroundColor: interpolateColor(t.value, [0, 1], [OFF, p.seal]) }));
   const knob = useAnimatedStyle(() => ({ transform: [{ translateX: 3 + t.value * (W - K - 6) }] }));
   return (
     <Pressable

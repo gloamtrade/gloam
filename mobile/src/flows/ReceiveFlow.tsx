@@ -185,7 +185,7 @@ export function ReceiveFlow({ onClose, onAdd }: { onClose: () => void; onAdd: ()
 function FromOwnWallet({ onPress }: { onPress: () => void }) {
   const p = usePalette();
   return (
-    <Press haptic="select" onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12, padding: 14, borderRadius: 18, backgroundColor: p.surface }}>
+    <Press haptic="select" onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12, padding: 16, borderRadius: 20, backgroundColor: p.surface }}>
       <Icon name="wallet" size={20} color={p.text} />
       <T size={16} weight="medium" style={{ flex: 1 }}>
         From a wallet or exchange
