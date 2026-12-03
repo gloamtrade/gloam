@@ -532,5 +532,29 @@ ok(verifyLinkFor('x'.repeat(5000)) === null && verifyLinkFor('gloampay1:abc')!.e
   ok(markedWhole.mode === 'split' && markedWhole.split?.change === null && markedWhole.split.piece.amountWei === amount.toString(), 'a whole cash out of a marked note moves it to a fresh note first');
 }
 
+// ---------------------------------------------------------------- a refused try takes back only what it added
+{
+  const { addFresh, postOrUndo, maybeSent, RelayError: RE } = await import('../src/money/spend');
+  const mk = (id: string, c: string) => ({ id, chainId: 8453, commitment: c }) as unknown as PhoneNote;
+  const kept: PhoneNote[] = [mk('earlier', '0xAA')];
+  const store = {
+    list: async () => kept,
+    add: async (n: PhoneNote[]) => (kept.push(...n), n.length),
+    update: async () => {},
+    remove: async (id: string) => void (kept.findIndex((n) => n.id === id) >= 0 && kept.splice(kept.findIndex((n) => n.id === id), 1)),
+  };
+  const fresh = await addFresh(store, [mk('again', '0xaa'), mk('new', '0xbb')]);
+  ok(fresh.length === 1 && fresh[0].id === 'new' && kept.length === 2, 'a note already held (any case) is not added twice, and not returned');
+  const refuse = (code: string) => ({ post: async () => { throw new RE('No', code); } });
+  const deps = { store, keys: null as never };
+  for (const code of ['maybe_sent', 'rpc', 'network', 'error', 'internal', 'in_flight']) {
+    await throwsWith(() => postOrUndo(refuse(code), {} as never, deps, fresh), /No/, `relay ${code}`);
+    ok(kept.length === 2, `${code}: may have sent, the notes stay`);
+  }
+  await throwsWith(() => postOrUndo(refuse('bad_proof'), {} as never, deps, fresh), /No/, 'relay bad_proof');
+  ok(kept.length === 1 && kept[0].id === 'earlier', 'a refusal takes back only the note this try added, never the earlier one');
+  ok(maybeSent(new Error('boom')) && !maybeSent(new RE('No', 'relay_off')), 'an unknown failure counts as maybe sent; a named refusal does not');
+}
+
 console.log(`selftest-spend: ${checks} checks passed`);
 process.exit(0);

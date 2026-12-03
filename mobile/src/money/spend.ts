@@ -43,7 +43,7 @@ import { clientFor, vaultAbi } from './deposit';
 import type { EngineAnswer, MadeNote, PoolRef, RelayBody, SendKind, SpendNote } from './prover/types';
 import { lookupName, nameFromPayInput, tagPoint, type NameRecord } from './names';
 import type { RecoveryKeys } from './recovery';
-import { markNote, type NoteStore } from './vault/notes';
+import { markNote, noteKey, type NoteStore } from './vault/notes';
 import type { PhoneNote } from './vault/seal';
 
 // ---------------------------------------------------------------- the vault calls the relay sends
@@ -461,29 +461,56 @@ export type SpendDeps = {
 };
 
 /**
+ * Relay answers that don't prove nothing went out: the answer was lost, the
+ * network call failed after sending, or the relay broke midway. The notes saved
+ * for the payment stay, since it may still land (the web keeps the same set).
+ */
+const MAYBE_SENT = new Set(['maybe_sent', 'rpc', 'network', 'error', 'internal', 'in_flight']);
+
+/** True when a failed post may still have sent the payment. */
+export function maybeSent(e: unknown): boolean {
+  return !(e instanceof RelayError) || MAYBE_SENT.has(e.code);
+}
+
+/**
  * Posts to the relay. When it refuses outright, nothing was sent, so the notes
- * saved for it leave the phone again; when the answer was lost on the way
- * (no connection), they stay, since the payment may still land.
+ * this try saved leave the phone again; when it may have sent, they stay.
+ * Pass only what this try added (saveFirst and addFresh return it), so a retry
+ * never takes away a note an earlier try that landed is counting on.
  */
 export async function postOrUndo(relay: RelayServer, body: RelayBody, deps: SpendDeps, saved: PhoneNote[]): Promise<RelayReply> {
   try {
     return await relay.post(body);
   } catch (e) {
-    if (e instanceof RelayError && e.code !== 'network') for (const n of saved) await deps.store.remove(n.id).catch(() => undefined);
+    if (!maybeSent(e)) for (const n of saved) await deps.store.remove(n.id).catch(() => undefined);
     throw e;
   }
 }
 
-/** Saves notes a spend makes before anything is sent: sealed on the phone, then in the backup. If the backup refuses, nothing is sent. */
-export async function saveFirst(deps: SpendDeps, notes: PhoneNote[]) {
-  if (!notes.length) return;
-  await deps.store.add(notes);
+/** Adds the notes the phone doesn't hold yet and returns just those. */
+export async function addFresh(store: NoteStore, notes: PhoneNote[]): Promise<PhoneNote[]> {
+  if (!notes.length) return [];
+  const held = new Set((await store.list()).map(noteKey));
+  const fresh = notes.filter((n) => !held.has(noteKey(n)));
+  if (fresh.length) await store.add(fresh);
+  return fresh;
+}
+
+/**
+ * Saves notes a spend makes before anything is sent: sealed on the phone, then
+ * in the backup. If the backup refuses, nothing is sent. Returns the notes this
+ * call added, the only ones a refusal may take away again.
+ */
+export async function saveFirst(deps: SpendDeps, notes: PhoneNote[]): Promise<PhoneNote[]> {
+  const fresh = await addFresh(deps.store, notes);
+  if (!notes.length) return fresh;
   try {
     await addNotesToBackup(deps.keys, notes, deps.backup);
   } catch (e) {
-    for (const n of notes) await deps.store.remove(n.id);
+    for (const n of fresh) await deps.store.remove(n.id);
     throw e;
   }
+  return fresh;
 }
 
 export async function waitLanded(client: PublicClient, hash: Hex, what: string) {
@@ -506,11 +533,11 @@ export async function executeSend(plan: SendPlan, deps: SpendDeps): Promise<{ ha
   const relay = deps.relay ?? relayServer;
   const client = deps.client ?? clientFor(plan.net);
   const pending = plan.change ? [{ ...plan.change, sweepPending: true }] : [];
-  await saveFirst(deps, pending);
+  const added = await saveFirst(deps, pending);
   // A link's payment is kept on the phone before anything is sent, so the link is never lost.
   const link = plan.link ? linkRecord(plan) : null;
-  if (link) await deps.store.add([link]);
-  const reply = await postOrUndo(relay, plan.proof.relay, deps, [...pending, ...(link ? [link] : [])]);
+  if (link) added.push(...(await addFresh(deps.store, [link])));
+  const reply = await postOrUndo(relay, plan.proof.relay, deps, added);
   await waitLanded(client, reply.hash, 'payment');
   if (plan.change) await deps.store.update(plan.change.id, { sweepPending: false, txHash: reply.hash });
   await markNote(deps.store, plan.spends, { status: 'recovered' });
@@ -667,8 +694,8 @@ export async function executeCashOut(plan: CashOutPlan, owner: Address, deps: Sp
     const { proof, piece, change } = plan.split;
     // Both new notes are this account's: saved before the relay gets the split.
     const pending = [{ ...piece, sweepPending: true }, ...(change ? [{ ...change, sweepPending: true }] : [])];
-    await saveFirst(deps, pending);
-    const reply = await postOrUndo(relay, proof.relay, deps, pending);
+    const added = await saveFirst(deps, pending);
+    const reply = await postOrUndo(relay, proof.relay, deps, added);
     await waitLanded(client, reply.hash, 'split');
     await markNote(deps.store, plan.spends, { status: 'recovered' });
     if (change) await deps.store.update(change.id, { sweepPending: false, txHash: reply.hash });
@@ -713,8 +740,8 @@ export async function executeSecure(plan: SecurePlan, deps: SpendDeps): Promise<
   const relay = deps.relay ?? relayServer;
   const client = deps.client ?? clientFor(plan.net);
   const pending = [{ ...plan.fresh, sweepPending: true }];
-  await saveFirst(deps, pending);
-  const reply = await postOrUndo(relay, plan.proof.relay, deps, pending);
+  const added = await saveFirst(deps, pending);
+  const reply = await postOrUndo(relay, plan.proof.relay, deps, added);
   await waitLanded(client, reply.hash, 'move');
   await deps.store.update(plan.fresh.id, { sweepPending: false, txHash: reply.hash });
   await markNote(deps.store, plan.received, { status: 'recovered', secured: true });

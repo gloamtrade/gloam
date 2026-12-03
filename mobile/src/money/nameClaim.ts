@@ -270,11 +270,11 @@ export async function executeNameClaim(plan: NamePlan, deps: SpendDeps & { engin
   if (plan.split) {
     const { proof: split, piece, change } = plan.split;
     const pending = [{ ...piece, sweepPending: true }, ...(change ? [{ ...change, sweepPending: true }] : [])];
-    await saveFirst(deps, pending);
+    const added = await saveFirst(deps, pending);
     const reply = await relay.post(split.relay);
     const r = await waitLanded(client, reply.hash);
     if (r.status !== 'success') {
-      for (const n of pending) await deps.store.remove(n.id).catch(() => undefined);
+      for (const n of added) await deps.store.remove(n.id).catch(() => undefined);
       throw new SpendRefused('Setting the amount aside reverted on the network. Nothing moved.');
     }
     await markNote(deps.store, plan.spends, { status: 'recovered' });

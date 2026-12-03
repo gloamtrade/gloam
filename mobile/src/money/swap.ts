@@ -190,8 +190,8 @@ export async function executeSwap(plan: SwapPlan, deps: SpendDeps): Promise<Swap
   if (plan.split) {
     const { proof, piece, change } = plan.split;
     const pending = [{ ...piece, sweepPending: true }, ...(change ? [{ ...change, sweepPending: true }] : [])];
-    await saveFirst(deps, pending);
-    const reply = await postOrUndo(relay, proof.relay, deps, pending);
+    const added = await saveFirst(deps, pending);
+    const reply = await postOrUndo(relay, proof.relay, deps, added);
     await waitLanded(client, reply.hash, 'split');
     await markNote(deps.store, plan.spends, { status: 'recovered' });
     if (change) await deps.store.update(change.id, { sweepPending: false, txHash: reply.hash });
