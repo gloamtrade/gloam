@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { faceFrom, faceKey } from '@/data/avatars';
-import { ALL } from '@/data/networks';
+import { ALL, privateNetworkNamed } from '@/data/networks';
 import { load, save } from '@/storage';
 
 /**
@@ -116,7 +116,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       prefs,
       view,
       setView,
-      startNetwork: view === ALL ? prefs.defaultNetwork : view,
+      startNetwork: view === ALL ? privateNetworkNamed(prefs.defaultNetwork).name : view,
       setHidden,
       setPref: (k, v) => setPrefs((x) => ({ ...x, [k]: v })),
       finish: (o) => {

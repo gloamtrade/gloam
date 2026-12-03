@@ -15,7 +15,7 @@ import { Glow } from '@/components/Glow';
 import { Intro } from '@/components/Intro';
 import { Segmented } from '@/components/Segmented';
 import { FEMALE, MALE, shuffled } from '@/data/avatars';
-import { NETWORKS } from '@/data/networks';
+import { PRIVATE_NETWORKS } from '@/data/networks';
 import { Icon, type IconName } from '@/components/Icon';
 import { DotMatrix } from '@/components/Loaders';
 import { Mark } from '@/components/Mark';
@@ -456,7 +456,7 @@ export default function Welcome() {
       case 'finding':
         return (
         <Tray title="" stepKey="finding" onClose={close} locked>
-          <Working title="Finding your money" sub={`Looking across all ${NETWORKS.length} networks`} />
+          <Working title="Finding your money" sub={`Looking across all ${PRIVATE_NETWORKS.length} networks`} />
         </Tray>
         );
       default:

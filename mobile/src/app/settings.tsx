@@ -22,7 +22,7 @@ import { BackupTray, Words } from '@/flows/BackupTray';
 import { DeleteAccountTray } from '@/flows/DeleteAccountTray';
 import { Avatar, Face } from '@/flows/SendFlow';
 import { personLabel, usePeople } from '@/people';
-import { networkNamed } from '@/data/networks';
+import { privateNetworkNamed } from '@/data/networks';
 import { NetworkList } from '@/flows/NetworkTray';
 import { useAuth } from '@/auth/Auth';
 import { useSession, type Prefs } from '@/session';
@@ -140,7 +140,7 @@ export default function Settings() {
 
         <Section title="Payments">
           <Row icon="person" title="People" value={people.saved.length ? String(people.saved.length) : undefined} onPress={() => setOpen('people')} />
-          <Row icon="globe" title="Default network" value={networkNamed(s.prefs.defaultNetwork).name} onPress={() => setOpen('network')} last />
+          <Row icon="globe" title="Default network" value={privateNetworkNamed(s.prefs.defaultNetwork).name} onPress={() => setOpen('network')} last />
         </Section>
 
         {auth.live ? (
@@ -229,7 +229,7 @@ export default function Settings() {
       {open === 'network' ? (
         <Tray title="Default network" stepKey="network" onClose={() => setOpen(null)}>
           <NetworkList
-            value={networkNamed(s.prefs.defaultNetwork).name}
+            value={privateNetworkNamed(s.prefs.defaultNetwork).name}
             onPick={(n) => {
               s.setPref('defaultNetwork', n);
               setOpen(null);

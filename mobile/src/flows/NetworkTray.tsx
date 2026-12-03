@@ -7,7 +7,7 @@ import { Press } from '@/components/Press';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
 import { ALL, useActivity } from '@/activity';
-import { NETWORKS } from '@/data/networks';
+import { PRIVATE_NETWORKS } from '@/data/networks';
 import { usePalette } from '@/theme';
 
 export { ALL };
@@ -17,7 +17,7 @@ export function NetworkStack({ size = 20 }: { size?: number }) {
   const p = usePalette();
   return (
     <View style={{ flexDirection: 'row' }}>
-      {NETWORKS.slice(0, 3).map((n, i) => (
+      {PRIVATE_NETWORKS.slice(0, 3).map((n, i) => (
         <Image key={n.name} source={n.logo} style={{ width: size, height: size, borderRadius: size * 0.3, marginLeft: i === 0 ? 0 : -size * 0.35, borderWidth: 1.5, borderColor: p.bg }} />
       ))}
     </View>
@@ -29,7 +29,7 @@ export function NetworkList({ value, onPick }: { value: string; onPick: (n: stri
   const p = usePalette();
   return (
     <ScrollView style={{ maxHeight: 460, marginTop: 8 }} showsVerticalScrollIndicator={false}>
-      {NETWORKS.map((n, i) => (
+      {PRIVATE_NETWORKS.map((n, i) => (
         <Press
           key={n.name}
           haptic="select"
@@ -52,7 +52,7 @@ export function NetworkList({ value, onPick }: { value: string; onPick: (n: stri
 export function NetworkTray({ value, sealed, onPick, onClose }: { value: string; sealed: boolean; onPick: (n: string) => void; onClose: () => void }) {
   const p = usePalette();
   const { balanceOn } = useActivity();
-  const rows = [{ name: ALL, logo: null as number | null }, ...NETWORKS.map((n) => ({ name: n.name, logo: n.logo as number | null }))];
+  const rows = [{ name: ALL, logo: null as number | null }, ...PRIVATE_NETWORKS.map((n) => ({ name: n.name, logo: n.logo as number | null }))];
   return (
     <Tray title="Network" stepKey="network" onClose={onClose}>
       <ScrollView style={{ maxHeight: 460, marginTop: 8 }} showsVerticalScrollIndicator={false}>
