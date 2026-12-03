@@ -5,7 +5,7 @@ import Animated, { FadeIn, FadeInDown, LinearTransition } from 'react-native-rea
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
-import { Amount, SmallAmount } from '@/components/Amount';
+import { Amount, SmallAmount, spokenAmount } from '@/components/Amount';
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
 import { Orbit } from '@/components/Loaders';
@@ -18,7 +18,7 @@ import type { Move } from '@/data/mock';
 import { useIdentity } from '@/money/addresses';
 import { useActivity } from '@/activity';
 import { useAuth } from '@/auth/Auth';
-import { MoveRow } from '@/components/MoveRow';
+import { MoveRow, spokenMove } from '@/components/MoveRow';
 import { ReceiptTray } from '@/flows/ReceiptTray';
 import { BackupTray } from '@/flows/BackupTray';
 import { Image } from 'expo-image';
@@ -109,7 +109,13 @@ export default function Home() {
           </View>
         </View>
 
-        <Press haptic="select" scaleTo={0.985} onPress={() => setOpen('balance')} style={{ marginTop: 44 }}>
+        <Press
+          haptic="select"
+          scaleTo={0.985}
+          onPress={() => setOpen('balance')}
+          accessibilityLabel={`Private balance, ${spokenAmount(shown, sealed)}`}
+          accessibilityHint="Shows your coins"
+          style={{ marginTop: 44 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: p.seal }} />
             <T size={14} tone="soft">
@@ -139,7 +145,13 @@ export default function Home() {
 
         {arriving ? (
           <Animated.View entering={FadeInDown.delay(120)} style={{ marginTop: 28 }}>
-            <Press haptic="select" scaleTo={0.985} onPress={() => openReceipt(arriving)} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 22, backgroundColor: p.surface }}>
+            <Press
+              haptic="select"
+              scaleTo={0.985}
+              onPress={() => openReceipt(arriving)}
+              accessibilityLabel={spokenMove(arriving, sealed, arriving.eta ? `arriving, ${arriving.eta.toLowerCase()}` : 'arriving')}
+              accessibilityHint="Opens the receipt"
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 22, backgroundColor: p.surface }}>
             <Orbit size={40} />
             <View style={{ flex: 1 }}>
               <T size={16} weight="medium" numberOfLines={1}>

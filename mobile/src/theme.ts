@@ -64,7 +64,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   // The window follows the choice too, so the status bar, keyboard and system sheets match the app, not the phone.
   useEffect(() => {
-    if (ready) RNAppearance.setColorScheme(appearance === 'system' ? 'unspecified' : appearance);
+    // The web preview's Appearance has no setter; there is no window chrome to match there.
+    if (ready && typeof RNAppearance.setColorScheme === 'function') RNAppearance.setColorScheme(appearance === 'system' ? 'unspecified' : appearance);
   }, [ready, appearance]);
 
   const value = useMemo(

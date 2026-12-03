@@ -22,6 +22,7 @@ export function Press({
   const anim = useAnimatedStyle(() => ({ transform: [{ scale: s.value }] }));
   return (
     <APressable
+      accessibilityRole="button"
       {...rest}
       onPressIn={(e) => {
         s.set(withTiming(scaleTo, quick));
