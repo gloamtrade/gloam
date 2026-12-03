@@ -164,6 +164,7 @@ export function SendFlow({
           <View style={{ marginTop: 10 }}>
             <Button
               label="Next"
+              kind={value > 0 && !over ? 'primary' : 'secondary'}
               onPress={() => {
                 if (value <= 0 || over) {
                   Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);

@@ -7,6 +7,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { Button } from '@/components/Button';
 import { CoinStack } from '@/components/Coins';
+import type { Coin } from '@/data/mock';
 import { Icon, type IconName } from '@/components/Icon';
 import { Elapsed, Orbit } from '@/components/Loaders';
 import { Seal } from '@/components/Sealing';
@@ -64,7 +65,7 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
           <Option
             icon="wallet"
             title="From a wallet"
-            sub={`USDC or USDT on ${NETWORKS.length} networks`}
+            sub={`Stablecoins on ${NETWORKS.length} networks`}
             onPress={() => {
               setFrom('wallet');
               setStep('wallet');
@@ -128,7 +129,7 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
       <Tray title={step === 'exchange' ? 'From an exchange' : 'From a wallet'} stepKey={step} onClose={onClose} onBack={() => setStep('choose')}>
         <View style={{ paddingTop: 14 }}>
           <Picker chain={c} label="Network" onPress={() => setStep('network')} />
-          <Deposit address={DEPOSIT} note={`Send ${c.asset} on ${c.name}. The deposit is public; once it lands, where it goes next is not.`} />
+          <Deposit address={DEPOSIT} asset={c.asset} note={`Send ${c.asset} on ${c.name}. The deposit is public; once it lands, where it goes next is not.`} />
           {PREVIEW_MONEY ? null : (
             <View style={{ marginTop: 10 }}>
               <Button
@@ -153,6 +154,7 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
         <View style={{ paddingTop: 14 }}>
           <Picker chain={c} label="Chain" onPress={() => setStep('chain')} />
           <Deposit
+            asset={c.asset}
             address={c.name === 'Bitcoin' ? 'bc1q9h7k4m2x8v3t5p0s6d2f8j4l1z7c3n9b6v2x5' : c.name === 'Zcash' ? 't1Rm5a8fK2Lq9vX3nB7cD4eG6hJ1kP0sTu' : DEPOSIT}
             note={`Send ${c.asset} from ${c.name}. It's brought over, then made private, usually within a few minutes.`}
           />
@@ -194,8 +196,9 @@ function Tracking({ chain, direct, onClose }: { chain: Chain; direct: boolean; o
     if (stage >= stages.length) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       endArriving({ title: `Arrived from ${chain.name}`, detail: 'Private now', progress: 1, eta: 'Done' });
-      // The sample deposit lands as 100 USDC, so history, balance and the alert all agree.
-      record({ id: `add-${since}`, kind: 'add', who: `From ${chain.name}`, at: Date.now(), usd: 100, coin: 'USDC' });
+      // The sample deposit lands as $100 in the coin that network takes (USDC when it was brought over
+      // from BTC or ZEC), so history, the balance and the network filter all agree.
+      record({ id: `add-${since}`, kind: 'add', who: `From ${chain.name}`, at: Date.now(), usd: 100, coin: coinsIn(chain.asset)[0] ?? 'USDC' });
       if (prefs.notify) notifyArrived();
       return;
     }
@@ -279,9 +282,15 @@ function Picker({ chain, label, onPress }: { chain: Chain; label: string; onPres
   );
 }
 
-function Deposit({ address, note }: { address: string; note: string }) {
+/** The coin logos for what a network takes, in its own order ("USDT or USDC"): none for BTC or ZEC. */
+function coinsIn(asset: string): Coin[] {
+  return (['USDC', 'USDT', 'USDG'] as Coin[]).filter((c) => asset.includes(c)).sort((a, b) => asset.indexOf(a) - asset.indexOf(b));
+}
+
+function Deposit({ address, asset, note }: { address: string; asset: string; note: string }) {
   const p = usePalette();
   const [copied, setCopied] = useState(false);
+  const coins = coinsIn(asset);
   // A sample address must never reach someone signed in for real: they could send money to it.
   if (PREVIEW_MONEY) return <PreviewNotice title="Deposits open soon" sub="This build signs you in for real, but balances are samples. Don't send money to it yet." />;
   return (
@@ -290,9 +299,11 @@ function Deposit({ address, note }: { address: string; note: string }) {
         <View style={{ padding: 14, borderRadius: 24, borderWidth: 1, borderColor: p.line, backgroundColor: '#FFFFFF' }}>
           <QR value={address} size={156} ink="#0B0C0E" paper="#FFFFFF" />
         </View>
-        <View style={{ marginTop: 14 }}>
-          <CoinStack size={20} />
-        </View>
+        {coins.length ? (
+          <View style={{ marginTop: 14 }}>
+            <CoinStack coins={coins} size={20} />
+          </View>
+        ) : null}
         <T size={14} tone="soft" style={{ marginTop: 10, textAlign: 'center', paddingHorizontal: 10 }}>
           {note}
         </T>

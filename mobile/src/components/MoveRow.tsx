@@ -16,10 +16,11 @@ export const KIND: Record<Move['kind'], { icon: IconName; sign: '+' | '−'; ver
   cashout: { icon: 'bank', sign: '−', verb: 'Cashed out' },
 };
 
-/** What a row is called: the person, the link, or what happened. */
+/** What a row is called: the person, the link, or what happened. Adds and cash outs name the other end underneath. */
 export function moveTitle(m: Move) {
   if (m.who.startsWith('@') || m.who === 'Claim link') return m.who;
   if (m.kind === 'cashout') return 'Cash out';
+  if (m.kind === 'add') return 'Added';
   return m.who.replace(/^From /, '');
 }
 
@@ -51,7 +52,7 @@ export function MoveRow({ move, sealed, onPress, clock }: { move: Move; sealed: 
   const person = move.who.startsWith('@');
   const link = move.who === 'Claim link';
   const when = move.state === 'arriving' ? 'Arriving' : clock ? time(move.at) : whenLabel(move.at);
-  const sub = move.kind === 'cashout' ? `${move.who.replace(/^To /, '')} · ${when}` : move.note ? `${when} · ${move.note}` : when;
+  const sub = move.kind === 'cashout' ? `${move.who.replace(/^To /, '')} · ${when}` : move.kind === 'add' ? `${move.who} · ${when}` : move.note ? `${when} · ${move.note}` : when;
   const dir: IconName = move.kind === 'in' || move.kind === 'add' ? 'down' : 'up';
   return (
     <Press
