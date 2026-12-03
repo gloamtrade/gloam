@@ -251,7 +251,7 @@ export async function cctpReceiveSend(input: {
   }
   if (used) return { ok: false, status: 409, code: "already_received", message: "That transfer already arrived on Starknet." };
   if (decision.expirationBlock > 0n && decision.expirationBlock <= BigInt(head) + CCTP_EXPIRY_MARGIN_BLOCKS) {
-    return { ok: false, status: 409, code: "cctp_expired", message: "Circle's signature for this transfer ran out. Ask Circle to sign it again, then try again." };
+    return { ok: false, status: 409, code: "cctp_expired", message: "This transfer's signature ran out. Try again and Gloam asks for a fresh one." };
   }
 
   const calls: Call[] = [receiveMessageCall(cctp, input.message, input.attestation), input.outside];

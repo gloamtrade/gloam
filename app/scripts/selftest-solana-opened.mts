@@ -160,54 +160,81 @@ function idb() {
   const db = idb();
   const seed = crypto.getRandomValues(new Uint8Array(32));
   const now = Date.UTC(2026, 10, 23, 12);
+  const slotA = `mainnet:${A}:0`;
   await keep.keepAccount(db, { network: "mainnet", owner: A, index: 0, seed, now });
   const back = await keep.keptAccount(db, { network: "mainnet", owner: A, index: 0, now: now + 60_000 });
   ok(back !== null && Buffer.from(back).equals(Buffer.from(seed)), "the kept seed comes back for the same wallet and account");
 
   // Sealed: the key can't leave, and the record never holds the seed in the clear.
-  const key = db.map.get("wrap") as CryptoKey;
+  const key = db.map.get(`wrap:${slotA}`) as CryptoKey;
   ok(key instanceof CryptoKey && key.extractable === false && key.algorithm.name === "AES-GCM", "sealed under a non-extractable AES-GCM key");
   await assert.rejects(crypto.subtle.exportKey("raw", key));
   pass++;
-  const record = db.map.get("account") as { data: ArrayBuffer; owner: string; index: number; expires: number };
+  const record = db.map.get(`account:${slotA}`) as { data: ArrayBuffer; owner: string; index: number; expires: number };
   const hex = Buffer.from(record.data).toString("hex");
   ok(!hex.includes(Buffer.from(seed.subarray(0, 8)).toString("hex")), "the record holds no part of the seed in the clear");
   ok(record.owner === A && record.index === 0 && record.expires === now + keep.KEEP_DAYS * 86_400_000, `bound to its wallet and account, for ${keep.KEEP_DAYS} days`);
-  ok([...db.map.keys()].sort().join(",") === "account,wrap", "two entries: the sealed record and its key");
+  ok(keep.KEEP_DAYS >= 30, "kept for a month, so a returning person isn't asked again");
+  ok([...db.map.keys()].sort().join(",") === `account:${slotA},slots,wrap:${slotA}`, "the sealed record, its key, and the list of kept wallets");
 
-  ok((await keep.keptAccount(db, { network: "mainnet", owner: A, index: 0, now: now + keep.KEEP_DAYS * 86_400_000 + 1 })) === null, `it ends after ${keep.KEEP_DAYS} days`);
-  ok(db.map.size === 0, "and an ended record is removed with its key");
+  // Each reopen seals it again from that day, so an account in use never runs out.
+  const later = now + 20 * 86_400_000;
+  await keep.keepAccount(db, { network: "mainnet", owner: A, index: 0, seed, now: later });
+  ok((await keep.keptAccount(db, { network: "mainnet", owner: A, index: 0, now: now + keep.KEEP_DAYS * 86_400_000 + 1 })) !== null, "sealed again, it lasts KEEP_DAYS from the last open");
 
+  ok((await keep.keptAccount(db, { network: "mainnet", owner: A, index: 0, now: later + keep.KEEP_DAYS * 86_400_000 + 1 })) === null, `it ends ${keep.KEEP_DAYS} days after the last open`);
+  ok(!db.map.has(`account:${slotA}`) && !db.map.has(`wrap:${slotA}`), "and an ended record is removed with its key");
+
+  // One record per wallet: another wallet, account or network reads its own slot and leaves A's.
   await keep.keepAccount(db, { network: "mainnet", owner: A, index: 0, seed, now });
-  ok((await keep.keptAccount(db, { network: "mainnet", owner: B, index: 0, now })) === null && db.map.size === 0, "another wallet gets nothing, and the record goes");
-  await keep.keepAccount(db, { network: "mainnet", owner: A, index: 0, seed, now });
+  ok((await keep.keptAccount(db, { network: "mainnet", owner: B, index: 0, now })) === null, "another wallet gets nothing");
   ok((await keep.keptAccount(db, { network: "mainnet", owner: A, index: 1, now })) === null, "another account index gets nothing");
-  await keep.keepAccount(db, { network: "mainnet", owner: A, index: 0, seed, now });
   ok((await keep.keptAccount(db, { network: "devnet", owner: A, index: 0, now })) === null, "another network gets nothing");
+  ok((await keep.keptAccount(db, { network: "mainnet", owner: A, index: 0, now })) !== null, "and the first wallet's record is still there");
 
-  // A record relabelled to another wallet fails to open: the scope is the cipher's additional data.
-  await keep.keepAccount(db, { network: "mainnet", owner: A, index: 0, seed, now });
-  (db.map.get("account") as { owner: string }).owner = B;
-  ok((await keep.keptAccount(db, { network: "mainnet", owner: B, index: 0, now })) === null && db.map.size === 0, "a record moved to another wallet does not open, and is removed");
+  const other = crypto.getRandomValues(new Uint8Array(32));
+  await keep.keepAccount(db, { network: "mainnet", owner: B, index: 2, seed: other, now });
+  const first = await keep.keptAccount(db, { network: "mainnet", owner: A, index: 0, now });
+  const second = await keep.keptAccount(db, { network: "mainnet", owner: B, index: 2, now });
+  ok(first !== null && Buffer.from(first).equals(Buffer.from(seed)) && second !== null && Buffer.from(second).equals(Buffer.from(other)), "two wallets keep their own accounts side by side");
+
+  // A record copied to another wallet's slot fails to open: the scope is the cipher's additional data.
+  const slotB = `mainnet:${B}:0`;
+  db.map.set(`wrap:${slotB}`, db.map.get(`wrap:${slotA}`));
+  db.map.set(`account:${slotB}`, { ...(db.map.get(`account:${slotA}`) as object), owner: B });
+  ok((await keep.keptAccount(db, { network: "mainnet", owner: B, index: 0, now })) === null && !db.map.has(`account:${slotB}`), "a record moved to another wallet does not open, and is removed");
 
   // A changed byte fails to open.
-  await keep.keepAccount(db, { network: "mainnet", owner: A, index: 0, seed, now });
-  const sealed = db.map.get("account") as { data: ArrayBuffer };
+  const sealed = db.map.get(`account:${slotA}`) as { data: ArrayBuffer };
   const bytes = new Uint8Array(sealed.data.slice(0));
   bytes[0] ^= 1;
   sealed.data = bytes.buffer;
-  ok((await keep.keptAccount(db, { network: "mainnet", owner: A, index: 0, now })) === null && db.map.size === 0, "a changed record does not open, and is removed");
+  ok((await keep.keptAccount(db, { network: "mainnet", owner: A, index: 0, now })) === null && !db.map.has(`account:${slotA}`), "a changed record does not open, and is removed");
+  ok((await keep.keptAccount(db, { network: "mainnet", owner: B, index: 2, now })) !== null, "and the other wallet's stays");
 
-  // One account at a time; Sign out removes it and its key.
+  // Forgetting one wallet leaves the rest; Sign out (no slot) removes them all.
   await keep.keepAccount(db, { network: "mainnet", owner: A, index: 0, seed, now });
-  const other = crypto.getRandomValues(new Uint8Array(32));
-  await keep.keepAccount(db, { network: "mainnet", owner: B, index: 2, seed: other, now });
-  ok((await keep.keptAccount(db, { network: "mainnet", owner: A, index: 0, now })) === null, "keeping another account replaces the first");
-  await keep.keepAccount(db, { network: "mainnet", owner: B, index: 2, seed: other, now });
-  const second = await keep.keptAccount(db, { network: "mainnet", owner: B, index: 2, now });
-  ok(second !== null && Buffer.from(second).equals(Buffer.from(other)), "and the second comes back");
+  await keep.forgetAccount(db, { network: "mainnet", owner: A, index: 0 });
+  ok((await keep.keptAccount(db, { network: "mainnet", owner: A, index: 0, now })) === null && (await keep.keptAccount(db, { network: "mainnet", owner: B, index: 2, now })) !== null, "forgetting one wallet's account leaves the others");
+  await keep.keepAccount(db, { network: "mainnet", owner: A, index: 0, seed, now });
   await keep.forgetAccount(db);
-  ok(db.map.size === 0 && (await keep.keptAccount(db, { network: "mainnet", owner: B, index: 2, now })) === null, "forgetting removes the record and its key");
+  ok(db.map.size === 0, "signing out removes every kept account and its key");
+
+  // A record from before one-per-wallet still opens for its wallet, and moves to its slot when kept again.
+  {
+    const legacy = idb();
+    await keep.keepAccount(legacy, { network: "mainnet", owner: A, index: 0, seed, now });
+    legacy.map.set("account", legacy.map.get(`account:${slotA}`));
+    legacy.map.set("wrap", legacy.map.get(`wrap:${slotA}`));
+    legacy.map.delete(`account:${slotA}`);
+    legacy.map.delete(`wrap:${slotA}`);
+    legacy.map.delete("slots");
+    ok((await keep.keptAccount(legacy, { network: "mainnet", owner: B, index: 0, now })) === null && legacy.map.has("account"), "an old record is left alone for another wallet");
+    const old = await keep.keptAccount(legacy, { network: "mainnet", owner: A, index: 0, now });
+    ok(old !== null && Buffer.from(old).equals(Buffer.from(seed)), "an old record still opens for its own wallet, with no new signature");
+    await keep.keepAccount(legacy, { network: "mainnet", owner: A, index: 0, seed, now });
+    ok(!legacy.map.has("account") && !legacy.map.has("wrap") && legacy.map.has(`account:${slotA}`), "kept again, it moves to its wallet's slot");
+  }
 
   await assert.rejects(keep.keepAccount(db, { network: "mainnet", owner: A, index: 0, seed: new Uint8Array(31), now }));
   pass++;
@@ -232,7 +259,8 @@ function idb() {
   ok(gate.includes('"Set up your private account"') && gate.includes('"Sign and set up"'), "a new wallet still sets one up");
   const menu = readFileSync(new URL("../src/components/app/SolanaWalletMenu.tsx", import.meta.url), "utf8");
   const signOut = code.slice(code.indexOf("const signOut = useCallback"), code.indexOf("const disconnect = useCallback"));
-  ok(/forgetWallet\(browserStorage\(\)\)/.test(signOut) && /forgetAccount\(db\)/.test(signOut) && /closeRingsAccount/.test(signOut), "Sign out closes the account and forgets the wallet and the kept account");
+  ok(/forgetWallet\(browserStorage\(\)\)/.test(signOut) && /if \(db && tellWallet\) void forgetAccount\(db\)/.test(signOut) && /closeRingsAccount/.test(signOut), "Sign out closes the account and forgets the wallet and every kept account");
+  ok(!/forgetAccount\(db\)/.test(code.slice(code.indexOf("const keepMain = useCallback"), code.indexOf("const connect = useCallback"))), "connecting another wallet keeps the accounts kept for the others");
   ok(/const disconnect = useCallback\(\(\) => signOut\(true\)/.test(code), "Disconnect is the same sign out");
   ok(/watchSolanaAccount\(main\.wallet, \(address\) => \{\s*if \(address && address !== mine\) signOut\(false\)/.test(code), "a wallet that switches accounts signs out");
   ok(!/if \(busy\.current\) return;/.test(signOut) && /if \(busy\.current\) \{\s*signOutLater\.current = /.test(signOut), "a sign out asked mid-send (a wallet switching accounts) is held, never dropped");

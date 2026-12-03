@@ -150,6 +150,7 @@ jobs:
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-site.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-prove-starknet.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-cctp.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-keep.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-cctp-relay.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-cctp-solana.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-cctp-out.mts
