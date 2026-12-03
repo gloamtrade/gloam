@@ -3,17 +3,27 @@
  *
  * One registry on Robinhood Chain mainnet points a name at the P-256 key inside
  * a Gloam address. That key receives on every network, so a name read there
- * pays on any of them. Names are paid for per year in $GLOAM, which goes to the
- * treasury. Every read goes through Robinhood Chain mainnet's own RPC list,
- * whichever network the app is on. Nothing here moves money.
+ * pays on any of them. Its holder can add the ML-KEM-768 half of a post-quantum
+ * (gloamr2) address in GloamNamesPQ, and the name then pays that address, so
+ * payments to it are sealed twice. Names are paid for per year in $GLOAM, which
+ * goes to the treasury. Every read goes through Robinhood Chain mainnet's own
+ * RPC list, whichever network the app is on. Nothing here moves money.
  */
 import { getAddress, isAddress, zeroAddress, type Address, type Hex } from "viem";
 import { displayAmount } from "./amountShort";
 import { scopedKey } from "./accountSlot";
-import { receiveTagFromPoint } from "./receiveTag";
+import { pqReceiveTagFromKeys, receiveTagFromPoint } from "./receiveTag";
 
 /** The registry on Robinhood Chain mainnet (deployed 21 Nov 2026, block 119798738). Set to null to switch names off. */
 export const GLOAM_NAMES_ADDRESS: Address | null = "0x62c435CE6886fa91e3b0e91500c6dC9219723457";
+
+/**
+ * GloamNamesPQ on Robinhood Chain mainnet (contracts/src/GloamNamesPQ.sol): a
+ * name's holder adds the ML-KEM-768 half of a post-quantum Gloam address, and
+ * the name pays that gloamr2 address. null until it is deployed: names are read
+ * from the registry alone and pay gloamr1, and the card never offers the step.
+ */
+export const NAMES_PQ_ADDRESS: Address | null = null;
 
 /** Robinhood Chain mainnet, where the registry and $GLOAM live. */
 export const GLOAM_NAMES_CHAIN_ID = 4663;
@@ -89,6 +99,40 @@ export const gloamNamesAbi = [
       { name: "keyX", type: "bytes32" },
       { name: "keyY", type: "bytes32" },
     ],
+    outputs: [],
+  },
+] as const;
+
+/** GloamNamesPQ: the registry's record plus the ML-KEM-768 key, and the holder's two writes. */
+export const gloamNamesPQAbi = [
+  {
+    type: "function",
+    name: "resolve",
+    stateMutability: "view",
+    inputs: [{ name: "name", type: "string" }],
+    outputs: [
+      { name: "holder", type: "address" },
+      { name: "keyX", type: "bytes32" },
+      { name: "keyY", type: "bytes32" },
+      { name: "expires", type: "uint64" },
+      { name: "mlkemKey", type: "bytes" },
+    ],
+  },
+  {
+    type: "function",
+    name: "setPQKey",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "name", type: "string" },
+      { name: "mlkemKey", type: "bytes" },
+    ],
+    outputs: [{ name: "pointer", type: "address" }],
+  },
+  {
+    type: "function",
+    name: "clearPQKey",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "name", type: "string" }],
     outputs: [],
   },
 ] as const;
@@ -203,20 +247,32 @@ export function nameProblem(name: string): string | null {
 
 export type NameRecord = {
   name: string;
-  /** The Gloam address the name pays. */
+  /**
+   * The Gloam address the name pays: post-quantum (gloamr2) when its holder
+   * added the ML-KEM-768 half for the key it points at, else gloamr1.
+   */
   tag: string;
+  /** The classic (gloamr1) address of the P-256 key the registry stores: how a name is matched to an address. */
+  classicTag: string;
   holder: Address;
   /** Unix seconds. Past it the name is in its grace period. */
   expires: number;
 };
 
-export type NameReader = (name: string) => Promise<readonly [Address, Hex, Hex, bigint]>;
+/**
+ * One name's record: GloamNames.resolve's four values, or GloamNamesPQ.resolve's
+ * five (the fifth the ML-KEM-768 key, "0x" when there is none).
+ */
+export type NameReader = (
+  name: string
+) => Promise<readonly [Address, Hex, Hex, bigint] | readonly [Address, Hex, Hex, bigint, Hex]>;
 
 /**
  * The record for `name`; null when nobody holds it (never taken, or past its
  * grace period), the name is blocked, or the key does not make a whole Gloam
  * address; "failed" when the chain could not be read, which says nothing
- * about the name. Never throws.
+ * about the name. An ML-KEM key that does not make a whole gloamr2 address is
+ * left out, and the name pays its gloamr1 address. Never throws.
  */
 export async function lookupNameRecord(name: string, read: NameReader): Promise<NameRecord | null | "failed"> {
   if (!isValidName(name) || isBlockedName(name)) return null;
@@ -227,10 +283,12 @@ export async function lookupNameRecord(name: string, read: NameReader): Promise<
     return "failed";
   }
   const [holder, x, y, expires] = raw;
+  const mlkemKey = (raw as readonly unknown[])[4];
   if (!isAddress(holder) || holder === zeroAddress) return null;
-  const tag = receiveTagFromPoint(x, y);
-  if (!tag) return null;
-  return { name, tag, holder: getAddress(holder), expires: Number(expires) };
+  const classicTag = receiveTagFromPoint(x, y);
+  if (!classicTag) return null;
+  const pqTag = typeof mlkemKey === "string" && mlkemKey !== "0x" ? pqReceiveTagFromKeys(x, y, mlkemKey) : null;
+  return { name, tag: pqTag ?? classicTag, classicTag, holder: getAddress(holder), expires: Number(expires) };
 }
 
 /** lookupNameRecord with a failed read treated as no record. Never throws. */

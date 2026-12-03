@@ -40,7 +40,7 @@ export const ID_KEY = "gloam.receive.identity.v1";
 export const PREV_KEY = "gloam.receive.identity.prev.v1";
 /** Fired on window whenever the receive key changes (recovery backs it up). */
 export const RECEIVE_IDENTITY_EVENT = "gloam:receive-identity";
-/** A classic Gloam address (P-256 only). @names point at this form. */
+/** A classic Gloam address (P-256 only). The names registry stores this form's key (GloamNamesPQ adds the rest). */
 export const RECEIVE_TAG_PREFIX = "gloamr1.";
 /** A post-quantum Gloam address (ML-KEM-768 and P-256). */
 export const PQ_RECEIVE_TAG_PREFIX = "gloamr2.";
@@ -411,6 +411,40 @@ export function receiveTagFromPoint(x: string, y: string): string | null {
   }
   const tag = RECEIVE_TAG_PREFIX + b64urlEncode(bytes);
   return isValidReceiveTag(tag) ? tag : null;
+}
+
+/** ML-KEM-768 encapsulation key length, in bytes (FIPS 203). */
+const MLKEM_KEY_BYTES = 1184;
+
+/**
+ * The post-quantum Gloam address for a P-256 point (x, y) from the GloamNames
+ * registry and an ML-KEM-768 key from GloamNamesPQ, both as hex. null unless
+ * they make a whole gloamr2 address (the point on the curve, the key passing
+ * the FIPS 203 check), so a bad record never becomes an address.
+ */
+export function pqReceiveTagFromKeys(x: string, y: string, mlkemKey: string): string | null {
+  const word = /^0x[0-9a-fA-F]{64}$/;
+  if (!word.test(x) || !word.test(y) || !new RegExp(`^0x[0-9a-fA-F]{${MLKEM_KEY_BYTES * 2}}$`).test(mlkemKey)) return null;
+  const hexBytes = (h: string) => Uint8Array.from(h.slice(2).match(/../g) ?? [], (b) => parseInt(b, 16));
+  const bytes = new Uint8Array(65 + MLKEM_KEY_BYTES);
+  bytes[0] = 0x04;
+  bytes.set(hexBytes(x), 1);
+  bytes.set(hexBytes(y), 33);
+  bytes.set(hexBytes(mlkemKey), 65);
+  const tag = PQ_RECEIVE_TAG_PREFIX + b64urlEncode(bytes);
+  return isValidReceiveTag(tag) ? tag : null;
+}
+
+/**
+ * The ML-KEM-768 key inside a post-quantum Gloam address, as hex: what a name's
+ * holder adds to GloamNamesPQ so the name pays this address. null for a gloamr1
+ * address or anything that is not a whole gloamr2 one.
+ */
+export function receiveTagMlkemKey(tag: string): `0x${string}` | null {
+  if (!isPostQuantumAddress(tag)) return null;
+  const bytes = b64urlDecode(tag.trim().slice(PQ_RECEIVE_TAG_PREFIX.length)).subarray(65);
+  if (bytes.length !== MLKEM_KEY_BYTES) return null;
+  return `0x${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
 export function isPayToTagPackage(input: string): boolean {
