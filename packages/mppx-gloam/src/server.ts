@@ -25,6 +25,7 @@ import { encodeFunctionData, keccak256, toBytes, type Address, type Hex } from "
 import {
   fieldToHex,
   hexToField,
+  isOwnReceiveTag,
   noteNullifierPoseidon,
   openGloamPaymentNote,
   settleGloamPayment,
@@ -358,7 +359,8 @@ export async function validateGloamCharge(args: {
   // The vault and native ETH share their addresses across chains: only the reader's own chain id tells.
   const chain = chainFor(config, md.chainId);
   await requireChain(chain, md.chainId);
-  if (request.recipient.trim() !== config.receiveKey.tag.trim()) {
+  // its own tag, or the gloamr1 form of the same P-256 key a payer may still hold
+  if (!isOwnReceiveTag(request.recipient, config.receiveKey)) {
     throw fail("This charge pays a different receive tag than this server's.");
   }
 

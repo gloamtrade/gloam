@@ -49,7 +49,7 @@ export type Spend = {
   chainId: number;
   asset: Address;
   amountWei: bigint;
-  /** A Gloam address (gloamr1.), a 0x address for a cash out, "claim-link", or null for an add. */
+  /** A Gloam address (gloamr2. or gloamr1.), a 0x address for a cash out, "claim-link", or null for an add. */
   recipient: string | null;
 };
 

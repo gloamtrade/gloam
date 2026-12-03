@@ -17,8 +17,8 @@ const RequestInput = z.object({
   /** Token address (zero address for the native unit). */
   currency: z.address(),
   decimals: z.number(),
-  /** The payee receive tag (gloamr1.…). */
-  recipient: z.string().check(z.regex(/^gloamr1\.[A-Za-z0-9_-]+$/, "recipient must be a Gloam receive tag")),
+  /** The payee receive tag (gloamr2.… or gloamr1.…). */
+  recipient: z.string().check(z.regex(/^gloamr[12]\.[A-Za-z0-9_-]+$/, "recipient must be a Gloam receive tag")),
   chainId: z.number(),
   pool: z.address(),
   supportedModes: z.optional(z.array(mode)),

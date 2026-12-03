@@ -82,6 +82,7 @@ import {
   encodeNotePackage,
   encodePaymentHeader,
   generateReceiveKey,
+  upgradeReceiveKey,
   gloamCashoutProblem,
   gloamPaymentBinding,
   isReceiveTag,
@@ -343,7 +344,10 @@ export class GloamAgent {
     this.store = new NoteStore(opts.noteBackend ?? noteStorePath(this.agentId, env), this.agentId, key, source);
     for (const n of this.store.list()) registerSecret(n.secret);
     const rk = this.store.receiveKey();
-    if (rk) registerSecret(rk.privateJwk.d);
+    if (rk) {
+      registerSecret(rk.privateJwk.d);
+      registerSecret(rk.mlkemSeed);
+    }
 
     const dataDir = opts.dataDir || env.GLOAM_DATA_DIR?.trim() || join(homedir(), ".gloam");
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -751,9 +755,17 @@ export class GloamAgent {
   /** The agent's Gloam address (a receive tag). Made once and kept in the encrypted store. */
   async address(): Promise<string> {
     const have = this.store.receiveKey();
-    if (have) return have.tag;
+    if (have?.mlkemSeed) return have.tag;
+    if (have) {
+      // A key from before the post-quantum upgrade gains its ML-KEM half: the same P-256 key,
+      // so payments to its old gloamr1 address still open, and new payers get the gloamr2 one.
+      const up = this.store.upgradeReceiveKey(upgradeReceiveKey);
+      registerSecret(up.mlkemSeed);
+      return up.tag;
+    }
     const key: ReceiveKey = await generateReceiveKey();
     registerSecret(key.privateJwk.d);
+    registerSecret(key.mlkemSeed);
     // Nothing sealed to a brand-new address can exist before now: scans start here.
     const head = await this.publicClient.getBlockNumber({ cacheTime: 0 }).catch(() => this.network.deployBlock);
     const from = head > 32n ? head - 32n : 0n;
@@ -1056,7 +1068,7 @@ export class GloamAgent {
   // ------------------------------------------------------------------ pay privately
 
   /**
-   * Pay privately to a Gloam address (gloamr1.…) or a payment request link.
+   * Pay privately to a Gloam address (gloamr2.… or gloamr1.…) or a payment request link.
    * The payment is sealed to the payee's address and, where the network has a
    * payment-message board, posted there so the payee finds it.
    */
@@ -1097,7 +1109,7 @@ export class GloamAgent {
       asset = this.asset(args.asset);
       amountWei = this.amount(args.amount, asset);
     } else {
-      throw new Error("Pay to a Gloam address (gloamr1.…) or a payment request link. For someone without one, pay by claim link.");
+      throw new Error("Pay to a Gloam address (gloamr2.… or gloamr1.…) or a payment request link. For someone without one, pay by claim link.");
     }
     return this.payTag({ payTo, asset, amountWei, memo: memo || undefined, label: args.label });
   }
@@ -1116,7 +1128,7 @@ export class GloamAgent {
       throw new Error(`That price is on ${networkName(Number(req.network))}, and this agent pays on ${this.where()}.`);
     }
     if (!req.poolAddress || req.poolAddress.toLowerCase() !== this.network.pool.toLowerCase()) throw new Error("That price settles through a different vault.");
-    if (!isReceiveTag(String(req.payTo ?? ""))) throw new Error("That price's payTo is not a Gloam address (gloamr1.…), so it cannot be paid privately.");
+    if (!isReceiveTag(String(req.payTo ?? ""))) throw new Error("That price's payTo is not a Gloam address (gloamr2.… or gloamr1.…), so it cannot be paid privately.");
     const asset = this.network.assets.find((a) => a.address.toLowerCase() === String(req.asset).toLowerCase());
     if (!asset) throw new Error(`The ${this.where()} vault does not take ${req.asset}.`);
     if (!/^[0-9]+$/.test(String(req.maxAmountRequired)) || BigInt(req.maxAmountRequired) <= 0n) throw new Error("That price is not a whole, positive number of base units.");
@@ -1362,7 +1374,7 @@ export class GloamAgent {
     const asset = this.asset(args.asset);
     const amountWei = this.amount(args.amount, asset);
     const memo = cleanPaymentNote(args.note);
-    if (args.sealTo && !isReceiveTag(args.sealTo)) throw new Error("sealTo must be a Gloam address (gloamr1.…) whose key is a real P-256 point.");
+    if (args.sealTo && !isReceiveTag(args.sealTo)) throw new Error("sealTo must be a whole Gloam address (gloamr2.… or gloamr1.…).");
     // A link sealed to an address is a payment to that address: the same one is never sent twice while it may land.
     const requestKey = args.sealTo ? this.requestKeyOf(`claim:${args.sealTo}`, asset, amountWei, args.label) : undefined;
     const plan = requestKey
