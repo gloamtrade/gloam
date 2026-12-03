@@ -29,15 +29,13 @@ type Chain = { name: string; logo: number; asset: string };
 
 const HOME: Chain[] = NETWORKS;
 
-/** Chains Gloam doesn't live on. Money from these is bridged in, then made private. */
+/** Chains Gloam doesn't live on. Stablecoins from these are bridged in, then made private. Stablecoins only (Apple 3.1.5): no BTC or ZEC. */
 const AWAY: Chain[] = [
   { name: 'Arbitrum', logo: require('../../assets/chains/arbitrum.png'), asset: 'USDC' },
   { name: 'Optimism', logo: require('../../assets/chains/optimism.png'), asset: 'USDC' },
   { name: 'Polygon', logo: require('../../assets/chains/polygon.png'), asset: 'USDC' },
   { name: 'Avalanche', logo: require('../../assets/chains/avalanche.png'), asset: 'USDC' },
-  { name: 'Bitcoin', logo: require('../../assets/chains/bitcoin.png'), asset: 'BTC' },
   { name: 'Tron', logo: require('../../assets/chains/tron.png'), asset: 'USDT' },
-  { name: 'Zcash', logo: require('../../assets/chains/zcash.png'), asset: 'ZEC' },
   { name: 'Unichain', logo: require('../../assets/chains/unichain.png'), asset: 'USDC' },
   { name: 'Linea', logo: require('../../assets/chains/linea.png'), asset: 'USDC' },
   { name: 'World Chain', logo: require('../../assets/chains/world.png'), asset: 'USDC' },
@@ -71,7 +69,7 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
               setStep('wallet');
             }}
           />
-          <Option icon="exchange" title="From another chain" sub="Bitcoin, Tron, Zcash and more" onPress={() => setStep('chain')} />
+          <Option icon="exchange" title="From another chain" sub="Stablecoins from Tron and more" onPress={() => setStep('chain')} />
           <Option
             icon="bank"
             title="From an exchange"
