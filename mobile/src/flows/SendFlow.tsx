@@ -289,7 +289,7 @@ export function SendFlow({
           </T>
         </View>
         {denied > 0 ? (
-          <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
+          <T size={14} tone="danger" announce key={denied} style={{ textAlign: 'center', marginBottom: 10 }}>
             {`${BIO_NAME} didn't match. Slide again to try once more.`}
           </T>
         ) : null}
