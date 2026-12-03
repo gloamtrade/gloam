@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Linking, Platform, ScrollView, View } from 'react-native';
 import { BIO_NAME } from '@/data/platform';
-import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, LinearTransition, useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AvatarCarousel } from '@/components/AvatarCarousel';
@@ -29,14 +29,20 @@ import { buildLabel } from '@/data/build';
 import { PREVIEW_MONEY } from '@/data/mode';
 import { allowNotifications, notificationsAllowed } from '@/notify';
 import { confirmWithBiometrics } from '@/security/biometrics';
-import { ease, usePalette, useTheme, type Appearance } from '@/theme';
+import { ease, motion, usePalette, useTheme, type Appearance } from '@/theme';
 
-type Open = null | 'backup' | 'phrase' | 'face' | 'signout' | 'people' | 'network';
+type Open = null | 'lock' | 'backup' | 'phrase' | 'face' | 'signout' | 'people' | 'network';
 
-const LOCK: { value: Prefs['autoLock']; label: string }[] = [
-  { value: 'now', label: 'At once' },
-  { value: '1m', label: '1 min' },
-  { value: '5m', label: '5 min' },
+const LOCK: { value: Prefs['autoLock']; label: string; short: string }[] = [
+  { value: 'now', label: 'At once', short: 'At once' },
+  { value: '1m', label: 'After 1 minute', short: '1 min' },
+  { value: '5m', label: 'After 5 minutes', short: '5 min' },
+];
+
+const LOOKS: { value: Appearance; icon: IconName; label: string }[] = [
+  { value: 'system', icon: 'contrast', label: 'Match phone' },
+  { value: 'light', icon: 'sun', label: 'Light' },
+  { value: 'dark', icon: 'moon', label: 'Dark' },
 ];
 
 /** Settings: who you are, how the app locks, your backup, and how it looks. */
@@ -72,6 +78,7 @@ export default function Settings() {
           <T size={20} weight="bold">
             Settings
           </T>
+          <LookSwitch value={appearance} onChange={setAppearance} />
         </View>
 
         <View style={{ alignItems: 'center', marginTop: 22 }}>
@@ -104,51 +111,34 @@ export default function Settings() {
           )}
         </View>
 
-        <Section title="Security">
-          <Row icon="scan" title={BIO_NAME} sub="To open the app and to send" right={<Toggle label={BIO_NAME} value={s.prefs.faceId} onChange={(v) => s.setPref('faceId', v)} />} />
-          {s.prefs.faceId ? (
-            <Animated.View entering={FadeIn.duration(220)} style={{ paddingVertical: 12, borderTopWidth: 1, borderTopColor: p.line, gap: 10 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-                <Badge icon="lock" />
-                <T size={16} style={{ flex: 1 }}>
-                  Lock again
-                </T>
-              </View>
-              <Segmented<Prefs['autoLock']> onCard value={s.prefs.autoLock} onChange={(v) => s.setPref('autoLock', v)} options={LOCK} />
-            </Animated.View>
-          ) : null}
-          <Row icon="eyeOff" title="Hide amounts on open" sub="Tap the eye to show them" right={<Toggle label="Hide amounts on open" value={s.prefs.hideOnOpen} onChange={(v) => s.setPref('hideOnOpen', v)} />} last />
+        <Section title="Security" note={`${BIO_NAME} guards opening the app and every send.`}>
+          <Row icon="scan" title={BIO_NAME} right={<Toggle label={BIO_NAME} value={s.prefs.faceId} onChange={(v) => s.setPref('faceId', v)} />} />
+          {s.prefs.faceId ? <Row icon="lock" title="Lock again" value={LOCK.find((l) => l.value === s.prefs.autoLock)?.short} onPress={() => setOpen('lock')} /> : null}
+          <Row icon="eyeOff" title="Hide amounts on open" right={<Toggle label="Hide amounts on open" value={s.prefs.hideOnOpen} onChange={(v) => s.setPref('hideOnOpen', v)} />} last />
         </Section>
 
         <Section title="Payments">
+          <Row icon="person" title="People" value={people.saved.length ? String(people.saved.length) : undefined} onPress={() => setOpen('people')} />
+          <Row icon="globe" title="Default network" value={networkNamed(s.prefs.defaultNetwork).name} onPress={() => setOpen('network')} last />
+        </Section>
+
+        {auth.live ? (
+          <Section title="Backup" note="Your sign-in brings your wallet back on any phone.">
+            <Row icon="key" title="Backup" right={<Done />} last />
+          </Section>
+        ) : (
+          <Section title="Backup" note={s.backedUp ? 'A lost phone loses nothing.' : 'Takes a few seconds, so a lost phone loses nothing.'}>
+            <Row icon="key" title="Backup" value={s.backedUp ? undefined : 'Not yet'} right={s.backedUp ? <Done /> : undefined} onPress={s.backedUp ? undefined : () => setOpen('backup')} />
+            <Row icon="words" title="Recovery phrase" onPress={() => setOpen('phrase')} last />
+          </Section>
+        )}
+
+        <Section title="Notifications" note="We tell you money landed, never how much.">
           <Row
-            icon="person"
-            title="People"
-            sub={people.saved.length ? `${people.saved.length} saved` : 'No one saved yet'}
-            onPress={() => setOpen('people')}
-          />
-          <Row icon="globe" title="Default network" sub={networkNamed(s.prefs.defaultNetwork).name} onPress={() => setOpen('network')} last />
-        </Section>
-
-        <Section title="Backup">
-          {auth.live ? (
-            <Row icon="key" title="Backup" sub="Your sign-in brings it back on any phone" right={<Done />} last />
-          ) : (
-            <>
-              <Row
-                icon="key"
-                title="Backup"
-                sub={s.backedUp ? 'On. A lost phone loses nothing.' : 'Not yet. Takes a few seconds.'}
-                right={s.backedUp ? <Done /> : undefined}
-                onPress={s.backedUp ? undefined : () => setOpen('backup')}
-              />
-              <Row icon="words" title="Recovery phrase" sub="12 words, only on this phone" onPress={() => setOpen('phrase')} last />
-            </>
-          )}
-        </Section>
-
-        <Section title="Notifications">
-          <Row icon="bell" title="Payments in" sub="Never says how much" right={<Toggle
+            icon="bell"
+            title="Payments in"
+            right={
+              <Toggle
                 label="Payment notifications"
                 value={s.prefs.notify}
                 onChange={async (v) => {
@@ -156,28 +146,16 @@ export default function Settings() {
                   if (v && Platform.OS !== 'web' && !(await allowNotifications())) return;
                   s.setPref('notify', v);
                 }}
-              />} last={Platform.OS !== 'ios'} />
-          {Platform.OS === 'ios' ? <Row icon="phone" title="Live Activities" sub="Money arriving, on the Lock Screen" onPress={() => router.push('/live')} last /> : null}
-        </Section>
-
-        <Section title="Appearance">
-          <View style={{ paddingVertical: 12 }}>
-            <Segmented<Appearance>
-              onCard
-              value={appearance}
-              onChange={setAppearance}
-              options={[
-                { value: 'system', label: 'System' },
-                { value: 'light', label: 'Light' },
-                { value: 'dark', label: 'Dark' },
-              ]}
-            />
-          </View>
+              />
+            }
+            last={Platform.OS !== 'ios'}
+          />
+          {Platform.OS === 'ios' ? <Row icon="phone" title="Live Activities" onPress={() => router.push('/live')} last /> : null}
         </Section>
 
         <Section title="About">
-          <Row icon="help" title="Help" sub="Guides and answers" onPress={() => Linking.openURL('https://gloam.trade/docs')} />
-          <Row icon="lock" title="Security" sub="How your money stays private" onPress={() => Linking.openURL('https://gloam.trade/security')} />
+          <Row icon="help" title="Help" onPress={() => Linking.openURL('https://gloam.trade/docs')} />
+          <Row icon="lock" title="How privacy works" onPress={() => Linking.openURL('https://gloam.trade/security')} />
           <Row icon="doc" title="Terms" onPress={() => Linking.openURL('https://gloam.trade/terms')} />
           <Row icon="doc" title="Privacy" onPress={() => Linking.openURL('https://gloam.trade/privacy')} last />
         </Section>
@@ -195,6 +173,18 @@ export default function Settings() {
       {open === 'phrase' ? <PhraseTray faceId={s.prefs.faceId} onClose={() => setOpen(null)} /> : null}
       {open === 'face' ? <FaceTray onClose={() => setOpen(null)} /> : null}
       {open === 'people' ? <PeopleTray onClose={() => setOpen(null)} /> : null}
+      {open === 'lock' ? (
+        <Tray title="Lock again" stepKey="lock" onClose={() => setOpen(null)}>
+          <Choices
+            value={s.prefs.autoLock}
+            options={LOCK}
+            onPick={(v) => {
+              s.setPref('autoLock', v);
+              setOpen(null);
+            }}
+          />
+        </Tray>
+      ) : null}
       {open === 'network' ? (
         <Tray title="Default network" stepKey="network" onClose={() => setOpen(null)}>
           <NetworkList
@@ -243,23 +233,19 @@ export default function Settings() {
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   const p = usePalette();
   return (
-    <View style={{ marginTop: 26 }}>
+    <View style={{ marginTop: 28 }}>
       <T size={14} weight="medium" tone="soft" style={{ marginBottom: 8, paddingHorizontal: 4 }}>
         {title}
       </T>
-      <View style={{ borderRadius: 22, backgroundColor: p.surface, paddingHorizontal: 14 }}>{children}</View>
-    </View>
-  );
-}
-
-function Badge({ icon }: { icon: IconName }) {
-  const p = usePalette();
-  return (
-    <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: p.surfaceRaised, alignItems: 'center', justifyContent: 'center' }}>
-      <Icon name={icon} size={18} color={p.text} />
+      <View style={{ borderRadius: 20, backgroundColor: p.surface, paddingLeft: 16 }}>{children}</View>
+      {note ? (
+        <T size={13} tone="soft" style={{ marginTop: 8, paddingHorizontal: 4 }}>
+          {note}
+        </T>
+      ) : null}
     </View>
   );
 }
@@ -267,35 +253,94 @@ function Badge({ icon }: { icon: IconName }) {
 function Done() {
   const p = usePalette();
   return (
-    <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: p.seal, alignItems: 'center', justifyContent: 'center' }}>
-      <Icon name="check" size={14} color="#FFFFFF" />
+    <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: p.seal, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel="On">
+      <Icon name="check" size={13} color="#FFFFFF" />
     </View>
   );
 }
 
-function Row({ icon, title, sub, right, onPress, last }: { icon: IconName; title: string; sub?: string; right?: ReactNode; onPress?: () => void; last?: boolean }) {
+/** One line per setting: an icon, the name, and its value or switch on the right. The rule starts at the text, like the phone's own Settings. */
+function Row({ icon, title, value, right, onPress, last }: { icon: IconName; title: string; value?: string; right?: ReactNode; onPress?: () => void; last?: boolean }) {
   const p = usePalette();
   const body = (
     <>
-      <Badge icon={icon} />
-      <View style={{ flex: 1, gap: 2 }}>
-        <T size={16}>{title}</T>
-        {sub ? (
-          <T size={14} tone="soft">
-            {sub}
+      <Icon name={icon} size={20} color={p.text} />
+      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 54, paddingRight: 16, borderBottomWidth: last ? 0 : 1, borderBottomColor: p.line }}>
+        <T size={16} numberOfLines={1} style={{ flex: 1 }}>
+          {title}
+        </T>
+        {value ? (
+          <T size={15} tone="soft" numberOfLines={1}>
+            {value}
           </T>
         ) : null}
+        {right ?? (onPress ? <Icon name="chevron" size={16} color={p.textFaint} /> : null)}
       </View>
-      {right ?? (onPress ? <Icon name="chevron" size={16} color={p.textFaint} /> : null)}
     </>
   );
-  const style = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 14, paddingVertical: 12, borderBottomWidth: last ? 0 : 1, borderBottomColor: p.line };
+  const style = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 14 };
   return onPress ? (
-    <Press haptic="select" scaleTo={0.985} onPress={onPress} accessibilityLabel={title} style={style}>
+    <Press haptic="select" scaleTo={0.985} onPress={onPress} accessibilityLabel={value ? `${title}, ${value}` : title} style={style}>
       {body}
     </Press>
   ) : (
     <View style={style}>{body}</View>
+  );
+}
+
+/** A short list to pick one from, with a check on the current choice. */
+function Choices<V extends string>({ value, options, onPick }: { value: V; options: { value: V; label: string }[]; onPick: (v: V) => void }) {
+  const p = usePalette();
+  return (
+    <View style={{ marginTop: 8 }}>
+      {options.map((o, i) => {
+        const on = o.value === value;
+        return (
+          <Press
+            key={o.value}
+            haptic="select"
+            onPress={() => onPick(o.value)}
+            accessibilityLabel={o.label}
+            accessibilityState={{ selected: on }}
+            style={{ flexDirection: 'row', alignItems: 'center', minHeight: 52, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: p.line }}>
+            <T size={16} weight={on ? 'medium' : 'regular'} style={{ flex: 1 }}>
+              {o.label}
+            </T>
+            {on ? <Icon name="check" size={18} color={p.text} /> : null}
+          </Press>
+        );
+      })}
+    </View>
+  );
+}
+
+const LOOK = 38;
+
+/** Match the phone, light or dark: three icons at the top of Settings, so it's one tap. */
+function LookSwitch({ value, onChange }: { value: Appearance; onChange: (a: Appearance) => void }) {
+  const p = usePalette();
+  const index = Math.max(0, LOOKS.findIndex((l) => l.value === value));
+  const pill = useAnimatedStyle(() => ({ transform: [{ translateX: withTiming(index * LOOK, motion) }] }));
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel="Appearance" style={{ flexDirection: 'row', padding: 3, borderRadius: 20, backgroundColor: p.surface }}>
+      <Animated.View style={[{ position: 'absolute', left: 3, top: 3, width: LOOK, height: 34, borderRadius: 17, backgroundColor: p.ink }, pill]} />
+      {LOOKS.map((l) => {
+        const on = l.value === value;
+        return (
+          <Press
+            key={l.value}
+            haptic="select"
+            onPress={() => onChange(l.value)}
+            accessibilityRole="radio"
+            accessibilityLabel={l.label}
+            accessibilityState={{ selected: on }}
+            hitSlop={6}
+            style={{ width: LOOK, height: 34, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name={l.icon} size={18} color={on ? p.onInk : p.textSoft} />
+          </Press>
+        );
+      })}
+    </View>
   );
 }
 
