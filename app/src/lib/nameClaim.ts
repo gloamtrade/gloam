@@ -14,6 +14,7 @@
 import { concatHex, encodeAbiParameters, getContractAddress, keccak256, stringToBytes, type Address, type Hex, type PublicClient } from "viem";
 import { SWAP_ESCROW_INIT_CODE, refundAmountFor, vaultFeeOf } from "./vaultSwap";
 import { GLOAM_TOKEN } from "./buybacks";
+import { classicReceiveTag } from "@gloamtrade/sdk";
 
 /**
  * The registrar on Robinhood Chain mainnet (deployed 21 Nov 2026, block 119888677,
@@ -264,6 +265,7 @@ export async function nameEscrowHolds(
 /**
  * After a claim this tab never heard the end of: asks `read` every `everyMs` until
  * `name` points to `tag` (the name landed), for up to `waitMs`. False when it never did.
+ * A record that pays the post-quantum form of the same key counts as landed.
  */
 export async function waitForNameClaim(
   read: (name: string) => Promise<{ tag: string } | null>,
@@ -274,8 +276,15 @@ export async function waitForNameClaim(
   const { waitMs = 90_000, everyMs = 5_000, sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) } = opts;
   for (let waited = 0; ; waited += everyMs) {
     const record = await read(name).catch(() => null);
-    if (record && record.tag === tag) return true;
+    if (record && sameAddressKey(record.tag, tag)) return true;
     if (waited + everyMs > waitMs) return false;
     await sleep(everyMs);
   }
+}
+
+/** The same Gloam address, or the same P-256 key in its gloamr1 and gloamr2 forms. */
+function sameAddressKey(a: string, b: string): boolean {
+  if (a === b) return true;
+  const classic = classicReceiveTag(a);
+  return classic !== null && classic === classicReceiveTag(b);
 }

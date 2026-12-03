@@ -48,7 +48,6 @@ import {
   paymentCodeIn,
 } from "@/lib/notePackage";
 import {
-  classicAddress,
   getOrCreateReceiveIdentity,
   isReceiveTag,
   isValidReceiveTag,
@@ -181,7 +180,7 @@ import { OWN_GLOAM_ADDRESS_NOTE, cashOutHandoff, classifyPayRecipient, isOwnGloa
 import { useEnsAddress } from "@/hooks/useEnsAddress";
 import { lookupGloamName, useGloamName } from "@/hooks/useGloamName";
 import { GloamNameCard } from "./GloamNameCard";
-import { GLOAM_NAMES_ADDRESS } from "@/lib/gloamNames";
+import { GLOAM_NAMES_ADDRESS, nameStillPays } from "@/lib/gloamNames";
 import { BackupStep, useBackupGate } from "./RecoveryPanel";
 import { keepStorage } from "@/lib/backupGate";
 
@@ -1845,13 +1844,16 @@ export function MoveView() {
         );
       }
       // a name is read again right before sealing: it pays whoever holds it now, not when it was typed
+      let sealTag = payTag;
       if (payStyle === "direct" && payRecipient.kind === "name") {
         const fresh = await lookupGloamName(payRecipient.name);
         if (fresh === "failed") throw new Error(`Could not check @${payRecipient.name} just now. Try again in a moment.`);
-        if (!fresh || fresh.tag !== payTag) {
+        const still = fresh ? nameStillPays(payTag, fresh) : null;
+        if (!still) {
           setNameRefresh((n) => n + 1);
           throw new Error(`@${payRecipient.name} just changed. Check who it pays, then try again.`);
         }
+        sealTag = still;
       }
 
       const path = await notePath(selected);
@@ -1936,7 +1938,7 @@ export function MoveView() {
       let share: string;
       let locked = false;
       if (payStyle === "direct") {
-        const tag = payTag;
+        const tag = sealTag;
         if (!isValidReceiveTag(tag)) {
           throw new Error(
             "Paste their Gloam address (it starts with gloamr) to pay them privately."
@@ -3917,8 +3919,8 @@ export function MoveView() {
                         </button>
                       </div>
                     </div>
-                    {/* @names hold the P-256 key only, so a name points at the address's classic form */}
-                    <GloamNameCard tag={classicAddress(myIdentity.tag) ?? myIdentity.tag} />
+                    {/* a name holds the P-256 key; a post-quantum address adds its ML-KEM half in GloamNamesPQ */}
+                    <GloamNameCard tag={myIdentity.tag} />
                     <div className="mt-3">
                       <PaymentTicketShare
                         code={myIdentity.tag}
