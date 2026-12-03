@@ -53,6 +53,11 @@ export default function History() {
     return out;
   }, [moves, filter, query]);
 
+  // Swaps live on the web app; their chip shows only when one is in the history.
+  const chips = FILTERS.filter((f) => f.value !== 'swap' || moves.some((m) => m.kind === 'swap'));
+  // Nothing to search or filter until there is a first payment.
+  const tools = moves.length > 0;
+
   return (
     <View style={{ flex: 1, backgroundColor: p.bg, paddingTop: insets.top + 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 22, height: 44 }}>
@@ -66,47 +71,51 @@ export default function History() {
         </Press>
       </View>
 
-      <View style={{ paddingHorizontal: 22, marginTop: 14 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 44, borderRadius: 22, paddingHorizontal: 14, backgroundColor: p.surface }}>
-          <Icon name="search" size={18} color={p.textFaint} />
-          <TextInput
-            maxFontSizeMultiplier={1.5}
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search names or notes"
-            placeholderTextColor={p.textFaint}
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={{ flex: 1, height: 44, fontFamily: font.regular, fontSize: 16, color: p.text }}
-          />
-          {query ? (
-            <Press haptic="select" onPress={() => setQuery('')} accessibilityLabel="Clear search">
-              <Icon name="close" size={16} color={p.textSoft} />
-            </Press>
-          ) : null}
-        </View>
-      </View>
+      {tools ? (
+        <>
+          <View style={{ paddingHorizontal: 22, marginTop: 14 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 44, borderRadius: 22, paddingHorizontal: 14, backgroundColor: p.surface }}>
+              <Icon name="search" size={18} color={p.textFaint} />
+              <TextInput
+                maxFontSizeMultiplier={1.5}
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Search names or notes"
+                placeholderTextColor={p.textFaint}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={{ flex: 1, height: 44, fontFamily: font.regular, fontSize: 16, color: p.text }}
+              />
+              {query ? (
+                <Press haptic="select" onPress={() => setQuery('')} accessibilityLabel="Clear search">
+                  <Icon name="close" size={16} color={p.textSoft} />
+                </Press>
+              ) : null}
+            </View>
+          </View>
 
-      <View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 22, gap: 8, paddingVertical: 14 }}>
-          {FILTERS.map((f) => {
-            const on = f.value === filter;
-            return (
-              <Press
-                key={f.value}
-                haptic="select"
-                onPress={() => setFilter(f.value)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: on }}
-                style={{ height: 34, paddingHorizontal: 14, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? p.ink : p.surface }}>
-                <T size={14} weight="medium" tone={on ? 'onInk' : 'soft'}>
-                  {f.label}
-                </T>
-              </Press>
-            );
-          })}
-        </ScrollView>
-      </View>
+          <View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 22, gap: 8, paddingVertical: 14 }}>
+              {chips.map((f) => {
+                const on = f.value === filter;
+                return (
+                  <Press
+                    key={f.value}
+                    haptic="select"
+                    onPress={() => setFilter(f.value)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on }}
+                    style={{ height: 34, paddingHorizontal: 14, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? p.ink : p.surface }}>
+                    <T size={14} weight="medium" tone={on ? 'onInk' : 'soft'}>
+                      {f.label}
+                    </T>
+                  </Press>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </>
+      ) : null}
 
       <SectionList
         sections={sections}
