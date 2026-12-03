@@ -177,7 +177,7 @@ export default function Welcome() {
         return (
         <Tray title="Your email" stepKey="email" onClose={close}>
           <View style={{ paddingTop: 14, gap: 14 }}>
-            <Field value={email} onChange={setEmail} placeholder="name@email.com" keyboard="email-address" onSubmit={sendCode} />
+            <Field value={email} onChange={setEmail} label="Email" placeholder="name@email.com" keyboard="email-address" onSubmit={sendCode} />
             <T size={14} tone={error ? 'danger' : 'soft'}>
               {error ?? 'We send a code to sign you in. Your email never touches the chain.'}
             </T>
@@ -358,6 +358,7 @@ export default function Welcome() {
               value={phrase}
               onChangeText={setPhrase}
               placeholder="Type or paste your words"
+              accessibilityLabel="Recovery phrase"
               placeholderTextColor={p.textFaint}
               multiline
               autoCapitalize="none"
@@ -583,7 +584,7 @@ function useFocusSoon() {
   return ref;
 }
 
-function Field({ value, onChange, placeholder, keyboard, onSubmit }: { value: string; onChange: (v: string) => void; placeholder: string; keyboard?: 'email-address' | 'default'; onSubmit?: () => void }) {
+function Field({ value, onChange, label, placeholder, keyboard, onSubmit }: { value: string; onChange: (v: string) => void; label: string; placeholder: string; keyboard?: 'email-address' | 'default'; onSubmit?: () => void }) {
   const p = usePalette();
   const ref = useFocusSoon();
   return (
@@ -602,7 +603,7 @@ function Field({ value, onChange, placeholder, keyboard, onSubmit }: { value: st
       onSubmitEditing={onSubmit}
       textContentType={keyboard === 'email-address' ? 'emailAddress' : undefined}
       autoComplete={keyboard === 'email-address' ? 'email' : undefined}
-      accessibilityLabel={placeholder}
+      accessibilityLabel={label}
       style={{ height: 52, borderRadius: 16, backgroundColor: p.surface, paddingHorizontal: 16, fontFamily: font.regular, fontSize: 16, color: p.text }}
     />
   );
@@ -614,7 +615,7 @@ function CodeBoxes({ value, onChange, length = 6, letters = false }: { value: st
   const ref = useFocusSoon();
   return (
     <View>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
+      <View style={{ flexDirection: 'row', gap: 8 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         {Array.from({ length }).map((_, i) => (
           <View key={i} style={{ flex: 1, height: 54, borderRadius: 15, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: i === value.length ? p.ink : p.surface }}>
             <T size={20} weight="medium">
@@ -633,6 +634,7 @@ function CodeBoxes({ value, onChange, length = 6, letters = false }: { value: st
         autoCorrect={false}
         textContentType="oneTimeCode"
         autoComplete="one-time-code"
+        accessibilityLabel={`Code, ${length} ${letters ? 'characters' : 'digits'}`}
         autoFocus
         style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, opacity: 0.02, color: 'transparent' }}
       />
