@@ -72,6 +72,8 @@ export function SwapFlow({ onClose }: { onClose: () => void }) {
   const [denied, setDenied] = useState(0);
 
   // What there is to swap: pots on networks where swaps run, each with the coins it can go to.
+  // Read once: both functions are rebuilt on every balance refresh, and a re-read would reset the pick.
+  const canRead = Boolean(readPots && swapCoins);
   useEffect(() => {
     if (!readPots || !swapCoins) return;
     let live = true;
@@ -99,7 +101,7 @@ export function SwapFlow({ onClose }: { onClose: () => void }) {
     return () => {
       live = false;
     };
-  }, [readPots, swapCoins, startNetwork]);
+  }, [canRead]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const from = froms?.[at] ?? null;
   const pot = from?.pot ?? null;

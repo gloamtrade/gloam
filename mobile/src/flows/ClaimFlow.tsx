@@ -42,12 +42,17 @@ function two(v: bigint, decimals: number): string {
   return cut ? `${whole}.${cut}` : whole;
 }
 
+const NOT_OPEN = "Claiming needs your private balance, and it isn't open on this phone yet.";
+
 /** `start`: a claim link the app was opened with; the flow opens reading it. */
 export function ClaimFlow({ onClose, start }: { onClose: () => void; start?: string }) {
   const p = usePalette();
   const { prefs } = useSession();
-  const { readClaim, planClaim, claim } = useMoney();
-  const [step, setStep] = useState<Step>(start && readClaim ? 'reading' : 'paste');
+  const { readClaim, planClaim, claim, status } = useMoney();
+  // Opened from a link before the balance is in: it waits on 'reading' and goes on once it opens.
+  const [step, setStep] = useState<Step>(start ? 'reading' : 'paste');
+  // A balance that can't open here (no backup, or a read that failed) would leave the tray waiting for good.
+  const cantOpen = status === 'nobackup' || status === 'error';
   const [text, setText] = useState(start ?? '');
   // Bumped when Paste puts text in, so the field mounts again holding it.
   const [pasted, setPasted] = useState(0);
@@ -74,7 +79,7 @@ export function ClaimFlow({ onClose, start }: { onClose: () => void; start?: str
     return () => {
       live = false;
     };
-  }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [step, Boolean(readClaim)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (step !== 'checking' || !info || !planClaim) return;
@@ -139,14 +144,17 @@ export function ClaimFlow({ onClose, start }: { onClose: () => void; start?: str
   }
 
   if (step === 'paste' || step === 'reading') {
-    const reading = step === 'reading';
+    // Waiting on a balance that can't open here: say so and let them close, instead of waiting for good.
+    const stuck = step === 'reading' && !readClaim && cantOpen;
+    const reading = step === 'reading' && !stuck;
+    const shown = stuck ? NOT_OPEN : problem;
     const next = () => {
       if (!text.trim()) return;
       setProblem(null);
       setStep('reading');
     };
     return (
-      <Tray title="Claim a link" stepKey="paste" onClose={onClose} locked={reading}>
+      <Tray title="Claim a link" stepKey="paste" onClose={onClose} locked={reading && Boolean(readClaim)}>
         <View style={{ paddingTop: 14, gap: 14 }}>
           <T size={14} tone="soft">
             Paste a Gloam claim link someone sent you. The money moves into your private balance.
@@ -177,16 +185,16 @@ export function ClaimFlow({ onClose, start }: { onClose: () => void; start?: str
               </Press>
             ) : null}
           </View>
-          {problem ? (
+          {shown ? (
             <T size={14} tone="danger" announce>
-              {problem}
+              {shown}
             </T>
           ) : null}
           {reading ? (
             <View style={{ alignItems: 'center', gap: 8, paddingVertical: 6 }}>
               <DotMatrix size={40} />
               <T size={14} tone="soft">
-                Checking the link
+                {readClaim ? 'Checking the link' : 'Opening your private balance'}
               </T>
             </View>
           ) : (

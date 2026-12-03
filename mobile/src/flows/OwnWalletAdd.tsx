@@ -80,6 +80,11 @@ export function OwnWalletAdd({ onClose, onBack, start }: { onClose: () => void; 
     };
   }, [money.depositAddress, start]);
 
+  // Both functions are rebuilt on every balance refresh (the Face ID prompt alone causes one), so the
+  // effects below follow whether they exist, not which copy: a deposit goes out once per slide.
+  const canPlan = Boolean(planAdd);
+  const canSend = Boolean(sendAdd);
+
   // Planning makes the note and its proof and simulates the calls: it runs once per "Next".
   useEffect(() => {
     if (step !== 'checking' || !pick || !planAdd) return;
@@ -101,7 +106,7 @@ export function OwnWalletAdd({ onClose, onBack, start }: { onClose: () => void; 
     return () => {
       live = false;
     };
-  }, [step, pick, typed, planAdd]);
+  }, [step, canPlan]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (step !== 'sending' || !plan || !sendAdd) return;
@@ -121,7 +126,7 @@ export function OwnWalletAdd({ onClose, onBack, start }: { onClose: () => void; 
     return () => {
       live = false;
     };
-  }, [step, plan, sendAdd]);
+  }, [step, canSend]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (step === 'pick') {
     return (
@@ -243,6 +248,10 @@ export function OwnWalletAdd({ onClose, onBack, start }: { onClose: () => void; 
                   if (amount <= 0n || over) {
                     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
                     setShake((s) => s + 1);
+                    return;
+                  }
+                  if (!planAdd) {
+                    setProblem("Adding needs your private balance, and it isn't open on this phone yet.");
                     return;
                   }
                   setProblem(null);

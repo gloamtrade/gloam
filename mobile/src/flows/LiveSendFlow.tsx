@@ -108,7 +108,10 @@ export function LiveSendFlow({ mode, onClose, start, onAdd }: LiveSendProps) {
   const [land, setLand] = useState<string | null>(null);
   const { pots: readPots, planSend, planLink, planCashOut, send, cashOut, readRequest } = money;
 
-  // What there is to spend, read once when the flow opens.
+  // What there is to spend, read once when the flow opens. `pots` is rebuilt on every balance refresh
+  // (coming back from another app causes one), so the read follows whether it exists, not which copy:
+  // a pick made here stays, and the done screen isn't replaced once the last note is spent.
+  const canReadPots = Boolean(readPots);
   useEffect(() => {
     if (!readPots) return;
     let live = true;
@@ -126,7 +129,7 @@ export function LiveSendFlow({ mode, onClose, start, onAdd }: LiveSendProps) {
     return () => {
       live = false;
     };
-  }, [readPots, startNetwork, readTry]);
+  }, [canReadPots, readTry]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pot = pots?.[at] ?? null;
   const dests = mode === 'cashout' && pot ? crossChainDestinations(pot.net.chainId, pot.token.address) : [];
@@ -200,7 +203,8 @@ export function LiveSendFlow({ mode, onClose, start, onAdd }: LiveSendProps) {
         throw new Error(`This request asks for ${two(info.amountWei, info.token.decimals)} ${info.token.symbol}, more than one send can take from your ${info.net.name} balance.`);
       }
       setAt(i);
-      if (info.amountWei !== null) setTyped(two(info.amountWei, info.token.decimals));
+      // The exact amount asked for; the screens still show it cut to two decimals.
+      if (info.amountWei !== null) setTyped(formatUnits(info.amountWei, info.token.decimals));
       putTo(info.to);
       setPayNote(info.note);
       // A request that names no amount, opened before one was typed, asks for it first.
