@@ -1504,29 +1504,10 @@ html.gl-lite .gl-field.gl-drift {
   }
 }
 
-/* Post thumbnails on /research: the post's cover artifact, drawn at its stage
-   size (--sw x --sh, set by PostCover) and scaled to fit the card. tan(atan2())
-   turns the two lengths into a plain ratio; browsers without it keep the
-   fixed fallback scale. */
+/* Post thumbnails on /research: the post's cover in the shape of a card. */
 .post-thumb {
   aspect-ratio: 16 / 10;
   border-radius: 20px;
-  container-type: size;
-}
-.post-thumb-stage {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: calc(var(--sw) * 1px);
-  transform: translate(-50%, -50%) scale(0.4);
-  transform: translate(-50%, -50%)
-    scale(
-      min(
-        tan(atan2(calc(100cqw * 0.88), calc(var(--sw) * 1px))),
-        tan(atan2(calc(100cqh * 0.8), calc(var(--sh) * 1px)))
-      )
-    );
-  transition: transform 0.5s var(--ease-out);
 }
 /* The latest post on /research: the cover at full size, in a fixed shape. */
 .post-feature {
@@ -1542,21 +1523,150 @@ html.gl-lite .gl-field.gl-drift {
     display: none;
   }
   .post-feature-small {
+    display: flex;
+  }
+}
+/* Post covers (components/blog/PostCover): a figure drawn in characters on a
+   plain surface. The type scales with the cover, so the figure keeps the same
+   share of the box at any size: 61 columns of a 0.6em-wide monospace across
+   half the width. :where() keeps these weaker than the show/hide rules for
+   the latest post above. */
+:where(.ascii-cover) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  container-type: inline-size;
+}
+.ascii-art {
+  margin: 0;
+  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: calc(100cqw * 0.5 / (61 * 0.6));
+  line-height: 1.2;
+  letter-spacing: 0;
+  white-space: pre;
+  color: var(--mute);
+  user-select: none;
+}
+/* In the small rows the figure takes more of the box, so it still reads. */
+.post-thumb .ascii-art {
+  font-size: calc(100cqw * 0.64 / (61 * 0.6));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ascii-art {
+    transition: transform 0.6s var(--ease-out);
+  }
+  :is(.post-card, .post-row):hover .ascii-art {
+    transform: scale(1.04);
+  }
+}
+
+/* /research and the posts: a faint wash of the surface tone at the top. */
+.post-ground {
+  background:
+    radial-gradient(1100px 420px at 50% -160px, var(--surface), transparent 72%),
+    var(--background);
+}
+/* Covers in the post lists: the shape of a link preview. */
+.post-thumb-wide {
+  aspect-ratio: 1.91 / 1;
+}
+
+/* The kind filter on /research. The rows stay in the page; the filter hides
+   the ones of the other kind. */
+.post-filter {
+  min-height: 40px;
+  padding: 0 15px;
+  border-radius: 999px;
+  font-size: 14px;
+  color: var(--soft);
+  background: var(--surface);
+  transition:
+    background-color 0.2s var(--ease-out),
+    color 0.2s var(--ease-out);
+}
+.post-filter:hover {
+  color: var(--foreground);
+  background: var(--surface-2);
+}
+.post-filter-on,
+.post-filter-on:hover {
+  color: var(--background);
+  background: var(--foreground);
+}
+.post-filter:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+.post-list[data-filter="Announcement"] > li:not([data-kind="Announcement"]),
+.post-list[data-filter="Research"] > li:not([data-kind="Research"]) {
+  display: none;
+}
+
+/* A post: contents on the left from 1024px, the reading column beside it. */
+.post-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.post-aside {
+  display: none;
+}
+@media (min-width: 1024px) {
+  .post-columns {
+    grid-template-columns: 180px minmax(0, 1fr);
+    column-gap: 64px;
+  }
+  .post-aside {
     display: block;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .post-card:hover :is(.post-thumb, .post-feature) .gl-field {
-    transform: scale(1.05);
+.post-toc {
+  position: sticky;
+  top: 104px;
+}
+.post-toc-link {
+  display: block;
+  padding: 5px 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--mute);
+  transition: color 0.2s var(--ease-out);
+}
+.post-toc-link:hover,
+.post-toc-link[aria-current="true"] {
+  color: var(--foreground);
+}
+#post-body > h2 {
+  scroll-margin-top: 104px;
+}
+
+/* Opening a post: its cover moves from the list into place (React
+   ViewTransition, share="post-morph"), and the rest of the page crossfades. */
+::view-transition-group(.post-morph) {
+  border-radius: 24px;
+  overflow: clip;
+  animation-duration: 440ms;
+  animation-timing-function: var(--ease-out);
+}
+::view-transition-old(.post-morph),
+::view-transition-new(.post-morph) {
+  height: 100%;
+  object-fit: cover;
+}
+::view-transition-image-pair(.post-morph) {
+  animation-name: post-morph-soften;
+}
+@keyframes post-morph-soften {
+  30% {
+    filter: blur(3px);
   }
-  .post-feature .gl-field {
-    transition: transform 0.8s var(--ease-out);
-  }
-  .post-card:hover .post-thumb .gl-field {
-    transform: scale(1.05);
-  }
-  .post-thumb .gl-field {
-    transition: transform 0.8s var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }
 
