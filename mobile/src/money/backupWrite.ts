@@ -11,8 +11,8 @@
  * phone reads the newer copy and adds again. The web does the same on its side,
  * so neither device ever drops what the other saved.
  *
- * Like the web (lib/embeddedRecovery), the phone never turns a backup on: with
- * none there, nothing is written and the caller says so.
+ * With no backup there, nothing is written and the caller says so: starting one
+ * is the person's choice (./backupCreate).
  */
 import { gcm } from '@noble/ciphers/aes';
 
@@ -26,7 +26,7 @@ const enc = new TextEncoder();
 
 export class NoBackupError extends Error {
   constructor() {
-    super('No backup is turned on for this account. Turn it on at gloam.trade first.');
+    super('This account has no backup yet. Back up your balance in Settings first.');
     this.name = 'NoBackupError';
   }
 }

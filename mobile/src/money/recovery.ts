@@ -10,10 +10,10 @@
  *
  * A Gloam wallet (Turnkey) signs the version 2 message the same way every time,
  * so the phone, signed in to the same account, rebuilds the same key with no
- * prompt. Like the web (lib/embeddedRecovery), the phone only ever OPENS a backup
- * made that way; it never turns one on by itself, because Turnkey holds the
- * signature too. A passkey backup needs the passkey (paid Apple team plus the
- * gloam.trade association), which comes later.
+ * prompt and opens a backup made that way. Like the web (lib/embeddedRecovery),
+ * a new backup is never turned on by itself: the person picks a passkey
+ * (./passkey, ./backupCreate), or the signature only where a passkey can't work,
+ * after being told Turnkey holds the signature too.
  *
  * Every byte here must match the web: the message text, the HKDF salt and
  * labels, and the sealed format (12-byte IV, then ciphertext, AAD = backup id).

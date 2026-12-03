@@ -19,6 +19,7 @@ import { handOff, Tray } from '@/components/Tray';
 import { FEMALE, MALE, shuffled } from '@/data/avatars';
 import { useIdentity } from '@/money/addresses';
 import { BackupTray, Words } from '@/flows/BackupTray';
+import { LiveBackupTray } from '@/flows/LiveBackupTray';
 import { DeleteAccountTray } from '@/flows/DeleteAccountTray';
 import { Avatar, Face } from '@/flows/SendFlow';
 import { personLabel, usePeople } from '@/people';
@@ -36,7 +37,7 @@ import { allowNotifications, notificationsAllowed } from '@/notify';
 import { confirmWithBiometrics } from '@/security/biometrics';
 import { ease, motion, usePalette, useTheme, type Appearance } from '@/theme';
 
-type Open = null | 'lock' | 'backup' | 'phrase' | 'face' | 'signout' | 'delete' | 'people' | 'network' | 'name' | 'swap';
+type Open = null | 'lock' | 'backup' | 'livebackup' | 'phrase' | 'face' | 'signout' | 'delete' | 'people' | 'network' | 'name' | 'swap';
 
 const LOCK: { value: Prefs['autoLock']; label: string; short: string }[] = [
   { value: 'now', label: 'At once', short: 'At once' },
@@ -144,9 +145,23 @@ export default function Settings() {
         </Section>
 
         {auth.live ? (
-          <Section title="Backup" note="Your sign-in brings your wallet back on any phone.">
-            <Row icon="key" title="Backup" right={<Done />} last />
-          </Section>
+          money.status === 'nobackup' ? (
+            <Section title="Backup" note="Your sign-in brings your wallet back. Your private balance needs its own backup.">
+              <Row icon="key" title="Backup" value="Not yet" onPress={() => setOpen('livebackup')} last />
+            </Section>
+          ) : (
+            <Section
+              title="Backup"
+              note={
+                money.backupKey === 'passkey'
+                  ? 'Your sign-in brings your wallet back, and your passkey brings your private balance.'
+                  : money.backupKey === 'signature'
+                    ? "Backed up with your wallet's signature, which Turnkey could also open."
+                    : 'Your sign-in brings your wallet back on any phone.'
+              }>
+              <Row icon="key" title="Backup" right={<Done />} last />
+            </Section>
+          )
         ) : (
           <Section title="Backup" note={s.backedUp ? 'A lost phone loses nothing.' : 'Takes a few seconds, so a lost phone loses nothing.'}>
             <Row icon="key" title="Backup" value={s.backedUp ? undefined : 'Not yet'} right={s.backedUp ? <Done /> : undefined} onPress={s.backedUp ? undefined : () => setOpen('backup')} />
@@ -196,6 +211,7 @@ export default function Settings() {
       </ScrollView>
 
       {open === 'backup' ? <BackupTray onClose={() => setOpen(null)} /> : null}
+      {open === 'livebackup' ? <LiveBackupTray onClose={() => setOpen(null)} /> : null}
       {open === 'phrase' ? <PhraseTray faceId={s.prefs.faceId} onClose={() => setOpen(null)} /> : null}
       {open === 'face' ? <FaceTray onClose={() => setOpen(null)} /> : null}
       {open === 'people' ? <PeopleTray onClose={() => setOpen(null)} /> : null}

@@ -26,6 +26,7 @@ import type { Move } from '@/data/mock';
 
 import type { Address, Hex } from 'viem';
 
+import { startBackup } from './backupCreate';
 import { addNotesToBackup, markBackupNotes, type BackupMark } from './backupWrite';
 import { pricesFor, readHoldings, tokenOf, type LiveHolding } from './balance';
 import { MONEY_NETWORKS, type MoneyToken } from './config';
@@ -36,6 +37,7 @@ import { engine } from './engine';
 import { coinFamily, heldRefundMoves, movesFromNotes, nameMoves, sentMoves, swapMoves } from './history';
 import { resetIncoming, scanIncoming, type Incoming } from './incoming';
 import { findMyName } from './names';
+import { PasskeyBackupError, passkeyBackupPossible, passkeyKeys, passkeySecret } from './passkey';
 import { openIncomingPayment } from './receiveOpen';
 import {
   executeCashOut,
@@ -148,6 +150,18 @@ export type Money = {
   planName: ((quote: NameQuote) => Promise<NamePlan>) | null;
   /** Sends a planned name claim. Refuses while MONEY_SEND_LIVE is off. */
   claimName: ((plan: NamePlan) => Promise<NameResult>) | null;
+  /** What opened the backup: a passkey (only the person can), or the Gloam wallet's signature (Turnkey could too). */
+  backupKey: 'passkey' | 'signature' | null;
+  /** This phone can make or open a passkey backup. */
+  passkeyBackup: boolean;
+  /**
+   * With no backup yet: "create" makes a Gloam recovery passkey and starts the
+   * backup with it; "use" opens the backup of a passkey made before (here or on
+   * gloam.trade). Null unless the account has no backup.
+   */
+  backUpWithPasskey: ((mode: 'create' | 'use') => Promise<void>) | null;
+  /** With no backup and no passkey backup possible: starts one with the wallet's signature, which Turnkey could open. */
+  backUpWithSignature: (() => Promise<void>) | null;
 };
 
 const OFF: Money = {
@@ -185,6 +199,10 @@ const OFF: Money = {
   quoteName: null,
   planName: null,
   claimName: null,
+  backupKey: null,
+  passkeyBackup: false,
+  backUpWithPasskey: null,
+  backUpWithSignature: null,
 };
 
 /** Writes notes to the backup when sending is on; otherwise they wait on the phone (sealed) for the next pass. */
@@ -208,7 +226,7 @@ const Ctx = createContext<Money>(OFF);
 /** How often an open app reads the vaults again. */
 const EVERY_MS = 60_000;
 
-type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd' | 'pots' | 'planSend' | 'planLink' | 'send' | 'planCashOut' | 'cashOut' | 'readClaim' | 'planClaim' | 'claim' | 'sentLink' | 'planTakeBack' | 'makeRequest' | 'readRequest' | 'provePayment' | 'proveFunds' | 'swapCoins' | 'quoteSwap' | 'planSwap' | 'swap' | 'quoteName' | 'planName' | 'claimName'> & { history: Move[] };
+type State = Omit<Money, 'refresh' | 'depositAddress' | 'name' | 'moves' | 'planAdd' | 'sendAdd' | 'pots' | 'planSend' | 'planLink' | 'send' | 'planCashOut' | 'cashOut' | 'readClaim' | 'planClaim' | 'claim' | 'sentLink' | 'planTakeBack' | 'makeRequest' | 'readRequest' | 'provePayment' | 'proveFunds' | 'swapCoins' | 'quoteSwap' | 'planSwap' | 'swap' | 'quoteName' | 'planName' | 'claimName' | 'passkeyBackup' | 'backUpWithPasskey' | 'backUpWithSignature'> & { history: Move[] };
 
 /** A payment on its way as a row: no amount until it is secured and opened. */
 function arrivingMove(i: Incoming): Move {
@@ -237,7 +255,7 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
   const [name, setName] = useState<{ tag: string; name: string | null } | null>(null);
   const [incoming, setIncoming] = useState<Incoming[]>([]);
   const [tick, setTick] = useState(0);
-  const keys = useRef<{ address: string; keys: RecoveryKeys } | null>(null);
+  const keys = useRef<{ address: string; keys: RecoveryKeys; source: 'passkey' | 'signature' } | null>(null);
   const notes = useRef<BackupNote[]>([]);
   /** Every note the account has: the backup's, then the phone's own. */
   const allNotes = useRef<PhoneNote[]>([]);
@@ -266,15 +284,25 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
     (async () => {
       try {
         setState((s) => (s.status === 'ready' ? s : { ...s, status: 'opening', error: null }));
-        if (keys.current?.address !== address) {
+        const signed = async () => {
           const sig = await sign(recoveryMessageV2(address));
-          keys.current = { address, keys: keysFromSecret(secretFromSignature(sig.r, sig.s)) };
+          return { address, keys: keysFromSecret(secretFromSignature(sig.r, sig.s)), source: 'signature' as const };
+        };
+        if (keys.current?.address !== address) {
+          // A passkey backup this phone opened before comes first; then the one under the wallet's signature.
+          const kept = await passkeyKeys.get(address);
+          keys.current = kept ? { address, keys: keysFromSecret(kept), source: 'passkey' } : await signed();
         }
-        const remote = await fetchBackup(keys.current.keys.id);
+        let remote = await fetchBackup(keys.current.keys.id);
+        if (!remote && keys.current.source === 'passkey') {
+          // That passkey's backup was deleted (turned off on gloam.trade): look for the signature's.
+          keys.current = await signed();
+          remote = await fetchBackup(keys.current.keys.id);
+        }
         if (!live) return;
         if (!remote) {
           notes.current = [];
-          setState({ status: 'nobackup', holdings: [], receiveTag: null, savedAt: null, readAt: Date.now(), error: null, history: [] });
+          setState({ status: 'nobackup', holdings: [], receiveTag: null, savedAt: null, readAt: Date.now(), error: null, history: [], backupKey: null });
           return;
         }
         const payload = openBackup(keys.current.keys, remote.c);
@@ -327,7 +355,7 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
           ...heldRefundMoves(all, prices),
           ...nameMoves(mine, prices),
         ].sort((a, b) => b.at - a.at);
-        setState({ status: 'ready', holdings, receiveTag: tag, savedAt: payload.savedAt ?? remote.t, readAt: Date.now(), error: phoneProblem, history });
+        setState({ status: 'ready', holdings, receiveTag: tag, savedAt: payload.savedAt ?? remote.t, readAt: Date.now(), error: phoneProblem, history, backupKey: keys.current.source });
         // Payments received here move to a note only this account knows, as on the web (sending on only).
         if (MONEY_SEND_LIVE && !phoneProblem && !securing.current) {
           securing.current = true;
@@ -574,6 +602,32 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
         ? (quote: NameQuote) => planNameClaim({ notes: allNotes.current, quote, tag, owner: address, engine })
         : null;
     const claimName = ready ? (plan: NamePlan) => after(executeNameClaim(plan, deps())) : null;
+    // No backup yet: start one (or find the passkey's), then read the balance with it.
+    const noBackup = state.status === 'nobackup';
+    const backUpWithPasskey = noBackup
+      ? async (mode: 'create' | 'use') => {
+          const secret = await passkeySecret(mode);
+          const k = keysFromSecret(secret);
+          if (mode === 'use') {
+            if (!(await fetchBackup(k.id))) throw new PasskeyBackupError('No backup was found for that passkey. Pick the Gloam recovery passkey, or make a new backup.', 'failed');
+          } else {
+            await startBackup(k);
+          }
+          await passkeyKeys.set(address, secret);
+          keys.current = { address, keys: k, source: 'passkey' };
+          refresh();
+        }
+      : null;
+    const backUpWithSignature =
+      noBackup && auth.signMessage
+        ? async () => {
+            const sig = await auth.signMessage!(recoveryMessageV2(address));
+            const k = keysFromSecret(secretFromSignature(sig.r, sig.s));
+            await startBackup(k);
+            keys.current = { address, keys: k, source: 'signature' };
+            refresh();
+          }
+        : null;
     return {
       ...rest,
       moves,
@@ -604,8 +658,11 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
       quoteName: quoteNameFn,
       planName,
       claimName,
+      passkeyBackup: passkeyBackupPossible(),
+      backUpWithPasskey,
+      backUpWithSignature,
     };
-  }, [on, state, incoming, name, auth.address, refresh, sendTx, sponsorTx, storeFor]);
+  }, [on, state, incoming, name, auth.address, auth.signMessage, refresh, sendTx, sponsorTx, storeFor]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

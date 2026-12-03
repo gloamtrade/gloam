@@ -21,6 +21,8 @@ import { useAuth } from '@/auth/Auth';
 import { MoveRow, spokenMove } from '@/components/MoveRow';
 import { ReceiptTray } from '@/flows/ReceiptTray';
 import { BackupTray } from '@/flows/BackupTray';
+import { LiveBackupTray } from '@/flows/LiveBackupTray';
+import { useMoney } from '@/money/MoneyProvider';
 import { Image } from 'expo-image';
 
 import { COIN_NETWORK, NETWORKS } from '@/data/networks';
@@ -38,7 +40,7 @@ import { Avatar, SendFlow } from '@/flows/SendFlow';
 import { useSession } from '@/session';
 import { ease, usePalette } from '@/theme';
 
-type Open = null | 'send' | 'receive' | 'add' | 'balance' | 'cashout' | 'backup' | 'network' | 'receipt' | 'claim' | 'swap' | 'prove';
+type Open = null | 'send' | 'receive' | 'add' | 'balance' | 'cashout' | 'backup' | 'livebackup' | 'network' | 'receipt' | 'claim' | 'swap' | 'prove';
 
 /** Home keeps the last few; the rest live in History. */
 const RECENT = 5;
@@ -54,6 +56,7 @@ export default function Home() {
   const sealed = session.hidden;
   const { moves, record, balanceOn } = useActivity();
   const auth = useAuth();
+  const money = useMoney();
   const [receipt, setReceipt] = useState<Move | null>(null);
   // Kept in the session, so it holds across tabs and Receive, Add and Send start on it.
   const net = session.view;
@@ -172,6 +175,23 @@ export default function Home() {
             {stack ? null : <SmallAmount value={arriving.usd} sealed={sealed} sign="+" coin={arriving.coin} />}
             </Press>
           </Animated.View>
+        ) : null}
+
+        {money.status === 'nobackup' ? (
+          <Press haptic="select" onPress={() => setOpen('livebackup')} style={{ marginTop: 28, flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 20, backgroundColor: p.surface }}>
+            <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: p.bg, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="key" size={20} color={p.text} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <T size={16} weight="medium">
+                Back up your balance
+              </T>
+              <T size={14} tone="soft">
+                Needed before you add money
+              </T>
+            </View>
+            <Icon name="chevron" size={16} color={p.textFaint} />
+          </Press>
         ) : null}
 
         {!session.backedUp && !auth.live ? (
@@ -305,6 +325,7 @@ export default function Home() {
         />
       ) : null}
       {open === 'backup' ? <BackupTray onClose={() => setOpen(null)} /> : null}
+      {open === 'livebackup' ? <LiveBackupTray onClose={() => setOpen(null)} /> : null}
       {open === 'receipt' && receipt ? <ReceiptTray move={receipt} sealed={sealed} onClose={() => setOpen(null)} /> : null}
       {open === 'network' ? (
         <NetworkTray

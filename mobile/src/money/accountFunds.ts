@@ -23,6 +23,7 @@ import { createPublicClient, erc20Abi, fallback, formatUnits, http, type Hex } f
 
 import { spendable, tokenOf, usdOf, pricesFor } from './balance';
 import { MONEY_NETWORKS, GLOAM_ORIGIN, type MoneyNetwork, type MoneyToken } from './config';
+import { passkeyKeys } from './passkey';
 import { fetchBackup, keysFromSecret, openBackup, recoveryMessageV2, secretFromSignature, type RecoveryKeys } from './recovery';
 import { combineNotes, createNoteStore, type BlobStore } from './vault/notes';
 import type { PhoneNote } from './vault/seal';
@@ -164,8 +165,14 @@ export async function checkAccountFunds(p: {
 }): Promise<FundsCheck> {
   let keys: RecoveryKeys;
   try {
-    const sig = await p.sign(recoveryMessageV2(p.address));
-    keys = keysFromSecret(secretFromSignature(sig.r, sig.s));
+    // The backup the balance opens: a passkey's this phone keeps, else the wallet signature's.
+    const kept = await passkeyKeys.get(p.address);
+    const viaPasskey = kept ? keysFromSecret(kept) : null;
+    if (viaPasskey && (await fetchBackup(viaPasskey.id))) keys = viaPasskey;
+    else {
+      const sig = await p.sign(recoveryMessageV2(p.address));
+      keys = keysFromSecret(secretFromSignature(sig.r, sig.s));
+    }
   } catch {
     return { kind: 'unread' };
   }
@@ -189,7 +196,7 @@ export async function checkAccountFunds(p: {
   return { kind: 'empty', backup: hasBackup ? { id: keys.id, write: keys.write } : null };
 }
 
-/** Removes the account's encrypted backup from gloam.trade. Its key was the deleted wallet's signature, so a copy left behind can't be opened. */
+/** Removes the account's encrypted backup from gloam.trade, whichever key opened it; the funds check found nothing left in it. */
 export async function deleteBackupOnServer(b: Pick<RecoveryKeys, 'id' | 'write'>, get: typeof fetch = fetch): Promise<boolean> {
   try {
     const res = await get(`${GLOAM_ORIGIN}/api/recovery`, {

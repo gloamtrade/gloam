@@ -22,13 +22,14 @@ import { MONEY_NETWORKS } from '@/money/config';
 import { BridgeInFlow, type BridgeApi } from '@/flows/BridgeIn';
 import { bridgeSource, type BridgeQuote } from '@/money/bridgeIn';
 import { crossChainDestination } from '@/money/crossChain';
+import { LiveBackupTray } from '@/flows/LiveBackupTray';
 import { MoneyPreview } from '@/money/MoneyProvider';
 import type { NamePlan, NameQuote } from '@/money/nameClaim';
 import type { Pot } from '@/money/spend';
 import type { SwapPlan, SwapQuoteView } from '@/money/swap';
 import { usePalette } from '@/theme';
 
-type Open = null | 'send' | 'cashout' | 'swap' | 'swap-short' | 'name' | 'name-short' | 'prove' | 'claim' | 'receive' | 'bridge-arb' | 'bridge-sol' | 'link-request' | 'link-open' | 'link-claim';
+type Open = null | 'send' | 'cashout' | 'swap' | 'swap-short' | 'name' | 'name-short' | 'prove' | 'claim' | 'receive' | 'bridge-arb' | 'bridge-sol' | 'link-request' | 'link-open' | 'link-claim' | 'backup' | 'backup-nopk';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const rh = MONEY_NETWORKS.find((n) => n.chainId === 4663)!;
@@ -199,6 +200,8 @@ export default function DevFlows() {
     { key: 'link-request', label: 'Opened from a request link' },
     { key: 'link-open', label: 'Request link, no amount' },
     { key: 'link-claim', label: 'Opened from a claim link' },
+    { key: 'backup', label: 'Back up, with a passkey' },
+    { key: 'backup-nopk', label: 'Back up, no passkey on this phone' },
   ];
   return (
     <MoneyPreview value={money as never}>
@@ -227,6 +230,13 @@ export default function DevFlows() {
         <LiveSendFlow key={open} mode="send" start={`https://www.gloam.trade/r#preview8Kd93LmQ2x${open === 'link-open' ? 'open' : ''}`} onClose={close} />
       ) : null}
       {open === 'link-claim' ? <ClaimFlow start="https://www.gloam.trade/c#previewLunch4Q" onClose={close} /> : null}
+      {open === 'backup' || open === 'backup-nopk' ? (
+        <MoneyPreview
+          key={open}
+          value={{ ...(money as object), status: 'nobackup', passkeyBackup: open === 'backup', backUpWithPasskey: () => wait(1500), backUpWithSignature: () => wait(1500) } as never}>
+          <LiveBackupTray onClose={close} />
+        </MoneyPreview>
+      ) : null}
       {open === 'bridge-arb' || open === 'bridge-sol' ? (
         <BridgeInFlow key={open} api={fakeBridge()} from={bridgeSource(open === 'bridge-arb' ? 'Arbitrum' : 'Solana')!} onClose={close} onBack={close} onAddPrivately={close} />
       ) : null}
