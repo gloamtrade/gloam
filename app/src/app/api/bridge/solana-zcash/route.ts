@@ -26,7 +26,7 @@ const RATE_LIMIT = 12;
 const PREVIEW_RATE_LIMIT = 40;
 /** Status checks per IP per minute. The panel asks every 5 seconds. */
 const STATUS_RATE_LIMIT = 30;
-const ROUTE_BUSY = "NEAR Intents couldn't make a route right now. Try again.";
+const ROUTE_BUSY = "The bridge couldn't make a route right now. Try again.";
 
 function fail(status: number, message: string, headers?: HeadersInit) {
   return NextResponse.json({ ok: false, error: { message } }, { status, headers: { "Cache-Control": "no-store", ...headers } });
@@ -73,7 +73,7 @@ function loggable(message: string): string {
 export async function POST(req: Request) {
   if (!on()) return fail(404, "Bringing ZEC over from Zcash isn't on here.");
   // A private account has the same address on every network: never send mainnet money to a devnet build's account.
-  if (SOLANA_RINGS_NETWORK !== "mainnet") return fail(400, "NEAR Intents only delivers to Solana mainnet.");
+  if (SOLANA_RINGS_NETWORK !== "mainnet") return fail(400, "Bringing money in only works on Solana mainnet.");
 
   let parsed: unknown;
   try {
@@ -119,7 +119,7 @@ export async function POST(req: Request) {
       cache: "no-store",
     });
   } catch {
-    return fail(502, "Couldn't reach NEAR Intents. Try again.");
+    return fail(502, "Couldn't reach the bridge. Try again.");
   }
   const data = (await res.json().catch(() => null)) as unknown;
   if (!res.ok) {
@@ -156,7 +156,7 @@ export async function GET(req: Request) {
   } catch {
     return fail(502, "Couldn't check the transfer. Trying again.");
   }
-  if (res.status === 404) return fail(404, "NEAR Intents doesn't know this transfer yet.");
+  if (res.status === 404) return fail(404, "The bridge doesn't see this transfer yet.");
   const data = (await res.json().catch(() => null)) as unknown;
   const status = res.ok ? parseZcashStatus(data, depositAddress) : null;
   if (!status) return fail(502, "Couldn't check the transfer. Trying again.");

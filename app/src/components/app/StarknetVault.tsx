@@ -352,7 +352,7 @@ function StarknetAddView({ token }: { token: StarknetToken }) {
         </div>
         <p className="mt-4 text-[12.5px] leading-relaxed text-mute">
           {sources.length > 0
-            ? `Or pick another network under From: Gloam brings ${token.symbol} in through Circle, with no Starknet wallet or STRK.`
+            ? `Or pick another network under From: Gloam bridges ${token.symbol} in, with no Starknet wallet or STRK.`
             : "Bringing money in from other networks is coming."}
         </p>
       </aside>
@@ -425,7 +425,7 @@ function StarknetSpendView({ kind, token, onReceive, fromUrl = null }: { kind: "
         {pay
           ? "Pay another private account on Starknet. The first payment to someone shows their private account; after that, nothing about a payment shows."
           : dest
-            ? `Send from your private balance to any address on ${dest.name}. Circle delivers it there, so nothing is needed on ${dest.name}.`
+            ? `Send from your private balance to any address on ${dest.name}. It's delivered there, so nothing is needed on ${dest.name}.`
             : `Send from your private balance to any ${STARKNET_NAME} address. A cash out shows where it went and how much, never which account it came from.`}
       </p>
       {asked}
@@ -443,7 +443,7 @@ function StarknetSpendView({ kind, token, onReceive, fromUrl = null }: { kind: "
             onDone={(r) =>
               show({
                 title: "Cashed out",
-                body: r.delivered ? `It arrived at that address on ${dest.name}.` : `It's on its way to that address on ${dest.name}. Circle delivers it in a few minutes.`,
+                body: r.delivered ? `It arrived at that address on ${dest.name}.` : `It's on its way to that address on ${dest.name}. It lands in a few minutes.`,
                 amount: r.arrives,
                 hash: r.hash,
               })

@@ -62,7 +62,7 @@ export function StarknetBringInSolana({ token, onDone }: { token: StarknetToken;
       : !conn
         ? "Connect a Solana wallet"
         : bps === null
-          ? "Circle's fee isn't available right now"
+          ? "The bridge fee isn't available right now"
           : !amount.trim() || !value
             ? "Enter an amount"
             : usdc !== null && value > usdc
@@ -181,7 +181,7 @@ export function StarknetBringInSolana({ token, onDone }: { token: StarknetToken;
           <dd className="tnum text-right text-foreground">{costs ? `${starkAmount(costs.lands, token)} ${token.symbol} or a little more` : value !== null && bps !== null ? "Less than the fees" : `0.00 ${token.symbol}`}</dd>
         </div>
         <div className="flex min-h-11 items-center justify-between gap-3">
-          <dt className="text-mute">Circle&apos;s fee</dt>
+          <dt className="text-mute">Bridge fee</dt>
           <dd className="tnum text-right text-foreground">{bps === null ? "Not available right now" : value !== null ? `${starkAmount(circleFee(value, bps), token)} ${token.symbol} at most` : `${Number((bps / 100).toFixed(4))}% of the amount`}</dd>
         </div>
         <div className="flex min-h-11 items-center justify-between gap-3">
@@ -192,7 +192,7 @@ export function StarknetBringInSolana({ token, onDone }: { token: StarknetToken;
         </div>
         <div className="flex min-h-11 items-center justify-between gap-3">
           <dt className="text-mute">Network fee</dt>
-          <dd className="text-right text-foreground">In your wallet, on Solana, with about 0.004 SOL held for Circle&apos;s message</dd>
+          <dd className="text-right text-foreground">In your wallet, on Solana, with about 0.004 SOL held for the bridge</dd>
         </div>
         <div className="flex min-h-11 items-center justify-between gap-3">
           <dt className="text-mute">Arrives</dt>
@@ -203,7 +203,7 @@ export function StarknetBringInSolana({ token, onDone }: { token: StarknetToken;
       <StarknetSteps task={working ? sn.task : null} className="mt-4" />
       <StarknetError kind="bringin" className="mt-4" />
       <p className="mt-4 text-[12.5px] leading-relaxed text-mute">
-        Your Solana wallet sends USDC to your {STARKNET_NAME} account through Circle. That transfer is public. It becomes private once it is added.
+        Your Solana wallet bridges USDC to your {STARKNET_NAME} account. That transfer is public. It becomes private once it is added.
       </p>
     </>
   );

@@ -640,7 +640,7 @@ ok(!/\u2014/.test(bridgeIn.SOLANA_BRIDGE_PRIVACY_NOTE) && /public/.test(bridgeIn
   ok(b({ amount: "0.5", stable: false, symbol: "ETH" }).ready, "a chain's own coin has no dollar floor here (Relay prices it)");
   ok(!b({ overSource: true }).ready && b({ overSource: true }).label === "Not enough USDG in your wallet", "more than the wallet holds: says so");
   ok(b({ busy: true }).label === "Getting a price…" && b({ route: "address", busy: true }).label === "Getting an address…" && !b({ busy: true }).ready, "while it asks Relay: says what it's doing");
-  ok(b({ onMainnet: false }).label === "Relay delivers to Solana mainnet only" && !b({ onMainnet: false }).ready, "a devnet build: says why");
+  ok(b({ onMainnet: false }).label === "Works on Solana mainnet only" && !b({ onMainnet: false }).ready, "a devnet build: says why");
   ok(b({ landingReady: false }).label === "Pick what it lands as", "the landing asset not set up: says so");
   ok(
     !b({ route: "connect", refundOk: false }).ready && b({ route: "connect", refundOk: false }).label === "Connect a wallet or enter your Robinhood Chain address",
@@ -657,7 +657,7 @@ ok(!/\u2014/.test(bridgeIn.SOLANA_BRIDGE_PRIVACY_NOTE) && /public/.test(bridgeIn
   const { relayRefusal, PREVIEW_STAND_IN } = bridgeIn;
   const { validRefundAddress } = await import("../src/lib/bridge");
   const r = (code: string, message = "") => relayRefusal({ code, message }, { symbol: "ETH", chain: "Robinhood Chain", lands: "USDC" });
-  ok(/under Relay's minimum for ETH on Robinhood Chain/.test(r("AMOUNT_TOO_LOW") ?? "") && /minimum/.test(r("", "Amount is too low") ?? ""), "under Relay's minimum: says so, with the token and chain");
+  ok(/under the minimum for ETH on Robinhood Chain/.test(r("AMOUNT_TOO_LOW") ?? "") && /minimum/.test(r("", "Amount is too low") ?? ""), "under the minimum: says so, with the token and chain");
   ok(/no route from ETH on Robinhood Chain to USDC on Solana/.test(r("NO_SWAP_ROUTES_FOUND", "no routes found") ?? "") && r("UNSUPPORTED_CHAIN") !== null && r("", "Origin chain 81457 not supported") !== null, "no route right now: says which route");
   ok(/smaller amount/.test(r("INSUFFICIENT_LIQUIDITY") ?? "") && /smaller amount/.test(r("SWAP_IMPACT_TOO_HIGH") ?? ""), "too large for the liquidity there: says to try less");
   ok(/doesn't hold enough ETH on Robinhood Chain/.test(r("INSUFFICIENT_FUNDS") ?? ""), "a wallet short of the amount: says so");
@@ -799,13 +799,18 @@ ok(!/\u2014/.test(bridgeIn.SOLANA_BRIDGE_PRIVACY_NOTE) && /public/.test(bridgeIn
   ok(/openSignInSheet\(/.test(sheet) && /<WalletConnectSheet/.test(sheet), "connecting uses the app's own sign-in: a Gloam wallet, a browser wallet or a wallet app");
   ok(/stableMax\(srcBalance, token\.decimals\)/.test(sheet) && /<SourceBalance/.test(sheet), "the wallet's balance with Max (exact, up to the limit)");
   ok(!/—/.test(sheet) && !/happy to/i.test(sheet), "no em dash, no stock phrases in the sheet");
+  // The rails work underneath: the screens say what happens, never who carries it (the Powered by badge aside).
+  const copyOf = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1").replace('aria-label="Relay"', "");
+  for (const [name, src] of [["Solana sheet", sheet], ["EVM sheet", evmSheet]] as const) {
+    ok(!/\b(Relay|NEAR|Circle)\b/.test(copyOf(src)), `no provider named in the ${name}'s copy`);
+  }
   ok(
     /preview: true/.test(sheet) && /<LivePrice/.test(sheet) && /LIVE_PRICE_DEBOUNCE_MS/.test(sheet) && /LIVE_PRICE_REFRESH_MS/.test(sheet) && /You get about/.test(sheet) && /in your private balance/.test(sheet),
     "the live price shows under the amount as soon as one is typed, after a pause, refreshed"
   );
   ok(
-    /Getting a price…/.test(sheet) && /Try again/.test(sheet) && /<CostWarning quote=\{costedQuote\(quote\)\}/.test(sheet) && /feeRows\(quote, feeLabel\)/.test(sheet) && /provider = "Relay"/.test(sheet),
-    "loading, an error with Try again, the fee lines (Relay's unless NEAR Intents carries it) and the cost warning"
+    /Getting a price…/.test(sheet) && /Try again/.test(sheet) && /<CostWarning quote=\{costedQuote\(quote\)\}/.test(sheet) && /feeRows\(quote, feeLabel\)/.test(sheet) && /const feeLabel = "Bridge fee"/.test(sheet),
+    "loading, an error with Try again, the fee lines (the bridge fee, whoever carries it) and the cost warning"
   );
   ok(
     (sheet.match(/<CostWarning quote=\{costedQuote\(/g) ?? []).length === 3 && !/<CostWarning quote=\{(?!costedQuote\()/.test(sheet),
@@ -980,7 +985,7 @@ ok(!/\u2014/.test(bridgeIn.SOLANA_BRIDGE_PRIVACY_NOTE) && /public/.test(bridgeIn
     relayReply = () => ({ message: "Amount too low", errorCode: "AMOUNT_TOO_LOW" });
     res = await post(base);
     json = (await res.json()) as typeof json;
-    ok(/under Relay's minimum/.test(json.error?.message ?? ""), "under Relay's minimum: says so");
+    ok(/under the minimum/.test(json.error?.message ?? ""), "under the minimum: says so");
     relayReply = () => ({ message: "Internal error" });
     res = await post(base);
     json = (await res.json()) as typeof json;
