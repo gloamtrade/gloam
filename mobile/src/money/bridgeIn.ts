@@ -15,6 +15,8 @@
  */
 import { isAddress } from 'viem';
 
+import { STABLES_ONLY } from '@/data/flags';
+
 import { GLOAM_ORIGIN } from './config';
 
 export type BridgeKind = 'evm' | 'svm' | 'tvm' | 'bvm';
@@ -32,7 +34,7 @@ export const SOLANA_ID = 792703809;
  * less the ones Gloam lives on (they take a deposit straight from a wallet) and
  * the ones the app has no logo for yet. Stablecoins first.
  */
-export const BRIDGE_SOURCES: readonly BridgeSource[] = [
+const ALL_SOURCES: readonly BridgeSource[] = [
   { id: SOLANA_ID, name: 'Solana', kind: 'svm', logo: require('../../assets/chains/solana.png'), coins: [usd('USDC'), usd('USDT'), usd('USDG'), usd('PYUSD'), coin('SOL', 9)] },
   { id: 42161, name: 'Arbitrum', kind: 'evm', logo: require('../../assets/chains/arbitrum.png'), coins: [usd('USDC'), usd('USDT'), coin('ETH', 18)] },
   { id: 10, name: 'Optimism', kind: 'evm', logo: require('../../assets/chains/optimism.png'), coins: [usd('USDC'), usd('USDT'), coin('ETH', 18)] },
@@ -46,6 +48,11 @@ export const BRIDGE_SOURCES: readonly BridgeSource[] = [
   { id: 999, name: 'HyperEVM', kind: 'evm', logo: require('../../assets/chains/hyperevm.png'), coins: [usd('USDC'), coin('HYPE', 18)] },
   { id: 143, name: 'Monad', kind: 'evm', logo: require('../../assets/chains/monad.png'), coins: [usd('USDC'), usd('USDT0'), coin('MON', 18)] },
 ];
+
+/** What the app offers: stablecoins only unless the build says otherwise (data/flags STABLES_ONLY). */
+export const BRIDGE_SOURCES: readonly BridgeSource[] = STABLES_ONLY
+  ? ALL_SOURCES.map((s) => ({ ...s, coins: s.coins.filter((c) => c.stable) })).filter((s) => s.coins.length > 0)
+  : ALL_SOURCES;
 
 export function bridgeSource(name: string): BridgeSource | null {
   return BRIDGE_SOURCES.find((s) => s.name === name) ?? null;

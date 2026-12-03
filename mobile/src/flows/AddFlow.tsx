@@ -12,6 +12,7 @@ import { Icon, type IconName } from '@/components/Icon';
 import { Elapsed, Orbit } from '@/components/Loaders';
 import { Seal } from '@/components/Sealing';
 import { NETWORKS } from '@/data/networks';
+import { STABLES_ONLY } from '@/data/flags';
 import { MONEY_LIVE, PREVIEW_MONEY } from '@/data/mode';
 import { BridgeInFlow } from '@/flows/BridgeIn';
 import { BRIDGE_SOURCES, bridgeSource, OPEN_BRIDGE_KEY, openFor, type OpenBridge } from '@/money/bridgeIn';
@@ -37,7 +38,7 @@ type Chain = { name: string; logo: number; asset: string };
 const HOME: Chain[] = NETWORKS;
 
 /** Chains Gloam doesn't live on. Money from these is bridged in, then made private. */
-const AWAY: Chain[] = [
+const AWAY_ALL: Chain[] = [
   { name: 'Arbitrum', logo: require('../../assets/chains/arbitrum.png'), asset: 'USDC' },
   { name: 'Optimism', logo: require('../../assets/chains/optimism.png'), asset: 'USDC' },
   { name: 'Polygon', logo: require('../../assets/chains/polygon.png'), asset: 'USDC' },
@@ -51,6 +52,8 @@ const AWAY: Chain[] = [
   { name: 'HyperEVM', logo: require('../../assets/chains/hyperevm.png'), asset: 'USDC' },
   { name: 'Monad', logo: require('../../assets/chains/monad.png'), asset: 'USDC' },
 ];
+/** Stablecoins only unless the build says otherwise (data/flags STABLES_ONLY). */
+const AWAY: Chain[] = STABLES_ONLY ? AWAY_ALL.filter((c) => c.asset === 'USDC' || c.asset === 'USDT') : AWAY_ALL;
 
 /** With real money: the chains a deposit address can come from (money/bridgeIn), Solana included. */
 const AWAY_LIVE: Chain[] = BRIDGE_SOURCES.map((s) => ({ name: s.name, logo: s.logo, asset: s.coins[0].symbol }));
@@ -133,7 +136,7 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
               setStep('wallet');
             }}
           />
-          <Option icon="exchange" title="From another chain" sub={BRIDGE_LIVE ? 'Solana, Bitcoin, Tron and more' : 'Bitcoin, Tron, Zcash and more'} onPress={() => setStep('chain')} />
+          <Option icon="exchange" title="From another chain" sub={STABLES_ONLY ? (BRIDGE_LIVE ? 'Stablecoins from Solana and more' : 'Stablecoins from Tron and more') : BRIDGE_LIVE ? 'Solana, Bitcoin, Tron and more' : 'Bitcoin, Tron, Zcash and more'} onPress={() => setStep('chain')} />
           <Option
             icon="bank"
             title="From an exchange"

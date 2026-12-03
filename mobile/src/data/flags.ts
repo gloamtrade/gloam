@@ -26,3 +26,12 @@ export const MONEY_SEND_LIVE = MONEY_LIVE && process.env.EXPO_PUBLIC_MONEY_SEND_
  * here, shown only in a build made with EXPO_PUBLIC_WEB_TOOLS=1.
  */
 export const WEB_TOOLS = process.env.EXPO_PUBLIC_WEB_TOOLS === '1';
+
+/**
+ * Add > From another chain takes stablecoins only (12-03, Duke). Bringing in
+ * BTC, SOL or ETH turns one asset into another inside the app, which Apple
+ * reads as an exchange (guideline 3.1.5(iii)); dollars in, dollars out is a
+ * transfer. A chain with no stablecoin (Bitcoin) drops out of the list.
+ * EXPO_PUBLIC_ANY_COIN_IN=1 brings every coin back, for a test build.
+ */
+export const STABLES_ONLY = process.env.EXPO_PUBLIC_ANY_COIN_IN !== '1';
