@@ -89,7 +89,7 @@ export function ReceiveFlow({ onClose, onAdd, onClaim }: { onClose: () => void; 
               @{name}
             </T>
           ) : null}
-          <Press haptic="none" onPress={() => copy(address)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: name ? 4 : 16, padding: 4 }}>
+          <Press haptic="none" onPress={() => copy(address)} accessibilityLabel={copied ? 'Copied' : 'Copy your private address'} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: name ? 4 : 16, padding: 4 }}>
             <T size={14} tone="soft">
               {copied ? 'Copied' : `${address.slice(0, 10)}…${address.slice(-6)}`}
             </T>
