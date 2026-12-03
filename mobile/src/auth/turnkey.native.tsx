@@ -14,6 +14,7 @@ import {
 import { useMemo, useRef, type Context, type ReactNode } from 'react';
 
 import { TURNKEY } from './config';
+import { testContactBlocked } from './testContacts';
 import type { AuthApi } from './types';
 
 /** The same wallet name and account the web app looks for (oldest embedded wallet with an Ethereum account). */
@@ -82,6 +83,7 @@ function Bridge({ ctx, children }: { ctx: Context<AuthApi>; children: ReactNode 
       otp: { length: Number.isInteger(length) && length >= 4 && length <= 12 ? length : 6, letters: proxyOtp?.alphanumeric === true },
       signedIn: tk.clientState === ClientState.Ready ? signedIn : null,
       startEmail: async (email) => {
+        if (testContactBlocked(email)) throw new Error('Test contact email refused');
         const r = await tk.initOtp({ otpType: OtpType.Email, contact: email });
         otp.current = { otpId: r.otpId, bundle: r.otpEncryptionTargetBundle, email };
       },
