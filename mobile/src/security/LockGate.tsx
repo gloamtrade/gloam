@@ -26,6 +26,12 @@ export function LockGate({ children }: { children: ReactNode }) {
   const guard = Platform.OS !== 'web' && onboarded && prefs.faceId;
   // A cold start with Face ID on opens locked.
   const [locked, setLocked] = useState(guard);
+  // Signed out (or Face ID turned off), the lock goes: the next sign-in, maybe another account, starts open.
+  const [wasGuard, setWasGuard] = useState(guard);
+  if (guard !== wasGuard) {
+    setWasGuard(guard);
+    if (!guard) setLocked(false);
+  }
   const [asking, setAsking] = useState(false);
   // Nothing private shows in the app switcher, on any screen.
   const [covered, setCovered] = useState(false);
