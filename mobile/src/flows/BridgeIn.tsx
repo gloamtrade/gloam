@@ -187,6 +187,7 @@ export function BridgeInFlow({
           <View style={{ marginTop: 10 }}>
             <Button
               label="Next"
+              kind={amountProblem(c, typed) ? 'secondary' : 'primary'}
               onPress={() => {
                 const why = amountProblem(c, typed);
                 if (why) {

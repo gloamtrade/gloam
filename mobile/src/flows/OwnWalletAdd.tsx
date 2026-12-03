@@ -238,6 +238,7 @@ export function OwnWalletAdd({ onClose, onBack, start }: { onClose: () => void; 
             ) : (
               <Button
                 label="Next"
+                kind={amount > 0n && !over ? 'primary' : 'secondary'}
                 onPress={() => {
                   if (amount <= 0n || over) {
                     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
