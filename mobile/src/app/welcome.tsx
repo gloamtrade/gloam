@@ -525,7 +525,11 @@ export default function Welcome() {
 /** Apple, Google and email, stacked full width. The phone's own sign-in leads unless `quiet`. */
 function SignInButtons({ onSocial, onEmail, quiet }: { onSocial: (which: 'Apple' | 'Google') => void; onEmail: () => void; quiet?: boolean }) {
   const p = usePalette();
-  const order = Platform.OS === 'android' ? (['Google', 'Apple'] as const) : (['Apple', 'Google'] as const);
+  const { live } = useAuth();
+  // A real build shows only the ways in that work on this phone: Apple on Android waits for its Services ID.
+  const order = (Platform.OS === 'android' ? (['Google', 'Apple'] as const) : (['Apple', 'Google'] as const)).filter(
+    (which) => !live || (which === 'Apple' ? METHODS.apple : METHODS.google),
+  );
   return (
     <>
       {order.map((which, i) => {
