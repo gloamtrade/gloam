@@ -2,7 +2,7 @@ import { requireOptionalNativeModule } from 'expo';
 
 import type { ArrivingProps } from './ArrivingActivity';
 
-type Activity = { update: (p: ArrivingProps) => Promise<void>; end: (how: 'default', p: ArrivingProps) => Promise<void> };
+type Activity = { update: (p: ArrivingProps) => Promise<void>; end: (how: 'default' | 'immediate', p?: ArrivingProps) => Promise<void> };
 
 let current: Activity | null = null;
 
@@ -23,6 +23,8 @@ function load(): { start: (p: ArrivingProps, url: string) => Activity } | null {
 
 /** Puts money on its way in on the Lock Screen and in the Dynamic Island. */
 export function startArriving(props: ArrivingProps) {
+  // One at a time: starting again carries on the one already showing, so none is left behind.
+  if (current) return updateArriving(props);
   try {
     current = load()?.start(props, 'gloam://') ?? null;
   } catch {
@@ -37,5 +39,11 @@ export function updateArriving(props: ArrivingProps) {
 /** Ends it with the final state, then iOS clears it from the Lock Screen. */
 export function endArriving(props: ArrivingProps) {
   current?.end('default', props).catch(() => {});
+  current = null;
+}
+
+/** Takes it off at once (sign-out): nothing of this account stays on the Lock Screen. */
+export function clearArriving() {
+  current?.end('immediate').catch(() => {});
   current = null;
 }

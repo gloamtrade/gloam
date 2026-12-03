@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 
 import { faceFrom, faceKey } from '@/data/avatars';
 import { ALL, privateNetworkNamed } from '@/data/networks';
+import { stopFollowingBridge } from '@/live/followBridge';
 import { load, save } from '@/storage';
 
 /**
@@ -129,6 +130,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setAvatar,
       seeIntro: () => setIntroSeen(true),
       signOut: () => {
+        // A bring-in still on the Lock Screen belongs to this account: it goes too.
+        stopFollowingBridge();
         setOnboarded(false);
         setFresh(false);
         setBackedUp(false);

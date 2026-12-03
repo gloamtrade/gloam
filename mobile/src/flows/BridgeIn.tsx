@@ -8,7 +8,7 @@
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
@@ -24,7 +24,7 @@ import { Seal } from '@/components/Sealing';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
 import { networkNamed } from '@/data/networks';
-import { endArriving, startArriving, updateArriving } from '@/live/arriving';
+import { bridgeStages, followBridge } from '@/live/followBridge';
 import {
   ADDRESS_NAME,
   amountProblem,
@@ -389,7 +389,7 @@ export function BridgeInFlow({
   return <Tracking order={order} logo={from.logo} status={api.status} keep={api === REAL} onClose={onClose} onAddPrivately={onAddPrivately} />;
 }
 
-const STAGES = (o: OpenBridge) => [`Waiting for it on ${o.from}`, `Bringing it to ${o.land}`, 'In your Gloam wallet'];
+const STAGES = bridgeStages;
 
 /** Follows the order with gloam.trade every 5 seconds, until it lands or comes back. */
 function Tracking({
@@ -412,38 +412,9 @@ function Tracking({
   const stages = STAGES(order);
   const at = stage === 'waiting' ? 0 : stage === 'moving' ? 1 : 3;
   const ended = stage === 'done';
-  const last = useRef<BridgeStage>('waiting');
 
-  useEffect(() => {
-    startArriving({ title: `Coming from ${order.from}`, detail: stages[0], progress: 0.15, eta: order.from === 'Bitcoin' ? 'About 20 min' : 'A few minutes' });
-    let live = true;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const tick = async () => {
-      const s = await status(order.requestId, order.depositAddress);
-      if (!live) return;
-      if (s && s.stage !== last.current) {
-        last.current = s.stage;
-        setStage(s.stage);
-        if (s.stage === 'moving') updateArriving({ title: `Coming from ${order.from}`, detail: stages[1], progress: 0.55, eta: 'About a minute' });
-        if (s.stage === 'done') {
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          endArriving({ title: `Arrived from ${order.from}`, detail: 'In your Gloam wallet', progress: 1, eta: 'Done' });
-        }
-        if (s.stage === 'failed' || s.stage === 'refunded') endArriving({ title: `Back on ${order.from}`, detail: "It didn't come over", progress: 1, eta: 'Done' });
-      }
-      if (s?.stage === 'done' || s?.stage === 'failed' || s?.stage === 'refunded') {
-        // Finished either way: nothing left to follow.
-        if (keep) save(OPEN_BRIDGE_KEY, null);
-        return;
-      }
-      timer = setTimeout(tick, 5000);
-    };
-    void tick();
-    return () => {
-      live = false;
-      if (timer) clearTimeout(timer);
-    };
-  }, [order.requestId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The follow outlives this tray (followBridge), so closing it keeps the Lock Screen in step.
+  useEffect(() => followBridge(order, status, keep, setStage), [order.requestId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (stage === 'failed' || stage === 'refunded') {
     return (

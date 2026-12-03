@@ -31,7 +31,13 @@ let pending: Incoming | null = null;
 const listeners = new Set<() => void>();
 const tell = () => listeners.forEach((l) => l());
 
+/**
+ * Keeps a link for Home. One at a time: while a link's Send or Claim is open
+ * (it stays pending until that closes), a second link is let go rather than
+ * replacing a payment midway, where its result would be lost; open it again after.
+ */
 export function keepIncoming(link: Incoming) {
+  if (pending) return;
   pending = link;
   tell();
 }
