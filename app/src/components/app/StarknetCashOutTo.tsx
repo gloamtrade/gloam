@@ -52,7 +52,7 @@ export function StarknetCashOutNetPicker({ value, onChange, destinations, disabl
   const options = useMemo<SelectOption<string>[]>(
     () => [
       { value: "starknet", label: STARKNET_NAME, description: "Any Starknet address" },
-      ...destinations.map((d) => ({ value: String(d.chainId), label: d.name, icon: <ChainMark id={d.chainId} />, description: `Any address on ${d.name}, delivered by Circle` })),
+      ...destinations.map((d) => ({ value: String(d.chainId), label: d.name, icon: <ChainMark id={d.chainId} />, description: `Any address on ${d.name}` })),
     ],
     [destinations]
   );
@@ -119,7 +119,7 @@ export function StarknetCashOutTo({
     !sn.relay?.funded || sn.relay.moves === "off"
       ? "Paused for a moment"
       : info?.fastBps == null || !forward
-        ? "Circle's fee isn't available right now"
+        ? "The transfer fee isn't available right now"
         : !validTo
           ? `Enter an address on ${dest.name}`
           : svm && !solNow
@@ -128,7 +128,7 @@ export function StarknetCashOutTo({
               ? solNow.message
               : !amount.trim() || !value
                 ? "Enter an amount"
-                : (problem ?? (!costs ? "That is less than Circle's fee" : null));
+                : (problem ?? (!costs ? "That is less than the transfer fee" : null));
 
   return (
     <>
@@ -166,10 +166,10 @@ export function StarknetCashOutTo({
       <dl className="mt-3 divide-y divide-line text-[13.5px]">
         <div className="flex min-h-11 items-center justify-between gap-3">
           <dt className="text-mute">They get on {dest.name}</dt>
-          <dd className="tnum text-right text-foreground">{costs ? `${starkAmount(costs.arrives, token)} ${token.symbol}` : value !== null && forward ? "Less than Circle's fee" : `0.00 ${token.symbol}`}</dd>
+          <dd className="tnum text-right text-foreground">{costs ? `${starkAmount(costs.arrives, token)} ${token.symbol}` : value !== null && forward ? "Less than the transfer fee" : `0.00 ${token.symbol}`}</dd>
         </div>
         <div className="flex min-h-11 items-center justify-between gap-3">
-          <dt className="text-mute">Circle&apos;s fee</dt>
+          <dt className="text-mute">Transfer fee</dt>
           <dd className="tnum text-right text-foreground">
             {costs
               ? `${starkAmount(costs.circle, token)} ${token.symbol}, with delivery on ${dest.name}${opensAccount ? " and a new USDC account there" : ""}`
