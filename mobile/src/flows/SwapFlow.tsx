@@ -186,7 +186,7 @@ export function SwapFlow({ onClose }: { onClose: () => void }) {
             <Orbit size={36} />
           </View>
         ) : readError ? (
-          <T size={14} tone="danger" style={{ marginTop: 16 }}>
+          <T size={14} tone="danger" announce style={{ marginTop: 16 }}>
             {"Couldn't read your balance. Check your connection and try again."}
           </T>
         ) : (
@@ -273,7 +273,7 @@ export function SwapFlow({ onClose }: { onClose: () => void }) {
               <DotMatrix size={22} />
             ) : stop ? (
               <View style={{ alignItems: 'center', gap: 6 }}>
-                <T size={14} tone="danger" style={{ textAlign: 'center' }}>
+                <T size={14} tone="danger" announce style={{ textAlign: 'center' }}>
                   {stop.message}
                 </T>
                 {fitsIn && BigInt(fitsIn) > 0n ? (
@@ -292,7 +292,7 @@ export function SwapFlow({ onClose }: { onClose: () => void }) {
                 {hidden ? `You get ${to.symbol}` : `You get about ${two(quote.amountOut, to.decimals)} ${to.symbol}`}
               </T>
             ) : problem ? (
-              <T size={14} tone="danger" style={{ textAlign: 'center' }}>
+              <T size={14} tone="danger" announce style={{ textAlign: 'center' }}>
                 {problem}
               </T>
             ) : null}
@@ -377,11 +377,11 @@ export function SwapFlow({ onClose }: { onClose: () => void }) {
           </T>
         </View>
         {problem ? (
-          <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
+          <T size={14} tone="danger" announce style={{ textAlign: 'center', marginBottom: 10 }}>
             {problem}
           </T>
         ) : denied > 0 ? (
-          <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
+          <T size={14} tone="danger" announce key={denied} style={{ textAlign: 'center', marginBottom: 10 }}>
             {`Not confirmed with ${BIO_NAME}. Slide again to try.`}
           </T>
         ) : null}

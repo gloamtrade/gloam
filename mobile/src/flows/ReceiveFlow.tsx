@@ -232,7 +232,7 @@ function LiveRequestLink({ network, symbol, amount, value, onClose, onBack }: { 
           {`In ${symbol} on ${network}`}
         </T>
         {problem ? (
-          <T size={14} tone="danger" style={{ textAlign: 'center', marginTop: 8 }}>
+          <T size={14} tone="danger" announce style={{ textAlign: 'center', marginTop: 8 }}>
             {problem}
           </T>
         ) : link ? (

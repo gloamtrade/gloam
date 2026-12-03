@@ -493,7 +493,7 @@ export default function Welcome() {
         }} />
         {error && step === 'start' ? (
           <Animated.View entering={FadeIn.duration(200)}>
-            <T size={14} tone="danger" style={{ textAlign: 'center' }}>
+            <T size={14} tone="danger" announce style={{ textAlign: 'center' }}>
               {error}
             </T>
           </Animated.View>

@@ -316,7 +316,7 @@ export function BridgeInFlow({
             {`It lands in your Gloam wallet on ${land.name} as ${land.symbol}. Then you add it privately.`}
           </T>
           {problem ? (
-            <T size={14} tone="danger" style={{ paddingHorizontal: 4 }}>
+            <T size={14} tone="danger" announce style={{ paddingHorizontal: 4 }}>
               {problem}
             </T>
           ) : null}

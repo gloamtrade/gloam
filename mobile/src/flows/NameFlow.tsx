@@ -189,7 +189,7 @@ export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: ()
           />
           <View style={{ minHeight: 40, justifyContent: 'center' }}>
             {answer?.problem ? (
-              <T size={14} tone="danger">
+              <T size={14} tone="danger" announce>
                 {answer.problem}
               </T>
             ) : quote ? (
@@ -202,14 +202,14 @@ export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: ()
               </T>
             ) : null}
             {short && quote ? (
-              <T size={14} tone="danger" style={{ marginTop: 6 }}>
+              <T size={14} tone="danger" announce style={{ marginTop: 6 }}>
                 {gloamWei && gloamWei.total >= quote.noteWei
                   ? 'Your private GLOAM is split across notes. Swap or move it into one first.'
                   : `You need ${two(quote.noteWei, 18)} private GLOAM on Robinhood Chain${gloamWei && !hidden ? `, and have ${two(gloamWei.total, 18)}` : ''}.${onSwap ? '' : ' Swap into it on gloam.trade, then come back.'}`}
               </T>
             ) : null}
             {problem ? (
-              <T size={14} tone="danger" style={{ marginTop: 6 }}>
+              <T size={14} tone="danger" announce style={{ marginTop: 6 }}>
                 {problem}
               </T>
             ) : null}
@@ -269,11 +269,11 @@ export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: ()
           </T>
         </View>
         {problem ? (
-          <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
+          <T size={14} tone="danger" announce style={{ textAlign: 'center', marginBottom: 10 }}>
             {problem}
           </T>
         ) : denied > 0 ? (
-          <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
+          <T size={14} tone="danger" announce key={denied} style={{ textAlign: 'center', marginBottom: 10 }}>
             {`Not confirmed with ${BIO_NAME}. Slide again to try.`}
           </T>
         ) : null}

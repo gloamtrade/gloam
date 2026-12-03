@@ -224,7 +224,7 @@ export function ProveFundsFlow({ onClose }: { onClose: () => void }) {
           They see at least this much, the date and the network. A snapshot, not a live balance.
         </T>
         {problem ? (
-          <T size={14} tone="danger">
+          <T size={14} tone="danger" announce>
             {problem}
           </T>
         ) : null}

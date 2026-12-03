@@ -134,7 +134,7 @@ export function OwnWalletAdd({ onClose, onBack, start }: { onClose: () => void; 
             <Orbit size={36} />
           </View>
         ) : readError ? (
-          <T size={14} tone="danger" style={{ marginTop: 16 }}>
+          <T size={14} tone="danger" announce style={{ marginTop: 16 }}>
             {"Couldn't read your wallet. Check your connection and try again."}
           </T>
         ) : list!.length === 0 ? (
@@ -211,7 +211,7 @@ export function OwnWalletAdd({ onClose, onBack, start }: { onClose: () => void; 
             </Press>
           </View>
           {problem ? (
-            <T size={14} tone="danger" style={{ textAlign: 'center', marginTop: 8 }}>
+            <T size={14} tone="danger" announce style={{ textAlign: 'center', marginTop: 8 }}>
               {problem}
             </T>
           ) : null}
@@ -291,11 +291,11 @@ export function OwnWalletAdd({ onClose, onBack, start }: { onClose: () => void; 
           </T>
         </View>
         {problem ? (
-          <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
+          <T size={14} tone="danger" announce style={{ textAlign: 'center', marginBottom: 10 }}>
             {problem}
           </T>
         ) : denied > 0 ? (
-          <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
+          <T size={14} tone="danger" announce key={denied} style={{ textAlign: 'center', marginBottom: 10 }}>
             {`Not confirmed with ${BIO_NAME}. Slide again to try.`}
           </T>
         ) : null}

@@ -124,11 +124,11 @@ export function SentLinkPanel({ moveId }: { moveId: string }) {
         </View>
       ) : null}
       {problem ? (
-        <T size={14} tone="danger" style={{ textAlign: 'center' }}>
+        <T size={14} tone="danger" announce style={{ textAlign: 'center' }}>
           {problem}
         </T>
       ) : denied > 0 ? (
-        <T size={14} tone="danger" style={{ textAlign: 'center' }}>
+        <T size={14} tone="danger" announce key={denied} style={{ textAlign: 'center' }}>
           {`Not confirmed with ${BIO_NAME}. Slide again to try.`}
         </T>
       ) : null}

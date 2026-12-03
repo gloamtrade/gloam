@@ -134,7 +134,7 @@ export function ProvePanel({ moveId }: { moveId: string }) {
         {reveal ? 'They see the amount, the date and the network.' : 'They see that it was at least the amount, the date and the network.'} It shows the payment was made, not that the money is still there, and never who paid or got it.
       </T>
       {problem ? (
-        <T size={14} tone="danger">
+        <T size={14} tone="danger" announce>
           {problem}
         </T>
       ) : null}

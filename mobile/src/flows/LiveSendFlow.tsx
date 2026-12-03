@@ -224,7 +224,7 @@ export function LiveSendFlow({ mode, onClose, start }: LiveSendProps) {
             <Orbit size={36} />
           </View>
         ) : readError ? (
-          <T size={14} tone="danger" style={{ marginTop: 16 }}>
+          <T size={14} tone="danger" announce style={{ marginTop: 16 }}>
             {"Couldn't read your balance. Check your connection and try again."}
           </T>
         ) : (
@@ -486,7 +486,7 @@ export function LiveSendFlow({ mode, onClose, start }: LiveSendProps) {
             ) : null}
           </View>
           {problem || (hint && !asLink) ? (
-            <T size={14} tone="danger">
+            <T size={14} tone="danger" announce>
               {problem ?? hint}
             </T>
           ) : null}
@@ -605,11 +605,11 @@ export function LiveSendFlow({ mode, onClose, start }: LiveSendProps) {
           </T>
         </View>
         {problem ? (
-          <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
+          <T size={14} tone="danger" announce style={{ textAlign: 'center', marginBottom: 10 }}>
             {problem}
           </T>
         ) : denied > 0 ? (
-          <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
+          <T size={14} tone="danger" announce key={denied} style={{ textAlign: 'center', marginBottom: 10 }}>
             {`Not confirmed with ${BIO_NAME}. Slide again to try.`}
           </T>
         ) : null}

@@ -178,7 +178,7 @@ export function ClaimFlow({ onClose, start }: { onClose: () => void; start?: str
             ) : null}
           </View>
           {problem ? (
-            <T size={14} tone="danger">
+            <T size={14} tone="danger" announce>
               {problem}
             </T>
           ) : null}
@@ -241,7 +241,7 @@ export function ClaimFlow({ onClose, start }: { onClose: () => void; start?: str
       <Tray title="Claim a link" stepKey="show" onClose={onClose} onBack={step === 'checking' ? undefined : () => setStep('paste')} locked={step === 'checking'}>
         {header}
         {info.state === 'claimed' ? (
-          <T size={14} tone="danger" style={{ textAlign: 'center', marginTop: 14 }}>
+          <T size={14} tone="danger" announce style={{ textAlign: 'center', marginTop: 14 }}>
             This link was already claimed, so there is nothing left in it.
           </T>
         ) : info.state === 'pending' ? (
@@ -249,7 +249,7 @@ export function ClaimFlow({ onClose, start }: { onClose: () => void; start?: str
             {"This payment hasn't landed yet. Try again in a minute."}
           </T>
         ) : problem ? (
-          <T size={14} tone="danger" style={{ textAlign: 'center', marginTop: 14 }}>
+          <T size={14} tone="danger" announce style={{ textAlign: 'center', marginTop: 14 }}>
             {problem}
           </T>
         ) : null}
@@ -292,11 +292,11 @@ export function ClaimFlow({ onClose, start }: { onClose: () => void; start?: str
           </T>
         </View>
         {problem ? (
-          <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
+          <T size={14} tone="danger" announce style={{ textAlign: 'center', marginBottom: 10 }}>
             {problem}
           </T>
         ) : denied > 0 ? (
-          <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
+          <T size={14} tone="danger" announce key={denied} style={{ textAlign: 'center', marginBottom: 10 }}>
             {`Not confirmed with ${BIO_NAME}. Slide again to try.`}
           </T>
         ) : null}

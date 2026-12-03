@@ -323,7 +323,7 @@ function SampleSendFlow({ mode, onClose, onDone, onReceipt }: SendProps) {
           </T>
         </View>
         {denied > 0 ? (
-          <T size={14} tone="danger" style={{ textAlign: 'center', marginBottom: 10 }}>
+          <T size={14} tone="danger" announce key={denied} style={{ textAlign: 'center', marginBottom: 10 }}>
             {`Not confirmed with ${BIO_NAME}. Slide again to try.`}
           </T>
         ) : null}
