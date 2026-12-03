@@ -48,7 +48,6 @@ import {
   paymentCodeIn,
 } from "@/lib/notePackage";
 import {
-  classicAddress,
   getOrCreateReceiveIdentity,
   isReceiveTag,
   isValidReceiveTag,
@@ -3917,8 +3916,8 @@ export function MoveView() {
                         </button>
                       </div>
                     </div>
-                    {/* @names hold the P-256 key only, so a name points at the address's classic form */}
-                    <GloamNameCard tag={classicAddress(myIdentity.tag) ?? myIdentity.tag} />
+                    {/* a name holds the P-256 key; a post-quantum address adds its ML-KEM half in GloamNamesPQ */}
+                    <GloamNameCard tag={myIdentity.tag} />
                     <div className="mt-3">
                       <PaymentTicketShare
                         code={myIdentity.tag}
