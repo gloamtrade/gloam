@@ -174,6 +174,7 @@ export function ProveFundsFlow({ onClose }: { onClose: () => void }) {
           </Press>
           <View style={{ flex: 1, height: 52, borderRadius: 16, backgroundColor: p.surface, justifyContent: 'center', paddingHorizontal: 16 }}>
             <TextInput
+              maxFontSizeMultiplier={1.5}
               value={typed}
               editable={!busy}
               onChangeText={(v) => {
@@ -192,6 +193,7 @@ export function ProveFundsFlow({ onClose }: { onClose: () => void }) {
         </T>
         <View style={{ height: 52, borderRadius: 16, backgroundColor: p.surface, justifyContent: 'center', paddingHorizontal: 16 }}>
           <TextInput
+            maxFontSizeMultiplier={1.5}
             value={label}
             editable={!busy}
             onChangeText={(v) => {

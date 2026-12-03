@@ -621,6 +621,7 @@ function Field({ value, onChange, placeholder, keyboard, onSubmit }: { value: st
   const ref = useFocusSoon();
   return (
     <TextInput
+      maxFontSizeMultiplier={1.5}
       ref={ref}
       value={value}
       onChangeText={onChange}
@@ -656,6 +657,7 @@ function CodeBoxes({ value, onChange, length = 6, letters = false }: { value: st
         ))}
       </View>
       <TextInput
+        maxFontSizeMultiplier={1.5}
         ref={ref}
         value={value}
         onChangeText={(v) => onChange((letters ? v.normalize('NFKC').replace(/[^a-zA-Z0-9]/g, '').toUpperCase() : v.normalize('NFKC').replace(/\D/g, '')).slice(0, length))}

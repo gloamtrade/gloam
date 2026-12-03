@@ -223,6 +223,7 @@ function SampleSendFlow({ mode, onClose, onDone, onReceipt }: SendProps) {
               gap: 10,
             }}>
             <TextInput
+              maxFontSizeMultiplier={1.5}
               value={to}
               onChangeText={(v) => {
                 setAsLink(false);

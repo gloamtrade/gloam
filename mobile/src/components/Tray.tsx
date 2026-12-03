@@ -154,9 +154,11 @@ export function Tray({
     };
   })();
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+    // Modal for VoiceOver: the screen behind is skipped, and the two-finger scrub closes it like the X does.
+    <View style={StyleSheet.absoluteFill} pointerEvents="box-none" accessibilityViewIsModal onAccessibilityEscape={locked ? undefined : onClose}>
       <Animated.View entering={from ? undefined : FadeIn.duration(200)} exiting={scrimOut} style={[StyleSheet.absoluteFill, { backgroundColor: p.scrim }]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={locked ? undefined : onClose} accessibilityLabel="Close" disabled={locked} />
+        {/* Tap outside to close is for sight; screen readers use the X, so this isn't a second "Close". */}
+        <Pressable style={StyleSheet.absoluteFill} onPress={locked ? undefined : onClose} accessible={false} importantForAccessibility="no" disabled={locked} />
       </Animated.View>
       <Animated.View style={[StyleSheet.absoluteFill, dragStyle]} pointerEvents="box-none">
       <Animated.View

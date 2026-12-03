@@ -72,6 +72,7 @@ export default function History() {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 44, borderRadius: 22, paddingHorizontal: 14, backgroundColor: p.surface }}>
           <Icon name="search" size={18} color={p.textFaint} />
           <TextInput
+            maxFontSizeMultiplier={1.5}
             value={query}
             onChangeText={setQuery}
             placeholder="Search names or notes"

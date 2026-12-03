@@ -102,6 +102,7 @@ export function ProvePanel({ moveId }: { moveId: string }) {
     <View style={{ marginTop: 16, gap: 12 }}>
       <View style={{ height: 52, borderRadius: 16, backgroundColor: p.surface, justifyContent: 'center', paddingHorizontal: 16 }}>
         <TextInput
+          maxFontSizeMultiplier={1.5}
           value={label}
           editable={!busy}
           onChangeText={(v) => {

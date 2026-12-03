@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 
 import { SmallAmount, spokenAmount } from '@/components/Amount';
 import { Icon, type IconName } from '@/components/Icon';
@@ -60,6 +60,8 @@ export function spokenMove(m: Move, sealed: boolean, when: string): string {
 /** One line per payment: who (or what) first, then when. Tap for the receipt. */
 export function MoveRow({ move, sealed, onPress, clock }: { move: Move; sealed: boolean; onPress?: () => void; /** Under a day header: show the time, not the day again. */ clock?: boolean }) {
   const p = usePalette();
+  // At the accessibility text sizes the amount moves under the name, so neither gets cut short.
+  const stack = useWindowDimensions().fontScale >= 1.3;
   const k = KIND[move.kind];
   const person = move.who.startsWith('@') && !move.claimed;
   const link = move.who === 'Claim link';
@@ -96,14 +98,19 @@ export function MoveRow({ move, sealed, onPress, clock }: { move: Move; sealed: 
         </View>
       </View>
       <View style={{ flex: 1, gap: 3 }}>
-        <T size={16} weight="medium" numberOfLines={1}>
+        <T size={16} weight="medium" numberOfLines={stack ? 2 : 1}>
           {moveTitle(move)}
         </T>
-        <T size={14} tone="soft" numberOfLines={1}>
+        <T size={14} tone="soft" numberOfLines={stack ? 3 : 1}>
           {sub}
         </T>
+        {stack ? (
+          <View style={{ alignSelf: 'flex-start', marginTop: 4 }}>
+            <SmallAmount value={move.usd} sealed={sealed || move.hiddenAmount} sign={k.sign} coin={moveCoin(move)} />
+          </View>
+        ) : null}
       </View>
-      <SmallAmount value={move.usd} sealed={sealed || move.hiddenAmount} sign={k.sign} coin={moveCoin(move)} />
+      {stack ? null : <SmallAmount value={move.usd} sealed={sealed || move.hiddenAmount} sign={k.sign} coin={moveCoin(move)} />}
     </Press>
   );
 }

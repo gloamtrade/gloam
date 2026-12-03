@@ -34,7 +34,7 @@ export function Keypad({ onKey }: { onKey: (k: string) => void }) {
             Haptics.selectionAsync();
             onKey(k);
           }}
-          accessibilityLabel={k === '<' ? 'Delete' : k}
+          accessibilityLabel={k === '<' ? 'Delete' : k === '.' ? 'Decimal point' : k}
           style={{ width: '33.333%', height: 58, alignItems: 'center', justifyContent: 'center' }}>
           {k === '<' ? <Icon name="back" size={22} color={p.text} /> : <T size={26} weight="light" tnum={false}>{k}</T>}
         </Press>
@@ -55,7 +55,11 @@ export function TypedAmount({ value, shakeKey, prefix = '$' }: { value: string; 
   const anim = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
   const size = value.length > 7 ? 44 : 48;
   return (
-    <Animated.View style={[{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', height: 62 }, anim]}>
+    <Animated.View
+      accessible
+      accessibilityLabel={`Amount, ${prefix}${value || '0'}`}
+      accessibilityLiveRegion="polite"
+      style={[{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', height: 62 }, anim]}>
       {prefix ? (
         <T size={size} weight="light" tone="soft" tight tnum={false} style={{ marginRight: Math.round(size * 0.12) }}>
           {prefix}

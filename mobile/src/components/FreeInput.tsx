@@ -13,5 +13,5 @@ type Props = Omit<TextInputProps, 'value' | 'defaultValue'> & { text: string };
 
 export function FreeInput({ text, ...rest }: Props) {
   const [start] = useState(text);
-  return <TextInput defaultValue={start} {...rest} />;
+  return <TextInput maxFontSizeMultiplier={1.5} defaultValue={start} {...rest} />;
 }
