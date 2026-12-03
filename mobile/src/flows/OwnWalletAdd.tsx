@@ -10,11 +10,11 @@ import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { formatUnits, parseUnits, type Address } from 'viem';
+import { parseUnits, type Address } from 'viem';
 
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
-import { Keypad, nextAmount, TypedAmount } from '@/components/Keypad';
+import { Keypad, nextAmount, placesFor, TypedAmount, typedOf } from '@/components/Keypad';
 import { DotMatrix, Orbit } from '@/components/Loaders';
 import { Press } from '@/components/Press';
 import { Seal } from '@/components/Sealing';
@@ -33,11 +33,9 @@ import { usePalette } from '@/theme';
 
 type Step = 'pick' | 'amount' | 'checking' | 'review' | 'sending' | 'done' | 'checked';
 
-/** A whole balance as a typed amount, cut to two places so it never asks for more than is there. */
-function allOf(v: bigint, decimals: number): string {
-  const [whole, frac = ''] = formatUnits(v, decimals).split('.');
-  const cut = frac.slice(0, 2).replace(/0+$/, '');
-  return cut ? `${whole}.${cut}` : whole;
+/** Decimals a holding can be typed to: cents for the network's stablecoins, more for a coin like ETH. */
+function placesOf(h: WalletHolding): number {
+  return placesFor(h.token.decimals, h.net.stables.some((s) => s.address.toLowerCase() === h.token.address.toLowerCase()));
 }
 
 
@@ -69,7 +67,7 @@ export function OwnWalletAdd({ onClose, onBack, start }: { onClose: () => void; 
         const h = start && sorted.find((x) => x.net.chainId === start.chainId && x.token.address.toLowerCase() === start.token.toLowerCase());
         if (h) {
           setPick(h);
-          setTyped(allOf(h.balance, h.token.decimals));
+          setTyped(typedOf(h.balance, h.token.decimals, placesOf(h)));
           setStep('amount');
         }
       },
@@ -199,17 +197,18 @@ export function OwnWalletAdd({ onClose, onBack, start }: { onClose: () => void; 
   })();
   const spendable = pick.token.native ? (pick.balance > NATIVE_GAS_FLOOR ? pick.balance - NATIVE_GAS_FLOOR : 0n) : pick.balance;
   const over = amount > spendable;
+  const places = placesOf(pick);
 
   if (step === 'amount' || step === 'checking') {
     return (
       <Tray title={`Add ${pick.token.symbol}`} stepKey="amount" onClose={onClose} onBack={() => setStep('pick')} locked={step === 'checking'}>
         <View style={{ paddingTop: 18 }}>
-          <TypedAmount value={typed} shakeKey={shake} />
+          <TypedAmount value={typed} shakeKey={shake} prefix={places === 2 ? '$' : ''} />
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 6 }}>
             <T size={14} tone={over ? 'danger' : 'faint'}>
               {over ? 'More than your wallet holds' : `${units(spendable, pick.token.decimals)} ${pick.token.symbol} on ${pick.net.name}`}
             </T>
-            <Press haptic="select" onPress={() => setTyped(units(spendable, pick.token.decimals).replace(/(\.\d{2})\d+$/, '$1'))} style={{ paddingHorizontal: 10, height: 28, borderRadius: 14, justifyContent: 'center', backgroundColor: p.surface }}>
+            <Press haptic="select" onPress={() => setTyped(typedOf(spendable, pick.token.decimals, places))} style={{ paddingHorizontal: 10, height: 28, borderRadius: 14, justifyContent: 'center', backgroundColor: p.surface }}>
               <T size={12} weight="medium">
                 Max
               </T>
@@ -222,7 +221,7 @@ export function OwnWalletAdd({ onClose, onBack, start }: { onClose: () => void; 
           ) : null}
           <Keypad
             onKey={(k) => {
-              const n = nextAmount(typed, k);
+              const n = nextAmount(typed, k, places);
               if (n === null) {
                 Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
                 setShake((s) => s + 1);

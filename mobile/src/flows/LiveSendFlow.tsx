@@ -19,7 +19,7 @@ import { formatUnits, isAddress, parseUnits } from 'viem';
 
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
-import { Keypad, nextAmount, TypedAmount } from '@/components/Keypad';
+import { Keypad, nextAmount, placesFor, TypedAmount, typedOf } from '@/components/Keypad';
 import { FreeInput } from '@/components/FreeInput';
 import { PasteButton } from '@/components/PasteButton';
 import { CAN_SCAN, ScanView } from '@/components/Scan';
@@ -256,8 +256,10 @@ export function LiveSendFlow({ mode, onClose, start, onAdd }: LiveSendProps) {
 
   if (step === 'amount') {
     const over = amount > pot.largestWei;
+    const places = placesFor(pot.token.decimals, pot.stable);
+    const most = typedOf(pot.largestWei, pot.token.decimals, places);
     // Max takes the biggest single note; say so when that is less than the balance.
-    const atMost = amount > 0n && amount === parseUnits(two(pot.largestWei, pot.token.decimals).replace('<0.01', '0'), pot.token.decimals) && pot.largestWei < pot.totalWei;
+    const atMost = amount > 0n && amount === parseUnits(most, pot.token.decimals) && pot.largestWei < pot.totalWei;
     const overText = amount > pot.totalWei ? 'More than your balance' : `Up to ${two(pot.largestWei, pot.token.decimals)} in one ${mode === 'send' ? 'send' : 'cash out'}`;
     return (
       <Tray title={c.title} stepKey="amount" onClose={onClose}>
@@ -285,7 +287,7 @@ export function LiveSendFlow({ mode, onClose, start, onAdd }: LiveSendProps) {
               haptic="select"
               hitSlop={8}
               accessibilityLabel="Use the most you can"
-              onPress={() => setTyped(two(pot.largestWei, pot.token.decimals).replace('<0.01', '0'))}
+              onPress={() => setTyped(most)}
               style={{ paddingHorizontal: 12, height: 32, borderRadius: 16, justifyContent: 'center', backgroundColor: p.surface }}>
               <T size={12} weight="medium">
                 Max
@@ -294,7 +296,7 @@ export function LiveSendFlow({ mode, onClose, start, onAdd }: LiveSendProps) {
           </View>
           <Keypad
             onKey={(k) => {
-              const n = nextAmount(typed, k);
+              const n = nextAmount(typed, k, places);
               if (n === null) {
                 Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
                 setShake((s) => s + 1);

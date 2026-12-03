@@ -15,7 +15,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import { Button } from '@/components/Button';
 import { FreeInput } from '@/components/FreeInput';
 import { Icon } from '@/components/Icon';
-import { Keypad, nextAmount, TypedAmount } from '@/components/Keypad';
+import { Keypad, nextAmount, placesFor, TypedAmount } from '@/components/Keypad';
 import { Elapsed, Orbit } from '@/components/Loaders';
 import { PasteButton } from '@/components/PasteButton';
 import { Press } from '@/components/Press';
@@ -175,7 +175,7 @@ export function BridgeInFlow({
           </View>
           <Keypad
             onKey={(k) => {
-              const n = nextAmount(typed, k);
+              const n = nextAmount(typed, k, placesFor(c.decimals, c.stable));
               if (n === null) {
                 Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
                 setShake((s) => s + 1);
