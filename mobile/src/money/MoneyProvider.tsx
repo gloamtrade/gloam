@@ -92,6 +92,8 @@ export type Money = {
   depositAddress: string | null;
   /** When the web last saved the backup (ms). */
   savedAt: number | null;
+  /** When this phone last finished reading the balance (ms), success or not; 0 before the first read. */
+  readAt: number;
   error: string | null;
   refresh: () => void;
   /**
@@ -156,6 +158,7 @@ const OFF: Money = {
   moves: [],
   depositAddress: null,
   savedAt: null,
+  readAt: 0,
   error: null,
   refresh: () => {},
   planAdd: null,
@@ -271,7 +274,7 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
         if (!live) return;
         if (!remote) {
           notes.current = [];
-          setState({ status: 'nobackup', holdings: [], receiveTag: null, savedAt: null, error: null, history: [] });
+          setState({ status: 'nobackup', holdings: [], receiveTag: null, savedAt: null, readAt: Date.now(), error: null, history: [] });
           return;
         }
         const payload = openBackup(keys.current.keys, remote.c);
@@ -324,7 +327,7 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
           ...heldRefundMoves(all, prices),
           ...nameMoves(mine, prices),
         ].sort((a, b) => b.at - a.at);
-        setState({ status: 'ready', holdings, receiveTag: tag, savedAt: payload.savedAt ?? remote.t, error: phoneProblem, history });
+        setState({ status: 'ready', holdings, receiveTag: tag, savedAt: payload.savedAt ?? remote.t, readAt: Date.now(), error: phoneProblem, history });
         // Payments received here move to a note only this account knows, as on the web (sending on only).
         if (MONEY_SEND_LIVE && !phoneProblem && !securing.current) {
           securing.current = true;
@@ -373,7 +376,7 @@ export function MoneyProvider({ children }: { children: ReactNode }) {
           .catch(() => {});
       } catch (e) {
         if (!live) return;
-        setState((s) => ({ ...s, status: s.status === 'ready' ? 'ready' : 'error', error: e instanceof Error ? e.message : String(e) }));
+        setState((s) => ({ ...s, status: s.status === 'ready' ? 'ready' : 'error', readAt: Date.now(), error: e instanceof Error ? e.message : String(e) }));
       }
     })();
     return () => {

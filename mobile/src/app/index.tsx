@@ -1,6 +1,6 @@
 import { Redirect } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, useWindowDimensions, View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
@@ -10,6 +10,7 @@ import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
 import { Orbit } from '@/components/Loaders';
 import { Press } from '@/components/Press';
+import { usePullRefresh } from '@/components/PullRefresh';
 import { T } from '@/components/T';
 import { goTab } from '@/components/TabBar';
 import { Glow } from '@/components/Glow';
@@ -46,6 +47,7 @@ export default function Home() {
   const p = usePalette();
   const stack = useWindowDimensions().fontScale >= 1.3;
   const insets = useSafeAreaInsets();
+  const pullRefresh = usePullRefresh(insets.top + 10);
   const session = useSession();
   const who = useIdentity();
   const [open, setOpen] = useState<Open>(null);
@@ -76,7 +78,8 @@ export default function Home() {
   return (
     <View style={{ flex: 1, backgroundColor: p.bg }}>
       <Glow height={520} />
-      <ScrollView contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 140, paddingHorizontal: 22 }} showsVerticalScrollIndicator={false}>
+      <Animated.ScrollView {...pullRefresh.scroll} contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: 140, paddingHorizontal: 22 }} showsVerticalScrollIndicator={false}>
+        {pullRefresh.spacer}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 44 }}>
           <Press
             haptic="select"
@@ -114,11 +117,12 @@ export default function Home() {
           accessibilityLabel={`Private balance, ${spokenAmount(shown, sealed)}`}
           accessibilityHint="Shows your coins"
           style={{ marginTop: 44 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: p.seal }} />
+          {/* The label leads to the coins behind the number, so it carries the chevron, not a status dot. */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
             <T size={14} tone="soft">
               Private balance
             </T>
+            <Icon name="chevron" size={14} color={p.textSoft} />
           </View>
           <View style={{ marginTop: 10, minHeight: 56, justifyContent: 'center' }}>
             <Amount key={`${sealed ? 's' : 'o'}-${net}`} value={shown} size={48} sealed={sealed} />
@@ -219,7 +223,8 @@ export default function Home() {
             </Animated.View>
           ))}
         </Animated.View>
-      </ScrollView>
+      </Animated.ScrollView>
+      {pullRefresh.indicator}
 
       <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 150 }}>
         <Svg width="100%" height="100%">
