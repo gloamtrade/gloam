@@ -26,6 +26,7 @@ import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
 import { useAuth } from '@/auth/Auth';
 import { METHODS } from '@/auth/config';
+import { testContactBlocked } from '@/auth/testContacts';
 import { PREVIEW_MONEY } from '@/data/mode';
 import { authMessage } from '@/auth/types';
 import { whilePrompting } from '@/security/prompting';
@@ -125,6 +126,11 @@ export default function Welcome() {
       // The dimmed button still answers: say what it needs rather than doing nothing.
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       setError('Enter your email address.');
+      return;
+    }
+    if (auth.live && testContactBlocked(email)) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      setError('Use your own email address.');
       return;
     }
     setBusy(true);
