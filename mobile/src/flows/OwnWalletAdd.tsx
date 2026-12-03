@@ -141,7 +141,7 @@ export function OwnWalletAdd({ onClose, onBack, start }: { onClose: () => void; 
             {"Couldn't read your wallet. Check your connection and try again."}
           </T>
         ) : list!.length === 0 ? (
-          <View style={{ marginTop: 16, padding: 16, borderRadius: 18, backgroundColor: p.surface, gap: 4 }}>
+          <View style={{ marginTop: 16, padding: 16, borderRadius: 20, backgroundColor: p.surface, gap: 4 }}>
             <T size={16} weight="medium">
               Nothing to add yet
             </T>
@@ -293,12 +293,9 @@ export function OwnWalletAdd({ onClose, onBack, start }: { onClose: () => void; 
           <Line label="Steps" value={approvals ? `${approvals === 2 ? 'Two approvals' : 'An approval'}, then the deposit` : 'One deposit'} />
           <Line label="Checked" value={plan.simulation.ok ? `Goes through on ${plan.net.name}` : 'Would fail'} last />
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, justifyContent: 'center', marginVertical: 14, paddingHorizontal: 4 }}>
-          <View style={{ width: 6, height: 6, borderRadius: 3, marginTop: 7, backgroundColor: p.seal }} />
-          <T size={14} tone="seal" style={{ flexShrink: 1 }}>
-            The deposit is public. Where it goes after is not.
-          </T>
-        </View>
+        <T size={13} tone="soft" style={{ textAlign: 'center', marginVertical: 14, paddingHorizontal: 12 }}>
+          The deposit is public. Where it goes after is not.
+        </T>
         {problem ? (
           <T size={14} tone="danger" announce style={{ textAlign: 'center', marginBottom: 10 }}>
             {problem}

@@ -159,7 +159,7 @@ export function ClaimFlow({ onClose, start }: { onClose: () => void; start?: str
           <T size={14} tone="soft">
             Paste a Gloam claim link someone sent you. The money moves into your private balance.
           </T>
-          <View style={{ minHeight: 52, borderRadius: 18, backgroundColor: p.surface, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 10 }}>
+          <View style={{ minHeight: 52, borderRadius: 16, backgroundColor: p.surface, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 10 }}>
             <FreeInput
               key={pasted}
               text={text}
@@ -293,12 +293,9 @@ export function ClaimFlow({ onClose, start }: { onClose: () => void; start?: str
           <Line label="Fee" value="Free" />
           <Line label="Checked" value={plan.dryRun.ok ? `Goes through on ${info.net.name}` : 'Would fail'} last />
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, justifyContent: 'center', marginVertical: 14, paddingHorizontal: 4 }}>
-          <View style={{ width: 6, height: 6, borderRadius: 3, marginTop: 7, backgroundColor: p.seal }} />
-          <T size={14} tone="seal" style={{ flexShrink: 1 }}>
-            It moves to a note only you can spend.
-          </T>
-        </View>
+        <T size={13} tone="soft" style={{ textAlign: 'center', marginVertical: 14, paddingHorizontal: 12 }}>
+          It moves to a note only you can spend.
+        </T>
         {problem ? (
           <T size={14} tone="danger" announce style={{ textAlign: 'center', marginBottom: 10 }}>
             {problem}

@@ -266,7 +266,7 @@ export function BridgeInFlow({
           </Press>
           {needsRefund ? (
             <View style={{ gap: 8 }}>
-              <View style={{ height: 52, borderRadius: 18, backgroundColor: p.surface, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 10 }}>
+              <View style={{ height: 52, borderRadius: 16, backgroundColor: p.surface, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 10 }}>
                 <FreeInput
                   key={refundSet}
                   text={refund}
@@ -360,7 +360,7 @@ export function BridgeInFlow({
               setTimeout(() => setCopied(false), 1200);
             }}
             accessibilityLabel="Copy the deposit address"
-            style={{ marginTop: 14, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 16, borderWidth: 1, borderColor: p.line }}>
+            style={{ marginTop: 14, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 16, backgroundColor: p.surface }}>
             <T size={14} style={{ flex: 1 }}>
               {quote.depositAddress}
             </T>

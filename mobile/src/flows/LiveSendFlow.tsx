@@ -447,7 +447,7 @@ export function LiveSendFlow({ mode, onClose, start, onAdd }: LiveSendProps) {
     return (
       <Tray title={isRequest && amount === 0n ? 'Pay a request' : `${c.title} ${shown} to`} stepKey="to" onClose={onClose} onBack={checking ? undefined : () => setStep('amount')} locked={checking}>
         <View style={{ paddingTop: 16, gap: 18 }}>
-          <View style={{ height: 52, borderRadius: 18, backgroundColor: p.surface, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 10 }}>
+          <View style={{ height: 52, borderRadius: 16, backgroundColor: p.surface, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 10 }}>
             <FreeInput
               key={toSet}
               text={to}
@@ -514,8 +514,8 @@ export function LiveSendFlow({ mode, onClose, start, onAdd }: LiveSendProps) {
                   setProblem(null);
                   setAsLink(true);
                 }}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, borderRadius: 18, borderWidth: 1.5, borderColor: asLink ? p.ink : p.line }}>
-                <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 20, backgroundColor: p.surface, borderWidth: 1.5, borderColor: asLink ? p.ink : 'transparent' }}>
+                <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: p.bg, alignItems: 'center', justifyContent: 'center' }}>
                   <Icon name="link" size={20} color={p.text} />
                 </View>
                 <View style={{ flex: 1 }}>
@@ -607,16 +607,13 @@ export function LiveSendFlow({ mode, onClose, start, onAdd }: LiveSendProps) {
             {`At least ${two(BigInt(order.receive.minimumRaw), order.destination.decimals)} ${order.destination.symbol} arrives. If it can't land, the ${sym} comes back to your wallet, publicly.`}
           </T>
         ) : null}
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, justifyContent: 'center', marginVertical: 16, paddingHorizontal: 4 }}>
-          <View style={{ width: 6, height: 6, borderRadius: 3, marginTop: 7, backgroundColor: p.seal }} />
-          <T size={14} tone="seal" style={{ flexShrink: 1 }}>
-            {cash
-              ? 'The amount and address are public. That it came from you is not.'
-              : 'link' in plan && plan.link
-                ? 'Only you and whoever opens the link can see it'
-                : `Only you and ${who} can see this payment`}
-          </T>
-        </View>
+        <T size={13} tone="soft" style={{ textAlign: 'center', marginVertical: 16, paddingHorizontal: 12 }}>
+          {cash
+            ? 'The amount and address are public. That it came from you is not.'
+            : 'link' in plan && plan.link
+              ? 'Only you and whoever opens the link can see it'
+              : `Only you and ${who} can see this payment`}
+        </T>
         {problem ? (
           <T size={14} tone="danger" announce style={{ textAlign: 'center', marginBottom: 10 }}>
             {problem}

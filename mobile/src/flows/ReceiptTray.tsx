@@ -185,7 +185,7 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
           <Amount value={move.usd} size={44} sealed={sealed || move.hiddenAmount} />
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, paddingHorizontal: 12, height: 30, borderRadius: 15, backgroundColor: move.state === 'arriving' ? p.surface : p.sealSoft }}>
-          {move.state === 'arriving' ? <Orbit size={16} /> : <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p.seal }} />}
+          {move.state === 'arriving' ? <Orbit size={16} /> : null}
           <T size={12} weight="medium" tone={move.state === 'arriving' ? 'soft' : 'seal'}>
             {move.state === 'arriving' ? (move.eta ?? 'On its way') : BADGE[move.kind]}
           </T>
@@ -237,12 +237,9 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
         </Line>
       </View>
 
-      <View style={{ flexDirection: 'row', gap: 8, marginTop: 14, paddingHorizontal: 2 }}>
-        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p.seal, marginTop: 7 }} />
-        <T size={14} tone="seal" style={{ flex: 1 }}>
-          {whoSees(move)}
-        </T>
-      </View>
+      <T size={13} tone="soft" style={{ marginTop: 12, paddingHorizontal: 4 }}>
+        {whoSees(move)}
+      </T>
 
       {MONEY_LIVE && move.who === 'Claim link' && move.id.startsWith('pay-') ? <SentLinkPanel moveId={move.id} onBusy={setLinkBusy} /> : null}
 
@@ -272,7 +269,7 @@ function Line({ label, children, last }: { label: string; children: ReactNode; l
 function List({ title, icon, items }: { title: string; icon: IconName; items: string[] }) {
   const p = usePalette();
   return (
-    <View style={{ flex: 1, padding: 14, borderRadius: 18, backgroundColor: p.surface, gap: 8 }}>
+    <View style={{ flex: 1, padding: 16, borderRadius: 20, backgroundColor: p.surface, gap: 8 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
         <Icon name={icon} size={16} color={p.textSoft} />
         <T size={12} weight="medium" tone="soft">

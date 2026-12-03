@@ -264,12 +264,13 @@ function SampleSendFlow({ mode, onClose, onDone, onReceipt, onAdd }: SendProps) 
                   flexDirection: 'row',
                   alignItems: 'center',
                   gap: 14,
-                  padding: 14,
-                  borderRadius: 18,
+                  padding: 16,
+                  borderRadius: 20,
+                  backgroundColor: p.surface,
                   borderWidth: 1.5,
-                  borderColor: asLink ? p.ink : p.line,
+                  borderColor: asLink ? p.ink : 'transparent',
                 }}>
-                <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
+                <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: p.bg, alignItems: 'center', justifyContent: 'center' }}>
                   <Icon name="link" size={20} color={p.text} />
                 </View>
                 <View style={{ flex: 1 }}>
@@ -318,16 +319,13 @@ function SampleSendFlow({ mode, onClose, onDone, onReceipt, onAdd }: SendProps) 
           {mode === 'cashout' ? <Line label="They get" value={`$${usd(value - cashOutFee(value)).whole}.${usd(value - cashOutFee(value)).cents}`} /> : null}
           <Line label="Arrives" value={mode === 'cashout' ? 'In about a minute' : 'Instantly'} last />
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, justifyContent: 'center', marginVertical: 16, paddingHorizontal: 4 }}>
-          <View style={{ width: 6, height: 6, borderRadius: 3, marginTop: 7, backgroundColor: p.seal }} />
-          <T size={14} tone="seal" style={{ flexShrink: 1 }}>
-            {mode === 'cashout'
-              ? 'The amount and address are public. That it came from you is not.'
-              : asLink
-                ? 'Only you and whoever opens the link can see it'
-                : `Only you and ${who} can see this payment`}
-          </T>
-        </View>
+        <T size={13} tone="soft" style={{ textAlign: 'center', marginVertical: 16, paddingHorizontal: 12 }}>
+          {mode === 'cashout'
+            ? 'The amount and address are public. That it came from you is not.'
+            : asLink
+              ? 'Only you and whoever opens the link can see it'
+              : `Only you and ${who} can see this payment`}
+        </T>
         {denied > 0 ? (
           <T size={14} tone="danger" announce key={denied} style={{ textAlign: 'center', marginBottom: 10 }}>
             {`Not confirmed with ${BIO_NAME}. Slide again to try.`}
@@ -531,7 +529,7 @@ export function NothingToSpend({ mode, onClose, onAdd }: { mode: Mode; onClose: 
   return (
     <Tray title={COPY[mode].title} stepKey="empty" onClose={onClose}>
       <View style={{ marginTop: 16, gap: 16 }}>
-        <View style={{ padding: 16, borderRadius: 18, backgroundColor: p.surface, gap: 4 }}>
+        <View style={{ padding: 16, borderRadius: 20, backgroundColor: p.surface, gap: 4 }}>
           <T size={16} weight="medium">
             {coming ? 'Your money is on its way' : `Nothing private to ${verb} yet`}
           </T>

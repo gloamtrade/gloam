@@ -8,7 +8,7 @@ import { usePalette } from '@/theme';
 export function PreviewNotice({ title, sub }: { title: string; sub: string }) {
   const p = usePalette();
   return (
-    <View style={{ flexDirection: 'row', gap: 12, padding: 14, borderRadius: 18, backgroundColor: p.surface, marginTop: 14 }}>
+    <View style={{ flexDirection: 'row', gap: 12, padding: 16, borderRadius: 20, backgroundColor: p.surface, marginTop: 14 }}>
       <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: p.surfaceRaised, alignItems: 'center', justifyContent: 'center' }}>
         <Icon name="clock" size={18} color={p.text} />
       </View>

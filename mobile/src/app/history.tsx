@@ -64,7 +64,7 @@ export default function History() {
         <T size={20} weight="bold">
           Activity
         </T>
-        <Press haptic="select" onPress={() => setHidden(!hidden)} accessibilityLabel={hidden ? 'Show amounts' : 'Hide amounts'} style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: p.surface }}>
+        <Press haptic="select" hitSlop={4} onPress={() => setHidden(!hidden)} accessibilityLabel={hidden ? 'Show amounts' : 'Hide amounts'} style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: p.surface }}>
           <View>
             <Icon name={hidden ? 'eyeOff' : 'eye'} size={20} color={p.text} />
           </View>

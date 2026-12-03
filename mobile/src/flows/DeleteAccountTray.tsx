@@ -121,7 +121,7 @@ export function DeleteAccountTray({ onClose }: { onClose: () => void }) {
           <T size={14} tone="soft">
             Your account still holds money. Cash it out first, then come back to delete it.
           </T>
-          <View style={{ backgroundColor: p.surface, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 6 }}>
+          <View style={{ backgroundColor: p.surface, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 6 }}>
             {left.map((l, i) => (
               <View key={i} style={{ paddingVertical: 11, borderTopWidth: i ? 1 : 0, borderTopColor: p.line }}>
                 <T size={14}>{line(l)}</T>

@@ -194,6 +194,7 @@ export function Tray({
           <Press
             onPress={onBack ?? onClose}
             haptic="select"
+            hitSlop={8}
             accessibilityLabel={onBack ? 'Back' : 'Close'}
             style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: p.surface, alignItems: 'center', justifyContent: 'center' }}>
             <Icon name={onBack ? 'back' : 'close'} size={18} color={p.textSoft} />

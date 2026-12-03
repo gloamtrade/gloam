@@ -397,7 +397,7 @@ export default function Welcome() {
               autoComplete="off"
               importantForAutofill="no"
               secureTextEntry={false}
-              style={{ minHeight: 120, borderRadius: 18, backgroundColor: p.surface, padding: 16, fontFamily: font.regular, fontSize: 16, color: p.text, textAlignVertical: 'top' }}
+              style={{ minHeight: 120, borderRadius: 16, backgroundColor: p.surface, padding: 16, fontFamily: font.regular, fontSize: 16, color: p.text, textAlignVertical: 'top' }}
             />
             <T size={14} tone="soft">
               {isKey ? 'Your key stays on this phone. Gloam never sees it.' : 'Your words stay on this phone. Gloam never sees them.'}
@@ -422,7 +422,7 @@ export default function Welcome() {
                 haptic="select"
                 onPress={() => setStep('finding')}
                 accessibilityLabel={w.name}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 18, backgroundColor: p.surface }}>
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 16, backgroundColor: p.surface }}>
                 {w.logo ? (
                   <Image source={w.logo} style={{ width: 32, height: 32, borderRadius: 9 }} contentFit="contain" />
                 ) : (

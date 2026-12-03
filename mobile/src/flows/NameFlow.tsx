@@ -155,7 +155,7 @@ export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: ()
           <T size={14} tone="soft">
             People pay you at your @name instead of a long address. Paid privately, so nobody sees which wallet bought it.
           </T>
-          <View style={{ height: 56, borderRadius: 18, backgroundColor: p.surface, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 2 }}>
+          <View style={{ height: 56, borderRadius: 16, backgroundColor: p.surface, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 2 }}>
             <T size={20} tone="faint">
               @
             </T>
@@ -262,12 +262,9 @@ export function NameFlow({ onClose, onSwap }: { onClose: () => void; onSwap?: ()
             This sets the amount aside first, then claims. Two steps, about a minute.
           </T>
         ) : null}
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, justifyContent: 'center', marginVertical: 14, paddingHorizontal: 4 }}>
-          <View style={{ width: 6, height: 6, borderRadius: 3, marginTop: 7, backgroundColor: p.seal }} />
-          <T size={14} tone="seal" style={{ flexShrink: 1 }}>
-            Nobody can see which wallet paid for it.
-          </T>
-        </View>
+        <T size={13} tone="soft" style={{ textAlign: 'center', marginVertical: 14, paddingHorizontal: 12 }}>
+          Nobody can see which wallet paid for it.
+        </T>
         {problem ? (
           <T size={14} tone="danger" announce style={{ textAlign: 'center', marginBottom: 10 }}>
             {problem}

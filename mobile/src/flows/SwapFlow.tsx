@@ -192,7 +192,7 @@ export function SwapFlow({ onClose }: { onClose: () => void }) {
             {"Couldn't read your balance. Check your connection and try again."}
           </T>
         ) : (
-          <View style={{ marginTop: 16, padding: 16, borderRadius: 18, backgroundColor: p.surface, gap: 4 }}>
+          <View style={{ marginTop: 16, padding: 16, borderRadius: 20, backgroundColor: p.surface, gap: 4 }}>
             <T size={16} weight="medium">
               Nothing to swap yet
             </T>
@@ -372,12 +372,9 @@ export function SwapFlow({ onClose }: { onClose: () => void }) {
             This sets the amount aside first, then swaps it. Two steps, about a minute.
           </T>
         ) : null}
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, justifyContent: 'center', marginVertical: 14, paddingHorizontal: 4 }}>
-          <View style={{ width: 6, height: 6, borderRadius: 3, marginTop: 7, backgroundColor: p.seal }} />
-          <T size={14} tone="seal" style={{ flexShrink: 1 }}>
-            Nobody can see it was you.
-          </T>
-        </View>
+        <T size={13} tone="soft" style={{ textAlign: 'center', marginVertical: 14, paddingHorizontal: 12 }}>
+          Nobody can see it was you.
+        </T>
         {problem ? (
           <T size={14} tone="danger" announce style={{ textAlign: 'center', marginBottom: 10 }}>
             {problem}
