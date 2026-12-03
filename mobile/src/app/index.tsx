@@ -1,6 +1,6 @@
 import { Redirect } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
@@ -40,6 +40,7 @@ const RECENT = 5;
 
 export default function Home() {
   const p = usePalette();
+  const stack = useWindowDimensions().fontScale >= 1.3;
   const insets = useSafeAreaInsets();
   const session = useSession();
   const [open, setOpen] = useState<Open>(null);
@@ -142,14 +143,19 @@ export default function Home() {
               style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 22, backgroundColor: p.surface }}>
             <Orbit size={40} />
             <View style={{ flex: 1 }}>
-              <T size={16} weight="medium" numberOfLines={1}>
+              <T size={16} weight="medium" numberOfLines={stack ? 2 : 1}>
                 {arriving.who}
               </T>
-              <T size={14} tone="soft" numberOfLines={1}>
+              <T size={14} tone="soft" numberOfLines={stack ? 2 : 1}>
                 {arriving.eta ? `Arriving, ${arriving.eta.toLowerCase()}` : 'Arriving'}
               </T>
+              {stack ? (
+                <View style={{ alignSelf: 'flex-start', marginTop: 4 }}>
+                  <SmallAmount value={arriving.usd} sealed={sealed} sign="+" coin={arriving.coin} />
+                </View>
+              ) : null}
             </View>
-            <SmallAmount value={arriving.usd} sealed={sealed} sign="+" coin={arriving.coin} />
+            {stack ? null : <SmallAmount value={arriving.usd} sealed={sealed} sign="+" coin={arriving.coin} />}
             </Press>
           </Animated.View>
         ) : null}

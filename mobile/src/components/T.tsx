@@ -31,5 +31,7 @@ export function T({
     lineHeight: tight ? size * 1.04 : size * 1.35,
     fontVariant: tnum ? ['tabular-nums'] : [],
   };
-  return <Text {...rest} style={[base, style]} />;
+  // Follows the phone's text size, but big type (balances, titles) is already large and grows less, so nothing clips.
+  const cap = size >= 40 ? 1.15 : size >= 24 ? 1.3 : 1.5;
+  return <Text maxFontSizeMultiplier={cap} {...rest} style={[base, style]} />;
 }
