@@ -57,7 +57,7 @@ export default function Settings() {
   const [copied, setCopied] = useState(false);
   const people = usePeople();
   const money = useMoney();
-  // With real money on and no @name yet: claim one here, paid privately (not on iPhone, see SELLS_NAMES).
+  // With real money on and no @name yet: claim one here, paid privately (not in the store apps, see SELLS_NAMES).
   const canClaim = SELLS_NAMES && MONEY_LIVE && money.status === 'ready' && !money.name && Boolean(money.planName);
 
   // If the phone has turned Gloam's notifications off, the switch says so.

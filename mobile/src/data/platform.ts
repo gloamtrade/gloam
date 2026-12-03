@@ -7,9 +7,12 @@ export const PASSKEY_HOME = Platform.OS === 'android' ? 'Google Password Manager
 export const BIO_NAME = Platform.OS === 'android' ? 'Biometrics' : 'Face ID';
 
 /**
- * Whether this phone may sell a @name in the app. Not on iPhone: App Store rule
- * 3.1.1 says minting or unlocking something with crypto inside the app must go
- * through Apple's in-app purchase, and a name paid in GLOAM is exactly that. An
- * iPhone still shows a name the account already has; it just doesn't sell one.
+ * Whether the app may sell a @name. Not in either store app: App Store rule
+ * 3.1.1 and Google Play's Payments policy both say a digital item bought inside
+ * the app goes through the store's own billing, and a name paid in GLOAM is a
+ * digital item. Neither has a carve-out for crypto (Play's only exceptions are
+ * physical goods, peer-to-peer payments and gambling). The phone still shows a
+ * name the account already has; names are claimed on gloam.trade. Only the web
+ * preview keeps the flow, for design checks.
  */
-export const SELLS_NAMES = Platform.OS !== 'ios';
+export const SELLS_NAMES = Platform.OS === 'web';
