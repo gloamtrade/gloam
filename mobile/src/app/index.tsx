@@ -102,11 +102,12 @@ export default function Home() {
           accessibilityLabel={`Private balance, ${spokenAmount(shown, sealed)}`}
           accessibilityHint="Shows your coins"
           style={{ marginTop: 44 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: p.seal }} />
+          {/* The label leads to the coins behind the number, so it carries the chevron, not a status dot. */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
             <T size={14} tone="soft">
               Private balance
             </T>
+            <Icon name="chevron" size={14} color={p.textSoft} />
           </View>
           <View style={{ marginTop: 10, minHeight: 56, justifyContent: 'center' }}>
             <Amount key={`${sealed ? 's' : 'o'}-${net}`} value={shown} size={48} sealed={sealed} />

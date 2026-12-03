@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import Animated, { FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/Button';
@@ -70,7 +70,8 @@ export function LockGate({ children }: { children: ReactNode }) {
     <View style={{ flex: 1 }}>
       {children}
       {guard && locked ? (
-        <Animated.View entering={FadeIn.duration(120)} exiting={FadeOut.duration(260)} style={[StyleSheet.absoluteFill, { backgroundColor: p.bg, paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, 16), paddingHorizontal: 22 }]}>
+        // No fade in: coming back, it takes over from the app-switcher cover in the same frame, and a fade would let the app show through.
+        <Animated.View exiting={FadeOut.duration(260)} style={[StyleSheet.absoluteFill, { backgroundColor: p.bg, paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, 16), paddingHorizontal: 22 }]}>
           <Glow height={520} />
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18 }}>
             <Mark size={64} ink={p.ink} paper={p.bg} />
