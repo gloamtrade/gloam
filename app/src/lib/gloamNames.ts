@@ -12,7 +12,7 @@
 import { getAddress, isAddress, zeroAddress, type Address, type Hex } from "viem";
 import { displayAmount } from "./amountShort";
 import { scopedKey } from "./accountSlot";
-import { pqReceiveTagFromKeys, receiveTagFromPoint } from "./receiveTag";
+import { classicAddress, isPostQuantumAddress, pqReceiveTagFromKeys, receiveTagFromPoint } from "./receiveTag";
 
 /** The registry on Robinhood Chain mainnet (deployed 21 Nov 2026, block 119798738). Set to null to switch names off. */
 export const GLOAM_NAMES_ADDRESS: Address | null = "0x62c435CE6886fa91e3b0e91500c6dC9219723457";
@@ -289,6 +289,20 @@ export async function lookupNameRecord(name: string, read: NameReader): Promise<
   if (!classicTag) return null;
   const pqTag = typeof mlkemKey === "string" && mlkemKey !== "0x" ? pqReceiveTagFromKeys(x, y, mlkemKey) : null;
   return { name, tag: pqTag ?? classicTag, classicTag, holder: getAddress(holder), expires: Number(expires) };
+}
+
+/**
+ * The address to seal to when a name is read again right before a payment: the
+ * fresh record's while it is still the same person, null when the name now points
+ * somewhere else. The same P-256 key is the same person, whichever form each read
+ * gave (a failed read of GloamNamesPQ falls back to the registry's gloamr1). Two
+ * different post-quantum halves on that key are a change: the holder set a new one.
+ */
+export function nameStillPays(typed: string, fresh: Pick<NameRecord, "tag" | "classicTag">): string | null {
+  if (fresh.tag === typed) return fresh.tag;
+  if (classicAddress(typed) !== fresh.classicTag) return null;
+  if (isPostQuantumAddress(typed) && isPostQuantumAddress(fresh.tag)) return null;
+  return fresh.tag;
 }
 
 /** lookupNameRecord with a failed read treated as no record. Never throws. */

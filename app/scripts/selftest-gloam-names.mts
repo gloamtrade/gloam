@@ -18,6 +18,7 @@ import {
   nameFromClaimInput,
   nameFromPayInput,
   nameProblem,
+  nameStillPays,
   readNameRecord,
   type NameReader,
 } from "../src/lib/gloamNames";
@@ -237,6 +238,24 @@ await test("a name with an ML-KEM key pays gloamr2; a bad or empty key pays gloa
   const mixed = await readNameRecord("duke", reader(other));
   assert.notEqual(mixed?.tag, pqTag);
   assert.equal(mixed?.classicTag, classic);
+});
+
+await test("a name read again before sealing: the same key pays, a new key or a new post-quantum half stops it", async () => {
+  const { tag: pqTag } = await generateReceiveKey();
+  const classic = classicAddress(pqTag)!;
+  const other = (await generateReceiveKey()).tag;
+  const otherHalf = pqReceiveTagFromKeys(receiveTagPoint(pqTag)!.x, receiveTagPoint(pqTag)!.y, receiveTagMlkemKey(other)!)!;
+  // unchanged
+  assert.equal(nameStillPays(pqTag, { tag: pqTag, classicTag: classic }), pqTag);
+  assert.equal(nameStillPays(classic, { tag: classic, classicTag: classic }), classic);
+  // the post-quantum read failed this time (or worked only this time): the same person, paid at the fresh form
+  assert.equal(nameStillPays(pqTag, { tag: classic, classicTag: classic }), classic);
+  assert.equal(nameStillPays(classic, { tag: pqTag, classicTag: classic }), pqTag);
+  // the holder set a new post-quantum half on the same key: a change
+  assert.equal(nameStillPays(pqTag, { tag: otherHalf, classicTag: classic }), null);
+  // the name points at another key now
+  assert.equal(nameStillPays(pqTag, { tag: other, classicTag: classicAddress(other)! }), null);
+  assert.equal(nameStillPays(classic, { tag: classicAddress(other)!, classicTag: classicAddress(other)! }), null);
 });
 
 await test("a private claim counts as landed when the name pays either form of the key", async () => {
