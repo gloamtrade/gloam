@@ -82,7 +82,7 @@ export type PayrollRowStatus =
 export type PayrollRow = {
   id: string;
   name: string;
-  /** Gloam address (gloamr1…) or "" for a claim link */
+  /** Gloam address (gloamr2… or gloamr1…) or "" for a claim link */
   recipient: string;
   kind: PayeeKind;
   /** The Gloam name the list gave ("ada" for "@ada"); `recipient` is the address it held when the run was made. */
@@ -363,7 +363,7 @@ export function parsePayrollCsv(text: string, asset: Address): { rows: DraftRow[
       } else if (/^0x[0-9a-fA-F]{40}$/.test(recipient)) {
         error = "That is a public wallet, paying it would show the amount. Use their Gloam address, or leave it blank for a claim link.";
       } else {
-        error = "Not a Gloam address or name (they start with gloamr1 or @). Leave it blank to send a claim link.";
+        error = "Not a Gloam address or name (they start with gloamr or @). Leave it blank to send a claim link.";
       }
     }
     // the same reader as every amount field: "1,25" or "-1" is a row error, never 125 or 1

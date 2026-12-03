@@ -1,11 +1,11 @@
 /**
  * Payment requests: a link that asks someone to pay an address.
  *
- *   https://gloam.trade/app/vault?tab=move&mode=pay#to=gloamr1.…&amount=1250
+ *   https://gloam.trade/app/vault?tab=move&mode=pay#to=gloamr2.…&amount=1250
  *     &asset=0x…&note=Invoice+042&chain=robinhood-mainnet&name=Robin
  *
  * `to` is one of:
- *  - a Gloam address (gloamr1.…): Pay sends a private payment to it, and the
+ *  - a Gloam address (gloamr2.… or gloamr1.…): Pay sends a private payment to it, and the
  *    note travels inside the payment, sealed so only the payee can read it
  *    (lib/paymentNote);
  *  - a 0x address or an ENS name: the link opens Cash out to that wallet, the
@@ -142,7 +142,7 @@ export function claimNetworkProblem(
   return null;
 }
 
-/** A whole Gloam address (gloamr1.<base64url P-256 key>) that decodes, not just its shape. */
+/** A whole Gloam address (gloamr2.<P-256 and ML-KEM keys> or gloamr1.<P-256 key>) that decodes, not just its shape. */
 export function isValidRequestTag(input: string): boolean {
   return isValidReceiveTag(input);
 }
