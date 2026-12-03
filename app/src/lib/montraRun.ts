@@ -29,6 +29,7 @@ import { freshPath, networkOfNote, spendPlanFor, spendWaitMessage, splitForCashO
 import { RelaySubmitError, relayMontra, relayMontraExit, waitForTx } from "./relay/client";
 import { publicClientFor } from "./rhClient";
 import { assertNoteOnNetwork, saveLocalNote, shieldPoolAbi, updateLocalNote, type LocalNote } from "./shield";
+import { ELYSIUM } from "./elysium";
 import { getNetwork } from "./networks";
 import { noteForPrice } from "./nameClaim";
 import { pickClaimNote } from "./nameClaimRun";
@@ -69,7 +70,7 @@ export const MONTRA_REFUNDING = "It didn't go through. Your money is on its way 
 /** The Elysium vault, where the launcher spends notes. */
 function elysium() {
   const network = getNetwork("elysium-mainnet");
-  if (!network.pool || network.chainId !== MONTRA_CHAIN_ID) throw new Error("The Elysium vault isn't set up here.");
+  if (!ELYSIUM || !network.pool || network.chainId !== MONTRA_CHAIN_ID) throw new Error("The Elysium vault isn't set up here.");
   return network;
 }
 

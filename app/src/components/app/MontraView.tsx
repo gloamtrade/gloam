@@ -33,6 +33,7 @@ import {
 } from "@/lib/montra";
 import { runPrivateBuy, runPrivateLaunch } from "@/lib/montraRun";
 import { noteForPrice } from "@/lib/nameClaim";
+import { ELYSIUM } from "@/lib/elysium";
 import { getNetwork } from "@/lib/networks";
 import { relayFor } from "@/lib/relay/client";
 import { publicClientFor } from "@/lib/rhClient";
@@ -67,7 +68,12 @@ const errorText = (e: unknown) => (e instanceof Error && e.message ? e.message :
 
 type Mode = "launch" | "buy";
 
+/** Nothing while Elysium is off (Montra runs only there). */
 export function MontraView() {
+  return ELYSIUM ? <MontraScreen /> : null;
+}
+
+function MontraScreen() {
   const { address, isConnected } = useAppAccount();
   const { network, setNetworkKey } = useNetwork();
   const demo = useDemo();
