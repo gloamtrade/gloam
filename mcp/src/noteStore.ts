@@ -22,8 +22,9 @@
  * note keeps its secret, in case that read was wrong, and a refresh brings it
  * back if it shows up. An unspent note whose private swap reverted is held
  * (moveFirst): no tool spends it until it has moved to a fresh note. The server
- * also keeps its receive key here, the private half of the gloamr1. tag that
- * x402 payments to this server are sealed to.
+ * also keeps its receive key here, the private halves (P-256 and, since the
+ * post-quantum upgrade, ML-KEM-768) of the tag that x402 payments to this
+ * server are sealed to.
  */
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -561,6 +562,18 @@ export class NoteStore {
 
   receiveKey(): ReceiveKey | null {
     return this.read().receiveKey;
+  }
+
+  /**
+   * Give the stored receive key its ML-KEM half when it has none (the SDK's
+   * upgradeReceiveKey): the same P-256 key, so payments to the old gloamr1 tag
+   * still open. Returns the key in the store.
+   */
+  upgradeReceiveKey(upgrade: (key: ReceiveKey) => ReceiveKey): ReceiveKey | null {
+    return this.mutate((d) => {
+      if (d.receiveKey && !d.receiveKey.mlkemSeed) d.receiveKey = upgrade(d.receiveKey);
+      return d.receiveKey;
+    });
   }
 
   /** Save a receive key unless one is already there; returns the one in the store. */

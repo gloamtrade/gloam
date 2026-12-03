@@ -93,7 +93,7 @@ The server reads its environment, then `~/.gloam/agent.env` (or the file in `GLO
 | `gloam_execute_shield` | execute | **Real private deposit** on the chosen network. Mints a note, generates the Groth16 proof server-side with that network's keys, broadcasts `shieldBound()`, and returns a note handle |
 | `gloam_execute_transfer` | execute | Public transfer of test ETH on Robinhood Chain testnet (funding while practicing). Amount and recipient are visible |
 | `gloam_list_notes` | read | This server's notes as handles (network, asset, amount, status, creating tx) and the private balance per asset. `refresh` checks pending notes on chain |
-| `gloam_receive_tag` | read | This server's receive tag (`gloamr1.…`), for others to pay it. Created on first use |
+| `gloam_receive_tag` | read | This server's receive tag (`gloamr2.…`, post-quantum), for others to pay it. Created on first use; a key from before 0.13.0 gains its ML-KEM half and keeps its old `gloamr1.…` tag working |
 | `gloam_payment_requirements` | server | Price an agent resource in a private payment; returns the x402 requirements and the MPP challenge (`mpp.wwwAuthenticate`). `payTo` defaults to this server's receive tag |
 | `gloam_pay_x402` | agent | Plan the private payment that satisfies a 402 challenge (x402 or MPP) |
 | `gloam_execute_private_pay` | execute | **Real private payment** from a note handle: sync, prove, broadcast `transfer()`, keep the change. Returns the `X-PAYMENT` header, or for an MPP challenge the `Authorization: Payment` credential |
@@ -342,7 +342,7 @@ Mainnet and testnet are different chains, so each limit is for one of them. A sy
 {
   "agents": {
     "research-bot": {
-      "recipients": ["gloamr1.MFkwEwYH...their-receive-tag"],
+      "recipients": ["gloamr2.BMAW...their-receive-tag"],
       "assets": {
         "USDC.e": { "maxPerPayment": "2", "maxPerDay": "20" },
         "pathUSD": { "network": "tempo-mainnet", "maxPerPayment": "2", "maxPerDay": "20" }
@@ -363,7 +363,7 @@ Point `GLOAM_LIMITS_FILE` at a JSON file and pick the agent with `GLOAM_AGENT_ID
   "agents": {
     "research-bot": {
       "tools": ["pay"],
-      "recipients": ["gloamr1.MFkwEwYH...their-receive-tag"],
+      "recipients": ["gloamr2.BMAW...their-receive-tag"],
       "expiresAt": "2026-12-31",
       "assets": {
         "USDC.e": { "maxPerPayment": "5", "maxPerDay": "50" }

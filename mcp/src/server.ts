@@ -55,6 +55,8 @@ import {
   openGloamPaymentNote,
   sweepReceivedNote,
   generateReceiveKey,
+  upgradeReceiveKey,
+  isOwnReceiveTag,
   isReceiveTag,
   isSealedTicket,
   noteCommitmentPoseidon,
@@ -82,6 +84,7 @@ import {
   type GloamPaymentRequirements,
   type NoteExport,
   type Prover,
+  type ReceiveKey,
   type ReceiptProver,
   type RelayNetworkStatus,
   type RelayOptions,
@@ -1003,8 +1006,12 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
     }
   );
 
+  /** This server's receive key, made on first use and upgraded to post-quantum (gloamr2) when it is older. */
   async function ownReceiveKey(notes: NoteStore) {
-    return notes.receiveKey() ?? notes.keepReceiveKey(await generateReceiveKey());
+    const kept = notes.receiveKey();
+    if (!kept) return notes.keepReceiveKey(await generateReceiveKey());
+    if (!kept.mlkemSeed) return notes.upgradeReceiveKey(upgradeReceiveKey) ?? kept;
+    return kept;
   }
 
   server.registerTool(
@@ -1012,7 +1019,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
     {
       title: "This server's receive tag",
       description:
-        "The receive tag (gloamr1.…) others pay this server to. Payments sealed to it open only with the key this server keeps. Created on first use. Share it freely: it is a public key, not a secret.",
+        "The receive tag (gloamr2.…, post-quantum) others pay this server to. Payments sealed to it open only with the key this server keeps. Created on first use. Share it freely: it is a public key, not a secret.",
     },
     async () => {
       const opened = openStore();
@@ -1055,7 +1062,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
         payTo: z
           .string()
           .optional()
-          .describe("Payee receive tag (gloamr1.…). Omit to be paid to this server's own tag, which gloam_verify_payment can open."),
+          .describe("Payee receive tag (gloamr2.… or gloamr1.…). Omit to be paid to this server's own tag, which gloam_verify_payment can open."),
         resource: z.string().describe("What is being paid for: a URL or an MCP tool id."),
         network: networkArg("Which Gloam network the payer settles on:"),
         realm: z
@@ -1177,7 +1184,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
           ? "A receive tag: the payment note will be sealed so only the payee can open it."
           : legacy
             ? "Not a receive tag. With GLOAM_EXPOSE_NOTE_SECRETS=1 the note would go in the header unsealed, readable by anyone who sees it."
-            : "Not a receive tag, so this payment would be refused. Ask the payee for its gloamr1. tag.",
+            : "Not a receive tag, so this payment would be refused. Ask the payee for its receive tag (gloamr2.… or gloamr1.…).",
         poolStatus: netForReq
           ? `Live: pool ${netForReq.pool} on ${describeNetwork(netForReq)}, chain ${netForReq.chainId}.${
               String(req.poolAddress).toLowerCase() === netForReq.pool.toLowerCase() ? "" : ` These requirements name ${req.poolAddress} instead, so this server will refuse to pay.`
@@ -1298,7 +1305,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
       return fail({
         status: "refused",
         code: "payto_not_receive_tag",
-        message: `payTo "${shortTag(String(req.payTo ?? ""))}" is not a Gloam receive tag (gloamr1.…). The payment note must be sealed to the payee so only the payee can open it. Ask the payee for its receive tag.`,
+        message: `payTo "${shortTag(String(req.payTo ?? ""))}" is not a Gloam receive tag (gloamr2.… or gloamr1.…). The payment note must be sealed to the payee so only the payee can open it. Ask the payee for its receive tag.`,
       });
     }
     const signer = deps.signer(net);
@@ -2672,7 +2679,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
     const notes = opened.store;
     const receiveKey = notes.receiveKey();
     if (!receiveKey) return reject("This server has no receive tag yet, so a sealed payment cannot be for it.");
-    if (request.recipient.trim() !== receiveKey.tag) {
+    if (!isOwnReceiveTag(request.recipient, receiveKey)) {
       return reject("The charge pays a receive tag that is not this server's, so this server cannot open the payment.");
     }
     // A challenge settles one payment: another payment for a challenge already used is refused before it is swept.
@@ -2808,7 +2815,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
       const receiveKey = notes.receiveKey();
       const sealed = isSealedTicket(pay.payload.paymentNote);
       if (sealed && !receiveKey) return reject("This server has no receive tag yet, so a sealed payment cannot be for it.");
-      if (sealed && receiveKey && String(req.payTo).trim() !== receiveKey.tag) {
+      if (sealed && receiveKey && !isOwnReceiveTag(String(req.payTo), receiveKey)) {
         return reject("payTo in these requirements is not this server's receive tag, so this server cannot open the payment.");
       }
       let note: NoteExport;
