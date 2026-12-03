@@ -20,7 +20,7 @@ import { swapRoutersOn } from "./vaultSwap";
 import { ELYSIUM_FLAG, ELYSIUM_TESTNET_FLAG } from "./elysium";
 import { BNB_FLAG } from "./bnb";
 import { SHOW_TESTNETS } from "./showTestnets";
-import { GLOAM_NAMES_ADDRESS } from "./gloamNames";
+import { GLOAM_NAMES_ADDRESS, NAMES_PQ_ADDRESS } from "./gloamNames";
 import { GLOAM_NAMES_DEPLOY_BLOCK } from "./nameStats";
 import { NAMES_REGISTRAR_ADDRESS } from "./nameClaim";
 
@@ -128,6 +128,7 @@ export type DirectoryRole =
   | "deployer"
   | "names_registry"
   | "names_registrar"
+  | "names_pq"
   | "proof_checker"
   | "deposit_proof_checker"
   | "cash_out_proof_checker"
@@ -252,6 +253,17 @@ function appRows(n: GloamNetwork): DirectoryRow[] {
         what: "Pays for a name from a private $GLOAM balance in one transaction. No owner, no admin, no upgrade.",
         address: getAddress(NAMES_REGISTRAR_ADDRESS),
         deployBlock: 119_888_677n,
+        source: "app",
+      });
+    }
+    if (NAMES_PQ_ADDRESS) {
+      rows.push({
+        role: "names_pq",
+        name: "Names post-quantum keys",
+        contract: "GloamNamesPQ",
+        what: "Holds the ML-KEM-768 half a name's holder adds, so the name pays a post-quantum address. Holds no balances. No owner, no admin, no upgrade.",
+        address: getAddress(NAMES_PQ_ADDRESS),
+        deployBlock: null,
         source: "app",
       });
     }

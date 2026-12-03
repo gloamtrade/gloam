@@ -3,7 +3,8 @@
  *
  * "@duke" in Pay is a name to look up; a name record turns back into the exact
  * Gloam address it was made from; a bad or empty record never becomes an
- * address. Nothing here reads a chain or moves money.
+ * address. With GloamNamesPQ's ML-KEM key a name pays the gloamr2 address, and
+ * a bad key falls back to gloamr1. Nothing here reads a chain or moves money.
  *
  * Run from app/:  pnpm dlx tsx scripts/selftest-gloam-names.mts
  */
@@ -17,10 +18,22 @@ import {
   nameFromClaimInput,
   nameFromPayInput,
   nameProblem,
+  nameStillPays,
   readNameRecord,
   type NameReader,
 } from "../src/lib/gloamNames";
-import { RECEIVE_TAG_PREFIX, isValidReceiveTag, receiveTagFromPoint, receiveTagPoint } from "../src/lib/receiveTag";
+import { generateReceiveKey } from "@gloamtrade/sdk";
+import {
+  RECEIVE_TAG_PREFIX,
+  classicAddress,
+  isPostQuantumAddress,
+  isValidReceiveTag,
+  pqReceiveTagFromKeys,
+  receiveTagFromPoint,
+  receiveTagMlkemKey,
+  receiveTagPoint,
+} from "../src/lib/receiveTag";
+import { waitForNameClaim } from "../src/lib/nameClaim";
 import { classifyPayRecipient } from "../src/lib/payRecipient";
 
 let passed = 0;
@@ -98,7 +111,7 @@ await test("reading a record: found, empty, bad key, failed read", async () => {
       [holder, kx, ky, expires] as const;
 
   const found = await readNameRecord("duke", reader(HOLDER, x, y, 2_000_000_000n));
-  assert.deepEqual(found, { name: "duke", tag, holder: HOLDER, expires: 2_000_000_000 });
+  assert.deepEqual(found, { name: "duke", tag, classicTag: tag, holder: HOLDER, expires: 2_000_000_000 });
 
   const zero = `0x${"00".repeat(32)}` as Hex;
   assert.equal(await readNameRecord("duke", reader(zeroAddress, zero, zero, 0n)), null);
@@ -178,6 +191,82 @@ await test("a failed read is told apart from an empty record", async () => {
     }),
     null
   );
+});
+
+await test("a post-quantum address survives the trip through GloamNamesPQ", async () => {
+  for (let i = 0; i < 5; i++) {
+    const { tag } = await generateReceiveKey();
+    assert.equal(isPostQuantumAddress(tag), true);
+    const point = receiveTagPoint(tag)!;
+    const key = receiveTagMlkemKey(tag);
+    assert.ok(key);
+    assert.equal(key.length, 2 + 1184 * 2);
+    assert.equal(pqReceiveTagFromKeys(point.x, point.y, key), tag);
+  }
+  const classic = await freshTag();
+  assert.equal(receiveTagMlkemKey(classic), null, "a gloamr1 address has no ML-KEM key");
+  assert.equal(receiveTagMlkemKey("gloamr2.broken"), null);
+});
+
+await test("a name with an ML-KEM key pays gloamr2; a bad or empty key pays gloamr1", async () => {
+  const { tag: pqTag } = await generateReceiveKey();
+  const classic = classicAddress(pqTag)!;
+  const { x, y } = receiveTagPoint(pqTag)!;
+  const key = receiveTagMlkemKey(pqTag)!;
+  const reader =
+    (k: Hex): NameReader =>
+    async () =>
+      [HOLDER, x, y, 2_000_000_000n, k] as const;
+
+  const pq = await readNameRecord("duke", reader(key));
+  assert.deepEqual(pq, { name: "duke", tag: pqTag, classicTag: classic, holder: HOLDER, expires: 2_000_000_000 });
+
+  // no key added yet: the contract answers "0x"
+  const none = await readNameRecord("duke", reader("0x"));
+  assert.equal(none?.tag, classic);
+  assert.equal(none?.classicTag, classic);
+
+  // a key that fails the FIPS 203 check (a coefficient at 0xFFF) never becomes an address
+  const bad = (`0xffff${key.slice(6)}`) as Hex;
+  assert.equal(pqReceiveTagFromKeys(x, y, bad), null);
+  assert.equal((await readNameRecord("duke", reader(bad)))?.tag, classic);
+  // wrong length, same
+  assert.equal((await readNameRecord("duke", reader(key.slice(0, -2) as Hex)))?.tag, classic);
+
+  // another key's ML-KEM half on this P-256 key still makes a whole address: the holder's word, as the P-256 key is
+  const other = receiveTagMlkemKey((await generateReceiveKey()).tag)!;
+  const mixed = await readNameRecord("duke", reader(other));
+  assert.notEqual(mixed?.tag, pqTag);
+  assert.equal(mixed?.classicTag, classic);
+});
+
+await test("a name read again before sealing: the same key pays, a new key or a new post-quantum half stops it", async () => {
+  const { tag: pqTag } = await generateReceiveKey();
+  const classic = classicAddress(pqTag)!;
+  const other = (await generateReceiveKey()).tag;
+  const otherHalf = pqReceiveTagFromKeys(receiveTagPoint(pqTag)!.x, receiveTagPoint(pqTag)!.y, receiveTagMlkemKey(other)!)!;
+  // unchanged
+  assert.equal(nameStillPays(pqTag, { tag: pqTag, classicTag: classic }), pqTag);
+  assert.equal(nameStillPays(classic, { tag: classic, classicTag: classic }), classic);
+  // the post-quantum read failed this time (or worked only this time): the same person, paid at the fresh form
+  assert.equal(nameStillPays(pqTag, { tag: classic, classicTag: classic }), classic);
+  assert.equal(nameStillPays(classic, { tag: pqTag, classicTag: classic }), pqTag);
+  // the holder set a new post-quantum half on the same key: a change
+  assert.equal(nameStillPays(pqTag, { tag: otherHalf, classicTag: classic }), null);
+  // the name points at another key now
+  assert.equal(nameStillPays(pqTag, { tag: other, classicTag: classicAddress(other)! }), null);
+  assert.equal(nameStillPays(classic, { tag: classicAddress(other)!, classicTag: classicAddress(other)! }), null);
+});
+
+await test("a private claim counts as landed when the name pays either form of the key", async () => {
+  const { tag: pqTag } = await generateReceiveKey();
+  const classic = classicAddress(pqTag)!;
+  const noSleep = { waitMs: 0, everyMs: 1, sleep: async () => {} };
+  assert.equal(await waitForNameClaim(async () => ({ tag: classic }), "duke", classic, noSleep), true);
+  assert.equal(await waitForNameClaim(async () => ({ tag: pqTag }), "duke", classic, noSleep), true);
+  assert.equal(await waitForNameClaim(async () => ({ tag: await freshTag() }), "duke", classic, noSleep), false);
+  assert.equal(await waitForNameClaim(async () => null, "duke", classic, noSleep), false);
+  assert.equal(await waitForNameClaim(async () => ({ tag: "gloamr1.x" }), "duke", "gloamr1.y", noSleep), false);
 });
 
 console.log(`\n${passed} passed`);
