@@ -158,7 +158,6 @@ export default function Welcome() {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         done(false, true);
       } else {
-        if (n[0] === 'saved') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         setStep(n[0] as Step);
       }
     }, n[1]);
