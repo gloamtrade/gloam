@@ -15,14 +15,10 @@
       "associatedDomains": [
         "webcredentials:gloam.trade",
         "applinks:www.gloam.trade",
-        "applinks:gloam.trade",
-        "webcredentials:gloam.trade",
-        "applinks:www.gloam.trade",
         "applinks:gloam.trade"
       ],
       "entitlements": {
         "com.apple.developer.applesignin": [
-          "Default",
           "Default"
         ]
       },
