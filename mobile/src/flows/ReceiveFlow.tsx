@@ -153,8 +153,10 @@ export function ReceiveFlow({ onClose, onAdd, onClaim }: { onClose: () => void; 
           <View style={{ marginTop: 10 }}>
             <Button
               label="Make link"
+              kind={value > 0 ? 'primary' : 'secondary'}
               onPress={() => {
                 if (value <= 0) {
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
                   setShake((s) => s + 1);
                   return;
                 }
