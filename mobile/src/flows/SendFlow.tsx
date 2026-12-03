@@ -54,12 +54,15 @@ export function SendFlow({
   onClose,
   onDone,
   onReceipt,
+  onAdd,
 }: {
   mode: Mode;
   onClose: () => void;
   /** Called once, when the payment lands. */
   onDone: (m: Move) => void;
   onReceipt: (m: Move) => void;
+  /** Opens Add money, offered when there is nothing to send yet. */
+  onAdd?: () => void;
 }) {
   const p = usePalette();
   const c = COPY[mode];
@@ -73,7 +76,7 @@ export function SendFlow({
   // Starts on the coin that sits on your default network, when there is one.
   const [coin, setCoin] = useState(() => Math.max(0, holdings.findIndex((h) => h.network === prefs.defaultNetwork)));
   const [made, setMade] = useState<Move | null>(null);
-  const { coinBalance, moves } = useActivity();
+  const { coinBalance, moves, balance: total } = useActivity();
   const people = usePeople();
   const [savedNow, setSavedNow] = useState(false);
   // How many times Face ID said no; the slider resets each time.
@@ -131,6 +134,9 @@ export function SendFlow({
     const t = setTimeout(() => setCopied(false), 1600);
     return () => clearTimeout(t);
   }, [copied]);
+
+  // An empty wallet gets the way to fill it, not a keypad that can't go anywhere.
+  if (step === 'amount' && total <= 0) return <NothingToSpend mode={mode} onClose={onClose} onAdd={onAdd} />;
 
   if (step === 'amount') {
     return (
@@ -475,5 +481,32 @@ export function Avatar({ name, selected, size = 52, source }: { name: string; se
         {name.slice(0, 1).toUpperCase()}
       </T>
     </View>
+  );
+}
+
+/**
+ * Nothing in the private balance to send or cash out. Says so and offers Add
+ * money (when the caller can open it) instead of an amount that can't go on.
+ * When money is already on its way in, it says that instead.
+ */
+export function NothingToSpend({ mode, onClose, onAdd }: { mode: Mode; onClose: () => void; onAdd?: () => void }) {
+  const p = usePalette();
+  const { moves } = useActivity();
+  const verb = mode === 'send' ? 'send' : 'cash out';
+  const coming = moves.some((m) => m.state === 'arriving' && (m.kind === 'add' || m.kind === 'in'));
+  return (
+    <Tray title={COPY[mode].title} stepKey="empty" onClose={onClose}>
+      <View style={{ marginTop: 16, gap: 16 }}>
+        <View style={{ padding: 16, borderRadius: 18, backgroundColor: p.surface, gap: 4 }}>
+          <T size={16} weight="medium">
+            {coming ? 'Your money is on its way' : `Nothing private to ${verb} yet`}
+          </T>
+          <T size={14} tone="soft">
+            {coming ? `You can ${verb} it once it lands.` : onAdd ? `Add money first, then you can ${verb} it.` : 'Add money first, then come back here.'}
+          </T>
+        </View>
+        {onAdd && !coming ? <Button label="Add money" icon="plus" onPress={onAdd} /> : null}
+      </View>
+    </Tray>
   );
 }
