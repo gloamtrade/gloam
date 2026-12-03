@@ -94,7 +94,7 @@ export default function Settings() {
               Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
               setCopied(true);
             }}
-            accessibilityLabel="Copy your private address"
+            accessibilityLabel={copied ? 'Copied' : 'Copy your private address'}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4, paddingVertical: 4, paddingHorizontal: 8 }}>
             <T size={14} tone="soft">
               {copied ? 'Copied' : `${me.address.slice(0, 10)}…${me.address.slice(-6)}`}

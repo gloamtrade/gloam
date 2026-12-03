@@ -206,7 +206,7 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
           </Line>
         ) : null}
         <Line label="Receipt" last>
-          <Press haptic="select" onPress={() => copy('ref')} accessibilityLabel="Copy receipt number" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Press haptic="select" onPress={() => copy('ref')} accessibilityLabel={copied === 'ref' ? 'Copied' : ref} accessibilityHint="Copies the receipt number" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <T size={14}>{ref}</T>
             <Icon name={copied === 'ref' ? 'check' : 'copy'} size={15} color={p.textSoft} />
           </Press>
