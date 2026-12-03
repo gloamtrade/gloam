@@ -6,6 +6,7 @@ import Animated, {
   FadeOut,
   interpolate,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withTiming,
   type SharedValue,
@@ -58,8 +59,15 @@ export function Intro({ onDone }: { onDone: () => void }) {
   const p = usePalette();
   const { width, height } = useWindowDimensions();
   const t = useSharedValue(0);
+  // The intro is only motion. With Reduce Motion on it would jump to its last frame and sit there
+  // invisible, catching the first tap, so it doesn't run at all.
+  const still = useReducedMotion();
 
   useEffect(() => {
+    if (still) {
+      onDone();
+      return;
+    }
     t.set(withTiming(1, { duration: DURATION, easing: Easing.linear }));
     const taps = [
       setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft), DURATION * 0.3),
@@ -68,7 +76,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
       setTimeout(onDone, DURATION),
     ];
     return () => taps.forEach(clearTimeout);
-  }, [t, onDone]);
+  }, [t, onDone, still]);
 
   const tile = useAnimatedStyle(() => ({
     opacity: interpolate(t.value, [0.55, 0.62], [0, 1], 'clamp'),
@@ -83,6 +91,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
   }));
   const out = useAnimatedStyle(() => ({ opacity: interpolate(t.value, [0.9, 1], [1, 0], 'clamp') }));
 
+  if (still) return null;
   const cell = Math.min(width, 420) / 13;
   const k = TILE / 140;
   return (
