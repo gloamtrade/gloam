@@ -213,6 +213,8 @@ export function BridgeInFlow({
             <Press
               key={l.chainId}
               haptic="select"
+              accessibilityLabel={`${l.name}, ${l.symbol}`}
+              accessibilityState={{ selected: l.chainId === land.chainId }}
               onPress={() => {
                 setLand(l);
                 setProblem(null);

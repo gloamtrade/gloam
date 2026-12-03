@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { ScrollView, View } from 'react-native';
 
-import { SmallAmount } from '@/components/Amount';
+import { SmallAmount, spokenAmount } from '@/components/Amount';
 import { Icon } from '@/components/Icon';
 import { Press } from '@/components/Press';
 import { T } from '@/components/T';
@@ -35,6 +35,7 @@ export function NetworkList({ value, onPick }: { value: string; onPick: (n: stri
           haptic="select"
           onPress={() => onPick(n.name)}
           accessibilityLabel={n.name}
+          accessibilityState={{ selected: n.name === value }}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 11, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: p.line }}>
           <Image source={n.logo} style={{ width: 32, height: 32, borderRadius: 10 }} />
           <T size={16} weight={n.name === value ? 'medium' : 'regular'} style={{ flex: 1 }}>
@@ -63,6 +64,8 @@ export function NetworkTray({ value, sealed, onPick, onClose }: { value: string;
               key={r.name}
               haptic="select"
               onPress={() => onPick(r.name)}
+              accessibilityLabel={`${r.name}, ${spokenAmount(amount, sealed)}`}
+              accessibilityState={{ selected: on }}
               style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 11, borderTopWidth: i === 0 ? 0 : 1, borderTopColor: p.line }}>
               <View style={{ width: 34, alignItems: 'center' }}>
                 {r.logo ? <Image source={r.logo} style={{ width: 32, height: 32, borderRadius: 10 }} /> : <NetworkStack size={22} />}
