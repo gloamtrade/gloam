@@ -51,6 +51,7 @@ import {
 } from "@/lib/shield";
 import { isClaimedNote, isSecuredClaim, isUnsecuredClaim } from "@/lib/claimSweep";
 import { canExitVaultSwap } from "@/lib/vaultSwap";
+import { canExitMontra } from "@/lib/montra";
 import { SwapExit } from "./SwapExit";
 import { SealedField } from "@/components/ui/SealedField";
 import { SealDots } from "@/components/ui/SealDots";
@@ -173,6 +174,13 @@ type WalletRow = WalletHolding & {
 
 /** An empty balance as every amount shows: two places (lib/amountShort). */
 const ZERO_SHOWN = displayAmount(BigInt(0), 0);
+
+/** What a held refund came from, for its line: a name claim, a Montra launch or buy, or a swap. */
+function heldRefundWhat(n: { nameClaim?: unknown; montra?: { launch?: unknown } }): string {
+  if (n.nameClaim) return "A name claim with this";
+  if (n.montra) return n.montra.launch ? "A Montra launch with this" : "A Montra buy with this";
+  return "A swap of this";
+}
 
 const uiMultiplierAbi = [
   { type: "function", name: "uiMultiplier", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
@@ -806,11 +814,11 @@ export function PortfolioView() {
                         {n.refundHeld && (
                           <p className="mt-0.5 text-[12.5px] text-warn">
                             {n.refundHeld === "blocked"
-                              ? `${n.nameClaim ? "A name claim with this" : "A swap of this"} couldn't finish, and the vault isn't taking this token back right now. It stays held and comes back once the vault takes it again. Gloam tries each time you open the app.`
-                              : `${n.nameClaim ? "A name claim with this" : "A swap of this"} couldn't finish, so it's on its way back to your private balance.`}
+                              ? `${heldRefundWhat(n)} couldn't finish, and the vault isn't taking this token back right now. It stays held and comes back once the vault takes it again. Gloam tries each time you open the app.`
+                              : `${heldRefundWhat(n)} couldn't finish, so it's on its way back to your private balance.`}
                           </p>
                         )}
-                        {canExitVaultSwap(n) && <SwapExit note={n} onDone={refreshVault} />}
+                        {(canExitVaultSwap(n) || canExitMontra(n)) && <SwapExit note={n} onDone={refreshVault} />}
                         {isUnsecuredClaim(n) && !n.unfunded && (
                           <p className="mt-0.5 text-[12.5px] text-warn">
                             Not secured yet, so the sender can still take it back.{" "}

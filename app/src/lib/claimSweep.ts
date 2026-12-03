@@ -84,6 +84,7 @@ import {
 import { syncShieldTree } from "./treeSync";
 import { escrowHolds } from "./vaultSwap";
 import { nameEscrowHolds } from "./nameClaim";
+import { montraEscrowHolds } from "./montra";
 import { supportsNativeShield } from "./tokens";
 
 /** Claimed payments are saved under this id prefix (MoveView). */
@@ -241,6 +242,9 @@ export function appClaimEnv(onStage?: (text: string) => void, net: GloamNetwork 
           () => null
         );
       }
+      if (n.montra) {
+        return montraEscrowHolds(client, n.montra, n.sweptFrom.nullifier, n.commitment, BigInt(n.amountWei), block).catch(() => null);
+      }
       if (!n.vaultSwap) return false;
       return escrowHolds(client, n.vaultSwap, n.sweptFrom.nullifier, n.commitment, BigInt(n.amountWei), block).catch(
         () => null
@@ -250,6 +254,10 @@ export function appClaimEnv(onStage?: (text: string) => void, net: GloamNetwork 
       if (n.nameClaim) {
         const { finishNameClaimRefund } = await import("./nameClaimRun");
         return finishNameClaimRefund(n);
+      }
+      if (n.montra) {
+        const { finishMontraRefund } = await import("./montraRun");
+        return finishMontraRefund(n);
       }
       const { finishVaultSwapRefund } = await import("./vaultSwapRun");
       return finishVaultSwapRefund(n);
@@ -335,7 +343,7 @@ async function settlePending(env: ClaimEnv, fresh: LocalNote): Promise<"landed" 
     return "landed";
   }
   if (seen === false && spent === true) {
-    if (fresh.vaultSwap || fresh.nameClaim) {
+    if (fresh.vaultSwap || fresh.nameClaim || fresh.montra) {
       // The escrow is read at the same block, or a refund landing in between
       // would read as "spent, not seen, escrow empty" and be given up.
       if (block == null) return "pending";
@@ -735,7 +743,7 @@ export const SWAP_UNSEEN_MS = 60 * 60_000;
  * SWAP_UNSEEN_MS with the vault showing that note unspent. True when it marked one.
  */
 async function markRevertedSwap(env: ClaimEnv, refund: LocalNote): Promise<boolean> {
-  const info = refund.vaultSwap ?? refund.nameClaim;
+  const info = refund.vaultSwap ?? refund.nameClaim ?? refund.montra;
   const from = refund.sweptFrom;
   const spent = from && getAllNotes().find((n) => n.id === from.id);
   if (!info || !from || !spent || spent.swapProofAt || spent.status === "recovered") return false;
@@ -752,7 +760,7 @@ async function markRevertedSwap(env: ClaimEnv, refund: LocalNote): Promise<boole
 }
 
 /** Refusals that mean the vault won't take the refund for now, not that the relay had a bad moment. */
-const REFUND_BLOCKED = new Set(["OverDepositLimit", "FeeOnTransferNotSupported", "swap_asset", "swap_router", "no_swap", "BadRoute"]);
+const REFUND_BLOCKED = new Set(["OverDepositLimit", "FeeOnTransferNotSupported", "swap_asset", "swap_router", "no_swap", "BadRoute", "no_montra", "montra_launcher"]);
 
 /** Tries to finish a held refund and says on the note if the vault won't take it. The note stays pending either way. */
 async function finishHeldRefund(env: ClaimEnv, n: LocalNote): Promise<void> {
