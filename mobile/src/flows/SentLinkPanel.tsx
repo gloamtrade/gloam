@@ -31,7 +31,7 @@ const STATE_TEXT: Record<SentLink['state'], string> = {
   pending: 'On its way',
 };
 
-export function SentLinkPanel({ moveId }: { moveId: string }) {
+export function SentLinkPanel({ moveId, onBusy }: { moveId: string; onBusy?: (busy: boolean) => void }) {
   const p = usePalette();
   const { prefs } = useSession();
   const { sentLink, planTakeBack, claim } = useMoney();
@@ -93,8 +93,10 @@ export function SentLinkPanel({ moveId }: { moveId: string }) {
     };
   }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!link) return null;
   const busy = step === 'checking' || step === 'taking';
+  // The receipt tray stays shut while it works: closed midway, the result would be lost and a second try could follow.
+  useEffect(() => onBusy?.(busy), [busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!link) return null;
 
   return (
     <View style={{ marginTop: 16, gap: 10 }}>

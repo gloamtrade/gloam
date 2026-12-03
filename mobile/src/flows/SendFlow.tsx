@@ -490,7 +490,8 @@ function Line({ label, value, last }: { label: string; value: string; last?: boo
 
 export function Avatar({ name, selected, size = 52, source }: { name: string; selected?: boolean; size?: number; source?: number }) {
   const p = usePalette();
-  const pic = source ?? avatars[name];
+  // The sample faces belong to the sample people only: a real @name never wears one.
+  const pic = source ?? (!MONEY_LIVE && Object.hasOwn(avatars, name) ? avatars[name] : undefined);
   if (pic) {
     return (
       <View style={{ width: size, height: size, borderRadius: size / 2, padding: selected ? 2.5 : 0, borderWidth: selected ? 2 : 0, borderColor: p.ink }}>

@@ -120,7 +120,13 @@ export default function Welcome() {
   };
 
   const sendCode = async () => {
-    if (!emailOk || busy) return;
+    if (busy) return;
+    if (!emailOk) {
+      // The dimmed button still answers: say what it needs rather than doing nothing.
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      setError('Enter your email address.');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -199,7 +205,7 @@ export default function Welcome() {
         return (
         <Tray title="Your email" stepKey="email" onClose={close}>
           <View style={{ paddingTop: 14, gap: 14 }}>
-            <Field value={email} onChange={setEmail} label="Email" placeholder="name@email.com" keyboard="email-address" onSubmit={sendCode} />
+            <Field value={email} onChange={(v) => { setEmail(v); setError(null); }} label="Email" placeholder="name@email.com" keyboard="email-address" onSubmit={sendCode} />
             <T size={14} tone={error ? 'danger' : 'soft'}>
               {error ?? 'We send a code to sign you in. Your email never touches the chain.'}
             </T>

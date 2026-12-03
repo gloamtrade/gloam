@@ -121,7 +121,9 @@ export function ProveFundsFlow({ onClose }: { onClose: () => void }) {
   const logo = tokenLogo(pot.token.symbol);
   const amount = (() => {
     try {
-      return typed ? parseUnits(typed.replace(/,/g, ''), pot.token.decimals) : 0n;
+      // A comma-decimal phone (DE, FR, BR) types "12,5": one comma and no dot is the decimal point; otherwise commas group thousands.
+      const t = /^\d*,\d*$/.test(typed) ? typed.replace(',', '.') : typed.replace(/,/g, '');
+      return t ? parseUnits(t, pot.token.decimals) : 0n;
     } catch {
       return -1n;
     }

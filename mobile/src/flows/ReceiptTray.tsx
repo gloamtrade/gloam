@@ -72,6 +72,7 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
   const p = usePalette();
   const [step, setStep] = useState<Step>('receipt');
   const [copied, setCopied] = useState<'ref' | 'link' | null>(null);
+  const [linkBusy, setLinkBusy] = useState(false);
   const k = KIND[move.kind];
   const net = NETWORKS.find((n) => n.name === (move.network ?? COIN_NETWORK[move.coin]));
   const logo = moveCoin(move);
@@ -168,7 +169,7 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
   }
 
   return (
-    <Tray title="Receipt" stepKey="receipt" onClose={onClose}>
+    <Tray title="Receipt" stepKey="receipt" onClose={onClose} locked={linkBusy}>
       <View style={{ alignItems: 'center', paddingTop: 10 }}>
         {person ? (
           <Avatar name={move.who.slice(1)} size={56} />
@@ -243,7 +244,7 @@ export function ReceiptTray({ move, sealed, onClose }: { move: Move; sealed: boo
         </T>
       </View>
 
-      {MONEY_LIVE && move.who === 'Claim link' && move.id.startsWith('pay-') ? <SentLinkPanel moveId={move.id} /> : null}
+      {MONEY_LIVE && move.who === 'Claim link' && move.id.startsWith('pay-') ? <SentLinkPanel moveId={move.id} onBusy={setLinkBusy} /> : null}
 
       {canProve(move) && MONEY_LIVE ? (
         <ProvePanel moveId={move.id} />
