@@ -128,6 +128,7 @@ export function BridgeInFlow({
         landToken: land.token,
         receiveSymbol: q.receive.symbol,
         at: Date.now(),
+        wallet,
       };
       // Kept before it shows: once the address is on screen, money can be on its way to it.
       // A stand-in (the flow check) keeps nothing, so it can't touch a real order's place.

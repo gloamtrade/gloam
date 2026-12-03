@@ -14,7 +14,8 @@ import { Seal } from '@/components/Sealing';
 import { NETWORKS } from '@/data/networks';
 import { MONEY_LIVE, PREVIEW_MONEY } from '@/data/mode';
 import { BridgeInFlow } from '@/flows/BridgeIn';
-import { BRIDGE_SOURCES, bridgeSource, OPEN_BRIDGE_KEY, OPEN_BRIDGE_TTL_MS, type OpenBridge } from '@/money/bridgeIn';
+import { BRIDGE_SOURCES, bridgeSource, OPEN_BRIDGE_KEY, openFor, type OpenBridge } from '@/money/bridgeIn';
+import { useMoney } from '@/money/MoneyProvider';
 import { MONEY_NETWORKS } from '@/money/config';
 import { load } from '@/storage';
 import { useDepositAddress } from '@/money/addresses';
@@ -78,16 +79,17 @@ export function AddFlow({ onClose }: { onClose: () => void }) {
   const [resume, setResume] = useState<OpenBridge | null>(null);
   /** What "Add it privately" opens on after a bridge lands. */
   const [ownStart, setOwnStart] = useState<{ chainId: number; token: string } | undefined>(undefined);
+  const wallet = useMoney().depositAddress;
   useEffect(() => {
-    if (!BRIDGE_LIVE) return;
+    if (!BRIDGE_LIVE || !wallet) return;
     let live = true;
     load<OpenBridge>(OPEN_BRIDGE_KEY).then((o) => {
-      if (live && o?.requestId && Date.now() - o.at < OPEN_BRIDGE_TTL_MS && bridgeSource(o.from)) setOpen(o);
+      if (live && openFor(o, wallet) && bridgeSource(o.from)) setOpen(o);
     });
     return () => {
       live = false;
     };
-  }, []);
+  }, [wallet]);
   const toBridge = (name: string) => {
     setAway(Math.max(0, away$.findIndex((c) => c.name === name)));
     setResume(null);

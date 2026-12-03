@@ -199,8 +199,19 @@ export type OpenBridge = {
   landToken: string;
   receiveSymbol: string;
   at: number;
+  /** The Gloam wallet it lands in, so another account signed in on this phone never sees it. */
+  wallet?: string;
 };
 
 export const OPEN_BRIDGE_KEY = 'gloam.bridge.open';
 /** How long an unfinished order is offered again: Bitcoin can take a while, a forgotten one shouldn't linger. */
 export const OPEN_BRIDGE_TTL_MS = 2 * 24 * 3600 * 1000;
+
+/**
+ * A kept order still worth offering to the account signed in now: not expired, and
+ * made for this wallet. One kept before orders named their wallet counts for anyone.
+ */
+export function openFor(o: OpenBridge | null | undefined, wallet: string | null | undefined, now = Date.now()): o is OpenBridge {
+  if (!o?.requestId || now - o.at >= OPEN_BRIDGE_TTL_MS) return false;
+  return !o.wallet || (Boolean(wallet) && o.wallet.toLowerCase() === wallet!.toLowerCase());
+}

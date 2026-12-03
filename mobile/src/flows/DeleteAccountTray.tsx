@@ -10,7 +10,7 @@ import { Press } from '@/components/Press';
 import { T } from '@/components/T';
 import { Tray } from '@/components/Tray';
 import { checkAccountFunds, deleteBackupOnServer, forgetAccount, type FundsCheck, type Left } from '@/money/accountFunds';
-import { OPEN_BRIDGE_KEY, OPEN_BRIDGE_TTL_MS, type OpenBridge } from '@/money/bridgeIn';
+import { OPEN_BRIDGE_KEY, openFor, type OpenBridge } from '@/money/bridgeIn';
 import { useMoney } from '@/money/MoneyProvider';
 import { keyStore } from '@/money/vault/keyStore';
 import { confirmWithBiometrics } from '@/security/biometrics';
@@ -20,10 +20,8 @@ import { usePalette } from '@/theme';
 
 type Step = 'checking' | 'left' | 'unread' | 'confirm' | 'deleting' | 'failed';
 
-const bringInOpen = async () => {
-  const o = await load<OpenBridge>(OPEN_BRIDGE_KEY);
-  return Boolean(o?.requestId && Date.now() - o.at < OPEN_BRIDGE_TTL_MS);
-};
+/** Only this account's own bring-in holds a deletion back, never one another account left here. */
+const bringInOpen = (wallet: string) => async () => openFor(await load<OpenBridge>(OPEN_BRIDGE_KEY), wallet);
 
 function line(l: Left): string {
   if (l.kind === 'arriving') return 'A payment on its way to you';
@@ -48,7 +46,7 @@ export function DeleteAccountTray({ onClose }: { onClose: () => void }) {
   const check = useCallback(async (): Promise<FundsCheck> => {
     if (!auth.live) return { kind: 'empty', backup: null };
     if (!auth.address || !auth.signMessage) return { kind: 'unread' };
-    return checkAccountFunds({ address: auth.address as `0x${string}`, sign: auth.signMessage, arriving, bringInOpen });
+    return checkAccountFunds({ address: auth.address as `0x${string}`, sign: auth.signMessage, arriving, bringInOpen: bringInOpen(auth.address) });
   }, [auth.live, auth.address, auth.signMessage, arriving]);
 
   const show = useCallback((r: FundsCheck) => {

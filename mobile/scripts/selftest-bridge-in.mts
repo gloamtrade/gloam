@@ -33,6 +33,8 @@ const {
   BRIDGE_SOURCES,
   bridgeStatus,
   landFor,
+  OPEN_BRIDGE_TTL_MS,
+  openFor,
   quoteProblem,
   requestBridgeQuote,
   validSourceAddress,
@@ -136,6 +138,22 @@ check(
 );
 
 // --- One real order, nothing sent -------------------------------------------------
+// A kept order belongs to the wallet it lands in: another account on the phone never sees it.
+{
+  const mine = '0x1111111111111111111111111111111111111111';
+  const other = '0x2222222222222222222222222222222222222222';
+  const o = { requestId: 'r1', depositAddress: '0xd', from: 'Solana', symbol: 'USDC', amount: '5', land: 'Base', landChainId: 8453, landToken: '0xt', receiveSymbol: 'USDC', at: 1_000, wallet: mine };
+  check('open: own order shows', openFor(o, mine, 2_000));
+  check('open: case of the address does not matter', openFor(o, mine.toUpperCase().replace('0X', '0x'), 2_000));
+  check("open: another account's order is hidden", !openFor(o, other, 2_000));
+  check('open: hidden while no wallet is open', !openFor(o, null, 2_000));
+  check('open: expired order is hidden', !openFor(o, mine, 1_000 + OPEN_BRIDGE_TTL_MS));
+  const { wallet: _w, ...old } = o;
+  void _w;
+  check('open: an order kept before wallets were named still shows', openFor(old, other, 2_000));
+  check('open: nothing kept', !openFor(null, mine));
+}
+
 if (process.env.LIVE === '1') {
   const burn = '0x000000000000000000000000000000000000dEaD';
   try {
