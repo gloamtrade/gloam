@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 
-import { SmallAmount } from '@/components/Amount';
+import { SmallAmount, spokenAmount } from '@/components/Amount';
 import { Icon, type IconName } from '@/components/Icon';
 import { Press } from '@/components/Press';
 import { T } from '@/components/T';
@@ -23,6 +23,25 @@ export function moveTitle(m: Move) {
   return m.who.replace(/^From /, '');
 }
 
+/** What a screen reader says for a payment: what happened, how much (or hidden), when, and its note. */
+export function spokenMove(m: Move, sealed: boolean, when: string): string {
+  const who = m.who.replace(/^(From|To) /, '');
+  const what =
+    m.who === 'Claim link'
+      ? m.kind === 'in'
+        ? 'Claimed a link'
+        : 'Sent as a claim link'
+      : m.kind === 'in'
+        ? `Received from ${who}`
+        : m.kind === 'out'
+          ? `Sent to ${who}`
+          : m.kind === 'add'
+            ? `Added from ${who}`
+            : `Cashed out to ${who}`;
+  const amount = sealed ? 'amount hidden' : `${spokenAmount(m.usd)} ${m.coin}`;
+  return [what, amount, when, m.note].filter(Boolean).join(', ');
+}
+
 /** One line per payment: who (or what) first, then when. Tap for the receipt. */
 export function MoveRow({ move, sealed, onPress, clock }: { move: Move; sealed: boolean; onPress?: () => void; /** Under a day header: show the time, not the day again. */ clock?: boolean }) {
   const p = usePalette();
@@ -37,7 +56,8 @@ export function MoveRow({ move, sealed, onPress, clock }: { move: Move; sealed: 
       haptic="select"
       scaleTo={0.985}
       onPress={onPress}
-      accessibilityLabel={`${k.verb} ${moveTitle(move)}, ${when}`}
+      accessibilityLabel={spokenMove(move, sealed, when)}
+      accessibilityHint="Opens the receipt"
       style={{ flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 13 }}>
       <View>
         {person ? (

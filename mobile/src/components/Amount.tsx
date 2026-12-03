@@ -7,6 +7,14 @@ import { Image } from 'expo-image';
 import { coinLogo, usd, type Coin } from '@/data/mock';
 import { ease, usePalette } from '@/theme';
 
+/** What a screen reader says for an amount: one value, or "Hidden" while sealed. */
+export function spokenAmount(value: number, sealed?: boolean, sign?: '+' | '−'): string {
+  if (sealed) return 'Hidden';
+  const { whole, cents } = usd(value);
+  const lead = sign === '−' ? 'minus ' : sign === '+' ? 'plus ' : '';
+  return lead + '$' + whole + '.' + cents;
+}
+
 /**
  * A dollar amount that can seal. Sealed, the figures give way to groups of
  * dots (Gloam's mark for "hidden"), so nobody reads it over your shoulder.
@@ -31,7 +39,7 @@ export function Amount({
     const dot = Math.max(5, Math.round(size * 0.17));
     const groups = [4, 3];
     return (
-      <View style={{ height: size * 1.04, flexDirection: 'row', alignItems: 'center', gap: dot * 1.4 }}>
+      <View accessible accessibilityLabel="Hidden" style={{ height: size * 1.04, flexDirection: 'row', alignItems: 'center', gap: dot * 1.4 }}>
         {groups.map((n, g) => (
           <View key={g} style={{ flexDirection: 'row', gap: dot * 0.55 }}>
             {Array.from({ length: n }).map((_, i) => (
@@ -48,7 +56,12 @@ export function Amount({
   }
 
   return (
-    <Animated.View entering={FadeIn.duration(220)} exiting={FadeOut.duration(120)} style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+    <Animated.View
+      accessible
+      accessibilityLabel={spokenAmount(value, false, sign)}
+      entering={FadeIn.duration(220)}
+      exiting={FadeOut.duration(120)}
+      style={{ flexDirection: 'row', alignItems: 'baseline' }}>
       <T size={size} weight={weight} tone="soft" tight tnum={false}>
         {sign ?? ''}$
       </T>
@@ -67,7 +80,7 @@ export function SmallAmount({ value, sealed, sign, coin }: { value: number; seal
   const p = usePalette();
   if (sealed) {
     return (
-      <View style={{ flexDirection: 'row', gap: 3 }}>
+      <View accessible accessibilityLabel="Hidden" style={{ flexDirection: 'row', gap: 3 }}>
         {[0, 1, 2, 3].map((i) => (
           <View key={i} style={{ width: 4, height: 4, borderRadius: 4, backgroundColor: p.textFaint }} />
         ))}

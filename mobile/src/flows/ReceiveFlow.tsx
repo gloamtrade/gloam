@@ -60,7 +60,17 @@ export function ReceiveFlow({ onClose, onAdd }: { onClose: () => void; onAdd: ()
     return (
       <Tray title="Receive" stepKey="show" onClose={onClose}>
         <View style={{ alignItems: 'center', paddingTop: 18 }}>
-          <Press haptic="none" onLongPress={() => copy(me.address)} style={{ padding: 18, borderRadius: 28, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: p.line }}>
+          <Press
+            haptic="none"
+            onLongPress={() => copy(me.address)}
+            accessibilityRole="image"
+            accessibilityLabel="Your private address as a QR code"
+            accessibilityHint="Long press to copy the address"
+            accessibilityActions={[{ name: 'longpress', label: 'Copy the address' }]}
+            onAccessibilityAction={(e) => {
+              if (e.nativeEvent.actionName === 'longpress') copy(me.address);
+            }}
+            style={{ padding: 18, borderRadius: 28, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: p.line }}>
             <QR value={me.address} size={208} ink="#0B0C0E" paper="#FFFFFF" />
           </Press>
           <T size={20} weight="medium" style={{ marginTop: 16 }}>
