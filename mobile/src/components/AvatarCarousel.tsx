@@ -21,6 +21,8 @@ export function AvatarCarousel({ faces, onChange }: { faces: number[]; onChange:
   const x = useSharedValue(0);
   const ref = useAnimatedRef<Animated.ScrollView>();
   const last = useRef(0);
+  // The face in the ring, so a screen reader can say which one is picked.
+  const [picked, setPicked] = useState(0);
   const pad = Math.max(0, (w - STEP) / 2);
 
   const onScroll = useAnimatedScrollHandler((e) => {
@@ -31,6 +33,7 @@ export function AvatarCarousel({ faces, onChange }: { faces: number[]; onChange:
     const at = Math.min(faces.length - 1, Math.max(0, i));
     if (at === last.current) return;
     last.current = at;
+    setPicked(at);
     Haptics.selectionAsync();
     onChange(faces[at]);
   };
@@ -64,6 +67,7 @@ export function AvatarCarousel({ faces, onChange }: { faces: number[]; onChange:
                 key={`${f}-${i}`}
                 accessibilityRole="button"
                 accessibilityLabel={`Face ${i + 1} of ${faces.length}`}
+                accessibilityState={{ selected: i === picked }}
                 onPress={() => ref.current?.scrollTo({ x: i * STEP, animated: true })}
                 style={[{ width: STEP, height: FACE + 24, alignItems: 'center', justifyContent: 'center' }, web ? ({ scrollSnapAlign: 'center' } as object) : null]}>
                 <Face face={f} i={i} x={x} />

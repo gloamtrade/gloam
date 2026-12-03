@@ -117,7 +117,7 @@ export function Words() {
       </T>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 16, rowGap: 8, columnGap: 8 }}>
         {WORDS.map((w, i) => (
-          <Animated.View key={w} entering={FadeIn.delay(i * 40)} style={{ width: '31.5%', flexDirection: 'row', gap: 6, alignItems: 'center', paddingVertical: 11, paddingHorizontal: 10, borderRadius: 14, backgroundColor: p.surface }}>
+          <Animated.View key={w} entering={FadeIn.delay(i * 40)} accessible accessibilityLabel={`${i + 1}, ${w}`} style={{ width: '31.5%', flexDirection: 'row', gap: 6, alignItems: 'center', paddingVertical: 11, paddingHorizontal: 10, borderRadius: 14, backgroundColor: p.surface }}>
             <T size={12} tone="faint">
               {i + 1}
             </T>
@@ -137,6 +137,7 @@ export function Choice({ icon, title, sub, onPress, picked, tag }: { icon: IconN
     <Press
       haptic="select"
       onPress={onPress}
+      accessibilityState={picked === undefined ? undefined : { selected: picked }}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
