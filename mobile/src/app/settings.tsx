@@ -3,7 +3,7 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Linking, Platform, ScrollView, View } from 'react-native';
-import { BIO_NAME } from '@/data/platform';
+import { BIO_NAME, SELLS_NAMES } from '@/data/platform';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -57,8 +57,8 @@ export default function Settings() {
   const [copied, setCopied] = useState(false);
   const people = usePeople();
   const money = useMoney();
-  // With real money on and no @name yet: claim one here, paid privately.
-  const canClaim = MONEY_LIVE && money.status === 'ready' && !money.name && Boolean(money.planName);
+  // With real money on and no @name yet: claim one here, paid privately (not on iPhone, see SELLS_NAMES).
+  const canClaim = SELLS_NAMES && MONEY_LIVE && money.status === 'ready' && !money.name && Boolean(money.planName);
 
   // If the phone has turned Gloam's notifications off, the switch says so.
   useEffect(() => {
