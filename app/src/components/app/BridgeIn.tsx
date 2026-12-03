@@ -1909,7 +1909,7 @@ function StatusLine({
           ? `Arrived in your wallet on ${quote.receive.chain}.`
           : stage === "refunded"
             ? `Sent back to ${back}.`
-            : `The transfer didn't go through. Relay returns the money to ${back}.`;
+            : `The transfer didn't go through. The money goes back to ${back}.`;
   const tone = stage === "done" ? "text-sealed" : stage === "failed" || stage === "refunded" ? "text-danger" : "text-foreground";
   return (
     <p className={`mt-4 flex items-center gap-2.5 rounded-2xl bg-surface px-4 py-3 text-[13.5px] ${tone}`}>
@@ -2018,7 +2018,7 @@ function WalletReview({
         </button>
       )}
       <p className="mt-3 text-[12px] leading-relaxed text-mute">
-        It lands in this same wallet on {q.receive.chain}. If the bridge can&apos;t finish, Relay sends it back to this wallet on {q.send.chain}.
+        It lands in this same wallet on {q.receive.chain}. If the bridge can&apos;t finish, it comes back to this wallet on {q.send.chain}.
         {steps > 1 && " Your wallet asks twice: once to approve, once to bridge."}
       </p>
     </div>
@@ -2163,7 +2163,7 @@ function PrivateReview({
       <p className="mt-3 text-[12px] leading-relaxed text-mute">
         {q.sameChain
           ? "One transaction swaps it and adds it to your private balance."
-          : `It goes into your private balance as it arrives. If that can't happen, Relay sends it to your wallet on ${q.receive.chain} instead, and you add it privately from there.`}
+          : `It goes into your private balance as it arrives. If that can't happen, it lands in your wallet on ${q.receive.chain} instead, and you add it privately from there.`}
         {steps > 1 && " Your wallet asks twice: once to approve, once to pay."}
       </p>
     </div>
@@ -2233,14 +2233,14 @@ function PrivateProgress({
       : stage.kind === "failed"
         ? "The swap didn't go through, so nothing was added. Only the network fee was spent."
         : failed
-          ? `It didn't go through. Relay returns the money to the wallet that paid, or sends it as ${q.receive.symbol} to your wallet on ${q.receive.chain}.`
+          ? `It didn't go through. The money goes back to the wallet that paid, or lands as ${q.receive.symbol} in your wallet on ${q.receive.chain}.`
           : q.sameChain
             ? `Swapping and adding ${amount} to your private balance…`
             : relay === "waiting"
               ? stage.kind === "sent" && stage.expired
                 ? `${q.send.chain} never confirmed a payment from ${stage.payer}, so it didn't go out and your money is still in your wallet. Start over to try again.`
                 : stage.kind === "sent" && stage.onChain
-                  ? `Confirmed on ${q.send.chain}. Relay is moving it to ${q.receive.chain}…`
+                  ? `Confirmed on ${q.send.chain}. Moving it to ${q.receive.chain}…`
                   : stage.unsure
                     ? `Checking whether ${stage.payer} sent it…`
                     : `Sent from ${stage.payer}. Waiting for ${q.send.chain} to confirm…`

@@ -197,7 +197,7 @@ const STEPS: Record<Exclude<StarknetTaskKind, "refresh">, string[]> = {
   add: ["Approving", "Waiting for Starknet", "Adding privately"],
   pay: ["Waiting for Starknet", "Paying privately"],
   cashout: ["Waiting for Starknet", "Cashing out"],
-  bringin: ["Waiting for Circle", "Arriving on Starknet", "Waiting for Starknet", "Adding privately"],
+  bringin: ["Waiting for the bridge", "Arriving on Starknet", "Waiting for Starknet", "Adding privately"],
 };
 
 export function StarknetAccountProvider({ children }: { children: ReactNode }) {
@@ -600,7 +600,7 @@ export function StarknetAccountProvider({ children }: { children: ReactNode }) {
           const c = await import("@/lib/starknetPrivacy/cctpOutClient");
           return c.cashOutToChain({ session: s, token: t, info, dest, recipient, amount, step, origin: window.location.origin });
         },
-        ["Waiting for Starknet", "Cashing out", "Waiting for Circle", `Arriving on ${dest.name}`]
+        ["Waiting for Starknet", "Cashing out", "Waiting for the bridge", `Arriving on ${dest.name}`]
       );
       setRelay(s.relayInfo);
       await readBalances(s).catch(() => {});

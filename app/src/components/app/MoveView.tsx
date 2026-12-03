@@ -1355,7 +1355,7 @@ export function MoveView() {
       return;
     }
     if (xDest && (!xShown || !address)) {
-      setError("Wait for the price from Relay, then try again.");
+      setError("Wait for the price, then try again.");
       return;
     }
     if (!to) {
@@ -1444,7 +1444,7 @@ export function MoveView() {
       // proof fixes the address and the amount. A worse price stops here and is shown instead.
       let xOrder: CrossChainQuote | null = null;
       if (xDest && xShown && address) {
-        setStatus("Getting a fresh price from Relay…");
+        setStatus("Getting a fresh price…");
         const gross = BigInt(target.amountWei);
         const fresh = await requestCrossChainQuote({
           network: network.key,
@@ -1462,7 +1462,7 @@ export function MoveView() {
         const problem = crossChainProblem(fresh, { ...binding, to: fresh.depositAddress });
         if (problem) throw new Error(problem);
         if (!(await checkCashOutTargets([fresh.depositAddress as Address], target.asset as Address, null, { sweep: false }))) {
-          throw new Error("Relay's address didn't pass the checks. Nothing was sent.");
+          throw new Error("The bridge address didn't pass the checks. Nothing was sent.");
         }
         xOrder = fresh;
         to = fresh.depositAddress as Address;
@@ -3448,8 +3448,8 @@ export function MoveView() {
                         <div className="mt-4 border-t border-line pt-3">
                           <p className="tnum text-[12.5px] leading-relaxed text-mute">
                             {cashOutFeeBps > 0
-                              ? `${formatFeePercent(cashOutFeeBps)} fee: ${formatAssetLabel(cashOutFee, selected.asset)}. Relay gets ${formatAssetLabel(xNet, selected.asset)} and sends ${xDestination.token.symbol} on ${xDestination.chain}.`
-                              : `Relay gets ${formatAssetLabel(xNet, selected.asset)} and sends ${xDestination.token.symbol} on ${xDestination.chain}.`}
+                              ? `${formatFeePercent(cashOutFeeBps)} fee: ${formatAssetLabel(cashOutFee, selected.asset)}. ${formatAssetLabel(xNet, selected.asset)} goes out and lands as ${xDestination.token.symbol} on ${xDestination.chain}.`
+                              : `${formatAssetLabel(xNet, selected.asset)} goes out and lands as ${xDestination.token.symbol} on ${xDestination.chain}.`}
                           </p>
                         </div>
                       ) : (

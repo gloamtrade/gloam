@@ -85,12 +85,12 @@ export function StarknetAddFromPicker({
   const options = useMemo<SelectOption<string>[]>(
     () => [
       { value: "account", label: `Your ${STARKNET_NAME} account`, description: "USDC already on Starknet" },
-      ...sources.map((s) => ({ value: String(s.chainId), label: s.name, icon: <ChainMark id={s.chainId} />, description: `USDC on ${s.name}, through Circle` })),
+      ...sources.map((s) => ({ value: String(s.chainId), label: s.name, icon: <ChainMark id={s.chainId} />, description: `USDC on ${s.name}` })),
       ...relaySources.map((s) => ({
         value: String(s.chainId),
         label: s.name,
         icon: <ChainMark id={s.chainId} />,
-        description: `${s.tokens.map((t) => t.symbol).join(" or ")} on ${s.name}, through Relay and Circle`,
+        description: `${s.tokens.map((t) => t.symbol).join(" or ")} on ${s.name}, through Base`,
       })),
     ],
     [sources, relaySources]
@@ -172,7 +172,7 @@ export function StarknetBringIn({ source, token, onDone }: { source: CctpSource;
     : !canPay
       ? "Connect a browser wallet"
       : bps === null && source.fast
-        ? "Circle's fee isn't available right now"
+        ? "The bridge fee isn't available right now"
         : !amount.trim() || !value
           ? "Enter an amount"
           : (problem ??
@@ -242,7 +242,7 @@ export function StarknetBringIn({ source, token, onDone }: { source: CctpSource;
         </div>
         {source.fast && (
           <div className="flex min-h-11 items-center justify-between gap-3">
-            <dt className="text-mute">Circle&apos;s fee</dt>
+            <dt className="text-mute">Bridge fee</dt>
             <dd className="tnum text-right text-foreground">{circleText}</dd>
           </div>
         )}
@@ -265,7 +265,7 @@ export function StarknetBringIn({ source, token, onDone }: { source: CctpSource;
       <StarknetSteps task={working ? sn.task : null} className="mt-4" />
       <StarknetError kind="bringin" className="mt-4" />
       <p className="mt-4 text-[12.5px] leading-relaxed text-mute">
-        Your wallet sends USDC on {source.name} to your {STARKNET_NAME} account through Circle. That transfer is public. It becomes private once it is added.
+        Your wallet bridges USDC on {source.name} to your {STARKNET_NAME} account. That transfer is public. It becomes private once it is added.
       </p>
     </>
   );
@@ -355,7 +355,7 @@ export function StarknetBringInRelay({ source, token, onDone }: { source: RelayS
       : !canPay
         ? "Connect a browser wallet"
         : bps === null
-          ? "Circle's fee isn't available right now"
+          ? "The bridge fee isn't available right now"
           : !amount.trim() || !value
             ? "Enter an amount"
             : value < MIN_BRING_IN
@@ -435,11 +435,11 @@ export function StarknetBringInRelay({ source, token, onDone }: { source: RelayS
           </dd>
         </div>
         <div className="flex min-h-11 items-center justify-between gap-3">
-          <dt className="text-mute">Bridge fee</dt>
-          <dd className="tnum text-right text-foreground">{ready !== null ? `About $${ready.quote.relayUsd.toFixed(2)}, Relay to Base` : "..."}</dd>
+          <dt className="text-mute">Fee to Base</dt>
+          <dd className="tnum text-right text-foreground">{ready !== null ? `About $${ready.quote.relayUsd.toFixed(2)}` : "..."}</dd>
         </div>
         <div className="flex min-h-11 items-center justify-between gap-3">
-          <dt className="text-mute">Circle&apos;s fee</dt>
+          <dt className="text-mute">Bridge fee</dt>
           <dd className="tnum text-right text-foreground">
             {bps === null ? "Not available right now" : value !== null ? `${starkAmount(circleFee(value, bps), token)} ${token.symbol} at most` : `${Number((bps / 100).toFixed(4))}% of the amount`}
           </dd>
@@ -463,7 +463,7 @@ export function StarknetBringInRelay({ source, token, onDone }: { source: RelayS
       <StarknetSteps task={working ? sn.task : null} className="mt-4" />
       <StarknetError kind="bringin" className="mt-4" />
       <p className="mt-4 text-[12.5px] leading-relaxed text-mute">
-        Your wallet pays {pay.symbol} on {source.name}. Relay delivers USDC on Base and sends it to your {STARKNET_NAME} account through Circle. Those transfers are public. It becomes
+        Your wallet pays {pay.symbol} on {source.name}. It arrives as USDC on Base, then goes on to your {STARKNET_NAME} account. Those transfers are public. It becomes
         private once it is added.
       </p>
     </>
