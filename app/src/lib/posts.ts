@@ -153,6 +153,16 @@ export function getPost(slug: string): Post {
   return post;
 }
 
+/**
+ * Any post by slug, listed or not, for its link preview card: a post behind a
+ * switch still has its own URL, and its card has to render.
+ */
+export function findPost(slug: string): Post {
+  const post = [...POSTS, STARKNET_POST, SOLANA_POST].find((p) => p.slug === slug);
+  if (!post) throw new Error(`No post with slug "${slug}" in lib/posts.ts`);
+  return post;
+}
+
 /** The posts to read next: the newest others, so the list never points back at itself. */
 export function relatedPosts(slug: string, count = 2): Post[] {
   return POSTS.filter((p) => p.slug !== slug).slice(0, count);

@@ -1,12 +1,8 @@
-import { docsCard } from "@/lib/docsCard";
-import { ShieldArt } from "@/lib/docsCardArt";
+import { postCard, postCardAlt } from "@/lib/postCard";
 
-const title = "Gloam is live on Starknet";
-const subtitle = "Private payments, payroll and claim links, built on STRK20.";
-
-export const alt = `Gloam: ${title}. ${subtitle}`;
+export const alt = postCardAlt("live-on-starknet");
 export { size, contentType } from "@/lib/docsCard";
 
 export default function OpenGraphImage() {
-  return docsCard({ title, subtitle, art: <ShieldArt />, section: "Announcement" });
+  return postCard("live-on-starknet");
 }
