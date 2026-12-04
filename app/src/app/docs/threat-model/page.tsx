@@ -63,8 +63,8 @@ const ACTORS: { who: string; can: string; cannot: string }[] = [
   },
   {
     who: "Someone who pays you",
-    can: "Spend the payment back before you claim it, since they made its secret.",
-    cannot: "Take it back once you have claimed it. Claiming moves it into a new note only you know.",
+    can: "Spend the payment back before you secure it, since they made its secret. Securing runs while the app is open. A payroll sender keeps the secret to each payment until its payee secures it.",
+    cannot: "Take it back once you have secured it. Securing moves it into a new note only you know.",
   },
   {
     who: "Anyone holding a claim link",
