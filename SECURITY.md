@@ -52,6 +52,7 @@ Thank you for looking. Please report privately; don't open a public issue or pos
 - **Fixed:** the checks now read "Balance was in the vault" and "Payment landed in the vault" and say what they don't show. Results carry `unspent` (true or false for a proof of funds, null for the others) and `checkedAt`. A proof of funds returns `claims.nullifiers`. `expectVerifier` fails a proof made for another reader. The docs explain that every proof is a snapshot, never a hold: [gloam.trade/docs/proofs#snapshot](https://gloam.trade/docs/proofs#snapshot).
 - **What to do:** never treat a passing check as settlement. To rely on money, take it into your own Gloam balance first or use an escrow. Check a proof of funds right before you act on it.
 - **Credit:** Mylifechangefast.
+- **Update (4 December 2026):** payroll total (`gloamroll1`) proofs have the same property. Each payment in a run stays open to its sender until the payee secures it, and the payroll check still passes after a payment is moved back. Every result from `POST /api/v1/proofs/verify` and `gloam_verify_proof` now carries `final: false` and a one-line `finality` that says so, and the payroll check's text says it too. In the app, a payee is told when a payment is moved back before it was secured, and the app no longer makes a payment proof for one that was spent before it was secured. The docs now say to accept a payment only once it shows as secured in your own balance. Credit: Mylifechangefast.
 
 ### A swap's refund could wait behind a lowered deposit limit (1 December 2026, Low)
 

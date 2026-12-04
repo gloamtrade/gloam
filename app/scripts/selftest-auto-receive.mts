@@ -11,7 +11,10 @@
  *  - a payment encrypted to this account's address is saved to the balance as
  *    a claimed payment (so the relay secures it next), and the page is told
  *  - one for another address, one whose code doesn't match the commitment it
- *    names, one not in the vault and one already spent are all left alone
+ *    names, one not in the vault and one already spent are all left alone;
+ *    the spent one, posted since the last read, is said to be moved back
+ *  - a first read, or one from the board's start, says nothing of what it
+ *    finds spent (history, most of it secured long ago)
  *  - a second pass is paced, never saves the same payment twice, and reads on
  *    from where the last one stopped
  *  - signed out, nothing is read or saved
@@ -131,6 +134,8 @@ async function otherTag(): Promise<string> {
 const mine = () => vault.getAllNotes().filter((n) => n.pool.toLowerCase() === POOL.toLowerCase());
 const events: unknown[] = [];
 (globalThis.window as unknown as EventTarget).addEventListener(auto.PAYMENTS_RECEIVED_EVENT, (e) => events.push((e as CustomEvent).detail));
+const movedBack: { amountWei: string }[][] = [];
+(globalThis.window as unknown as EventTarget).addEventListener(sweep.PAYMENTS_MOVED_BACK_EVENT, (e) => movedBack.push((e as CustomEvent).detail));
 
 await scope.signInAs(ME);
 await vault.unlockNoteVault();
@@ -159,6 +164,7 @@ await test("a payment to my Gloam address lands in my balance with nothing tappe
   assert.equal(sweep.claimsToSecure([n]).length, 1, "and the background secure picks it up");
   assert.equal(n.id, auto.receivedNoteId(p.commitment), "its id comes from the payment, the same in every tab");
   assert.equal(events.length, 1, "the page is told");
+  assert.equal(landed[0]!.noteId, n.id, "with the note, so the page can say once it is secured");
   assert.equal(localStorage.getItem([...Array(localStorage.length).keys()].map((i) => localStorage.key(i)!).find((k) => k.startsWith("gloam.receive.cursor.v1"))!), "1000", "read up to the head");
 });
 
@@ -189,6 +195,7 @@ await test("payments that aren't mine, aren't real or aren't there are left alon
   const landed = await auto.receiveWaitingPayments(NET as never, ME, { client, force: true });
   assert.deepEqual(landed, []);
   assert.equal(mine().length, before, "nothing saved");
+  assert.deepEqual(movedBack, [[{ chainId: 1, pool: POOL, asset: ETH, amountWei: "11" }]], "the spent one, posted since the last read, is said to be moved back");
 });
 
 await test("paced, never twice, and read on from where it stopped", async () => {
@@ -214,6 +221,7 @@ await test("paced, never twice, and read on from where it stopped", async () => 
   }
   assert.deepEqual(await auto.receiveWaitingPayments(NET as never, ME, { client, force: true }), []);
   assert.equal(mine().length, before + 1);
+  assert.equal(movedBack.length, 1, "a read from the board's start says nothing of the spent one again");
 });
 
 await test("the label names the coin of the network it landed on", async () => {
@@ -281,6 +289,56 @@ await test("keys restored on a new device: payments sent before the restore stil
   assert.equal(landed.length, 1, "the restore reads the board again: the payment lands");
   assert.equal(landed[0]!.note, "salary");
   assert.ok(mine().some((n) => n.commitment.toLowerCase() === p.commitment));
+});
+
+await test("a payment spent since the last read is said to be moved back, unless a note here came from it", async () => {
+  // a payment this account secured on this device, its claim long gone from the store: a note here came from it
+  const ours = await payment(15n);
+  chain.inVault.add(ours.commitment);
+  chain.spent.add(ours.nullifier);
+  await shield.saveLocalNote({
+    id: `swp-${Date.now()}`,
+    chainId: 1,
+    pool: POOL,
+    asset: ETH,
+    amountWei: "15",
+    commitment: `0x${"cd".repeat(32)}`,
+    secret: `0x${"01".repeat(31)}`,
+    bound: true,
+    scheme: "poseidon",
+    from: ME,
+    createdAt: Date.now(),
+    status: "open",
+    source: "local",
+    sweptFrom: { id: auto.receivedNoteId(ours.commitment), nullifier: ours.nullifier },
+  } as never);
+  post(ours.commitment, await receive.encryptTicketForTag(ours.plain, myTag), 2010n);
+  // and one the sender moved back
+  const taken = await payment(17n);
+  chain.inVault.add(taken.commitment);
+  chain.spent.add(taken.nullifier);
+  post(taken.commitment, await receive.encryptTicketForTag(taken.plain, myTag), 2011n);
+  const before = movedBack.length;
+  chain.head = 2020n;
+  assert.deepEqual(await auto.receiveWaitingPayments(NET as never, ME, { client, force: true }), []);
+  assert.equal(movedBack.length, before + 1);
+  assert.deepEqual(movedBack.at(-1)!.map((p) => p.amountWei), ["17"], "only the one moved back");
+  // read again, a little back for reorgs: not said twice
+  chain.head = 2030n;
+  await auto.receiveWaitingPayments(NET as never, ME, { client, force: true });
+  assert.equal(movedBack.length, before + 1);
+});
+
+await test("a new page's first read says nothing of what it finds spent", async () => {
+  auto.resetAutoReceiveForTest();
+  const p = await payment(19n);
+  chain.inVault.add(p.commitment);
+  chain.spent.add(p.nullifier);
+  post(p.commitment, await receive.encryptTicketForTag(p.plain, myTag), 2040n);
+  const before = movedBack.length;
+  chain.head = 2050n;
+  assert.deepEqual(await auto.receiveWaitingPayments(NET as never, ME, { client, force: true }), []);
+  assert.equal(movedBack.length, before, "a closed page's gap is history: secured on another device, or long ago");
 });
 
 await test("signed out, nothing is read or saved", async () => {

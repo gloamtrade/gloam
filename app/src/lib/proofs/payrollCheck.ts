@@ -373,7 +373,7 @@ export async function checkPayrollProof(p: PayrollProof, deps: PayrollCheckDeps)
     add(
       "Each one is a private payment in the vault",
       "pass",
-      "Each was paid privately inside the vault, from a note the prover spent."
+      "Each was paid privately inside the vault, from a note the prover spent. Until each payee secures their payment, the sender can still move it back."
     );
     // 7) When they landed.
     if (span) {

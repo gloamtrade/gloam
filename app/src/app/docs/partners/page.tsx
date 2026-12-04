@@ -558,6 +558,13 @@ sent.attribution; // "on_landing": counted once it lands`}</code>
         proof holds the money: see{" "}
         <Link href="/docs/proofs#snapshot">a proof is a snapshot</Link>.
       </p>
+      <p>
+        Every result also carries <code>final: false</code> and a one-line{" "}
+        <code>finality</code>. A passing check is never settlement: until the
+        payee secures a payment in their own balance, the sender can still move
+        it back, and that goes for each payment in a payroll total too. To rely
+        on money, wait until it shows as secured in your own Gloam balance.
+      </p>
       <pre>
         <code>{`curl https://gloam.trade/api/v1/proofs/verify \\
   -H "Authorization: Bearer $GLOAM_API_KEY" \\
@@ -569,7 +576,8 @@ sent.attribution; // "on_landing": counted once it lands`}</code>
 #               { "label": "Made for \\"Acme Bank\\"", "state": "pass", ... }, ... ],
 #   "claims": { "chainId": 4663, "asset": "0x5fc5...", "threshold": "1000000000", "nullifiers": [ "0x1c3f..." ], ... },
 #   "network": { "chainId": 4663, "key": "robinhood-mainnet", "name": "Robinhood Chain", "testnet": false },
-#   "unspent": true, "checkedAt": "2026-12-01T18:00:00.000Z" }`}</code>
+#   "unspent": true, "checkedAt": "2026-12-01T18:00:00.000Z", "final": false,
+#   "finality": "Not a hold. The holder can spend these funds right after this check." }`}</code>
       </pre>
 
       <h2>Payment request links</h2>
