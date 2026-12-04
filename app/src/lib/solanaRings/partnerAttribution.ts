@@ -16,15 +16,18 @@
  *    (metricsParse parseAddTx: one deposit of a listed asset, landed within the
  *    claim window) and counts it, first claim wins, as an EVM deposit is.
  *
- * Gloam takes no fee on Solana (the pool is Helius's), so a counted cash out's
- * vault fee is 0, known. Server only; the chain and the store are injectable
+ * A cash out through the SDK pays Gloam no fee (the pool is Helius's, and
+ * only the app sends the cash-out fee, lib/solanaRings/cashOutFee), so a
+ * counted cash out's vault fee is 0, known; the fee that follows an app cash
+ * out is never counted as one. Server only; the chain and the store are injectable
  * for tests (scripts/selftest-solana-partner-attribution.mts).
  */
 import type { KeyEnv } from "@/lib/apiKeys";
 import { partnerNet, recordActivity, type ActivityKind, type ActivityRecord, type Partner, type SolanaPartnerKey } from "@/lib/partners";
 import { SOLANA_RINGS_NETWORK, type RingsNetwork } from "./config";
 import { awaitLanding, blockhashOfWire, sigStatusFrom, type Landing } from "./landing";
-import type { SolEvent } from "./metrics";
+import { isFeeEvent, type SolEvent } from "./metrics";
+import { SOLANA_FEE_RECIPIENT } from "./cashOutFee";
 import { parseAddTx, parseRelayTx, type RpcTx } from "./metricsParse";
 
 /** The partner network Gloam's Solana deployment serves. */
@@ -46,6 +49,8 @@ export function solanaActivityOf(e: SolEvent): SolanaActivity | null {
     case "pay":
       return { kind: "private_payment", edge: null };
     case "cashout":
+      // the fee that follows a cash out is not another cash out
+      if (isFeeEvent(e, SOLANA_FEE_RECIPIENT)) return null;
       return edge ? { kind: "cash_out", edge } : null;
     case "bring":
     case "add":
@@ -172,7 +177,7 @@ async function countEvent(
     txHash: args.signature,
     edge: a.edge,
     source: "api",
-    // Gloam keeps no fee on Solana: the pool is Helius's
+    // an SDK cash out pays Gloam no fee: the pool is Helius's
     vaultFee: a.kind === "cash_out" ? 0n : null,
   });
   return r.recorded ? { recorded: true, kind: a.kind, record: r.record } : { recorded: false, reason: "duplicate", kind: a.kind };

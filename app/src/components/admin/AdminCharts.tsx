@@ -12,6 +12,7 @@ import { getNetwork, isNetworkKey, solanaSlot, type GloamNetwork } from "@/lib/n
 import { ELYSIUM_LOGO } from "@/lib/chainLogo";
 import type { NetworkMetrics } from "@/lib/onchainMetrics";
 import { ringsExplorerTx, SOLANA_RINGS_ENABLED } from "@/lib/solanaRings/config";
+import { bpsPercent } from "@/lib/cashOutFee";
 import { solAccountUrl, solTokensMoved, type SolanaMetrics } from "@/lib/solanaRings/metrics";
 import { snAccountUrl, snTxUrl, STARKNET_ADMIN_ON, type AdminFeedRow, type StarknetMetrics } from "@/lib/starknetPrivacy/metrics";
 import { fmtAmount, fmtAmountLabel } from "./format";
@@ -368,7 +369,11 @@ function SolanaCard({ sol, totalMoved }: { sol: SolanaMetrics; totalMoved: numbe
         rows={[
           ["Net in", money(sol.netInUsd), "Added and brought in, less cashed out. What Gloam's users hold sits in a pool shared with other apps, so it can't be read."],
           ["Private payments", count(sol.transfers)],
-          ["Fees earned", money(0), "Gloam charges no fee on Solana yet."],
+          [
+            "Fees earned",
+            money(sol.revenue.fees.all),
+            sol.revenue.feeRecipient ? `${bpsPercent(sol.revenue.feeBps ?? 0)} of each cash out in the app, sent to Gloam's Solana fee address.` : "Gloam charges no fee on Solana yet.",
+          ],
           ["Depositors", count(sol.depositors)],
         ]}
       />

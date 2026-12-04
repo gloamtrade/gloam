@@ -481,7 +481,7 @@ sent.attribution; // "on_landing": counted once it lands`}</code>
           <code>Authorization: Bearer</code> header to{" "}
           <code>POST /api/solana/relay</code>.
         </li>
-        <li>Gloam keeps no fee on Solana, so a Solana cash out&apos;s vault fee is 0.</li>
+        <li>A Solana cash out through the SDK pays Gloam no fee, so its vault fee is 0.</li>
       </ul>
 
       <h2>Your volume and fees</h2>
