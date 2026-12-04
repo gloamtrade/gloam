@@ -831,7 +831,8 @@ export function MoveView() {
       }
 
       if (spentNoteId.current) {
-        updateLocalNote(spentNoteId.current, { status: "recovered" });
+        // our own spend: provable even if the sync saw it first (claimSweep markSpentNote)
+        updateLocalNote(spentNoteId.current, { status: "recovered", movedBack: false });
         spentNoteId.current = null;
       }
 

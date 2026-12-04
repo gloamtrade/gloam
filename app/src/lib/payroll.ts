@@ -1189,7 +1189,7 @@ async function finalizeTransfer(batch: PayrollBatch, row: PayrollRow, deps: Payr
   markPrivatePaid(batch.chainId);
   // A payee paid by link got a claim link, which the claim-link counts include (lib/funnel).
   if (row.kind === "link") countLinkCreated();
-  if (row.spendNoteId) updateLocalNote(row.spendNoteId, { status: "recovered", txHash: row.txHash });
+  if (row.spendNoteId) updateLocalNote(row.spendNoteId, { status: "recovered", movedBack: false, txHash: row.txHash });
   if (row.changeNoteId) {
     const notes = loadLocalNotes(batch.employer, batch);
     const change = notes.find((n) => n.id === row.changeNoteId);

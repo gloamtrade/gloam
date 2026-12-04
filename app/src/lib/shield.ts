@@ -650,6 +650,13 @@ export type LocalNote = {
    */
   secured?: boolean;
   /**
+   * A claimed payment found spent before it was secured, by no move of this
+   * browser's: most often the sender moved it back (lib/claimSweep). It can't
+   * back a payment proof. The payee's own spend of a payment not secured yet
+   * clears it, so that payment stays provable.
+   */
+  movedBack?: boolean;
+  /**
    * A claimed payment the vault has not shown yet (its commitment is not in the
    * pool): someone may have made the code without paying it, or the payment is
    * still on its way. Kept, out of the balance until the vault shows it;
@@ -1369,6 +1376,7 @@ export function updateLocalNote(
       | "txHash"
       | "status"
       | "secured"
+      | "movedBack"
       | "sweepPending"
       | "unfunded"
       | "cashOut"

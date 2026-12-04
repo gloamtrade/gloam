@@ -220,7 +220,7 @@ async function sendAndSettle(
   const refunded = await client
     .readContract({ address: network.pool!, abi: shieldPoolAbi, functionName: "commitmentSeen", args: [refundNote.commitment] })
     .catch(() => null);
-  updateLocalNote(target.id, { status: "recovered", txHash: hash });
+  updateLocalNote(target.id, { status: "recovered", movedBack: false, txHash: hash });
   if (refunded === null) throw new Error(MONTRA_MAYBE_SENT);
   if (refunded) {
     const p = await freshPath(refundNote.commitment, network);

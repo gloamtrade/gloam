@@ -590,6 +590,8 @@ async function secureOnce(p: SecureParams, env: ClaimEnv): Promise<SecureResult>
     // Spent by someone else, unless one of our own moves landed: ask the chain.
     const ours = (await settleEarlier(env, note.id)) ?? landedMoveOf(note.id);
     if (ours) return securedResult(ours, ours.id === out?.id ? result.hash : null);
+    // spent by someone else: no longer provable (proofUtils isReceivedPayment)
+    if (isClaimedNote(note)) await updateLocalNote(note.id, { movedBack: true });
     // found with no one asking: the payee is told, instead of the payment just leaving the balance
     if (p.background && isClaimedNote(note)) announceMovedBack([note]);
   }
@@ -736,7 +738,8 @@ export function markSpentNote(id: string): void {
   // marked already (another view's sync): nothing new to say
   if (n?.status === "recovered") return;
   const movedBack = Boolean(n && isUnsecuredClaim(n) && !securing.has(id) && !ownMoveOf(id));
-  markNoteRecovered(id);
+  if (movedBack) updateLocalNote(id, { status: "recovered", movedBack: true });
+  else markNoteRecovered(id);
   if (movedBack && n) announceMovedBack([n]);
 }
 
