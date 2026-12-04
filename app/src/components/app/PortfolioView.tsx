@@ -219,8 +219,9 @@ export function PortfolioView() {
   // Test funds exist on the testnets only; a mainnet has no faucet.
   const faucet = faucetFor(network.key);
   const faucetExternal = faucet?.url.startsWith("http") ?? false;
-  // Tempo (testnet or mainnet) has no native coin worth counting.
-  const isTempo = network.family === "tempo";
+  // Tempo (testnet or mainnet) has no native coin worth counting. Arc's native coin is the
+  // same USDC as its ERC-20 row (0x3600...0000), so counting both would show it twice.
+  const isTempo = network.family === "tempo" || network.family === "arc";
   const { settings } = useTradingSettings();
   const { data: marketData, isPlaceholderData: marketsPending } = useLiveMarkets();
   const ethUsd = marketData?.ethUsd ?? null;

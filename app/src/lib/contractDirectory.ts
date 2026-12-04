@@ -19,6 +19,7 @@ import { getNetwork, isNetworkKey, networkName, type GloamNetwork, type NetworkK
 import { swapRoutersOn } from "./vaultSwap";
 import { ELYSIUM_FLAG, ELYSIUM_TESTNET_FLAG } from "./elysium";
 import { BNB_FLAG } from "./bnb";
+import { ARC_FLAG } from "./arc";
 import { SHOW_TESTNETS } from "./showTestnets";
 import { GLOAM_NAMES_ADDRESS, NAMES_PQ_ADDRESS } from "./gloamNames";
 import { GLOAM_NAMES_DEPLOY_BLOCK } from "./nameStats";
@@ -106,6 +107,17 @@ export const BORN_GUARDED: Partial<
     controller: GLOAM_OWNER,
     controllerIsSafe: false,
   },
+  // Arc, planned (contracts/deployments/arc-mainnet.json): the same deployer at nonce 0, so the
+  // same PoseidonT3 and vault addresses and Elysium's guard address, but VaultOwnerGuardArc's
+  // code (no sweepStrayNative). Shown only while Arc's flag is on.
+  "arc-mainnet": {
+    deployer: "0xec9993765e249e8e9DC677B7BCB61F78b31c6b60",
+    poseidon: "0x62c435CE6886fa91e3b0e91500c6dC9219723457",
+    guard: "0x268D7CAd645282D1e77461b5B2dd997bd54eFAf5",
+    // The Gloam Owner Safe (2 of 3), replayed on Arc at its address on the other chains.
+    controller: GLOAM_OWNER_SAFE,
+    controllerIsSafe: true,
+  },
 };
 
 /** CHANGE_DELAY in the vault: a rule change waits this long in public. */
@@ -170,6 +182,8 @@ const MAINNET_ORDER: readonly NetworkKey[] = [
   ...(ELYSIUM_FLAG ? (["elysium-mainnet"] as const) : []),
   // BNB Chain, only while its flag is on (lib/bnb, off by default): listed as next until its pool is in.
   ...(BNB_FLAG ? (["bnb-mainnet"] as const) : []),
+  // Arc, only while its flag is on (lib/arc, off by default): listed as next until its pool is in.
+  ...(ARC_FLAG ? (["arc-mainnet"] as const) : []),
 ];
 const TESTNET_ORDER: readonly NetworkKey[] = [
   "robinhood",
@@ -289,8 +303,11 @@ function appRows(n: GloamNetwork): DirectoryRow[] {
       {
         role: "owner",
         name: "Owner guard",
-        contract: "VaultOwnerGuard",
-        what: "Has owned this vault since its deploy. Forwards deposit limit and fee changes and the sweep of coin sent by mistake, nothing else, so its proof checkers and ownership can never change.",
+        contract: n.family === "arc" ? "VaultOwnerGuardArc" : "VaultOwnerGuard",
+        what:
+          n.family === "arc"
+            ? "Has owned this vault since its deploy. Forwards deposit limit and fee changes, nothing else, so its proof checkers and ownership can never change. It has no sweep: on Arc the vault's own coin balance is the USDC behind the notes."
+            : "Has owned this vault since its deploy. Forwards deposit limit and fee changes and the sweep of coin sent by mistake, nothing else, so its proof checkers and ownership can never change.",
         address: own.guard,
         deployBlock: null,
         source: "app",

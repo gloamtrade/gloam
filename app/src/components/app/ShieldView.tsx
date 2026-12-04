@@ -36,7 +36,7 @@ import { lacksGasFunds, surelyNotSent, walletErrorForPeople } from "@/lib/wallet
 import { publicClientFor } from "@/lib/rhClient";
 
 import { isNoLimit } from "@gloamtrade/sdk";
-import { APPROVE_GAS_LIMIT, gasFor, HASH_SCHEME, NATIVE_ASSET, SHIELD_GAS_LIMIT, SHIELD_BOUND_GAS_LIMIT, type LocalNote, assetLabel, dropUnsentNote, isShieldDeployed, makeNoteMaterial, markAllNotesRecovered, nativeGasReserve, saveLocalNote, shieldPoolAbi } from "@/lib/shield";
+import { APPROVE_GAS_LIMIT, arcUsdcGasReserve, gasFor, HASH_SCHEME, NATIVE_ASSET, SHIELD_GAS_LIMIT, SHIELD_BOUND_GAS_LIMIT, type LocalNote, assetLabel, dropUnsentNote, isShieldDeployed, makeNoteMaterial, markAllNotesRecovered, nativeGasReserve, saveLocalNote, shieldPoolAbi } from "@/lib/shield";
 import { makeBoundNotePoseidon } from "@/lib/notePoseidon";
 import { createTxLog, depositAfterLostApproval, depositCall, networkMovedMessage, type DepositCall } from "@/lib/depositFlow";
 import { SCREEN_BLOCKED_MESSAGE } from "@/lib/screening";
@@ -146,9 +146,11 @@ export function ShieldView() {
   // (lib/shield nativeGasReserve): about 0.003 HYPE on Elysium.
   const { data: gasPrice } = useGasPrice({
     chainId: network.chainId,
-    query: { enabled: Boolean(address && nativeOk && !demo), refetchInterval: 60_000 },
+    // On Arc too: its gas is paid out of the same USDC the deposit takes (lib/shield arcUsdcGasReserve).
+    query: { enabled: Boolean(address && (nativeOk || network.family === "arc") && !demo), refetchInterval: 60_000 },
   });
   const gasReserve = nativeGasReserve(network.chainId, gasPrice);
+  const arcGasReserve = network.family === "arc" ? arcUsdcGasReserve(gasPrice) : BigInt(0);
 
   // Every asset the vault takes, read once, so the form opens on one this
   // wallet holds rather than on one it has none of.
@@ -580,7 +582,7 @@ export function ShieldView() {
     const leave = selectedToken
       ? network.family === "tempo"
         ? BigInt(2) * BigInt(10) ** BigInt(Math.max(0, decimals - 2)) // ~0.02 of the token
-        : BigInt(0)
+        : arcGasReserve // Arc: USDC pays the gas, so its approve and deposit are kept back
       : gasReserve;
     return walletBalance > leave ? walletBalance - leave : BigInt(0);
   })();
@@ -629,6 +631,10 @@ export function ShieldView() {
     }
     const overLimit = limitProblem(value);
     if (overLimit) return overLimit;
+    if (selectedToken && arcGasReserve > BigInt(0) && walletBalance !== undefined && value > walletBalance - arcGasReserve) {
+      // Arc pays gas in the same USDC: the whole balance would leave nothing for the approve and the deposit.
+      return `Leave a little ${symbol} for gas.`;
+    }
     if (!selectedToken && ethBal) {
       // value is at most the balance here (checked above), so this also catches the whole balance
       if (value > ethBal.value - gasReserve) {

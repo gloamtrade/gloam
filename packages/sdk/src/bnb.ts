@@ -149,7 +149,7 @@ export const BNB_LOG_CANARY = {
 } as const;
 
 /** Chain ids Gloam already runs on, mainnet and testnet: none of them can be BNB Chain. */
-const OTHER_GLOAM_CHAIN_IDS = new Set([1, 4663, 4217, 8453, 99901, 46630, 42431, 84532, 11155111, 99801]);
+const OTHER_GLOAM_CHAIN_IDS = new Set([1, 4663, 4217, 8453, 99901, 5042, 46630, 42431, 84532, 11155111, 99801]);
 
 /** BNB Chain mainnet with every value in and checked. */
 export interface BnbMainnet {

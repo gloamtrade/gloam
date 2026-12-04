@@ -23,6 +23,7 @@ import {
   type BnbMainnet,
   type BnbMainnetInput,
 } from "./bnb.js";
+import { ARC_MAINNET, ARC_MAINNET_CHAIN_ID, ARC_NATIVE_CURRENCY, ARC_MULTICALL3, arcMainnetConfig, type ArcMainnet } from "./arc.js";
 
 /** Native ETH is represented as the zero address across the vault. */
 export const NATIVE_ASSET: Address = zeroAddress;
@@ -264,13 +265,15 @@ export type GloamNetworkKey =
   | "ethereum-mainnet"
   | "elysium-mainnet"
   | "elysium"
-  | "bnb-mainnet";
+  | "bnb-mainnet"
+  | "arc-mainnet";
 
 /**
  * The chain a network runs on, testnet or mainnet. Elysium's testnet is
- * "elysium", its mainnet "elysium-mainnet". BNB Chain has a mainnet only, "bnb-mainnet".
+ * "elysium", its mainnet "elysium-mainnet". BNB Chain has a mainnet only, "bnb-mainnet",
+ * and so does Arc, "arc-mainnet".
  */
-export type GloamChainFamily = "robinhood" | "tempo" | "base" | "ethereum" | "elysium" | "bnb";
+export type GloamChainFamily = "robinhood" | "tempo" | "base" | "ethereum" | "elysium" | "bnb" | "arc";
 
 /** Robinhood Chain mainnet (4663). */
 export const RH_MAINNET_CHAIN: Chain = defineChain({
@@ -548,6 +551,29 @@ export function bnbMainnetAssets(cfg: Pick<BnbMainnetInput, "usdt" | "usdc" | "b
   ];
 }
 
+/**
+ * Arc mainnet (5042). USDC is the gas coin, 18 decimals natively; the vault
+ * reads and lists it through its 6-decimal ERC-20 (src/arc.ts).
+ */
+export const ARC_MAINNET_CHAIN: Chain = defineChain({
+  id: ARC_MAINNET_CHAIN_ID,
+  name: "Arc",
+  nativeCurrency: { ...ARC_NATIVE_CURRENCY },
+  rpcUrls: { default: { http: [...ARC_MAINNET.rpcUrls] } },
+  blockExplorers: { default: { name: "Arc Explorer", url: ARC_MAINNET.explorerUrl } },
+  contracts: { multicall3: { address: ARC_MULTICALL3 } },
+});
+
+/**
+ * Arc mainnet pool assets and the limit the deploy sets (contracts/arc-mainnet-env.sh,
+ * DEPLOY-ARC.md): USDC alone, through its ERC-20 (6 decimals), with no limit. The
+ * native coin is the same USDC and is never listed. readDepositLimit reads the live
+ * value, which wins.
+ */
+export function arcMainnetAssets(cfg: Pick<ArcMainnet, "usdc"> = ARC_MAINNET): GloamAsset[] {
+  return [{ symbol: "USDC", address: cfg.usdc.address, decimals: cfg.usdc.decimals, depositLimit: NO_LIMIT }];
+}
+
 /** Base Sepolia pool assets: Circle's test USDC and EURC (500 / 25,000 each), and ETH (0.2 / 10). No USDT there. */
 export const BASE_SEPOLIA_ASSETS: GloamAsset[] = [
   { symbol: "USDC", address: BASE_SEPOLIA_USDC, decimals: 6, depositLimit: sepoliaStableLimit },
@@ -768,6 +794,34 @@ function buildBnb(): GloamNetwork | null {
   };
 }
 
+/**
+ * Arc mainnet, or null until its pool and deploy block are in src/arc.ts. Born
+ * guarded (its owner is VaultOwnerGuardArc, which cannot sweep the native
+ * balance), gas in USDC. The vault lists USDC through its ERC-20 only, so
+ * nativeShield is off.
+ */
+function buildArc(): GloamNetwork | null {
+  const cfg: ArcMainnet | null = arcMainnetConfig();
+  if (!cfg) return null;
+  return {
+    key: "arc-mainnet",
+    label: "Arc",
+    chainId: cfg.chainId,
+    pool: cfg.pool,
+    deployBlock: cfg.deployBlock,
+    payMemo: cfg.payMemo?.address ?? null,
+    nativeShield: false,
+    family: "arc",
+    testnet: false,
+    ceremony: "production",
+    chain: ARC_MAINNET_CHAIN,
+    rpcUrl: cfg.rpcUrls[0]!,
+    historyRpc: null,
+    explorerUrl: cfg.explorerUrl,
+    assets: arcMainnetAssets(cfg),
+  };
+}
+
 const MAINNETS: Partial<Record<GloamChainFamily, GloamNetwork | null>> = {
   robinhood: buildMainnet("robinhood"),
   tempo: buildMainnet("tempo"),
@@ -775,6 +829,7 @@ const MAINNETS: Partial<Record<GloamChainFamily, GloamNetwork | null>> = {
   ethereum: buildMainnet("ethereum"),
   elysium: buildElysium(),
   bnb: buildBnb(),
+  arc: buildArc(),
 };
 
 /**
@@ -875,8 +930,8 @@ export function mainnetNetwork(family: GloamChainFamily): GloamNetwork | null {
  * Ethereum Sepolia and Elysium testnet once each pool is filled in.
  */
 export function testnetNetwork(family: GloamChainFamily): GloamNetwork | null {
-  // BNB Chain has no Gloam testnet.
-  if (family === "bnb") return null;
+  // BNB Chain and Arc have no Gloam testnet.
+  if (family === "bnb" || family === "arc") return null;
   if (family === "elysium") return ELYSIUM_TESTNET_NETWORK;
   if (family === "base") return BASE_TESTNET;
   if (family === "ethereum") return ETHEREUM_TESTNET;
@@ -885,7 +940,7 @@ export function testnetNetwork(family: GloamChainFamily): GloamNetwork | null {
 
 /** Every network Gloam runs on right now: mainnets with a pool first, then the testnets. */
 export function gloamNetworks(): GloamNetwork[] {
-  const live = [MAINNETS.robinhood, MAINNETS.tempo, MAINNETS.base, MAINNETS.ethereum, MAINNETS.elysium, MAINNETS.bnb].filter((n): n is GloamNetwork => n !== null);
+  const live = [MAINNETS.robinhood, MAINNETS.tempo, MAINNETS.base, MAINNETS.ethereum, MAINNETS.elysium, MAINNETS.bnb, MAINNETS.arc].filter((n): n is GloamNetwork => n !== null);
   return [
     ...live,
     GLOAM_NETWORKS.robinhood,
@@ -908,7 +963,7 @@ export function networkForChainId(chainId: number): GloamNetwork | undefined {
 
 /**
  * True for Robinhood Chain (4663), Tempo (4217), Base (8453), Ethereum (1) and
- * BNB Chain (56) mainnet, pool or not, and for Elysium mainnet once its chain
+ * BNB Chain (56) and Arc (5042) mainnet, pool or not, and for Elysium mainnet once its chain
  * id is filled in. Never for Elysium's testnet (99801).
  */
 export function isMainnetChainId(chainId: number): boolean {
@@ -918,6 +973,7 @@ export function isMainnetChainId(chainId: number): boolean {
     chainId === BASE_MAINNET_CHAIN_ID ||
     chainId === ETHEREUM_MAINNET_CHAIN_ID ||
     chainId === BNB_MAINNET_CHAIN_ID ||
+    chainId === ARC_MAINNET_CHAIN_ID ||
     (elysiumChainId() !== null && chainId === elysiumChainId())
   );
 }
@@ -948,6 +1004,7 @@ export function networkName(chainId: number): string {
   if (chainId === ETHEREUM_MAINNET_CHAIN_ID) return "Ethereum";
   if (elysiumChainId() !== null && chainId === elysiumChainId()) return "Elysium";
   if (chainId === BNB_MAINNET_CHAIN_ID) return "BNB Chain";
+  if (chainId === ARC_MAINNET_CHAIN_ID) return "Arc";
   if (chainId === RH_TESTNET_CHAIN_ID) return "Robinhood Chain testnet";
   if (chainId === TEMPO_TESTNET_CHAIN_ID) return "Tempo testnet";
   if (chainId === BASE_SEPOLIA_CHAIN_ID) return "Base testnet";

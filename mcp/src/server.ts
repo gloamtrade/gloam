@@ -399,6 +399,7 @@ function mainnetChainNames(): string {
     "Ethereum",
     ...(MCP_MAINNETS.some((n) => n.family === "elysium") ? ["Elysium"] : []),
     ...(MCP_MAINNETS.some((n) => n.family === "bnb") ? ["BNB Chain"] : []),
+    ...(MCP_MAINNETS.some((n) => n.family === "arc") ? ["Arc"] : []),
   ];
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }

@@ -12,6 +12,7 @@ import {DeployEthereumSepolia} from "../script/DeployEthereumSepolia.s.sol";
 import {DeployGloamPayMemo} from "../script/DeployGloamPayMemo.s.sol";
 import {ElysiumDeploySteps} from "./DeployElysium.t.sol";
 import {BnbDeploySteps} from "./DeployBnb.t.sol";
+import {ArcDeploySteps} from "./DeployArc.t.sol";
 
 /**
  * The Base deploy scripts, run in a local EVM with the exact settings in
@@ -20,9 +21,9 @@ import {BnbDeploySteps} from "./DeployBnb.t.sol";
  * lists native ETH next to the stablecoins with the beta limits, sets the 0.25%
  * cash-out fee for the treasury, starts the handoff to the owner wallet and
  * ends setup. Elysium's guarded deploy runs here too (test/DeployElysium.t.sol),
- * and BNB Chain's (test/DeployBnb.t.sol).
+ * BNB Chain's (test/DeployBnb.t.sol) and Arc's (test/DeployArc.t.sol).
  */
-contract DeployBaseTest is Test, ElysiumDeploySteps, BnbDeploySteps {
+contract DeployBaseTest is Test, ElysiumDeploySteps, BnbDeploySteps, ArcDeploySteps {
     using stdJson for string;
 
     // Not a real key: a local test signer only.
@@ -108,6 +109,8 @@ contract DeployBaseTest is Test, ElysiumDeploySteps, BnbDeploySteps {
         _elysiumSteps();
         // BNB Chain (test/DeployBnb.t.sol), from its own fresh deployer, rolled back after.
         _bnbSteps();
+        // Arc (test/DeployArc.t.sol), from the same fresh deployer, rolled back after.
+        _arcSteps();
         uint256 snap = vm.snapshotState();
         _ethereumSepoliaDeploy();
         vm.revertToState(snap);
