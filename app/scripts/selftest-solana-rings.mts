@@ -1082,6 +1082,42 @@ ok(await screening.screenOtherChainAddresses([cashOutTo, owner.address]), "other
   }
 }
 
+// ---------------------------------------------------------------- the cash-out fee
+
+{
+  const fee = await import("../src/lib/solanaRings/cashOutFee");
+  const { CASH_OUT_FEE_BPS } = await import("../src/lib/cashOutFee");
+  const TO = "8KtxwyZ7n62z4Mjoi7doYNuav8FyqXk5MGhn4pBJedMn" as import("@solana/kit").Address;
+  ok(fee.feeRecipientFrom(undefined) === null && fee.feeRecipientFrom("") === null && fee.feeRecipientFrom("0xB390") === null && fee.feeRecipientFrom("not an address") === null, "no fee without a Solana fee address");
+  ok(fee.feeRecipientFrom(` ${TO} `) === TO, "a Solana address turns the fee on");
+  ok(fee.SOLANA_FEE_RECIPIENT === null && fee.SOLANA_CASH_OUT_FEE_BPS === 0, "off here: nothing set");
+  const split = (amount: bigint, to = "someone") => fee.cashOutSplit(amount, to, TO, CASH_OUT_FEE_BPS);
+  ok(CASH_OUT_FEE_BPS === 50, "the same 0.5% as every vault");
+  {
+    const s = split(10_000_000n); // 10 USDC
+    ok(s.fee === 50_000n && s.out === 9_950_000n, "10 USDC: 0.05 to Gloam, 9.95 to where it goes");
+  }
+  {
+    const s = split(5_025_000n);
+    ok(s.out + s.fee === 5_025_000n && s.fee === 25_125n, "the two add up to the amount cashed out");
+  }
+  ok(split(199n).fee === 0n && split(199n).out === 199n, "a fee that rounds to nothing is not sent (rounded down like the vaults)");
+  ok(split(200n).fee === 1n && split(200n).out === 199n, "the smallest fee that is something is sent");
+  ok(fee.cashOutSplit(10_000_000n, "someone", null).fee === 0n, "no fee address: all of it goes out");
+  ok(split(10_000_000n, TO).fee === 0n, "a cash out to the fee address itself pays no fee");
+  ok(split(0n).fee === 0n && split(0n).out === 0n, "nothing is nothing");
+
+  const { readFileSync } = await import("node:fs");
+  const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  const client = src("lib/solanaRings/client.ts").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+  ok(/const sig = await withdraw\(s, to, asset, out, opts\);\s*if \(fee > 0n && SOLANA_FEE_RECIPIENT\) \{\s*try \{\s*await withdraw\(s, SOLANA_FEE_RECIPIENT, asset, fee/.test(client), "the money goes out first, then the fee");
+  ok(/catch \(e\) \{\s*console\.warn\([^)]*\);\s*\}\s*\}\s*return sig;/.test(client), "a fee that fails never fails the cash out");
+  const vault = src("components/app/SolanaVault.tsx");
+  ok(/cashOutSplit\(value, target\)\.fee/.test(vault) && /\{toMine \? "You get" : "They get"\}/.test(vault), "the cash out shows what arrives and the fee");
+  ok(/amount: kind === "cashout" \? value - fee : value/.test(vault), "the receipt shows what arrived");
+  ok(!/[—–]/.test(src("lib/solanaRings/cashOutFee.ts")), "no em dashes");
+}
+
 a0.destroy();
 console.log(`selftest-solana-rings: ${n} checks passed`);
 process.exit(0);

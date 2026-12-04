@@ -22,10 +22,13 @@
  *  - Net in: added and brought in, less cashed out. What Gloam's users hold on
  *    Solana sits inside a pool every Privacy Rings app shares, so it can't be
  *    read; this is the closest true figure, and it is named for what it is.
- *  - Fees: none. Gloam charges no fee on Solana yet.
+ *  - Fees: a cash out in the app sends 0.5% to Gloam's Solana fee address
+ *    right after it (lib/solanaRings/cashOutFee). Those count as fees, never
+ *    as cash outs. None while no fee address is set.
  */
 import { formatUnits, parseUnits } from "viem";
-import type { ActivityKind, CombinedMetrics, DayRow, NetworkRevenue, RecentRow, RevenueDay, Windowed } from "@/lib/onchainMetrics";
+import type { ActivityKind, CombinedMetrics, DayRow, FeeRow, NetworkRevenue, RecentRow, RevenueDay, Windowed } from "@/lib/onchainMetrics";
+import { CASH_OUT_FEE_BPS } from "@/lib/cashOutFee";
 import { ringsAssets, RINGS_SOL_MINT, SOLANA_NAME, SOLANA_RINGS_ENABLED, SOLANA_RINGS_NETWORK } from "./config";
 
 /** The admin reads Solana only on a mainnet build with Solana on. */
@@ -174,7 +177,18 @@ export type SolanaInput = {
   readMs: number;
   error: string | null;
   nowSec?: number;
+  /**
+   * Gloam's Solana fee address (lib/solanaRings/cashOutFee): a cash out to it
+   * is a cash-out fee, counted as revenue and never as a cash out, a wallet
+   * or a transaction of its own. Null or absent: no fee.
+   */
+  feeRecipient?: string | null;
 };
+
+/** A cash out to Gloam's fee address: the fee of a cash out, not one of its own. */
+export function isFeeEvent(e: SolEvent, feeRecipient: string | null | undefined): boolean {
+  return e.k === "cashout" && Boolean(feeRecipient) && e.w === feeRecipient;
+}
 
 /** Solana's figures from what was read. */
 export function solanaFigures(input: SolanaInput): SolanaMetrics {
@@ -200,7 +214,10 @@ export function solanaFigures(input: SolanaInput): SolanaMetrics {
   // A deposit is a bring-in when its depositor is a Gloam private account (each
   // one the relay registered), and an add from a wallet otherwise, whoever paid the fee.
   const privateAccounts = new Set(all.filter((e) => e.k === "open" && e.acct).map((e) => e.acct!));
-  const counted = all.filter((e) => e.k !== "other" && e.k !== "failed").map((e) => depositKind(e, privateAccounts));
+  const feeTo = input.feeRecipient ?? null;
+  const kept = all.filter((e) => e.k !== "other" && e.k !== "failed").map((e) => depositKind(e, privateAccounts));
+  const feeEvents = kept.filter((e) => isFeeEvent(e, feeTo));
+  const counted = kept.filter((e) => !isFeeEvent(e, feeTo));
 
   const counts = { open: 0, bring: 0, add: 0, pay: 0, cashout: 0, merge: 0 };
   const depositors = new Set<string>();
@@ -294,6 +311,47 @@ export function solanaFigures(input: SolanaInput): SolanaMetrics {
     }
   }
 
+  // Cash-out fees, priced the way cash-outs are.
+  const fees = zero();
+  const feeAssets = new Map<string, { info: AssetInfo; fee: bigint; feeN: number; feeUsd: number | null }>();
+  for (const e of feeEvents) {
+    if (!e.m) continue;
+    const info = solAsset(e.m, e.d);
+    const raw = big(e.v);
+    const row = feeAssets.get(e.m) ?? { info, fee: 0n, feeN: 0, feeUsd: 0 };
+    row.fee += raw;
+    row.feeN++;
+    const units = Number(formatUnits(raw, info.decimals));
+    let usd: number | null = units;
+    if (!info.stable) {
+      const p = input.price(e.m, e.ts);
+      usd = p.usd == null ? null : units * p.usd;
+      if (usd == null) {
+        if (raw > 0n) unpriced.add(info.symbol);
+      } else if (p.atToday && raw > 0n) atToday.add(info.symbol);
+    }
+    feeAssets.set(e.m, row);
+    if (usd == null) {
+      row.feeUsd = null;
+      continue;
+    }
+    if (row.feeUsd != null) row.feeUsd += usd;
+    add(fees, e.ts, usd);
+    const rd = e.ts ? revDaily.get(day(e.ts)) : undefined;
+    if (rd) rd.feesUsd += usd;
+  }
+  // Each fee goes straight to the fee address, so nothing waits to be collected.
+  const feeRows: FeeRow[] = [...feeAssets.entries()].map(([asset, r]) => ({
+    asset,
+    symbol: r.info.symbol,
+    earned: solUnits(r.fee, r.info.decimals),
+    earnedUsd: r.feeUsd,
+    count: r.feeN,
+    owed: "0",
+    owedUsd: 0,
+    collected: solUnits(r.fee, r.info.decimals),
+  }));
+
   const dayRows = (rows: Map<string, ReturnType<typeof mkDay>>, list: string[]): DayRow[] =>
     list.map((d) => {
       const { wallets, ...rest } = rows.get(d)!;
@@ -317,10 +375,10 @@ export function solanaFigures(input: SolanaInput): SolanaMetrics {
     }));
 
   const revenue: NetworkRevenue = {
-    feeBps: 0,
-    feeRecipient: null,
-    fees: zero(),
-    feeRows: [],
+    feeBps: feeTo ? CASH_OUT_FEE_BPS : 0,
+    feeRecipient: feeTo,
+    fees,
+    feeRows,
     owedUsd: 0,
     depositVolume: deposits,
     cashoutVolume: cashouts,
