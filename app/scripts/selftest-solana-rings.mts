@@ -1088,9 +1088,10 @@ ok(await screening.screenOtherChainAddresses([cashOutTo, owner.address]), "other
   const fee = await import("../src/lib/solanaRings/cashOutFee");
   const { CASH_OUT_FEE_BPS } = await import("../src/lib/cashOutFee");
   const TO = "8KtxwyZ7n62z4Mjoi7doYNuav8FyqXk5MGhn4pBJedMn" as import("@solana/kit").Address;
-  ok(fee.feeRecipientFrom(undefined) === null && fee.feeRecipientFrom("") === null && fee.feeRecipientFrom("0xB390") === null && fee.feeRecipientFrom("not an address") === null, "no fee without a Solana fee address");
-  ok(fee.feeRecipientFrom(` ${TO} `) === TO, "a Solana address turns the fee on");
-  ok(fee.SOLANA_FEE_RECIPIENT === null && fee.SOLANA_CASH_OUT_FEE_BPS === 0, "off here: nothing set");
+  ok(fee.GLOAM_SOLANA_TREASURY === "HzBmGsdh5WkKDg2ZAgn6yW9pyXR3qbUHNLL2Jb1F1gA8", "the fee goes to Gloam's Solana treasury");
+  ok([undefined, "", "0xB390", "not an address"].every((v) => fee.feeRecipientFrom(v) === fee.GLOAM_SOLANA_TREASURY), "nothing set, or not a Solana address: the treasury");
+  ok(fee.feeRecipientFrom(` ${TO} `) === TO, "a Solana address set in the env sends it there instead");
+  ok(fee.SOLANA_FEE_RECIPIENT === fee.GLOAM_SOLANA_TREASURY && fee.SOLANA_CASH_OUT_FEE_BPS === 50, "on: 0.5% to the treasury");
   const split = (amount: bigint, to = "someone") => fee.cashOutSplit(amount, to, TO, CASH_OUT_FEE_BPS);
   ok(CASH_OUT_FEE_BPS === 50, "the same 0.5% as every vault");
   {

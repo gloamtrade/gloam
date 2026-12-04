@@ -22,13 +22,14 @@
  *  - Net in: added and brought in, less cashed out. What Gloam's users hold on
  *    Solana sits inside a pool every Privacy Rings app shares, so it can't be
  *    read; this is the closest true figure, and it is named for what it is.
- *  - Fees: a cash out in the app sends 0.5% to Gloam's Solana fee address
- *    right after it (lib/solanaRings/cashOutFee). Those count as fees, never
- *    as cash outs. None while no fee address is set.
+ *  - Fees: a cash out in the app sends 0.5% to Gloam's Solana treasury right
+ *    after it (lib/solanaRings/cashOutFee). Those count as fees, never as
+ *    cash outs; one sent there before the fee began stays a cash out.
  */
 import { formatUnits, parseUnits } from "viem";
 import type { ActivityKind, CombinedMetrics, DayRow, FeeRow, NetworkRevenue, RecentRow, RevenueDay, Windowed } from "@/lib/onchainMetrics";
 import { CASH_OUT_FEE_BPS } from "@/lib/cashOutFee";
+import { SOLANA_FEE_SINCE } from "./cashOutFee";
 import { ringsAssets, RINGS_SOL_MINT, SOLANA_NAME, SOLANA_RINGS_ENABLED, SOLANA_RINGS_NETWORK } from "./config";
 
 /** The admin reads Solana only on a mainnet build with Solana on. */
@@ -183,11 +184,13 @@ export type SolanaInput = {
    * or a transaction of its own. Null or absent: no fee.
    */
   feeRecipient?: string | null;
+  /** When the fee began (unix seconds); SOLANA_FEE_SINCE when absent. */
+  feeSince?: number;
 };
 
-/** A cash out to Gloam's fee address: the fee of a cash out, not one of its own. */
-export function isFeeEvent(e: SolEvent, feeRecipient: string | null | undefined): boolean {
-  return e.k === "cashout" && Boolean(feeRecipient) && e.w === feeRecipient;
+/** A cash out to Gloam's fee address since the fee began: the fee of a cash out, not one of its own. */
+export function isFeeEvent(e: SolEvent, feeRecipient: string | null | undefined, since: number = SOLANA_FEE_SINCE): boolean {
+  return e.k === "cashout" && Boolean(feeRecipient) && e.w === feeRecipient && e.ts >= since;
 }
 
 /** Solana's figures from what was read. */
@@ -216,8 +219,9 @@ export function solanaFigures(input: SolanaInput): SolanaMetrics {
   const privateAccounts = new Set(all.filter((e) => e.k === "open" && e.acct).map((e) => e.acct!));
   const feeTo = input.feeRecipient ?? null;
   const kept = all.filter((e) => e.k !== "other" && e.k !== "failed").map((e) => depositKind(e, privateAccounts));
-  const feeEvents = kept.filter((e) => isFeeEvent(e, feeTo));
-  const counted = kept.filter((e) => !isFeeEvent(e, feeTo));
+  const feeSince = input.feeSince ?? SOLANA_FEE_SINCE;
+  const feeEvents = kept.filter((e) => isFeeEvent(e, feeTo, feeSince));
+  const counted = kept.filter((e) => !isFeeEvent(e, feeTo, feeSince));
 
   const counts = { open: 0, bring: 0, add: 0, pay: 0, cashout: 0, merge: 0 };
   const depositors = new Set<string>();

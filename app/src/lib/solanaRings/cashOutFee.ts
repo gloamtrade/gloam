@@ -9,18 +9,28 @@
  * like every cash out, so the fee is countable from the chain (metrics, and
  * DefiLlama by that address).
  *
- * Off until NEXT_PUBLIC_SOLANA_FEE_RECIPIENT holds a Solana address: then a
- * cash out sends all of it to where it goes and nothing to Gloam.
+ * The fee goes to Gloam's Solana treasury (GLOAM_SOLANA_TREASURY), written
+ * here so anyone can check it. NEXT_PUBLIC_SOLANA_FEE_RECIPIENT, when it holds
+ * a Solana address, sends it elsewhere instead.
  *
  * Checked by scripts/selftest-solana-rings.mts.
  */
 import { isAddress, type Address } from "@solana/kit";
 import { CASH_OUT_FEE_BPS } from "@/lib/cashOutFee";
 
-/** Gloam's Solana fee address, or null (no fee) when unset or not a Solana address. */
-export function feeRecipientFrom(raw: string | undefined): Address | null {
+/** Gloam's Solana treasury, a wallet (system account), set 4 December 2026. */
+export const GLOAM_SOLANA_TREASURY = "HzBmGsdh5WkKDg2ZAgn6yW9pyXR3qbUHNLL2Jb1F1gA8" as Address;
+
+/**
+ * Cash outs to the fee address count as fees from this time on (unix
+ * seconds), so one sent there before the fee existed is never counted as one.
+ */
+export const SOLANA_FEE_SINCE = Date.UTC(2026, 11, 4) / 1000;
+
+/** Where the fee goes: `raw` when it is a Solana address, else the treasury. */
+export function feeRecipientFrom(raw: string | undefined): Address {
   const v = raw?.trim();
-  return v && isAddress(v) ? (v as Address) : null;
+  return v && isAddress(v) ? (v as Address) : GLOAM_SOLANA_TREASURY;
 }
 
 export const SOLANA_FEE_RECIPIENT: Address | null = feeRecipientFrom(process.env.NEXT_PUBLIC_SOLANA_FEE_RECIPIENT);

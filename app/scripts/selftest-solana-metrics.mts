@@ -339,7 +339,7 @@ ok(sol.recent.find((r) => r.tx === "p1")?.detail === "Private payment" && sol.re
   // a cash out with its fee to Gloam's fee address right after: one cash out, the fee is revenue
   const FEE_TO = randomKey();
   const withFee = [...events, { sig: "c1f", k: "cashout" as const, ts: NOW - 190, slot: 11, acct: acctA, w: FEE_TO, m: USDC, v: "25125", d: 6 }];
-  const feeSol = metrics.solanaFigures({ relays: [RELAY], pool: SHIELDED_POOL_PROGRAM, events: withFee, adds, price, days, revenueDays, launchDays, addsSince: NOW - 10 * DAY, lastSlot: 13, readMs: 5, error: null, nowSec: NOW, feeRecipient: FEE_TO });
+  const feeSol = metrics.solanaFigures({ relays: [RELAY], pool: SHIELDED_POOL_PROGRAM, events: withFee, adds, price, days, revenueDays, launchDays, addsSince: NOW - 10 * DAY, lastSlot: 13, readMs: 5, error: null, nowSec: NOW, feeRecipient: FEE_TO, feeSince: NOW - DAY });
   ok(feeSol.cashouts === 1 && feeSol.cashoutWallets === 1 && feeSol.activeWallets === 4, "the fee is not another cash out, wallet or user");
   ok(Math.abs(feeSol.revenue.cashoutVolume.all - 5) < 1e-9 && Math.abs(feeSol.revenue.fees.all - 0.025125) < 1e-9 && Math.abs(feeSol.revenue.fees.d1 - 0.025125) < 1e-9, "money out stays 5 USDC; the fee is revenue, in its windows");
   ok(feeSol.revenue.feeBps === 50 && feeSol.revenue.feeRecipient === FEE_TO, "the fee shows as 0.5% to Gloam's fee address");
@@ -349,6 +349,9 @@ ok(sol.recent.find((r) => r.tx === "p1")?.detail === "Private payment" && sol.re
   ok(!feeSol.recent.some((r) => r.tx === "c1f") && feeSol.daily.find((d) => d.day === today)!.cashouts === 1, "the fee is not in the feed or the day's cash-outs");
   const noFee = metrics.solanaFigures({ relays: [RELAY], pool: SHIELDED_POOL_PROGRAM, events: withFee, adds, price, days, revenueDays, launchDays, addsSince: NOW - 10 * DAY, lastSlot: 13, readMs: 5, error: null, nowSec: NOW });
   ok(noFee.cashouts === 2 && noFee.revenue.fees.all === 0, "with no fee address, a cash out to that wallet is a cash out like any other");
+  const before = metrics.solanaFigures({ relays: [RELAY], pool: SHIELDED_POOL_PROGRAM, events: [...events, { sig: "old", k: "cashout" as const, ts: NOW - 2 * DAY, slot: 3, acct: acctA, w: FEE_TO, m: USDC, v: "1000000", d: 6 }], adds, price, days, revenueDays, launchDays, addsSince: NOW - 10 * DAY, lastSlot: 13, readMs: 5, error: null, nowSec: NOW, feeRecipient: FEE_TO, feeSince: NOW - DAY });
+  ok(before.cashouts === 2 && before.revenue.fees.all === 0, "a cash out to the fee address before the fee began stays a cash out");
+  ok(metrics.isFeeEvent({ sig: "x", k: "cashout", ts: Date.UTC(2026, 10, 30) / 1000, slot: 1, w: FEE_TO }, FEE_TO) === false && metrics.isFeeEvent({ sig: "x", k: "cashout", ts: Date.UTC(2026, 11, 5) / 1000, slot: 1, w: FEE_TO }, FEE_TO), "by default the fee began on 4 December 2026");
 }
 {
   const unpriced = metrics.solanaFigures({ relays: [RELAY], pool: "", events: [], adds: [{ sig: "z", k: "add", ts: NOW, slot: 1, w: walletB, m: ZEC, v: "100000000", d: 8 }], price: () => ({ usd: null, atToday: false }), days, revenueDays, launchDays, addsSince: null, lastSlot: null, readMs: 0, error: null, nowSec: NOW });
