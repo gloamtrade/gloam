@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `ApiProofReport` (from `GloamApiClient.verifyProof`) types the fields `POST /api/v1/proofs/verify` returns: `unspent`, `checkedAt`, and now `final` (always false) and `finality`, a sentence on why a passing check is not settlement. All optional, so results from an older server still fit.
+
 ## 0.12.0 (3 December 2026)
 
 **Post-quantum receive keys.** Payments to a Gloam address are sealed twice, with ML-KEM-768 (FIPS 203) and P-256, so opening one takes both. A payment recorded today stays closed to anyone who later breaks P-256 but not ML-KEM-768.

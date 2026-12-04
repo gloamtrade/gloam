@@ -280,7 +280,7 @@ export const TOOLS: Tool[] = [
     name: "gloam_verify_proof",
     title: "Verify a Gloam proof",
     description:
-      "Check a Gloam proof someone shared with you: proof of funds (gloamfunds1:), proof of payment (gloampay1:), payroll total (gloamroll1:) or exact balance (gloambal1:). Runs the same checks as gloam.trade/verify on the server: the zero-knowledge proof, that it was made on Gloam's vault, who it is for, expiry, and the live vault state. The result names the network: `network.testnet` true means the proof was made with test funds, not on mainnet. A proof of payment shows a private payment was made, not who paid whom; a payroll total shows a run of payments the prover funded, not who was paid. Every proof is a snapshot, never a hold on the money: an exact balance or a payment shows the note was made, not that it is still unspent (`unspent` is null for them), and even a proof of funds, the only kind that checks unspent (`unspent` true), can be spent right after. Pass `expectVerifier` to fail a proof made for another reader. The older gloamdisc1 balance disclosure is never verified: anyone can copy one from a public deposit. Proofs are meant to be shared; they hold no secrets.",
+      "Check a Gloam proof someone shared with you: proof of funds (gloamfunds1:), proof of payment (gloampay1:), payroll total (gloamroll1:) or exact balance (gloambal1:). Runs the same checks as gloam.trade/verify on the server: the zero-knowledge proof, that it was made on Gloam's vault, who it is for, expiry, and the live vault state. The result names the network: `network.testnet` true means the proof was made with test funds, not on mainnet. A proof of payment shows a private payment was made, not who paid whom; a payroll total shows a run of payments the prover funded, not who was paid. Every proof is a snapshot, never a hold on the money: an exact balance or a payment shows the note was made, not that it is still unspent (`unspent` is null for them), and even a proof of funds, the only kind that checks unspent (`unspent` true), can be spent right after. Every result has `final: false` and a one-line `finality`: a payment or payroll payout is not settlement, since until the payee secures it in their own balance the sender can still move it back. Pass `expectVerifier` to fail a proof made for another reader. The older gloamdisc1 balance disclosure is never verified: anyone can copy one from a public deposit. Proofs are meant to be shared; they hold no secrets.",
     inputSchema: {
       type: "object",
       properties: {
@@ -674,6 +674,8 @@ async function verifyProof(args: Args, ctx: ToolContext): Promise<CallToolResult
     network: r.network,
     unspent: r.unspent,
     checkedAt: r.checkedAt,
+    final: r.final,
+    finality: r.finality,
     checkInBrowser: `${ctx.origin}/verify`,
   });
 }
