@@ -11,8 +11,8 @@
  * Securing moves it: a private transfer of the whole amount into a fresh note
  * whose secret only this browser knows (with a zero change note). Once that
  * lands, the claimed note's nullifier is spent by the payee and the money is
- * theirs alone. If the payer spends it first, the move cannot land and the
- * claim is dropped.
+ * theirs alone. If the payer spends it first, the move cannot land, the claim
+ * is dropped, and the page tells the payee (announceMovedBack).
  *
  * The move is the SDK's sweep (packages/sdk/src/sweep.ts), the same one x402
  * and MPP payees settle with. This file supplies the app's side: the browser
@@ -73,6 +73,7 @@ import {
   activeSpendableNotes,
   dropUnsentNote,
   isNativeAsset,
+  markNoteRecovered,
   notesToMove,
   saveLocalNote,
   shieldPoolAbi,
@@ -115,6 +116,28 @@ export function isUnsecuredClaim(n: LocalNote): boolean {
 /** The fresh note a claim was secured into (a cash-out split also names the note it came from). */
 export function isSecuredClaim(n: LocalNote): boolean {
   return Boolean(n.sweptFrom?.id.startsWith(CLAIM_PREFIX));
+}
+
+/**
+ * Fired on window with claimed payments found spent before they were secured,
+ * by a spend that was not one of this browser's: most often the sender moved
+ * the payment back. ReceivedNotice says so, so the payment does not just leave
+ * the balance with no word. A secure someone asked for says so on its own screen.
+ */
+export const PAYMENTS_MOVED_BACK_EVENT = "gloam:payments-moved-back";
+
+export type MovedBackPayment = Pick<LocalNote, "chainId" | "pool" | "asset" | "amountWei" | "note">;
+
+/** Tells the page about payments moved back before they were secured (PAYMENTS_MOVED_BACK_EVENT). */
+export function announceMovedBack(payments: MovedBackPayment[]): void {
+  if (typeof window === "undefined" || payments.length === 0) return;
+  const detail = payments.map(({ chainId, pool, asset, amountWei, note }) => ({ chainId, pool, asset, amountWei, ...(note ? { note } : {}) }));
+  window.dispatchEvent(new CustomEvent<MovedBackPayment[]>(PAYMENTS_MOVED_BACK_EVENT, { detail }));
+}
+
+/** A move out of this note by this browser (a secure, a cash-out split) still on its way or landed. */
+function ownMoveOf(id: string): boolean {
+  return getAllNotes().some((n) => n.sweptFrom?.id === id && n.status !== "recovered");
 }
 
 type Transfer = { chainId: number; proof: Hex; root: Hex; nullifier: Hex; commitments: readonly [Hex, Hex] };
@@ -567,6 +590,8 @@ async function secureOnce(p: SecureParams, env: ClaimEnv): Promise<SecureResult>
     // Spent by someone else, unless one of our own moves landed: ask the chain.
     const ours = (await settleEarlier(env, note.id)) ?? landedMoveOf(note.id);
     if (ours) return securedResult(ours, ours.id === out?.id ? result.hash : null);
+    // found with no one asking: the payee is told, instead of the payment just leaving the balance
+    if (p.background && isClaimedNote(note)) announceMovedBack([note]);
   }
   const relayFailure = result.status !== "swept" ? relayFailureOf(send) : null;
   // The relay's reply was lost, so the move may be on its way: look for it on
@@ -697,6 +722,22 @@ export async function moveRevertedNotes(env?: ClaimEnv): Promise<void> {
     if (!e?.pool || n.chainId !== e.chainId || n.pool.toLowerCase() !== e.pool.toLowerCase()) continue;
     await moveInBackground(n.id, e, (m) => notesToMove([m]).length > 0).catch(() => {});
   }
+}
+
+/**
+ * Marks a note the vault shows spent (the page's sync, lib/spentCheck). A
+ * claimed payment not secured yet, with no move of this browser's on its way
+ * and no secure of it running here, was spent by someone else: most often the
+ * sender moved it back. The page is told (announceMovedBack); a secure running
+ * here tells it itself when it finds the same. Every other note is marked as before.
+ */
+export function markSpentNote(id: string): void {
+  const n = getAllNotes().find((x) => x.id === id);
+  // marked already (another view's sync): nothing new to say
+  if (n?.status === "recovered") return;
+  const movedBack = Boolean(n && isUnsecuredClaim(n) && !securing.has(id) && !ownMoveOf(id));
+  markNoteRecovered(id);
+  if (movedBack && n) announceMovedBack([n]);
 }
 
 /** Claimed payments the payer can still take back, counted in the balance, with nothing else waiting on them. */
