@@ -419,7 +419,7 @@ export function VaultTradePanel({
           unshieldDone.current = true;
           setNeedsRecovery(true);
           if (spentNoteId.current) {
-            updateLocalNote(spentNoteId.current, { status: "recovered" });
+            updateLocalNote(spentNoteId.current, { status: "recovered", movedBack: false });
             spentNoteId.current = null;
           }
           refreshNotes();

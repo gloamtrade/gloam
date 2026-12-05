@@ -39,6 +39,7 @@ const {
   saveLocalNote,
   sumByAsset,
   unfundedClaims,
+  updateLocalNote,
 } = await import("../src/lib/shield");
 const {
   PAYMENTS_MOVED_BACK_EVENT,
@@ -270,6 +271,25 @@ await test("the sync finds a claim spent before it was secured: the page is told
   markSpentNote(claim.id);
   assert.equal(movedBack.length, before + 1, "and only once (another view's sync)");
   assert.equal(isReceivedPayment(byId(claim.id)), false, "it can no longer be proved");
+});
+
+await test("the payee spends a payment before securing it: it can still be proved", async () => {
+  const pool = mockPool();
+  // our own send marks it spent first (MoveView): the sync then has nothing to say
+  const claim = await claimed(pool, 5_000_000n);
+  const before = movedBack.length;
+  await updateLocalNote(claim.id, { status: "recovered", movedBack: false });
+  pool.spent.add(lc(claim.nullifier!));
+  markSpentNote(claim.id);
+  assert.equal(movedBack.length, before, "nothing said");
+  assert.equal(isReceivedPayment(byId(claim.id)), true, "our own spend: still provable");
+  // the sync sees our spend before the send marks it: told once, then provable again
+  const raced = await claimed(pool, 3_500_000n);
+  pool.spent.add(lc(raced.nullifier!));
+  markSpentNote(raced.id);
+  assert.equal(isReceivedPayment(byId(raced.id)), false, "looks moved back for a moment");
+  await updateLocalNote(raced.id, { status: "recovered", movedBack: false });
+  assert.equal(isReceivedPayment(byId(raced.id)), true, "our send lands: provable again");
 });
 
 await test("a spent note that is no claim, or a claim with our own move on its way, is marked with no word", async () => {
