@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AppShell } from "@/components/app/AppShell";
 import { VaultHub } from "@/components/app/VaultHub";
+import { VaultShell } from "@/components/app/VaultShell";
+import { VAULT_OVERVIEW_LINE, vaultActionFromParams, vaultPageTitle } from "@/lib/vaultNav";
 
 const PAID = {
   title: "You've been sent a private payment",
@@ -44,7 +46,10 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { mode, net } = await searchParams;
   if (mode === "pay") return REQUEST_METADATA;
-  if (mode !== "receive" || typeof net !== "string" || !net) return { title: "Vault" };
+  if (mode !== "receive" || typeof net !== "string" || !net) {
+    const { tab } = await searchParams;
+    return { title: vaultPageTitle(typeof tab === "string" ? tab : null, typeof mode === "string" ? mode : null) };
+  }
   return {
     title: { absolute: PAID.title },
     description: PAID.description,
@@ -64,15 +69,28 @@ function VaultSkeleton() {
   );
 }
 
-export default function VaultPage() {
+/** The header follows the URL (VaultShell); before that is read, the same title from the request. */
+export default async function VaultPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { tab, mode } = await searchParams;
+  const t = typeof tab === "string" ? tab : null;
+  const m = typeof mode === "string" ? mode : null;
   return (
-    <AppShell
-      title="Vault"
-      subtitle="Add money privately, pay from your private balance, and cash out to any wallet."
+    <Suspense
+      fallback={
+        <AppShell title={vaultPageTitle(t, m)} subtitle={vaultActionFromParams(t, m) === null ? VAULT_OVERVIEW_LINE : undefined}>
+          <VaultSkeleton />
+        </AppShell>
+      }
     >
-      <Suspense fallback={<VaultSkeleton />}>
-        <VaultHub />
-      </Suspense>
-    </AppShell>
+      <VaultShell>
+        <Suspense fallback={<VaultSkeleton />}>
+          <VaultHub />
+        </Suspense>
+      </VaultShell>
+    </Suspense>
   );
 }

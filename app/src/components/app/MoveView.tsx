@@ -2763,7 +2763,7 @@ export function MoveView() {
           {/* A title and one line, like Add, Swap and Public send here and Pay and Cash out on Solana. Receive titles its own parts. */}
           {mode !== "receive" && (
             <div className="min-w-0">
-              <h2 className="t-title text-foreground">{mode === "cashout" ? "Cash out" : "Pay privately"}</h2>
+              <h2 className="gl-action-title t-title text-foreground">{mode === "cashout" ? "Cash out" : "Pay privately"}</h2>
               <p className="mt-1 text-[14px] leading-relaxed text-mute">
                 {mode === "cashout"
                   ? "From your private balance back to any wallet."

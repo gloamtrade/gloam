@@ -553,7 +553,7 @@ function EvmWalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
           <div className="mx-1 h-px bg-line" />
           <div className="py-1">
             <MenuLink href="/app" onClick={() => setOpen(false)} icon={<GridGlyph />}>
-              Portfolio
+              Home
             </MenuLink>
             {embedded && (
               <button

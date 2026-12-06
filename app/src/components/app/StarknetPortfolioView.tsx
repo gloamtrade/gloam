@@ -14,7 +14,7 @@ import { SealDots } from "@/components/ui/SealDots";
 import { AmountToggle } from "@/components/ui/AmountToggle";
 import { CopyButton } from "@/components/ui/CodeBlock";
 import { TokenLogo } from "./TokenLogo";
-import { AddIcon, HeroFigure, LockIcon, QuickAction, SendIcon } from "./PortfolioView";
+import { BalanceActions, HeroFigure, LockIcon } from "./PortfolioView";
 import { useStarknet } from "./StarknetAccount";
 import { STARKNET_NAME, StarknetError, StarknetGate, StarknetPrivacyNote, starkAmount } from "./StarknetParts";
 
@@ -80,10 +80,7 @@ export function StarknetPortfolioView() {
           </p>
           <StarknetError kind="refresh" className="mt-4" />
 
-          <div className="mt-8 grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-center lg:mt-10">
-            <QuickAction href="/app/vault?tab=shield" label="Add privately" icon={<AddIcon />} primary className="btn-lg max-sm:px-3" />
-            <QuickAction href="/app/vault?tab=move" label="Pay privately" icon={<SendIcon />} outline className="btn-lg max-sm:px-3" />
-          </div>
+          <BalanceActions />
         </div>
       </section>
 

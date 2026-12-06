@@ -258,7 +258,7 @@ export function SendView() {
         <form onSubmit={onSubmit} className="gl-card min-w-0 p-5 sm:p-7">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <h2 className="t-title text-foreground">Send from your wallet</h2>
+              <h2 className="gl-action-title t-title text-foreground">Send from your wallet</h2>
               <p className="mt-1 text-[14px] leading-relaxed text-mute">
                 A regular transfer to any 0x address on {network.label}.
               </p>

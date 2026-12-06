@@ -934,7 +934,7 @@ export function VaultTradePanel({
           </p>
         }
         primaryHref="/app"
-        primaryLabel="Portfolio"
+        primaryLabel="Home"
         onClose={() => {
           setShowSuccess(false);
           setPipeline("idle");
