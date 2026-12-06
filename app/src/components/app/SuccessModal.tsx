@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { useModalFocus } from "@/hooks/useModalFocus";
 import { createPortal } from "react-dom";
 import Link from "next/link";
@@ -31,6 +31,50 @@ function SuccessCheck({ size, weight, still }: { size: number; weight: number; s
         }}
       />
     </svg>
+  );
+}
+
+/** "3,346,383.93 CLOAK": the number as the big line, the symbol small beside it. */
+function splitAmount(amount: React.ReactNode): React.ReactNode {
+  if (typeof amount !== "string") return amount;
+  const m = amount.match(/^(.*\d)\s+(\S*[^\d\s.,]\S*)$/);
+  if (!m) return amount;
+  return (
+    <>
+      {m[1]} <span className="text-[16px] tracking-normal text-mute">{m[2]}</span>
+    </>
+  );
+}
+
+/**
+ * The big amount on one line: a long one (millions of a small token) steps its
+ * size down to fit the sheet instead of wrapping.
+ */
+function FitAmount({ children }: { children: React.ReactNode }) {
+  const line = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const el = line.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.fontSize = "";
+      const over = el.scrollWidth / el.clientWidth;
+      if (over > 1) {
+        const size = parseFloat(getComputedStyle(el).fontSize);
+        el.style.fontSize = `${Math.max(18, Math.floor((size / over) * 0.98))}px`;
+      }
+    };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(el.parentElement ?? el);
+    return () => watch.disconnect();
+  }, [children]);
+  return (
+    <p
+      ref={line}
+      className="gl-sheet-amount tnum mt-2 whitespace-nowrap text-[34px] font-light leading-[1.1] tracking-[-0.022em] text-foreground sm:text-[40px]"
+    >
+      {children}
+    </p>
   );
 }
 
@@ -95,9 +139,7 @@ export function SuccessReceipt({
           <h2 id={titleId} className={`${compact ? "mt-4" : "mt-6"} text-[13.5px] font-medium text-sealed`}>
             {title}
           </h2>
-          <p className="gl-sheet-amount tnum mt-2 text-[34px] font-light leading-[1.1] tracking-[-0.022em] text-foreground sm:text-[40px]">
-            {amount}
-          </p>
+          <FitAmount>{splitAmount(amount)}</FitAmount>
         </>
       ) : (
         <>
