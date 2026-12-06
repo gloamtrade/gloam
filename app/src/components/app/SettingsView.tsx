@@ -563,7 +563,7 @@ export function SettingsView() {
           on={settings.showUsd}
           onChange={(v) => setSettings({ showUsd: v })}
           label="Show USD"
-          hint="Dollar values on Portfolio and in trades."
+          hint="Dollar values on Home and in trades."
         />
         <Toggle
           on={settings.hideZeroBalances}
@@ -907,7 +907,7 @@ export function SettingsView() {
             className="btn btn-quiet btn-sm h-10 text-mute"
             onClick={() => {
               resetOnboarding();
-              setIntegrityMsg("Start checklist restored on Portfolio.");
+              setIntegrityMsg("Start checklist restored on Home.");
             }}
           >
             Show start checklist

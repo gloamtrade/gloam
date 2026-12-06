@@ -470,7 +470,7 @@ export function AgentTopUpsView() {
   if (datedOff(network.chainId)) {
     return (
       <div className="gl-card max-w-[640px] p-5 sm:p-7">
-        <h2 className="t-title">Agent top-ups</h2>
+        <h2 className="gl-action-title t-title">Agent top-ups</h2>
         <p className="mt-2 text-[14px] leading-relaxed text-soft">{DATED_OFF_MESSAGE}</p>
         <p className="mt-2 text-[14px] leading-relaxed text-mute">They work on {joinNames(["Robinhood Chain", "Tempo", "Base", ...(ELYSIUM_ENABLED ? ["Elysium"] : []), ...(BNB_ENABLED ? ["BNB Chain"] : [])])}.</p>
         <button type="button" className="btn btn-ghost mt-5" onClick={() => setNetworkKey("base-mainnet")}>
@@ -483,7 +483,7 @@ export function AgentTopUpsView() {
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="gl-card min-w-0 p-5 sm:p-7">
-        <h2 className="t-title">Agent top-ups</h2>
+        <h2 className="gl-action-title t-title">Agent top-ups</h2>
         <p className="mt-1.5 max-w-[52ch] text-[14px] leading-relaxed text-mute">
           Refill an agent&apos;s wallet from your private balance on a schedule, even with Gloam closed.
         </p>

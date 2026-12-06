@@ -1126,7 +1126,7 @@ export function ShieldView() {
           <DevKeysBanner compact />
 
           <div className="min-w-0">
-            <h2 className="t-title text-foreground">Add privately</h2>
+            <h2 className="gl-action-title t-title text-foreground">Add privately</h2>
             <p className="mt-1 text-[14px] leading-relaxed text-mute">
               Move money from your wallet into your private balance.
             </p>

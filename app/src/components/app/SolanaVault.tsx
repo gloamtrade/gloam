@@ -286,7 +286,7 @@ export function SolanaAddView() {
   return (
     <div className="grid items-start gap-6">
       <section className="gl-card min-w-0 p-5 sm:p-7">
-        <h2 className="t-title text-foreground">Add privately</h2>
+        <h2 className="gl-action-title t-title text-foreground">Add privately</h2>
         <p className="mt-1 text-[14px] leading-relaxed text-mute">Move money from your Solana wallet into your private balance.</p>
 
         <div className="mt-6">
@@ -498,7 +498,7 @@ function SolanaSpendView({ kind, onReceive }: { kind: "pay" | "cashout"; onRecei
 
   return (
     <section className="gl-card min-w-0 p-5 sm:p-7">
-      <h2 className="t-title text-foreground">{title}</h2>
+      <h2 className="gl-action-title t-title text-foreground">{title}</h2>
       <p className="mt-1 text-[14px] leading-relaxed text-mute">
         {kind === "pay"
           ? SOLANA_CLAIM_LINKS_ENABLED

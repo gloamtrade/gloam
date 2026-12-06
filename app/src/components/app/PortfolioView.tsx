@@ -47,7 +47,6 @@ import {
   formatAssetAmount,
   isNativeAsset,
   isShieldDeployed,
-  SIGNED_OUT_BALANCE_MESSAGE,
 } from "@/lib/shield";
 import { isClaimedNote, isSecuredClaim, isUnsecuredClaim } from "@/lib/claimSweep";
 import { canExitVaultSwap } from "@/lib/vaultSwap";
@@ -155,6 +154,23 @@ export function QuickAction({
       {icon}
       {text}
     </IntentLink>
+  );
+}
+
+/** On a phone the three share one row, as words without their marks. */
+const PHONE_THREE = "btn-lg max-sm:px-1.5 max-sm:[&>svg]:hidden";
+
+/**
+ * The private balance's three moves on Home, on every network: Add funds (the
+ * one primary), Pay and Cash out.
+ */
+export function BalanceActions({ addHref = "/app/vault?tab=shield", disabled = false }: { addHref?: string; disabled?: boolean }) {
+  return (
+    <div className="mt-8 grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3 lg:mt-10">
+      <QuickAction href={addHref} label="Add funds" icon={<AddIcon />} primary disabled={disabled} className={PHONE_THREE} />
+      <QuickAction href="/app/vault?tab=move" label="Pay" icon={<SendIcon />} outline disabled={disabled} className={PHONE_THREE} />
+      <QuickAction href="/app/vault?tab=move&mode=cashout" label="Cash out" icon={<CashOutIcon />} outline disabled={disabled} className={PHONE_THREE} />
+    </div>
   );
 }
 
@@ -579,7 +595,7 @@ export function PortfolioView() {
         formatUsd: formatUsdCompact,
       });
   const privateSub = !isConnected
-    ? SIGNED_OUT_BALANCE_MESSAGE
+    ? "Sign in to see your balance."
     : !onProduct
       ? `Switch your wallet to ${network.label} to see balances.`
       : restoring
@@ -656,7 +672,10 @@ export function PortfolioView() {
               balancesVisible && hasShield ? "text-foreground" : "text-foreground/85"
             }`}
           >
-            {restoring && !hasShield ? (
+            {/* Signed out there is no balance to show, not a zero (review, 7 Dec 2026): it stays sealed. */}
+            {!isConnected ? (
+              <SealDots n={7} dot={14} label="Sign in to see your balance" className="h-[1em]" />
+            ) : restoring && !hasShield ? (
               <span className="gl-skeleton inline-block h-[0.85em] w-[min(14rem,60%)] align-baseline" aria-label="Loading your private balance" />
             ) : amountsHidden && balancesVisible ? (
               <SealDots n={7} dot={14} label="Private balance hidden" className="h-[1em]" />
@@ -684,20 +703,13 @@ export function PortfolioView() {
             {amountsHidden && balancesVisible && hasShield ? "Amounts hidden on this screen. Tap the eye to show them." : privateSub}
           </p>
 
-          {/* Two moves, the ones most people come for: add, then pay. Receive
-              and Cash out sit in the Vault (and under Vault in the nav). The
-              same names as the nav, so Pay is never a public send. */}
-          <div className="mt-8 grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-center lg:mt-10">
-            <QuickAction
-              href={addSuggestion ? addAssetHref(addSuggestion.id) : "/app/vault?tab=shield"}
-              label="Add privately"
-              icon={<AddIcon />}
-              primary
-              disabled={!shieldLive}
-              className="btn-lg max-sm:px-3"
-            />
-            <QuickAction href="/app/vault?tab=move" label="Pay privately" icon={<SendIcon />} outline disabled={!shieldLive} className="btn-lg max-sm:px-3" />
-          </div>
+          {/* The balance's own moves, always here (review, 7 Dec 2026): money
+              in, paying from it, and money out. The same names as the nav, so
+              Pay is never a public send. */}
+          <BalanceActions
+            addHref={addSuggestion ? addAssetHref(addSuggestion.id) : "/app/vault?tab=shield"}
+            disabled={!shieldLive}
+          />
         </div>
 
         {/* network banner lives in the card footer; the sidebar already
