@@ -55,6 +55,10 @@ export default function PrivateAfterQuantumPost() {
         items: [
           { label: "NIST FIPS 203: the ML-KEM standard", href: "https://csrc.nist.gov/pubs/fips/203/final" },
           {
+            label: "Ethereum Foundation: BN254 security warning",
+            href: "https://blog.ethereum.org/2026/12/06/bn254-security-warning",
+          },
+          {
             label: "The Hacker News: NSA urges immediate post-quantum migration",
             href: "https://thehackernews.com/2026/12/nsa-urges-immediate-post-quantum.html",
           },
@@ -71,6 +75,13 @@ export default function PrivateAfterQuantumPost() {
         </>
       }
     >
+      <p>
+        <strong>Update, 7 December 2026.</strong> The Ethereum Foundation now says BN254, the
+        curve our vaults on EVM chains check proofs on, should be treated as insecure against
+        ordinary computers too, not only quantum ones. That moves the proof upgrade from later to
+        now. The details are under What comes next.
+      </p>
+
       <h2>The problem with public chains</h2>
       <p>
         Every wallet that has ever sent a transaction has its public key on the record. A large
@@ -124,10 +135,16 @@ export default function PrivateAfterQuantumPost() {
 
       <h2>What comes next</h2>
       <p>
-        Proofs are the last piece. Proof systems built on elliptic curves, which is most of what
-        runs in production today, Zcash included, will need replacing before a quantum computer
-        could forge one. Hash-based proofs are the path there, and we&apos;ll share our plan as it
-        takes shape. That risk is about forging new proofs, not reading old payments.
+        Proofs are the last piece, and the timeline has changed. Our vaults on EVM chains check
+        Groth16 proofs on BN254. On 6 December the Ethereum Foundation said BN254 should be
+        treated as insecure even against ordinary computers. Someone who breaks it could forge new
+        proofs. They still couldn&apos;t read old ones: the proofs hold nothing about you to pull
+        out.
+      </p>
+      <p>
+        So we&apos;re moving the vaults to hash-based proofs now, not when quantum computers
+        arrive. We&apos;ll publish the design, and how balances move to the new vaults, before it
+        goes live.
       </p>
       <p>
         We won&apos;t call Gloam quantum-proof, and nobody honest can yet. We&apos;d rather tell
