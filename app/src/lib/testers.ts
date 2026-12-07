@@ -59,6 +59,17 @@ export class TesterInputError extends Error {
   }
 }
 
+/**
+ * The list holds this many applications and then takes no more. Trimming it
+ * would drop the oldest first, and the oldest are the paid spots.
+ */
+export class TestersFullError extends Error {
+  constructor() {
+    super("The testers list is full.");
+    this.name = "TestersFullError";
+  }
+}
+
 /** Trimmed single-line text without control characters, cut to `max`. */
 function text(v: unknown, max: number): string {
   if (typeof v !== "string") return "";
@@ -148,6 +159,8 @@ export async function saveTesterApplication(
 ): Promise<{ application: TesterApplication; duplicate: boolean }> {
   const earlier = await applicationFor(input.address);
   if (earlier) return { application: earlier, duplicate: true };
+  const [last] = await kv([["LRANGE", LIST, MAX_APPLICATIONS - 1, MAX_APPLICATIONS - 1]]);
+  if (Array.isArray(last) && last.length > 0) throw new TestersFullError();
 
   const application: TesterApplication = { id: randomUUID(), ...input, createdAt: Date.now() };
   const [claimed] = await kv([["SET", addressKey(input.address), application.id, "NX"]]);
@@ -161,10 +174,7 @@ export async function saveTesterApplication(
   // the list length right after the push is this application's place in line
   const [place] = await kv([["LPUSH", LIST, application.id]]);
   application.paid = Number(place) <= testersCap();
-  await kv([
-    ["SET", recordKey(application.id), JSON.stringify(application)],
-    ["LTRIM", LIST, 0, MAX_APPLICATIONS - 1],
-  ]);
+  await kv([["SET", recordKey(application.id), JSON.stringify(application)]]);
   return { application, duplicate: false };
 }
 
