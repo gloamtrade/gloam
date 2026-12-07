@@ -720,7 +720,7 @@ export function VaultTradePanel({
                   onClick={() => setSide(s)}
                   disabled={working}
                   aria-pressed={side === s}
-                  className={`h-10 truncate rounded-full px-2 text-[14px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                  className={`gl-tap h-8 truncate rounded-full px-2 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                     side === s
                       ? "bg-panel text-foreground shadow-card dark:bg-surface-2"
                       : "text-mute hover:text-foreground"

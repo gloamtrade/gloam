@@ -343,7 +343,7 @@ export function SolanaSentLinks() {
                   <li key={rec.id} className="px-4 py-3">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="tnum truncate text-[15px] text-foreground">
+                        <p className="tnum break-words text-[15px] text-foreground">
                           {a ? formatSolAmount(BigInt(rec.amount), a.decimals) : rec.amount} <span className="text-mute">{a?.symbol ?? ""}</span>
                         </p>
                         <p className="mt-0.5 text-[12px] text-mute">

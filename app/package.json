@@ -7,7 +7,8 @@
     "build": "next build --webpack",
     "start": "next start --port 3000",
     "lint": "eslint",
-    "smoke": "node scripts/smoke-note-package.mjs"
+    "smoke": "node scripts/smoke-note-package.mjs",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@gloamtrade/sdk": "workspace:*",
@@ -35,6 +36,7 @@
     "wagmi": "^2.15.6"
   },
   "devDependencies": {
+    "@playwright/test": "1.62.0",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/qrcode": "^1.5.6",

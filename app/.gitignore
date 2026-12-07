@@ -39,3 +39,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Playwright (e2e/): run output; the screenshot baselines in e2e/*-snapshots stay
+/test-results/
+/playwright-report/
+/blob-report/
