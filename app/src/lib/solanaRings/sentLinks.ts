@@ -13,10 +13,14 @@
  * Status comes from Solana: the one-time account is synced (lib/solanaRings/
  * claim linkState). A link once seen used stays used, so it is never read again.
  *
+ * A link locked with a phrase keeps both forms: `body`, the unlocked link, so
+ * Take back never needs the phrase, and `locked`, the link as it was shared,
+ * so Copy link gives that one again. The phrase itself is never kept.
+ *
  * Pure records and a store with its storage and cipher passed in, so
  * scripts/selftest-solana-claim-links.mts runs it in Node.
  */
-import { decodeClaim } from "./claimLink";
+import { decodeClaim, type SolanaClaim } from "./claimLink";
 import type { LinkState } from "./claim";
 import type { RunCipher, RunStorage } from "./payrollStore";
 import type { RingsNetwork } from "./config";
@@ -28,8 +32,10 @@ export const EMPTY_AFTER_MS = 15 * 60_000;
 
 export type SolanaSentLink = {
   id: string;
-  /** The link's body (lib/solanaRings/claimLink). Bearer: this is the money. */
+  /** The link's body (lib/solanaRings/claimLink), never locked. Bearer: this is the money. */
   body: string;
+  /** The same link locked with a phrase (a version 2 body), when it was shared that way. */
+  locked?: string;
   network: RingsNetwork;
   /** Asset id, and base units, as sent. */
   asset: string;
@@ -53,19 +59,36 @@ export const SOLANA_SENT_LINK_LABEL: Record<SolanaSentLinkStatus, string> = {
   unknown: "Couldn't check",
 };
 
-export function makeSolanaSentLink(args: { body: string; now?: number; random?: () => string }): SolanaSentLink {
+/** `locked` when it is the same link (network, token, amount) locked with a phrase, else undefined. */
+function lockedFor(locked: unknown, claim: SolanaClaim): string | undefined {
+  if (typeof locked !== "string") return undefined;
+  const r = decodeClaim(locked);
+  if (r.ok || r.why !== "locked") return undefined;
+  const h = r.head;
+  return h.network === claim.network && h.asset.id === claim.asset.id && h.amount === claim.amount ? r.body : undefined;
+}
+
+export function makeSolanaSentLink(args: { body: string; locked?: string; now?: number; random?: () => string }): SolanaSentLink {
   const read = decodeClaim(args.body);
   if (!read.ok) throw new Error("Not a claim link.");
+  const locked = lockedFor(args.locked, read.claim);
+  if (args.locked !== undefined && !locked) throw new Error("The locked link isn't this link.");
   const createdAt = args.now ?? Date.now();
   const rand = args.random?.() ?? Math.random().toString(36).slice(2, 8);
   return {
     id: `ssl-${createdAt.toString(36)}-${rand}`,
     body: read.body,
+    ...(locked ? { locked } : {}),
     network: read.claim.network,
     asset: read.claim.asset.id,
     amount: read.claim.amount.toString(),
     createdAt,
   };
+}
+
+/** The link the sender shares again (Copy link): the locked one when it was locked. */
+export function sharedBody(rec: Pick<SolanaSentLink, "body" | "locked">): string {
+  return rec.locked ?? rec.body;
 }
 
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined);
@@ -83,9 +106,11 @@ export function parseSolanaSentLinks(value: unknown): SolanaSentLink[] {
     if (!read.ok || !createdAt) continue;
     const takenBackAt = num(r.takenBackAt);
     const usedAt = num(r.usedAt);
+    const locked = lockedFor(r.locked, read.claim);
     out.push({
       id: r.id,
       body: read.body,
+      ...(locked ? { locked } : {}),
       network: read.claim.network,
       asset: read.claim.asset.id,
       amount: read.claim.amount.toString(),

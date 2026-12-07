@@ -382,8 +382,13 @@ export type RunRow = {
   /** Why it was skipped, or the last error on it. */
   reason?: string;
   txHash?: string;
-  /** Paid by a claim link: its Sent links id once kept (`address` is its one-time account then), and whether that account is open. */
-  link?: { id?: string; open?: boolean };
+  /**
+   * Paid by a claim link: its Sent links id once kept (`address` is its one-time
+   * account then), and whether that account is open. `lock`: the link is to be
+   * locked with a phrase (never kept here), so a resumed run asks for it again
+   * before the link is made (components/app/StarknetLinks).
+   */
+  link?: { id?: string; open?: boolean; lock?: boolean };
 };
 
 /** A proof handed (or about to be handed) to the relay. */

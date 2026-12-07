@@ -8,8 +8,11 @@
  *
  * A link's secret is the one-time account's key, so it is a bearer secret:
  * sealed at rest, never sent anywhere, shown only when the sender copies it.
+ * A link locked with a phrase (lib/claimLock) keeps both: the secret, so Take
+ * back never needs the phrase, and `locked`, the link as it was shared, so
+ * Copy gives that one again. The phrase itself is never kept.
  */
-import { claimLinkUrl, bytesOf, type StarknetClaim } from "./claimLink";
+import { claimLinkUrl, bytesOf, lockedLinkUrl, readLockedBody, type StarknetClaim } from "./claimLink";
 import type { StarknetNetwork } from "./config";
 import { sealedList, type RunCipher, type RunStorage } from "./payrollStore";
 
@@ -51,14 +54,28 @@ export type StarknetSentLink = {
   runId?: string;
   /** The sender took it back. */
   takenBack?: boolean;
+  /** The link as shared, locked with a phrase (a version 2 body), when it was locked. */
+  locked?: string;
 };
 
 export function sentLinkClaim(l: Pick<StarknetSentLink, "network" | "amount" | "secret">): StarknetClaim {
   return { network: l.network, token: 0, amount: BigInt(l.amount), secret: bytesOf(l.secret) };
 }
 
-export function sentLinkUrl(l: Pick<StarknetSentLink, "network" | "amount" | "secret">, origin?: string): string {
-  return claimLinkUrl(sentLinkClaim(l), origin);
+/** Whether `locked` is this link (network, token, amount) locked with a phrase. */
+export function lockedMatches(locked: string, l: Pick<StarknetSentLink, "network" | "amount">): boolean {
+  const r = readLockedBody(locked);
+  return Boolean(r && r.network === l.network && r.token === 0 && r.amount === BigInt(l.amount));
+}
+
+/** Whether the sender shared this link locked with a phrase. */
+export function isLockedLink(l: Pick<StarknetSentLink, "network" | "amount" | "locked">): boolean {
+  return Boolean(l.locked && lockedMatches(l.locked, l));
+}
+
+/** The link the sender shares (Copy): the locked one when it was locked. */
+export function sentLinkUrl(l: Pick<StarknetSentLink, "network" | "amount" | "secret" | "locked">, origin?: string): string {
+  return l.locked && isLockedLink(l) ? lockedLinkUrl(l.locked, origin) : claimLinkUrl(sentLinkClaim(l), origin);
 }
 
 const STATES: ReadonlySet<string> = new Set(["new", "open", "paid", "used"]);
@@ -82,7 +99,9 @@ export function isSentLink(v: unknown): v is StarknetSentLink {
     typeof l!.name === "string" &&
     typeof l!.createdAt === "number" &&
     typeof l!.state === "string" &&
-    STATES.has(l!.state)
+    STATES.has(l!.state) &&
+    // a locked copy that isn't this link is ignored (sentLinkUrl, isLockedLink), never a reason to drop the record: it holds the money
+    (l!.locked === undefined || typeof l!.locked === "string")
   );
 }
 
