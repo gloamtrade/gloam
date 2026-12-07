@@ -446,14 +446,14 @@ body {
     .gl-arrowlink::after,
     .btn-sm::after,
     .gloam-app footer a::after {
+      /* centred on the link, so a short one ("X") grows to both sides and never past the screen's edge */
       content: "";
       position: absolute;
-      left: 0;
-      right: 0;
+      left: 50%;
       top: 50%;
+      width: max(100%, 40px);
       height: 40px;
-      min-width: 40px;
-      transform: translateY(-50%);
+      transform: translate(-50%, -50%);
     }
   }
 }
@@ -725,32 +725,79 @@ html.gl-lite .gl-field.gl-drift {
   transition: font-size 0.2s var(--ease-out);
 }
 
-/* Small pill choices (25%, 50%, Max), and anything pressable. */
+/* Small pill choices: 25%, 50%, Max, a contact, a day of the month, a filter.
+   One look everywhere: 28px tall, filled, no outline, and the picked one
+   inverts (aria-pressed, aria-checked or aria-current). On a touch screen the
+   tap box grows to 40px around it, so it stays easy to hit while it looks
+   small and nothing beside it moves. On a grey surface (an input card) the
+   fill turns white, or the chip would vanish into it. */
 .gl-chip {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 2.25rem;
-  padding: 0 0.85rem;
+  gap: 0.375rem;
+  height: 1.75rem;
+  padding: 0 0.625rem;
   border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--panel);
+  border: 0;
+  background: var(--surface);
   font-size: 12.5px;
   font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
   color: var(--soft);
   transition:
     background-color 0.18s var(--ease-out),
-    border-color 0.18s var(--ease-out),
     color 0.18s var(--ease-out),
     transform 0.18s var(--ease-out);
 }
+.gl-chip-raised,
+:where(.bg-surface, .gl-inputcard) .gl-chip {
+  background: var(--panel);
+}
+/* a panel inside a grey surface: back to the grey fill */
+:where(.bg-surface, .gl-inputcard) :where(.bg-panel, .gl-card) .gl-chip {
+  background: var(--surface);
+}
+/* A chip led by a token or network mark. */
+.gl-chip-icon {
+  height: 2rem;
+  gap: 0.5rem;
+  padding: 0 0.75rem 0 0.25rem;
+  font-size: 13px;
+}
 .gl-chip:hover:not(:disabled) {
-  border-color: var(--line-strong);
+  background: var(--surface-2);
   color: var(--foreground);
+}
+.gl-chip[aria-pressed="true"],
+.gl-chip[aria-checked="true"],
+.gl-chip[aria-current]:not([aria-current="false"]),
+.gl-chip[aria-pressed="true"]:hover:not(:disabled),
+.gl-chip[aria-checked="true"]:hover:not(:disabled),
+.gl-chip[aria-current]:not([aria-current="false"]):hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.gl-chip:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
 }
 .gl-chip:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+@media (pointer: coarse), (max-width: 639px) {
+  .gl-chip::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 40px);
+    height: 40px;
+    transform: translate(-50%, -50%);
+  }
 }
 .gl-press {
   transition:
@@ -1710,10 +1757,20 @@ html.gl-lite .gl-field.gl-drift {
 .gl-tabbar-space {
   padding-bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px));
 }
-/* In the app the cookie banner sits above the tab bar, not over it. */
+/* In the app the cookie banner sits above the tab bar, not over it. Focus,
+   Tab and a phone keyboard's Next scroll a field or button into view: the
+   scroll stops clear of the sticky top bar and the tab bar, not under them. */
 @media (max-width: 1023.98px) {
   html.gloam-app-ctx .gl-cookie {
     bottom: calc(4.25rem + env(safe-area-inset-bottom, 0px));
+  }
+  html.gloam-app-ctx {
+    scroll-padding-top: 4rem;
+    scroll-padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px));
+  }
+  /* The phone menu fills the screen; the notice comes back when it closes. */
+  html.gl-menu-open .gl-cookie {
+    display: none;
   }
 }
 @media (min-width: 1024px) {
@@ -1740,9 +1797,10 @@ html.gl-lite .gl-field.gl-drift {
 }
 /* A quiet action in the page head has no edge of its own, so its words, not
    its padding, line up with the title on a phone and with the cards' right
-   edge from a tablet up. */
+   edge from a tablet up. On a phone the whole group steps left, so a second
+   line (large text) lines up with the first. */
 @media (max-width: 639.98px) {
-  .gl-pagehead > :last-child > .btn-quiet.btn-sm:first-child {
+  .gl-pagehead > :last-child:has(> .btn-quiet.btn-sm:first-child) {
     margin-left: -1rem;
   }
 }

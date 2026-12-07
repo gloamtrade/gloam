@@ -178,7 +178,7 @@ function SolanaPaymentProve({ session, refresh }: { session: RingsSession; refre
                   >
                     {a?.logo ? <TokenLogo id={a.logo} symbol={a.symbol} size={32} /> : <span className="h-8 w-8 shrink-0 rounded-full bg-surface" />}
                     <span className="min-w-0 flex-1">
-                      <span className="tnum block truncate text-[16px] text-foreground">
+                      <span className="tnum block break-words text-[16px] text-foreground">
                         {a ? formatSolAmount(p.amount, a.decimals) : p.amount.toString()} <span className="text-mute">{a?.symbol ?? ""}</span>
                       </span>
                       <span className="block truncate text-[12px] text-mute">Received privately, {shortSol(p.tx)}</span>

@@ -345,7 +345,7 @@ function EvmWalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
     }
 
     return (
-      <div ref={root} className={compact ? "relative inline-flex" : undefined}>
+      <div ref={root} className={compact ? "relative inline-flex min-w-0" : undefined}>
         <button
           type="button"
           onClick={openWallet}
@@ -470,7 +470,7 @@ function EvmWalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
   }
 
   return (
-    <div ref={root} className={`relative ${sidebar ? "w-full" : "inline-flex"}`}>
+    <div ref={root} className={`relative ${sidebar ? "w-full" : "inline-flex min-w-0"}`}>
       {sidebar ? (
         <button
           type="button"
@@ -498,12 +498,12 @@ function EvmWalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
           onClick={() => setOpen((x) => !x)}
           aria-expanded={open}
           aria-haspopup="menu"
-          className={`inline-flex h-10 items-center gap-2 rounded-full border bg-panel pl-1 pr-3 text-foreground transition-colors hover:border-line-strong ${
+          className={`inline-flex h-10 min-w-0 max-w-full items-center gap-2 rounded-full border bg-panel pl-1 pr-3 text-foreground transition-colors hover:border-line-strong ${
             open ? "border-line-strong" : "border-line"
           }`}
         >
           <AddressSeal address={address} size={32} />
-          <span className="tnum whitespace-nowrap text-[13px] font-medium">
+          <span className="tnum min-w-0 truncate text-[13px] font-medium">
             {shortAddress(address)}
           </span>
           <ChevronGlyph

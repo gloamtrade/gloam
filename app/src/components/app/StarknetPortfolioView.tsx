@@ -17,6 +17,7 @@ import { TokenLogo } from "./TokenLogo";
 import { BalanceActions, HeroFigure, LockIcon } from "./PortfolioView";
 import { useStarknet } from "./StarknetAccount";
 import { STARKNET_NAME, StarknetError, StarknetGate, StarknetPrivacyNote, starkAmount } from "./StarknetParts";
+import { FitText } from "@/components/ui/FitText";
 
 export function StarknetPortfolioView() {
   const sn = useStarknet();
@@ -60,7 +61,7 @@ export function StarknetPortfolioView() {
             </div>
           </div>
 
-          <p className="tnum mt-8 truncate font-light leading-none tracking-[-0.03em] text-foreground max-sm:text-[52px] sm:text-[72px] lg:mt-10">
+          <FitText min={28} className="tnum mt-8 font-light leading-none tracking-[-0.03em] text-foreground max-sm:text-[52px] sm:text-[72px] lg:mt-10">
             {loading ? (
               <span className="gl-skeleton inline-block h-[0.85em] w-[min(14rem,60%)] align-baseline" aria-label="Loading your private balance" />
             ) : hidden ? (
@@ -68,7 +69,7 @@ export function StarknetPortfolioView() {
             ) : (
               <HeroFigure text={heroText(sn.privateBalance ?? 0n)} />
             )}
-          </p>
+          </FitText>
           <p className="mt-4 max-w-[64ch] text-[15px] leading-relaxed text-mute">
             {hidden && hasPrivate
               ? "Amounts hidden on this screen. Tap the eye to show them."

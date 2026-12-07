@@ -45,6 +45,7 @@ import { SolanaArrivals, SolanaBridgeIn } from "./SolanaBridgeIn";
 import { solanaBridgeVisible } from "@/lib/solanaRings/bridgeIn";
 import { claimLinkUrl, decodeClaim, decodeRequest, requestBodyFromHash, type SolanaRequest } from "@/lib/solanaRings/claimLink";
 import { SolanaClaimCard, SolanaLinkShare, SolanaRequestBanner, SolanaRequestCard, SolanaSentLinks, useSolanaClaimFromUrl } from "./SolanaLinks";
+import { FitText } from "@/components/ui/FitText";
 
 /** What a claim link shows on Solana, said where one is made. */
 const LINK_PRIVACY_NOTE =
@@ -323,9 +324,9 @@ export function SolanaAddView() {
                 Only you
               </span>
             </div>
-            <p className="tnum mt-3 truncate text-[28px] font-light leading-none tracking-[-0.02em] text-foreground">
+            <FitText min={18} className="tnum mt-3 text-[28px] font-light leading-none tracking-[-0.02em] text-foreground">
               {value !== null ? typedAmount(amount) : displayAmountText("0")} <span className="text-[15px] tracking-normal text-mute">{asset.symbol}</span>
-            </p>
+            </FitText>
           </div>
         </div>
 
@@ -619,9 +620,9 @@ function SolanaSpendView({ kind, onReceive }: { kind: "pay" | "cashout"; onRecei
           {kind === "cashout" && fee > 0n && value !== null && (
             <div className="mt-4 border-t border-line pt-3">
               <p className="text-[13px] text-mute">{toMine ? "You get" : "They get"}</p>
-              <p className="tnum mt-1.5 truncate text-[22px] font-light leading-tight text-foreground">
+              <FitText min={16} className="tnum mt-1.5 text-[22px] font-light leading-tight text-foreground">
                 {formatSolAmount(value - fee, asset.decimals)} <span className="text-[14px] text-mute">{asset.symbol}</span>
-              </p>
+              </FitText>
               <p className="tnum mt-1 text-[12.5px] text-mute">
                 {bpsPercent(SOLANA_CASH_OUT_FEE_BPS)} fee: {formatSolAmount(fee, asset.decimals)} {asset.symbol}
               </p>

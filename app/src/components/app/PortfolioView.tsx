@@ -68,6 +68,7 @@ import { NetworkPulse } from "./NetworkPulse";
 import { BRIDGE_DESTINATIONS, bridgeVisible } from "@/lib/bridge";
 import { addAssetHref, pickAddAsset } from "@/lib/vaultHub";
 import { SIGN_IN_WORDS } from "@/lib/embeddedWallet";
+import { FitText } from "@/components/ui/FitText";
 
 // The swap sheet is most of the bridge code and brings the animation library;
 // it loads after the page, for the one row that offers it.
@@ -626,12 +627,14 @@ export function PortfolioView() {
       <section className="gl-card relative overflow-hidden">
         <SealedField tone="soft" />
         <div className="relative z-[1] max-sm:p-6 sm:p-8 lg:p-10">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <span className="text-[14px] text-soft">Private balance</span>
-              <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-sealed-soft px-2.5 text-[12px] font-medium text-sealed">
+          {/* under large text the controls drop to their own line instead of sliding under the badge */}
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+              <span className="whitespace-nowrap text-[14px] text-soft">Private balance</span>
+              {/* on the narrowest phones the lock says it alone, so the row never wraps */}
+              <span className="inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-sealed-soft px-2.5 text-[12px] font-medium text-sealed">
                 <LockIcon />
-                Only you
+                <span className="max-[359px]:sr-only">Only you</span>
               </span>
             </div>
             <div className="-mr-2 flex min-h-10 items-center gap-0.5">
@@ -668,8 +671,8 @@ export function PortfolioView() {
             </div>
           </div>
 
-          <p
-            className={`tnum mt-8 truncate max-sm:text-[52px] font-light leading-none tracking-[-0.03em] sm:text-[72px] lg:mt-10 ${
+          <FitText min={28}
+            className={`tnum mt-8 max-sm:text-[52px] font-light leading-none tracking-[-0.03em] sm:text-[72px] lg:mt-10 ${
               balancesVisible && hasShield ? "text-foreground" : "text-foreground/85"
             }`}
           >
@@ -685,7 +688,7 @@ export function PortfolioView() {
             ) : (
               <HeroFigure text={privateDisplay} />
             )}
-          </p>
+          </FitText>
           {balancesVisible && hasShield && !amountsHidden && !(restoring && !hasShield) && (
             <VaultChips
               rows={shieldRows.map((r) => {
@@ -802,7 +805,7 @@ export function PortfolioView() {
                         size={34}
                       />
                       <div className="min-w-0">
-                        <p className="tnum truncate text-[15px] text-foreground">
+                        <p className="tnum break-words text-[15px] text-foreground">
                           {amountsHidden ? (
                             <SealDots n={5} className="text-foreground/60" />
                           ) : isNativeAsset(n.asset) ? (
@@ -920,7 +923,7 @@ export function PortfolioView() {
                   <IntentLink
                     href="/app/vault?tab=send"
                     aria-label="Send from your wallet, publicly"
-                    className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-full border border-line px-3.5 text-[13px] text-foreground transition-colors hover:bg-surface"
+                    className="gl-chip mt-3 text-foreground!"
                   >
                     <SendIcon />
                     Send
@@ -1138,9 +1141,9 @@ export function VaultChips({ rows }: { rows: { key: string; id: string | null; s
       {shown.map((r) => (
         <li
           key={r.key}
-          className="tnum inline-flex h-9 items-center gap-2 rounded-full border border-line bg-panel/60 pl-1.5 pr-3.5 text-[13.5px] text-soft"
+          className="tnum inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-panel/60 pl-1 pr-3 text-[13px] text-soft"
         >
-          <TokenLogo id={r.id ?? r.symbol.toLowerCase()} symbol={r.symbol} size={24} />
+          <TokenLogo id={r.id ?? r.symbol.toLowerCase()} symbol={r.symbol} size={20} />
           <span className="text-foreground">{r.amount}</span>
           <span className="text-mute">{r.symbol}</span>
         </li>

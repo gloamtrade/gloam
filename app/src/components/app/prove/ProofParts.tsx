@@ -70,7 +70,7 @@ function AlertIcon() {
 /** The form or list on the left, what it shows on the right (stacked on mobile). */
 export function ProveLayout({ children, aside }: { children: ReactNode; aside: ReactNode }) {
   return (
-    <div className="grid max-lg:gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] max-lg:gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6">
       <div className="min-w-0 space-y-5">{children}</div>
       <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">{aside}</aside>
     </div>
@@ -212,7 +212,7 @@ export function ExpiryPicker({ value, onChange }: { value: ExpiryId; onChange: (
               role="radio"
               aria-checked={active}
               onClick={() => onChange(o.id)}
-              className={`h-10 flex-1 whitespace-nowrap rounded-full px-3 text-[14px] transition-colors duration-200 ${
+              className={`gl-tap h-8 flex-1 whitespace-nowrap rounded-full px-3 text-[13px] transition-colors duration-200 ${
                 active
                   ? "bg-panel font-medium text-foreground shadow-card dark:bg-surface-2"
                   : "text-mute hover:text-foreground"

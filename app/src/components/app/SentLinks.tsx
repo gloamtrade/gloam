@@ -266,7 +266,7 @@ export function SentLinks({
                   <li key={rec.id} className="px-4 py-3">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="tnum truncate text-[15px] text-foreground">
+                        <p className="tnum break-words text-[15px] text-foreground">
                           {formatAssetAmount(rec.amountWei, rec.asset)}{" "}
                           <span className="text-mute">{rec.symbol}</span>
                         </p>

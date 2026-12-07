@@ -35,7 +35,7 @@ export function CashOutAmountChips({
 }) {
   return (
     <div className="mt-3">
-      <div role="group" aria-label="Amount presets" className="flex flex-wrap gap-2">
+      <div role="group" aria-label="Amount presets" className="flex flex-wrap gap-1.5">
         {presets.map((p) => {
           const on = !maxActive && current === p.wei;
           return (
@@ -45,7 +45,7 @@ export function CashOutAmountChips({
               disabled={disabled}
               aria-pressed={on}
               onClick={() => onPick(p.value)}
-              className={`gl-chip tnum min-h-10 ${on ? "border-foreground! text-foreground!" : ""}`}
+              className="gl-chip tnum"
             >
               {p.label}
             </button>
@@ -56,7 +56,7 @@ export function CashOutAmountChips({
           disabled={disabled}
           aria-pressed={maxActive}
           onClick={onMax}
-          className={`gl-chip min-h-10 ${maxActive ? "border-foreground! text-foreground!" : ""}`}
+          className="gl-chip"
         >
           Max
         </button>
@@ -114,10 +114,9 @@ export function CashOutPercentChips({
   const shares = PERCENTS.map((pct) => ({ pct, wei: percentOf(balance, pct, decimals) })).filter((s) => s.wei > 0n);
   const shareOn = shares.find((s) => !maxActive && current === s.wei)?.pct ?? null;
   const customOn = !maxActive && shareOn === null && current !== null;
-  const chip = (on: boolean) => `gl-chip tnum min-h-10 ${on ? "border-foreground! text-foreground!" : ""}`;
-  return (
+    return (
     <div className="mt-3">
-      <div role="group" aria-label="Amount" className="flex flex-wrap gap-2">
+      <div role="group" aria-label="Amount" className="flex flex-wrap gap-1.5">
         {shares.map((s) => (
           <button
             key={s.pct}
@@ -125,15 +124,15 @@ export function CashOutPercentChips({
             disabled={disabled}
             aria-pressed={shareOn === s.pct}
             onClick={() => onPick(trimZeros(formatUnitsPlain(s.wei, decimals)))}
-            className={chip(shareOn === s.pct)}
+            className="gl-chip tnum"
           >
             {s.pct}%
           </button>
         ))}
-        <button type="button" disabled={disabled} aria-pressed={maxActive} onClick={onMax} className={chip(maxActive)}>
+        <button type="button" disabled={disabled} aria-pressed={maxActive} onClick={onMax} className="gl-chip">
           Max
         </button>
-        <button type="button" disabled={disabled} aria-pressed={customOn} onClick={onCustom} className={chip(customOn)}>
+        <button type="button" disabled={disabled} aria-pressed={customOn} onClick={onCustom} className="gl-chip">
           Custom
         </button>
         {extra}

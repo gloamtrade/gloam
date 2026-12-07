@@ -147,7 +147,7 @@ function SideSwitch({ value, onChange }: { value: Side; onChange: (s: Side) => v
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(s.side)}
             onKeyDown={onKey}
-            className={`h-10 flex-1 rounded-full px-5 text-[14px] font-medium transition-colors duration-200 sm:flex-none ${
+            className={`gl-tap h-8 flex-1 rounded-full px-4 text-[13px] font-medium transition-colors duration-200 sm:flex-none ${
               on ? "bg-foreground text-background" : "text-mute hover:text-foreground"
             }`}
           >
@@ -161,7 +161,7 @@ function SideSwitch({ value, onChange }: { value: Side; onChange: (s: Side) => v
 
 function ChainChoice({ entries, value, onChange }: { entries: DirectoryEntry[]; value: NetworkKey; onChange: (k: NetworkKey) => void }) {
   return (
-    <div role="group" aria-label="Network" className="flex flex-wrap gap-2">
+    <div role="group" aria-label="Network" className="flex flex-wrap gap-1.5">
       {entries.map((e) => {
         const on = e.key === value;
         return (
@@ -170,15 +170,11 @@ function ChainChoice({ entries, value, onChange }: { entries: DirectoryEntry[]; 
             type="button"
             aria-pressed={on}
             onClick={() => onChange(e.key)}
-            className={`inline-flex h-10 items-center gap-2 rounded-full border pl-1.5 pr-3.5 text-[13.5px] font-medium transition-colors duration-200 ${
-              on
-                ? "border-foreground bg-panel text-foreground"
-                : "border-line bg-panel text-soft hover:border-line-strong hover:text-foreground"
-            }`}
+            className="gl-chip gl-chip-icon"
           >
-            <Image src={LOGOS[e.network.family]} alt="" width={28} height={28} className="h-7 w-7 rounded-full object-cover outline outline-1 -outline-offset-1 outline-black/5 dark:outline-white/10" />
+            <Image src={LOGOS[e.network.family]} alt="" width={24} height={24} className="h-6 w-6 rounded-full object-cover outline outline-1 -outline-offset-1 outline-black/5 dark:outline-white/10" />
             {e.network.label}
-            {!e.live && <span className="text-[12px] font-normal text-mute">Next</span>}
+            {!e.live && <span className="text-[12px] font-normal opacity-60">Next</span>}
           </button>
         );
       })}

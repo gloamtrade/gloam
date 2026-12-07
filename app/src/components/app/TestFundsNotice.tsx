@@ -24,7 +24,7 @@ export function TestFundsNotice() {
         <button
           type="button"
           onClick={() => setNetworkKey(target.key)}
-          className="btn btn-ghost btn-sm h-9 shrink-0"
+          className="btn btn-ghost btn-sm h-auto! min-h-9 max-w-full whitespace-normal! py-1.5! text-left"
         >
           Switch to {target.label} mainnet
         </button>
