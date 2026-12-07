@@ -108,7 +108,7 @@ try {
     }
   });
 
-  // Placeholders a reader replaces ("gloamr1.…", "0x9C4e…b21F") stand in for
+  // Placeholders a reader replaces ("gloamr2.…", "0x9C4e…b21F") stand in for
   // real values here, so the files can run.
   const { tag } = await sdk.generateReceiveKey();
   const load = async (id: string, side: "before" | "after", swap: [string, string][] = []) => {
@@ -123,7 +123,7 @@ try {
   };
 
   await test("the tip jar's link pays your Gloam address in USDG on Robinhood Chain, with the note", async () => {
-    const after = await load("tip", "after", [['"gloamr1.…"', JSON.stringify(tag)]]);
+    const after = await load("tip", "after", [['"gloamr2.…"', JSON.stringify(tag)]]);
     const link: string = after.tipLink("5");
     const read = sdk.parsePaymentRequestLink(link);
     assert.equal(read.payTo, tag);
