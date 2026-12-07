@@ -3,10 +3,13 @@
  * (Groth16) vault goes into its new, post-quantum vault (lib/pqVaults), one note
  * per transaction through the move router (SDK buildVaultMove):
  *
- *   old vault: unshield the whole note to the router   (Groth16 proof, as before)
- *   new vault: shieldBound what arrived, fresh secret   (post-quantum proof)
+ *   old vault: unshield the whole note to this move's escrow   (Groth16 proof, as before)
+ *   new vault: shieldBound what arrived, fresh secret           (post-quantum proof)
  *
- * Both happen in one transaction or neither does. The relay sends it (no wallet
+ * Both happen in one transaction or neither does. The escrow is an address the
+ * router derives from the whole move (router.escrowFor), so a copied proof can't
+ * fund anyone else's note; if the unshield ever lands alone, the money waits
+ * there and the next run finishes the same move (buildVaultMoveFinish). The relay sends it (no wallet
  * on the transaction); without the relay the wallet does. The old vault keeps
  * its cash-out fee on the way out, read live, so the new note holds the rest.
  *
@@ -19,7 +22,7 @@
  * old note), so a closed tab never loses it: the next run (or the app's sync,
  * lib/claimSweep reconcileClaims) counts it once the new vault shows it.
  */
-import { buildVaultMove, moveAmount, type Prover, type VaultMove } from "@gloamtrade/sdk";
+import { buildVaultMove, buildVaultMoveFinish, moveAmount, type MoveEscrowKey, type MoveEscrowReader, type Prover, type VaultMove } from "@gloamtrade/sdk";
 import type { Address, Hex } from "viem";
 import type { GloamNetwork } from "./networks";
 import type { LocalNote } from "./shield";
@@ -57,12 +60,16 @@ export interface MoveEnv {
   oldTree(): Promise<{ indexByCommitment: Map<string, number>; pathForLeaf: (i: number) => Promise<unknown> }>;
   oldSpent(nullifier: Hex): Promise<boolean>;
   newSeen(commitment: Hex): Promise<boolean>;
+  /** router.escrowFor: where a move's unshield pays. */
+  escrowFor: MoveEscrowReader;
+  /** Whether a move's escrow holds its money unopened (its unshield landed alone); null when unread. */
+  escrowHolds(key: MoveEscrowKey): Promise<boolean | null>;
   /** Groth16, for the old vault. */
   proveUnshield: Prover;
   /** Post-quantum, for the new vault. */
   proveShield: Prover;
   /** Sends the router call; returns its hash. Throws MoveSendError when it surely did not go out. */
-  send(move: VaultMove): Promise<Hex>;
+  send(call: VaultMove["call"]): Promise<Hex>;
   wait(hash: Hex): Promise<"success" | "reverted">;
   /** This browser's notes, read fresh. */
   notes(): LocalNote[];
@@ -135,6 +142,45 @@ async function settleLanded(env: MoveEnv, note: LocalNote, fresh: LocalNote, has
 }
 
 /**
+ * Finishes a move whose unshield landed on its own: the router opens the escrow
+ * into the same fresh note (no old-note proof needed, a new shield proof of it).
+ */
+async function finishWaiting(
+  env: MoveEnv,
+  note: LocalNote,
+  fresh: LocalNote,
+  key: MoveEscrowKey,
+  end: (status: MoveStatus, extra?: Partial<MoveItem>) => MoveItem,
+  onStatus: (s: MoveStatus) => void
+): Promise<MoveItem> {
+  onStatus("proving");
+  const fin = await buildVaultMoveFinish({
+    router: env.net.moveRouter!,
+    nullifier: key.nullifier,
+    asset: key.asset,
+    amountIn: key.amountIn,
+    fresh: { secretHex: fresh.secret, amount: key.amountOut },
+    proveShield: env.proveShield,
+  });
+  if (fin.commitment.toLowerCase() !== fresh.commitment.toLowerCase()) return end("failed", { reason: "This move's new balance does not open. Try again." });
+  onStatus("sending");
+  let hash: Hex;
+  try {
+    hash = await env.send(fin.call);
+  } catch (e) {
+    return end("failed", { reason: e instanceof Error && e.message ? e.message : "Could not send this move. Try again." });
+  }
+  await env.update(fresh.id, { txHash: hash });
+  onStatus("landing");
+  const r = await env.wait(hash).catch(() => null);
+  if (r === "success" && (await env.newSeen(fresh.commitment))) {
+    await settleLanded(env, note, fresh, hash);
+    return end("done", { hash, movesWei: fresh.amountWei });
+  }
+  return end("failed", { hash, reason: r === "reverted" ? "The move did not go through. Try again." : "Still landing. Check again in a minute." });
+}
+
+/**
  * Moves one note. Never throws: the item says how it ended. A note already on its
  * way (a fresh note saved by an earlier try) is settled from the chain first.
  */
@@ -179,6 +225,13 @@ export async function moveOne(env: MoveEnv, note: LocalNote, feeBps: number, onS
 
     const nullifier = (note.nullifier && note.nullifier !== "0x" ? note.nullifier : null) as Hex | null;
     if (nullifier && (await env.oldSpent(nullifier))) {
+      // Spent by this move's own unshield, sent alone: the money waits at that move's
+      // escrow, and only the same new note can take it.
+      for (const fresh of pendingFreshFor(env, note).filter((f) => f.status !== "recovered")) {
+        const key: MoveEscrowKey = { nullifier, asset: note.asset, amountIn: amount, commitment: fresh.commitment, amountOut: BigInt(fresh.amountWei) };
+        if ((await env.escrowHolds(key)) !== true) continue;
+        return await finishWaiting(env, note, fresh, key, end, onStatus);
+      }
       await env.update(note.id, { status: "recovered" });
       return end("retired", { reason: RETIRED_SPENT });
     }
@@ -200,6 +253,7 @@ export async function moveOne(env: MoveEnv, note: LocalNote, feeBps: number, onS
       asset: note.asset,
       path,
       feeBps,
+      escrowFor: env.escrowFor,
       proveUnshield: env.proveUnshield,
       proveShield: env.proveShield,
     });
@@ -233,7 +287,7 @@ export async function moveOne(env: MoveEnv, note: LocalNote, feeBps: number, onS
     onStatus("sending");
     let hash: Hex;
     try {
-      hash = await env.send(move);
+      hash = await env.send(move.call);
     } catch (e) {
       const maybe = !(e instanceof MoveSendError) || e.maybeSent;
       // surely not sent: the fresh note can never land

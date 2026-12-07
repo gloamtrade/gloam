@@ -5,6 +5,8 @@
  *  - nothing left behind: an empty note and a spent one are retired, never sent
  *  - a limit or a missing leaf holds the note; a refused send drops the fresh note,
  *    a lost one keeps it; a revert retires it; an earlier try that landed is settled
+ *  - the unshield pays this move's escrow; a move whose unshield landed alone is finished
+ *    into the same fresh note with no old-note proof
  *  - moveAll in order, with progress; a fee that can't be read fails every item
  * Run: ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-vault-move.mts
  */
@@ -13,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { IncrementalMerkleTreePoseidon, makeBoundNotePoseidon, moveAmount } from "@gloamtrade/sdk";
 import type { Address, Hex } from "viem";
 import type { LocalNote } from "../src/lib/shield";
+import type { MoveEscrowKey, VaultMove } from "@gloamtrade/sdk";
 import type { NotePatch, MoveEnv, MoveItem, MoveStatus } from "../src/lib/vaultMove";
 
 const { moveOne, moveAll, oldVaultNotes, oldVaultBusy, moveTotals, MoveSendError } = await import("../src/lib/vaultMove");
@@ -71,6 +74,7 @@ function world(notes: LocalNote[], opts: Partial<{
   spent: Set<string>;
   send: (log: string[]) => Promise<Hex>;
   wait: "success" | "reverted" | Error;
+  escrowHolds: boolean | null;
 }> = {}) {
   const store = new Map(notes.map((x) => [x.id, { ...x }]));
   const spent = opts.spent ?? new Set<string>();
@@ -79,6 +83,8 @@ function world(notes: LocalNote[], opts: Partial<{
   const leaves = new Map<string, number>();
   let sends = 0;
   let proofs = 0;
+  const calls: VaultMove["call"][] = [];
+  const escrows: MoveEscrowKey[] = [];
   const env: MoveEnv = {
     net,
     owner: OWNER,
@@ -96,6 +102,11 @@ function world(notes: LocalNote[], opts: Partial<{
     },
     oldSpent: async (nf) => spent.has(nf.toLowerCase()),
     newSeen: async (c) => seen.has(c.toLowerCase()),
+    escrowFor: async (k) => {
+      escrows.push(k);
+      return `0x${k.commitment.slice(-40)}` as Address;
+    },
+    escrowHolds: async () => opts.escrowHolds ?? false,
     proveUnshield: async () => {
       proofs++;
       log.push("prove-unshield");
@@ -106,20 +117,24 @@ function world(notes: LocalNote[], opts: Partial<{
       log.push("prove-shield");
       return { proofBytes: "0x02" as Hex, publicSignals: [] };
     },
-    send: async (move) => {
+    send: async (call) => {
       sends++;
-      log.push(`send:${move.newNote.commitment.slice(0, 10)}`);
+      calls.push(call);
+      log.push(`send:${call.args[1].commitment.slice(0, 10)}`);
       if (opts.send) return opts.send(log);
       return `0x${"ab".repeat(32)}` as Hex;
     },
-    wait: async () => {
+    wait: async (hash) => {
       log.push("wait");
       if (opts.wait instanceof Error) throw opts.wait;
       const r = opts.wait ?? "success";
       if (r === "success") {
         // the router's one transaction: the old note spent, the fresh one in the new vault
-        for (const x of store.values()) if (x.sweepPending && x.txHash) seen.add(x.commitment.toLowerCase());
-        for (const x of store.values()) if (x.sweepPending && x.sweptFrom) spent.add(x.sweptFrom.nullifier.toLowerCase());
+        for (const x of store.values()) {
+          if (!x.sweepPending || x.txHash !== hash) continue;
+          seen.add(x.commitment.toLowerCase());
+          if (x.sweptFrom) spent.add(x.sweptFrom.nullifier.toLowerCase());
+        }
       }
       return r;
     },
@@ -138,7 +153,7 @@ function world(notes: LocalNote[], opts: Partial<{
     },
     now: () => 1_700_000_000_000 + store.size,
   };
-  return { env, store, log, seen, spent, get sends() { return sends; }, get proofs() { return proofs; } };
+  return { env, store, log, seen, spent, calls, escrows, get sends() { return sends; }, get proofs() { return proofs; } };
 }
 
 const fresh = (w: { store: Map<string, LocalNote> }) => [...w.store.values()].filter((x) => x.pool === NEW);
@@ -187,6 +202,33 @@ const fresh = (w: { store: Map<string, LocalNote> }) => [...w.store.values()].fi
   ok(save >= 0 && save < send, "the fresh note is on disk before anything is sent");
   ok(w.log.indexOf("prove-shield") < w.log.indexOf("prove-unshield"), "the new vault's proof comes first");
   eq(seenStatus, ["proving", "sending", "landing", "done"], "progress: proving, sending, landing, done");
+  const [spend, dep] = w.calls[0]!.args;
+  eq([spend.nullifier.toLowerCase(), spend.amount, dep.commitment, dep.amount], [a.nullifier!.toLowerCase(), 1_000_000n, f[0]!.commitment, 995_000n], "the router call spends the old note into the fresh one");
+  eq(w.escrows.length, 1, "the move's escrow is read once");
+  eq([w.escrows[0]!.commitment, w.escrows[0]!.amountOut, w.escrows[0]!.amountIn], [f[0]!.commitment, 995_000n, 1_000_000n], "for exactly this move");
+}
+
+// ------------------------------------------------------------------ an unshield that landed alone
+{
+  const a = await oldNote("alone", 1_000_000n);
+  // first try: the send's reply is lost, the fresh note waits
+  const w = world([a], { send: async () => { throw new MoveSendError("Could not reach the relay.", true); } });
+  await moveOne(w.env, a, 50);
+  const pending = fresh(w)[0]!;
+  ok(pending.sweepPending, "a lost send leaves its fresh note waiting");
+  // meanwhile its unshield landed on its own: the old note is spent, the money waits at the escrow
+  const w2 = world([...w.store.values()], { spent: new Set([a.nullifier!.toLowerCase()]), escrowHolds: true });
+  const r = await moveOne(w2.env, w2.store.get("alone")!, 50);
+  eq(r.status, "done", "the next run finishes the same move");
+  const [spend, dep] = w2.calls[0]!.args;
+  eq([spend.proof, dep.commitment.toLowerCase(), dep.amount], ["0x", pending.commitment.toLowerCase(), 995_000n], "into the same fresh note, with no old-note proof");
+  eq(w2.proofs, 1, "only the new note is proved again");
+  ok(w2.store.get(pending.id)!.status === "open" && !w2.store.get(pending.id)!.sweepPending, "the fresh note is counted");
+  eq(w2.store.get("alone")!.status, "recovered", "and the old one retired");
+  // spent with an empty escrow: moved or cashed out some other way
+  const w3 = world([...w.store.values()], { spent: new Set([a.nullifier!.toLowerCase()]), escrowHolds: false });
+  const r3 = await moveOne(w3.env, w3.store.get("alone")!, 50);
+  eq([r3.status, w3.sends], ["retired", 0], "spent and nothing waiting: retired, nothing sent");
 }
 
 // ------------------------------------------------------------------ nothing left behind

@@ -4,12 +4,14 @@
  *  - networkVaults / pqNetwork point a network at its new vault and keep the old one as legacy
  *  - pqProver passes the witness's public inputs through, and refuses a proof that differs or is too large
  *  - the stub backend's proofs are tagged, sized like the real ones, and never pass for another statement
- *  - planVaultMove / buildVaultMove: every note moves whole to a fresh secret, the fee comes off, empty notes skip
+ *  - planVaultMove / buildVaultMove: every note moves whole to a fresh secret, the fee comes off, empty notes skip,
+ *    the unshield pays the move's own escrow (router.escrowFor), never the router; a move whose unshield
+ *    landed alone is finished with the same new note and no old-note proof
  *  - a cash out to the new vault or its router is refused
  * Run after build:  node test/pq.selftest.mjs
  */
 import assert from "node:assert/strict";
-import { decodeFunctionData } from "viem";
+import { decodeFunctionData, encodeAbiParameters, keccak256 } from "viem";
 import {
   PQ_VAULTS,
   PQ_ARTIFACTS,
@@ -17,6 +19,7 @@ import {
   VAULT_MOVE_ROUTER_ABI,
   IncrementalMerkleTreePoseidon,
   buildVaultMove,
+  buildVaultMoveFinish,
   cashOutFee,
   cashOutTargetProblem,
   expectedPublicSignals,
@@ -117,7 +120,17 @@ const index = await tree.insert(old.commitmentField);
 const path = await tree.path(index);
 const proveShield = pqProver({ backend: stub, circuit: "shield", load: files });
 const proveUnshield = pqProver({ backend: stub, circuit: "unshield", load: files }); // stands in for Groth16 here
-const mv = await buildVaultMove({ router: ROUTER, secretHex: old.secret, amount: 1_000_000n, asset: USDC, path, feeBps: 50, proveUnshield, proveShield, newSecret: 99n });
+// router.escrowFor stands in: one address per move, as CREATE2 gives it
+const asked = [];
+const escrowFor = async (k) => {
+  asked.push(k);
+  const h = keccak256(encodeAbiParameters(
+    [{ type: "bytes32" }, { type: "address" }, { type: "uint256" }, { type: "bytes32" }, { type: "uint256" }],
+    [k.nullifier, k.asset, k.amountIn, k.commitment, k.amountOut]
+  ));
+  return `0x${h.slice(26)}`;
+};
+const mv = await buildVaultMove({ router: ROUTER, secretHex: old.secret, amount: 1_000_000n, asset: USDC, path, feeBps: 50, escrowFor, proveUnshield, proveShield, newSecret: 99n });
 eq(mv.newNote.amount, 995_000n, "the new note holds what arrives");
 eq(mv.fee, 5_000n, "the fee is the old vault's");
 const c = await noteCommitmentPoseidon(99n, 995_000n, USDC);
@@ -125,21 +138,40 @@ eq(hexToField(mv.newNote.commitment), c, "under a fresh secret");
 eq(hexToField(mv.newNote.nullifier), await noteNullifierPoseidon(99n, c), "with its nullifier");
 eq(hexToField(mv.nullifier), old.nullifierField, "spending the old note");
 eq(hexToField(mv.root), path.root, "at the old vault's root");
+eq(asked.length, 1, "the escrow is read once");
+eq([asked[0].nullifier, asked[0].asset, asked[0].amountIn, asked[0].commitment, asked[0].amountOut], [mv.nullifier, USDC, 1_000_000n, mv.newNote.commitment, 995_000n], "for exactly this move");
 const call = decodeFunctionData({ abi: VAULT_MOVE_ROUTER_ABI, data: mv.call.data });
 eq(call.functionName, "migrate", "a router migrate call");
-eq(call.args.slice(1, 7), [mv.root, mv.nullifier, USDC, 1_000_000n, mv.newNote.commitment, 995_000n], "with the spend and the new deposit");
+const [spend, dep] = call.args;
+eq([spend.root, spend.nullifier, spend.asset, spend.amount], [mv.root, mv.nullifier, USDC, 1_000_000n], "with the old note's spend");
+eq([dep.commitment, dep.amount], [mv.newNote.commitment, 995_000n], "and the new note's deposit");
 eq(mv.call.to, ROUTER, "to the router");
-// the unshield proof names the router as its recipient: nobody can send the money elsewhere
-const unshieldPublic = [hexToField(mv.root), hexToField(mv.nullifier), toField(BigInt(USDC)), 1_000_000n, BigInt(ROUTER)];
-ok(await stub.verify("unshield", call.args[0], unshieldPublic), "the unshield proof pays the router");
-ok(await stub.verify("shield", call.args[7], [c, 995_000n, toField(BigInt(USDC))]), "the shield proof binds the new note");
-const fresh = await buildVaultMove({ router: ROUTER, secretHex: old.secret, amount: 1_000_000n, asset: USDC, path, feeBps: 50, proveUnshield, proveShield });
+// the unshield proof names the move's escrow as its recipient: a copied proof can't fund another note
+const pays = (to) => [hexToField(mv.root), hexToField(mv.nullifier), toField(BigInt(USDC)), 1_000_000n, BigInt(to)];
+ok(await stub.verify("unshield", spend.proof, pays(mv.escrow)), "the unshield proof pays this move's escrow");
+ok(!(await stub.verify("unshield", spend.proof, pays(ROUTER))), "not the router");
+ok(await stub.verify("shield", dep.proof, [c, 995_000n, toField(BigInt(USDC))]), "the shield proof binds the new note");
+const fresh = await buildVaultMove({ router: ROUTER, secretHex: old.secret, amount: 1_000_000n, asset: USDC, path, feeBps: 50, escrowFor, proveUnshield, proveShield });
 ok(fresh.newNote.secret !== mv.newNote.secret && fresh.newNote.secret !== old.secret, "a fresh secret per move by default");
-await assert.rejects(buildVaultMove({ router: ROUTER, secretHex: old.secret, amount: 0n, asset: USDC, path, feeBps: 50, proveUnshield, proveShield }), /nothing to move/); n++;
+ok(fresh.escrow.toLowerCase() !== mv.escrow.toLowerCase(), "and its own escrow");
+await assert.rejects(buildVaultMove({ router: ROUTER, secretHex: old.secret, amount: 0n, asset: USDC, path, feeBps: 50, escrowFor, proveUnshield, proveShield }), /nothing to move/); n++;
 await assert.rejects(
-  buildVaultMove({ router: ROUTER, secretHex: (await makeBoundNotePoseidon(1n, USDC)).secret, amount: 1_000_000n, asset: USDC, path, feeBps: 50, proveUnshield, proveShield }),
+  buildVaultMove({ router: ROUTER, secretHex: (await makeBoundNotePoseidon(1n, USDC)).secret, amount: 1_000_000n, asset: USDC, path, feeBps: 50, escrowFor, proveUnshield, proveShield }),
   /does not open/
 ); n++;
+await assert.rejects(
+  buildVaultMove({ router: ROUTER, secretHex: old.secret, amount: 1_000_000n, asset: USDC, path, feeBps: 50, escrowFor: async () => "0x0000000000000000000000000000000000000000", proveUnshield, proveShield }),
+  /where this move pays/
+); n++;
+
+// --- finishing a move whose unshield landed alone: same new note, no old-note proof
+const fin = await buildVaultMoveFinish({ router: ROUTER, nullifier: mv.nullifier, asset: USDC, amountIn: 1_000_000n, fresh: { secretHex: mv.newNote.secret, amount: 995_000n }, proveShield });
+eq(fin.commitment.toLowerCase(), mv.newNote.commitment.toLowerCase(), "the finish makes the same new note");
+const finCall = decodeFunctionData({ abi: VAULT_MOVE_ROUTER_ABI, data: fin.call.data });
+const [fs, fd] = finCall.args;
+eq([fs.proof, fs.nullifier, fs.asset, fs.amount], ["0x", mv.nullifier, USDC, 1_000_000n], "naming the same spend, with no proof (the router skips a spent note's unshield)");
+eq([fd.commitment, fd.amount], [mv.newNote.commitment, 995_000n], "and the same deposit, so the same escrow");
+ok(await stub.verify("shield", fd.proof, [c, 995_000n, toField(BigInt(USDC))]), "with a fresh shield proof of that note");
 
 // --- cash-out targets
 PQ_VAULTS[8453] = { pool: NEW, deployBlock: 123, router: ROUTER };
