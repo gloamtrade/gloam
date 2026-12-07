@@ -52,6 +52,7 @@ import { keepStorage } from "@/lib/backupGate";
 import { SuccessReceipt } from "./SuccessModal";
 import { displayAmount, displayAmountNumber, displayAmountText, typedAmount } from "@/lib/amountShort";
 import { amountChars } from "@/lib/amountText";
+import { SIGN_IN_WORDS } from "@/lib/embeddedWallet";
 
 const noopSubscribe = () => () => {};
 const noop = () => {};
@@ -202,7 +203,7 @@ export function BridgeInCard({
           : `It lands in your wallet on ${dest.chain}, then you add it here privately.`}
       </p>
       <button type="button" disabled={!recipient} onClick={() => setOpen(true)} className="btn btn-ghost btn-sm mt-4">
-        {recipient ? "Bring money over" : "Connect a wallet first"}
+        {recipient ? "Bring money over" : `${SIGN_IN_WORDS} first`}
       </button>
       {recipient && (
         <BridgeSheet

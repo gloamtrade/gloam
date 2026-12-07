@@ -58,7 +58,8 @@ check("a request link opened in the tab pays the requester, never a claim link",
 check("cash-out copy says the destination is public too", () => {
   assert.ok(!view.includes("Cashing out makes this amount public"));
   // #325 cut it to one line that covers both the amount and the destination
-  assert.ok(view.includes("Cashing out is public."));
+  assert.ok(view.includes("{CASH_OUT_LINE}"));
+  assert.ok(readFileSync(new URL("../src/lib/cashOutPrivacy.ts", import.meta.url), "utf8").includes('CASH_OUT_LINE = "Cashing out is public.'));
 });
 
 check("/claim: a damaged unlocked code asks for the whole message instead of offering a claim", () => {

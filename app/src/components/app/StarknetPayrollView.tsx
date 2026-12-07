@@ -791,7 +791,7 @@ function CostBox({ token, fee, proofs, fees, links }: { token: StarknetToken; fe
 function PrivacyLines({ first, proofs, links }: { first: number; proofs: number; links: number }) {
   return (
     <div className="mt-4 space-y-2 text-[12.5px] leading-relaxed text-mute">
-      <p>Nobody can see who you paid or how much. Each proof shows how many payments it carries and Gloam&apos;s fee.</p>
+      <p>Nobody watching the chain can see who you paid or how much. Each proof shows how many payments it carries and Gloam&apos;s fee.</p>
       {links > 0 && <p>{LINK_PRIVACY_NOTE}</p>}
       {first > 0 && (
         <p>

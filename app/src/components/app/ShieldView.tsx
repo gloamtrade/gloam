@@ -57,6 +57,7 @@ import { faucetFor } from "@/lib/faucet";
 import { TempoFaucetButton } from "./TempoFaucetButton";
 import { BackupStep, useBackupGate } from "./RecoveryPanel";
 import { keepStorage } from "@/lib/backupGate";
+import { signInTo } from "@/lib/embeddedWallet";
 
 type TxKind = "shield" | "approve" | "pull" | null;
 type AssetChoice = "eth" | string; // eth | token id
@@ -1260,7 +1261,7 @@ export function ShieldView() {
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] bg-surface px-4 py-3">
                 <p className="text-[14px] text-mute">
                   {!isConnected
-                    ? "Connect a wallet to add money."
+                    ? signInTo("add money")
                     : `Switch to ${network.label} to add money.`}
                 </p>
                 <WalletMenu />

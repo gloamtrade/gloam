@@ -249,3 +249,16 @@ export function createWalletErrorText(e: unknown): string {
   if (/already has a wallet|wallet list/i.test(text)) return "Couldn't check your wallets, so nothing was made. Try again.";
   return "The wallet wasn't made. Try again.";
 }
+
+/**
+ * The words for getting in, one set app-wide. Where Gloam wallets are on, the
+ * header has one Sign in, and its sheet offers email, Google, Apple, a passkey
+ * and a browser wallet, so every prompt says "Sign in" too. Without them, the
+ * only way in is a wallet.
+ */
+export const SIGN_IN_WORDS = EMBEDDED_WALLETS ? "Sign in" : "Connect a wallet";
+
+/** "Sign in to add money.", or "Connect a wallet to add money." where only a wallet gets you in. */
+export function signInTo(action: string): string {
+  return `${SIGN_IN_WORDS} to ${action}.`;
+}

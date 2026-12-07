@@ -213,7 +213,9 @@ ok(banner.includes("Private payments. The token and the amount stay hidden.") &&
 // and the compare page's "on your device" claims are scoped to the vault while Solana is on.
 const landing = readFileSync(new URL("../src/components/Landing.tsx", import.meta.url), "utf8");
 ok(/SOLANA_RINGS_ENABLED \? ` Also on \$\{SOLANA_NAME\}: the token and the amount stay hidden, and Helius's prover makes the proof, not your device\.`/.test(landing), "the landing's Solana line says Helius's prover makes the proof");
-ok(landing.includes("Some services, like Helius Privacy, make your proof on their server."), "the landing's EVM line is unchanged");
+ok(landing.includes("In Gloam&apos;s vault, you prove it on your own device.") && landing.includes("Owner-only proofs on {liveMainnetNames()}"), "the landing's device-proof claims are scoped to the vault and its networks");
+ok(!landing.includes("Some services, like Helius Privacy, make your proof on their server."), "no line sets Gloam against Helius while Gloam on Solana runs on Helius's prover");
+ok(/On \$\{SOLANA_NAME\}, Gloam runs on Helius Privacy Rings, and Helius's prover makes the proof\./.test(landing), "the why-Gloam note says who proves on Solana");
 const compare = readFileSync(new URL("../src/app/docs/compare/page.tsx", import.meta.url), "utf8");
 ok(/<h3 id="solana">Gloam on \{SOLANA_NAME\}<\/h3>/.test(compare) && compare.includes("{RINGS_PRIVACY_NOTE} The proof is made by Helius&apos;s") && compare.includes("prover, in an attested enclave, not on your device."), "the compare page's Solana note: Privacy Rings, the plain note, Helius's prover");
 ok(compare.includes('SOLANA_RINGS_ENABLED ? "on your device; on Solana, by Helius\'s prover" : "on your device"'), "the compare page's glance scopes 'on your device' while Solana is on");

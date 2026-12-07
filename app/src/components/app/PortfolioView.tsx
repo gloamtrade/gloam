@@ -67,6 +67,7 @@ import { WalletMenu } from "./WalletMenu";
 import { NetworkPulse } from "./NetworkPulse";
 import { BRIDGE_DESTINATIONS, bridgeVisible } from "@/lib/bridge";
 import { addAssetHref, pickAddAsset } from "@/lib/vaultHub";
+import { SIGN_IN_WORDS } from "@/lib/embeddedWallet";
 
 // The swap sheet is most of the bridge code and brings the animation library;
 // it loads after the page, for the one row that offers it.
@@ -951,7 +952,7 @@ export function PortfolioView() {
             {!balancesVisible ? (
               <div className="border-t border-line">
                 <EmptyState
-                  title={!isConnected ? "Connect a wallet" : `Switch to ${network.label}`}
+                  title={!isConnected ? SIGN_IN_WORDS : `Switch to ${network.label}`}
                   body={
                     !isConnected
                       ? faucet

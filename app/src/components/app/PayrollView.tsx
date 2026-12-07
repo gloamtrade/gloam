@@ -88,6 +88,7 @@ import {
   sortSchedules,
   type PayrollSchedule,
 } from "@/lib/payrollSchedule";
+import { signInTo } from "@/lib/embeddedWallet";
 
 // ------------------------------------------------------------------ bits
 
@@ -554,7 +555,7 @@ export function PayrollView() {
 
   const walletOnChain = walletChainId === network.chainId;
   const blocker = !isConnected
-    ? "Connect your wallet to pay."
+    ? signInTo("pay")
     : !pool
       ? "Payroll is not available on this network."
       : validRows.length === 0
