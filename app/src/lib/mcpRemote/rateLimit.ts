@@ -93,12 +93,17 @@ export class SharedCountUnavailable extends Error {
  * proxy) it is the leftmost x-forwarded-for, then x-real-ip, as before.
  */
 export function clientIp(req: Request): string {
-  const first = (name: string) => req.headers.get(name)?.split(",")[0]?.trim() || "";
+  return clientIpOf(req.headers);
+}
+
+/** clientIp for a page or image that has the request's headers and no Request. */
+export function clientIpOf(headers: Pick<Headers, "get">): string {
+  const first = (name: string) => headers.get(name)?.split(",")[0]?.trim() || "";
   if (process.env.VERCEL === "1") {
     const ip = first("x-vercel-forwarded-for") || first("x-real-ip") || first("x-forwarded-for");
     if (ip) return ip;
   }
-  return first("x-forwarded-for") || req.headers.get("x-real-ip")?.trim() || "local";
+  return first("x-forwarded-for") || headers.get("x-real-ip")?.trim() || "local";
 }
 
 /**
