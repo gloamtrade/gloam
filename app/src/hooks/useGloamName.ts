@@ -10,6 +10,7 @@ import {
   gloamNamesPQAbi,
   isBlockedName,
   lookupNameRecord,
+  namesReader,
   type NameRecord,
 } from "@/lib/gloamNames";
 
@@ -35,22 +36,22 @@ type Result = Extract<NameLookup, { status: "found" } | { status: "none" } | { s
  * nobody, or "failed". With GloamNamesPQ live it is one read there, which adds
  * the ML-KEM-768 key to the registry's record; if that read fails, the registry
  * alone still gives the name's gloamr1 address, which pays the same person.
+ * `strictPostQuantum` (right before sealing to a gloamr2 address) makes that
+ * failed read "failed" instead, so the payment is never sealed classically.
  */
-export function lookupGloamName(name: string): Promise<NameRecord | null | "failed"> {
+export function lookupGloamName(name: string, opts: { strictPostQuantum?: boolean } = {}): Promise<NameRecord | null | "failed"> {
   const registry = GLOAM_NAMES_ADDRESS;
   if (!registry) return Promise.resolve(null);
   const client = publicClientFor(getNetwork("robinhood-mainnet"));
   const pq = NAMES_PQ_ADDRESS;
-  return lookupNameRecord(name, async (n) => {
-    if (pq) {
-      try {
-        return await client.readContract({ address: pq, abi: gloamNamesPQAbi, functionName: "resolve", args: [n] });
-      } catch {
-        /* the registry below still answers */
-      }
-    }
-    return client.readContract({ address: registry, abi: gloamNamesAbi, functionName: "resolve", args: [n] });
-  });
+  return lookupNameRecord(
+    name,
+    namesReader(
+      pq ? (n) => client.readContract({ address: pq, abi: gloamNamesPQAbi, functionName: "resolve", args: [n] }) : null,
+      (n) => client.readContract({ address: registry, abi: gloamNamesAbi, functionName: "resolve", args: [n] }),
+      { strict: opts.strictPostQuantum }
+    )
+  );
 }
 
 /** lookupGloamName with a failed read treated as no record. */

@@ -102,7 +102,8 @@ export function unseal(sealed: string, bound: string): string {
   const key = [currentKey(), ...oldKeys()].find((k) => k?.id === id);
   if (!key) throw new JobSealError("no key for this seal");
   try {
-    const decipher = createDecipheriv("aes-256-gcm", key.bytes, Buffer.from(iv, "base64url"));
+    // A whole 16-byte tag only: Node takes a cut-down one unless told its length.
+    const decipher = createDecipheriv("aes-256-gcm", key.bytes, Buffer.from(iv, "base64url"), { authTagLength: 16 });
     decipher.setAAD(Buffer.from(bound, "utf8"));
     decipher.setAuthTag(Buffer.from(tag, "base64url"));
     return Buffer.concat([decipher.update(Buffer.from(body, "base64url")), decipher.final()]).toString("utf8");

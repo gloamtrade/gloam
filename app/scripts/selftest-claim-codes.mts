@@ -11,7 +11,7 @@
  */
 import assert from "node:assert/strict";
 import { buildNotePackage, decodeNotePackage, encodeNotePackage, encodeNotePackageEncrypted, paymentCodeIn } from "../src/lib/notePackage";
-import { appClaimPath, claimLinkFor, codeFromHash } from "../src/lib/claimLink";
+import { appClaimPath, claimLinkFor, codeFromHash, longClaimLinkFor } from "../src/lib/claimLink";
 import { isClaimLink } from "../src/lib/funnel";
 import { getNetwork } from "../src/lib/networks";
 import { mainnetPool } from "../src/lib/mainnet";
@@ -22,7 +22,8 @@ const pack = buildNotePackage({
   asset: "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
   amountWei: "5000000",
   secret: `0x${"12".repeat(31)}`,
-  commitment: `0x${"34".repeat(32)}`,
+  // a commitment below the field prime, as every real one is
+  commitment: `0x${"24".repeat(32)}`,
   note: "Salary",
 } as Parameters<typeof buildNotePackage>[0]);
 const code = encodeNotePackage(pack);
@@ -119,6 +120,27 @@ for (const w of [(5_000_000n + P).toString(), LIMIT.toString(), "0x10", "-1"]) {
   n += 2;
 }
 await assert.rejects(decodeNotePackage(await encodeNotePackageEncrypted({ ...pack, amountWei: (5_000_000n + P).toString() }, "pass phrase"), "pass phrase"), "a locked code with amount + p is refused");
+// The other fields as the SDK reads them (noteFieldProblem): a secret that is no number,
+// or secret + p, commitment + p, or an asset that is no address, never reads as a payment.
+const hex = (v: bigint) => `0x${v.toString(16)}` as `0x${string}`;
+const broken: [string, Partial<typeof pack>][] = [
+  ["a secret that is no number", { secret: "zz" as `0x${string}` }],
+  ["a secret in decimal", { secret: "1e5" as `0x${string}` }],
+  ["secret + p", { secret: hex(BigInt(pack.secret) + P) }],
+  ["commitment + p", { commitment: hex(BigInt(pack.commitment) + P) }],
+  ["an asset that is no address", { asset: "0x1234" as `0x${string}` }],
+];
+for (const [label, change] of broken) {
+  await assert.rejects(decodeNotePackage(encodeNotePackage({ ...pack, ...change })), `a plain code with ${label} is refused`);
+  await assert.rejects(decodeNotePackage(await encodeNotePackageEncrypted({ ...pack, ...change }, "pass phrase"), "pass phrase"), `a locked code with ${label} is refused`);
+  n += 2;
+}
+{
+  // an older code that left the commitment out still reads (the claim works it out again)
+  const noCommitment = `gloam1.${Buffer.from(JSON.stringify({ v: 1, t: "gloam-private-note", s: "poseidon", p: pack.pool, a: pack.asset, w: pack.amountWei, k: pack.secret })).toString("base64url")}`;
+  assert.equal((await decodeNotePackage(noCommitment)).secret, pack.secret, "a code with no commitment still reads");
+  n++;
+}
 const top = (LIMIT - 1n).toString();
 assert.equal((await decodeNotePackage(encodeNotePackage({ ...pack, amountWei: top }))).amountWei, top, "the largest amount the circuits hold still reads");
 assert.equal((await decodeNotePackage(await encodeNotePackageEncrypted(pack, "pass phrase"), "pass phrase")).amountWei, pack.amountWei, "a locked code still reads");
@@ -134,7 +156,7 @@ n += 3;
   const plainCode = encodeNotePackage(named);
   assert.equal((await decodeNotePackage(plainCode)).chainId, 84532, "a plain code keeps its chain");
   assert.equal((await decodeNotePackage(await encodeNotePackageEncrypted(named, "pass phrase"), "pass phrase")).chainId, 84532, "so does a locked one");
-  assert.equal((await decodeNotePackage(codeFromHash(`#claim=${claimLinkFor(plainCode, "base").split("#claim=")[1]}`)!)).chainId, 84532, "and a link's");
+  assert.equal((await decodeNotePackage(codeFromHash(`#claim=${longClaimLinkFor(plainCode, "base").split("#claim=")[1]}`)!)).chainId, 84532, "and a link's");
   // the chain goes last but for the note, so a code with no chain is byte for byte the old one
   assert.equal(encodeNotePackage(buildNotePackage(ethPack)), encodeNotePackage({ ...named, chainId: undefined }));
   assert.equal(claimNetworkProblem({ key: "base", pool: base.pool }, { ...ethPack, chainId: 84532 }), null, "claims on its own chain");
