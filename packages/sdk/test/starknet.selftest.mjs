@@ -152,6 +152,21 @@ await rejects(sn.openStarknetAccount({ seed: new Uint8Array(32), network: "sepol
   ok(Buffer.from(ls).equals(Buffer.from(hkdfSync("sha256", secret, Buffer.from("gloam/starknet-claim/v1"), Buffer.from("account"), 32))), "a link's seed: HKDF with the claim salt");
   ok(sn.newStarknetClaimSecret().length === 16, "a fresh secret is 16 bytes");
   assert.throws(() => sn.starknetClaimBody({ ...c, secret: new Uint8Array(15) }));
+  // a version 1 link made before (pinned bytes): it reads as one, and keeps its seed
+  ok(body === "tJBBZ73YpdFSityjW53LumMuXxErC5GPdv1Zjgq5h", "a version 1 body is the same bytes as ever (made with main before version 3)");
+  ok(back.seed === undefined && Buffer.from(await sn.starknetClaimAccountSeed(back)).equals(Buffer.from(ls)), "a version 1 link opens the account it always did");
+  // new links: version 3, the seed per network
+  const c2 = { ...c, seed: 2 };
+  const body2 = sn.starknetClaimBody(c2);
+  ok(body2 !== body && sn.readStarknetClaimBody(body2)?.seed === 2, "a new link is version 3 and reads back as one");
+  const seeds = {};
+  for (const network of ["mainnet", "sepolia", "devnet"]) {
+    const read = sn.readStarknetClaimBody(sn.starknetClaimBody({ ...c2, network }));
+    seeds[network] = Buffer.from(await sn.starknetClaimAccountSeed(read)).toString("hex");
+    ok(seeds[network] === Buffer.from(hkdfSync("sha256", secret, Buffer.from("gloam/starknet-claim/v2"), Buffer.from(`account/${network}`), 32)).toString("hex"), `a version 3 seed: HKDF with the v2 salt and account/${network}`);
+  }
+  ok(new Set(Object.values(seeds)).size === 3, "one secret, a different account on each network");
+  ok(!Object.values(seeds).includes(Buffer.from(ls).toString("hex")), "and none of them the version 1 account");
 }
 
 // ---------------------------------------------------------------- the relay and typed errors

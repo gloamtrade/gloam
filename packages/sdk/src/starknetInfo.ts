@@ -339,10 +339,15 @@ export async function starknetSeedFromGloamRoot(root: Uint8Array, kind: Starknet
  * index (0: the network's first listed token), amount (u64 little-endian, base
  * units, for display), the secret (16 bytes), and an FNV-1a 32 check over the
  * first 27 bytes. It rides in the fragment, which browsers never send to a server.
+ *
+ * Version 3 is laid out as 1 and says the one-time account's seed names its
+ * network (starknetClaimSeedV2), so a link's secret holds an account on its
+ * own network only. New links are version 3; version 1 links keep their seed.
  */
 export const STARKNET_CLAIM_KEY = "sn";
 export const STARKNET_CLAIM_SECRET_BYTES = 16;
 const CLAIM_VERSION = 1;
+const CLAIM_VERSION_V2_SEED = 3;
 const CLAIM_BODY_BYTES = 3 + 8 + STARKNET_CLAIM_SECRET_BYTES + 4;
 const CLAIM_NETWORK_CODES: Readonly<Record<StarknetNetworkKey, number>> = { mainnet: 0, sepolia: 1, devnet: 2 };
 const U64_MAX = (1n << 64n) - 1n;
@@ -354,6 +359,8 @@ export interface StarknetClaim {
   /** Base units, what was sent (for display: a claim moves whatever the link's account holds). */
   amount: bigint;
   secret: Uint8Array;
+  /** 2: the account's seed names its network (starknetClaimSeedV2), as every new link's does. Absent on links from before. */
+  seed?: 2;
 }
 
 function fnv1a(bytes: Uint8Array): Uint8Array {
@@ -371,7 +378,7 @@ export function starknetClaimBody(c: StarknetClaim): string {
   if (c.amount < 0n || c.amount > U64_MAX) throw new Error("That amount is too large for a link.");
   if (!Number.isInteger(c.token) || c.token < 0 || c.token > 255) throw new Error("Invalid token.");
   const b = new Uint8Array(CLAIM_BODY_BYTES);
-  b[0] = CLAIM_VERSION;
+  b[0] = c.seed === 2 ? CLAIM_VERSION_V2_SEED : CLAIM_VERSION;
   b[1] = CLAIM_NETWORK_CODES[c.network];
   b[2] = c.token;
   new DataView(b.buffer).setBigUint64(3, c.amount, true);
@@ -395,12 +402,13 @@ export function readStarknetClaimBody(body: string): StarknetClaim | null {
   } catch {
     return null;
   }
-  if (b.length !== CLAIM_BODY_BYTES || b[0] !== CLAIM_VERSION) return null;
+  if (b.length !== CLAIM_BODY_BYTES || (b[0] !== CLAIM_VERSION && b[0] !== CLAIM_VERSION_V2_SEED)) return null;
   const sum = fnv1a(b.subarray(0, 27));
   if (!sum.every((x, i) => x === b[27 + i])) return null;
   const network = (Object.keys(CLAIM_NETWORK_CODES) as StarknetNetworkKey[]).find((k) => CLAIM_NETWORK_CODES[k] === b[1]);
   if (!network) return null;
-  return { network, token: b[2]!, amount: new DataView(b.buffer, b.byteOffset).getBigUint64(3, true), secret: b.slice(11, 27) };
+  const claim: StarknetClaim = { network, token: b[2]!, amount: new DataView(b.buffer, b.byteOffset).getBigUint64(3, true), secret: b.slice(11, 27) };
+  return b[0] === CLAIM_VERSION_V2_SEED ? { ...claim, seed: 2 } : claim;
 }
 
 /** The claim in a "#sn=" fragment, or in a pasted link that has one; null otherwise. A bare body is read too. */
@@ -415,13 +423,26 @@ export function isStarknetClaimHash(hash: string): boolean {
 }
 
 /**
- * The one-time account's 32-byte seed from a link's secret: HKDF-SHA256
- * (salt "gloam/starknet-claim/v1", info "account"). Its keys and address come
- * from it as any private account's do (starknetAccountKeys, index 0).
+ * The one-time account's 32-byte seed from the secret of a version 1 link:
+ * HKDF-SHA256 (salt "gloam/starknet-claim/v1", info "account"). Its keys and
+ * address come from it as any private account's do (starknetAccountKeys,
+ * index 0). It names no network, so the same secret holds the same address on
+ * every network.
  */
 export async function starknetClaimSeed(secret: Uint8Array): Promise<Uint8Array> {
   if (secret.length !== STARKNET_CLAIM_SECRET_BYTES) throw new Error("A claim secret is 16 bytes.");
   return starknetHkdf(secret, enc.encode("gloam/starknet-claim/v1"), "account", 256);
+}
+
+/** The seed of every new link (version 3): salt "gloam/starknet-claim/v2", info "account/<network>". */
+export async function starknetClaimSeedV2(secret: Uint8Array, network: StarknetNetworkKey): Promise<Uint8Array> {
+  if (secret.length !== STARKNET_CLAIM_SECRET_BYTES) throw new Error("A claim secret is 16 bytes.");
+  return starknetHkdf(secret, enc.encode("gloam/starknet-claim/v2"), `account/${network}`, 256);
+}
+
+/** The seed of a claim's one-time account on its network, whichever version its link is. */
+export function starknetClaimAccountSeed(claim: Pick<StarknetClaim, "secret" | "network" | "seed">): Promise<Uint8Array> {
+  return claim.seed === 2 ? starknetClaimSeedV2(claim.secret, claim.network) : starknetClaimSeed(claim.secret);
 }
 
 /** A fresh secret for a new link. */

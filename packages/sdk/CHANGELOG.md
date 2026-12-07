@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Starknet claim links are version 3: the link's one-time account comes from `starknetClaimSeedV2(secret, network)` (HKDF-SHA256, salt `gloam/starknet-claim/v2`, info `account/<network>`), so a link's secret holds an account on its own network only. Before, one secret held the same account on mainnet, Sepolia and devnet. `makeStarknetClaimLink` makes version 3 links; `readStarknetLink` and `claimStarknetLink` open both (`starknetClaimAccountSeed(claim)` picks the seed, `StarknetClaim.seed` is `2` on a version 3 link). Version 1 links keep their seed and work as before. An SDK before this release reads a version 3 link as cut short or mistyped.
 - `ApiProofReport` (from `GloamApiClient.verifyProof`) types the fields `POST /api/v1/proofs/verify` returns: `unspent`, `checkedAt`, and now `final` (always false) and `finality`, a sentence on why a passing check is not settlement. All optional, so results from an older server still fit.
 
 ## 0.12.0 (3 December 2026)
