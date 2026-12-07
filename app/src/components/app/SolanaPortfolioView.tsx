@@ -21,6 +21,7 @@ import { BalanceActions, HeroFigure, LockIcon, VaultChips } from "./PortfolioVie
 import { formatSolAmount, useSolana } from "./SolanaAccount";
 import { SolanaError, SolanaGate, useShownAssets, useSolanaUsd, usd } from "./SolanaParts";
 import { SolanaNotPrivateYet } from "./SolanaVault";
+import { FitText } from "@/components/ui/FitText";
 
 type Row = { id: string; symbol: string; name: string; raw: bigint; decimals: number; text: string; value: number | null };
 
@@ -116,7 +117,7 @@ export function SolanaPortfolioView() {
             </div>
           </div>
 
-          <p className="tnum mt-8 truncate font-light leading-none tracking-[-0.03em] text-foreground max-sm:text-[52px] sm:text-[72px] lg:mt-10">
+          <FitText min={28} className="tnum mt-8 font-light leading-none tracking-[-0.03em] text-foreground max-sm:text-[52px] sm:text-[72px] lg:mt-10">
             {loading ? (
               <span className="gl-skeleton inline-block h-[0.85em] w-[min(14rem,60%)] align-baseline" aria-label="Loading your private balance" />
             ) : hidden ? (
@@ -124,9 +125,9 @@ export function SolanaPortfolioView() {
             ) : (
               <HeroFigure text={hasPrivate ? hero.main : "$0.00"} />
             )}
-          </p>
+          </FitText>
           {hasPrivate && !hidden && !loading && hero.rest && (
-            <p className="tnum mt-3 truncate text-[20px] font-light leading-none tracking-[-0.01em] text-mute">{hero.rest}</p>
+            <FitText min={14} className="tnum mt-3 text-[20px] font-light leading-none tracking-[-0.01em] text-mute">{hero.rest}</FitText>
           )}
           {hasPrivate && !hidden && (
             <VaultChips rows={held.map((r) => ({ key: r.id, id: r.id, symbol: r.symbol, amount: r.text }))} />
@@ -191,7 +192,7 @@ export function SolanaPortfolioView() {
                     <div className="flex min-w-0 items-center gap-3">
                       <TokenLogo id={r.id} symbol={r.symbol} size={34} />
                       <div className="min-w-0">
-                        <p className="tnum truncate text-[15px] text-foreground">
+                        <p className="tnum break-words text-[15px] text-foreground">
                           {hidden ? <SealDots n={5} className="text-foreground/60" /> : r.text} <span className="text-mute">{r.symbol}</span>
                         </p>
                         <p className="mt-0.5 truncate text-[12.5px] text-mute">{r.value != null && !hidden ? usd(r.value) : "Ready to use"}</p>

@@ -60,7 +60,7 @@ export async function POST(req: Request) {
   if (amount === null || amount < MIN || amount > MAX) return refuse(400, "Enter between 1 and 10,000 USDC.");
   if (!account) return refuse(400, "Open your private account on Starknet first.");
   const bps = (await cctpFastFees(cctp).catch(() => ({}) as Record<number, number | null>))[5] ?? null;
-  if (bps === null) return refuse(503, "Circle's fee isn't available right now. Try again in a minute.");
+  if (bps === null) return refuse(503, "The bridge fee isn't available right now. Try again in a minute.");
   const built = await buildSolanaBurn(owner, { amount, account, bps });
   if (!built.ok) {
     if (built.reason === "funds") return refuse(400, "That wallet doesn't hold enough USDC, or SOL for the network fee and the message account.");

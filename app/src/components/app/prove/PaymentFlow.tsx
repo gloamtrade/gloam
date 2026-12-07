@@ -222,7 +222,7 @@ export function PaymentFlow({ notes }: { notes: LocalNote[] }) {
                   >
                     <AssetMark id={logoIdFor(p.asset, p.chainId)} symbol={assetLabel(p.asset)} size={32} />
                     <span className="min-w-0 flex-1">
-                      <span className="tnum block truncate text-[16px] text-foreground">
+                      <span className="tnum block break-words text-[16px] text-foreground">
                         {formatAssetAmount(p.amountWei, p.asset)}{" "}
                         <span className="text-mute">{assetLabel(p.asset)}</span>
                       </span>

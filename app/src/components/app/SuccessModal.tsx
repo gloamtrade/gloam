@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { useModalFocus } from "@/hooks/useModalFocus";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import { SealedField } from "@/components/ui/SealedField";
+import { FitText } from "@/components/ui/FitText";
 
 const noopSubscribe = () => () => {};
 
@@ -51,30 +52,10 @@ function splitAmount(amount: React.ReactNode): React.ReactNode {
  * size down to fit the sheet instead of wrapping.
  */
 function FitAmount({ children }: { children: React.ReactNode }) {
-  const line = useRef<HTMLParagraphElement>(null);
-  useLayoutEffect(() => {
-    const el = line.current;
-    if (!el) return;
-    const fit = () => {
-      el.style.fontSize = "";
-      const over = el.scrollWidth / el.clientWidth;
-      if (over > 1) {
-        const size = parseFloat(getComputedStyle(el).fontSize);
-        el.style.fontSize = `${Math.max(18, Math.floor((size / over) * 0.98))}px`;
-      }
-    };
-    fit();
-    const watch = new ResizeObserver(fit);
-    watch.observe(el.parentElement ?? el);
-    return () => watch.disconnect();
-  }, [children]);
   return (
-    <p
-      ref={line}
-      className="gl-sheet-amount tnum mt-2 whitespace-nowrap text-[34px] font-light leading-[1.1] tracking-[-0.022em] text-foreground sm:text-[40px]"
-    >
+    <FitText className="gl-sheet-amount tnum mt-2 text-[34px] font-light leading-[1.1] tracking-[-0.022em] text-foreground sm:text-[40px]">
       {children}
-    </p>
+    </FitText>
   );
 }
 

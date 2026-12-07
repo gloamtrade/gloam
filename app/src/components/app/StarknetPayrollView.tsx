@@ -384,7 +384,7 @@ export function StarknetPayrollView(props: {
 
   if (!store) {
     return (
-      <div className="grid max-lg:gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6" aria-busy="true" aria-label="Loading">
+      <div className="grid grid-cols-[minmax(0,1fr)] max-lg:gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6" aria-busy="true" aria-label="Loading">
         <div className="gl-card h-[420px] motion-safe:animate-pulse" />
         <div className="gl-card h-[320px] motion-safe:animate-pulse" />
       </div>
@@ -399,7 +399,7 @@ export function StarknetPayrollView(props: {
     const share = of > 0 ? Math.round((c.paid / of) * 100) : 0;
     const feesPaid = BigInt(run.feesPaid);
     return (
-      <div className="grid max-lg:gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] max-lg:gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6">
         <section className="gl-card min-w-0 max-sm:p-5 sm:p-6">
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="text-[17px] text-foreground">{done ? "Payroll done" : "This payroll"}</h2>
@@ -526,7 +526,7 @@ export function StarknetPayrollView(props: {
   const showList = Boolean(text) || pasteOpen;
 
   return (
-    <div className="grid max-lg:gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] max-lg:gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6">
       <div className="min-w-0 space-y-5">
         {sched.list && !loaded && <StarknetDueLine schedules={sched.list} today={today} token={token} onLoad={loadSchedule} />}
         <section className="gl-card max-sm:p-5 sm:p-6">

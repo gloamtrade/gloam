@@ -70,7 +70,7 @@ export function SolanaWalletMenu({ variant }: { variant?: "sidebar" | "compact" 
 
   if (!sol.main) {
     return (
-      <div ref={root} className={`relative ${sidebar ? "w-full" : "inline-flex"}`}>
+      <div ref={root} className={`relative ${sidebar ? "w-full" : "inline-flex min-w-0"}`}>
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
@@ -112,7 +112,7 @@ export function SolanaWalletMenu({ variant }: { variant?: "sidebar" | "compact" 
 
   const { wallet, account } = sol.main;
   return (
-    <div ref={root} className={`relative ${sidebar ? "w-full" : "inline-flex"}`}>
+    <div ref={root} className={`relative ${sidebar ? "w-full" : "inline-flex min-w-0"}`}>
       {sidebar ? (
         <button
           type="button"
@@ -136,10 +136,10 @@ export function SolanaWalletMenu({ variant }: { variant?: "sidebar" | "compact" 
           onClick={() => setOpen((x) => !x)}
           aria-expanded={open}
           aria-haspopup="menu"
-          className={`inline-flex h-10 items-center gap-2 rounded-full border bg-panel pl-1 pr-3 text-foreground transition-colors hover:border-line-strong ${open ? "border-line-strong" : "border-line"}`}
+          className={`inline-flex h-10 min-w-0 max-w-full items-center gap-2 rounded-full border bg-panel pl-1 pr-3 text-foreground transition-colors hover:border-line-strong ${open ? "border-line-strong" : "border-line"}`}
         >
           <WalletIcon src={wallet.icon} size={30} />
-          <span className="tnum whitespace-nowrap text-[13px] font-medium">{shortSol(account.address)}</span>
+          <span className="tnum min-w-0 truncate text-[13px] font-medium">{shortSol(account.address)}</span>
         </button>
       )}
 

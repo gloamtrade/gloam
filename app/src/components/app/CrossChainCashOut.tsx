@@ -23,6 +23,7 @@ import {
   type CrossChainQuote,
 } from "@/lib/cashOutCrossChain";
 import { signInTo } from "@/lib/embeddedWallet";
+import { FitText } from "@/components/ui/FitText";
 
 function ChainLogo({ id, size = 18 }: { id: number; size?: number }) {
   return (
@@ -175,7 +176,7 @@ export function CrossChainPicker({
       )}
       {value !== null && (
         <p className="mt-2 text-[12.5px] leading-relaxed text-mute">
-          Relay moves it to the other chain in the same step. It goes out now, all at once.
+          It moves to the other chain in the same step. It goes out now, all at once.
         </p>
       )}
     </div>
@@ -238,7 +239,7 @@ export function CrossChainQuoteCard({
         })
         .catch((e: unknown) => {
           if (ctrl.signal.aborted) return;
-          setResult({ key, error: e instanceof Error ? e.message : "Relay couldn't price this right now. Try again." });
+          setResult({ key, error: e instanceof Error ? e.message : "Couldn't get a price right now. Try again." });
         });
     }, 600);
     return () => {
@@ -279,18 +280,18 @@ export function CrossChainQuoteCard({
         <p className="text-[13px] text-mute">{`You get on ${destination.chain}`}</p>
         {quote ? (
           <>
-            <p className="tnum mt-1.5 flex items-center gap-2 truncate text-[22px] font-light leading-tight text-foreground">
+            <FitText min={16} className="tnum mt-1.5 flex items-center gap-2 text-[22px] font-light leading-tight text-foreground">
               <ChainLogo id={destination.chainId} size={20} />
               {money(quote.receive.amount)} <span className="text-[14px] text-mute">{quote.destination.symbol}</span>
-            </p>
+            </FitText>
             <p className="tnum mt-1 text-[12.5px] leading-relaxed text-mute">
-              {`At least ${money(quote.receive.minimum)} ${quote.destination.symbol}. Relay fee about $${quote.feeUsd.toFixed(2)}. ${quote.timeSec > 0 && quote.timeSec < 120 ? "Usually under a minute." : "Usually a few minutes."}`}
+              {`At least ${money(quote.receive.minimum)} ${quote.destination.symbol}. Bridge fee about $${quote.feeUsd.toFixed(2)}. ${quote.timeSec > 0 && quote.timeSec < 120 ? "Usually under a minute." : "Usually a few minutes."}`}
             </p>
           </>
         ) : (
           <p className={`mt-1.5 text-[13px] leading-relaxed ${error || (amountProblem && ready) ? "text-warn" : "text-mute"}`}>
             {loading
-              ? "Getting a price from Relay…"
+              ? "Getting a price…"
               : error
                 ? error
                 : amountProblem && ready
@@ -301,14 +302,14 @@ export function CrossChainQuoteCard({
                       : `Pick the address on ${destination.chain} to see the price.`
                     : !refundTo
                       ? signInTo("see the price")
-                      : "Getting a price from Relay…"}
+                      : "Getting a price…"}
           </p>
         )}
       </div>
 
       {refundTo && source && (
         <p className="text-[12.5px] leading-relaxed text-mute">
-          {`If Relay can't deliver it, it sends the ${source.symbol} back to your wallet ${shortAddress(refundTo, 4)} on this chain. That refund would be public.`}
+          {`If it can't land, the ${source.symbol} comes back to your wallet ${shortAddress(refundTo, 4)} on this chain. That refund would be public.`}
         </p>
       )}
     </div>
@@ -357,9 +358,9 @@ export function CrossChainCashOutStatus({ quote, fromChain, fromChainId }: { quo
         {/* What arrives: the token's own mark and the amount, its status at the right */}
         <div className="flex items-center gap-3">
           <TokenLogo id={d.symbol.toLowerCase()} symbol={d.symbol} size={36} />
-          <p className="tnum min-w-0 flex-1 truncate text-[22px] font-light leading-none tracking-[-0.02em] text-foreground">
+          <FitText min={16} className="tnum min-w-0 flex-1 text-[22px] font-light leading-none tracking-[-0.02em] text-foreground">
             {money(quote.receive.amount)} <span className="text-[14px] tracking-normal text-mute">{d.symbol}</span>
-          </p>
+          </FitText>
           <span
             className={`inline-flex shrink-0 items-center gap-1.5 text-[12.5px] ${
               trouble ? "text-warn" : stage === "done" ? "font-medium text-sealed" : "text-mute"
@@ -395,9 +396,9 @@ export function CrossChainCashOutStatus({ quote, fromChain, fromChainId }: { quo
       </div>
       {trouble && (
         <p className="text-[12.5px] leading-relaxed text-warn">
-          {`Relay couldn't deliver it, so the ${quote.sourceSymbol} goes back to your wallet ${shortAddress(quote.refundTo, 4)}. `}
+          {`It couldn't land, so the ${quote.sourceSymbol} goes back to your wallet ${shortAddress(quote.refundTo, 4)}. `}
           <a href={relayOrderUrl(quote.requestId)} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-4">
-            Follow it on Relay
+            Follow it
           </a>
         </p>
       )}

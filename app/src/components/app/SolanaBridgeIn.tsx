@@ -36,7 +36,6 @@ import {
   orNames,
   loadTracked,
   payRoute,
-  providerName,
   refundKey,
   refundPlace,
   saveRefund,
@@ -131,10 +130,10 @@ function liveDeps(session: RingsSession | Account): SolanaBridgeDeps {
       try {
         res = await fetch("/api/bridge/solana-zcash", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       } catch {
-        throw new Error("Couldn't reach NEAR Intents. Check your connection and try again.");
+        throw new Error("Couldn't reach the bridge. Check your connection and try again.");
       }
       const json = (await res.json().catch(() => null)) as { ok?: boolean; data?: SolanaBridgeQuote; error?: { message?: string } } | null;
-      if (!json?.ok || !json.data) throw new Error(json?.error?.message ?? "NEAR Intents couldn't make a route right now. Try again.");
+      if (!json?.ok || !json.data) throw new Error(json?.error?.message ?? "The bridge couldn't make a route right now. Try again.");
       return json.data;
     },
     async status(t) {
@@ -601,13 +600,12 @@ export function SolanaBridgeIn({
 function phaseText(flow: Extract<Flow, { kind: "track" }>, phase: ReturnType<typeof trackPhase>): string {
   const t = flow.t;
   const lands = `${t.receive.symbol}`;
-  const by = providerName(t);
   switch (phase) {
     case "waiting":
       if (flow.short) {
         // NEAR Intents saw less than asked: by its rules (exact input) it goes back by the deadline.
         const fee = t.near?.refundFee ? `, less its ${t.near.refundFee} ZEC refund fee` : "";
-        return `Only ${flow.short} ${t.send.symbol} arrived, less than the ${typedAmount(t.send.amount)} asked, so ${by} sends it back to your ${t.send.chain} address${fee}.`;
+        return `Only ${flow.short} ${t.send.symbol} arrived, less than the ${typedAmount(t.send.amount)} asked, so it goes back to your ${t.send.chain} address${fee}.`;
       }
       return t.mode === "wallet"
         ? t.unsure
@@ -623,9 +621,9 @@ function phaseText(flow: Extract<Flow, { kind: "track" }>, phase: ReturnType<typ
     case "notPrivate":
       return `It's in your private account on Solana, not private yet. ${flow.shield.kind === "failed" ? flow.shield.message : ""}`.trim();
     case "refunded":
-      return `The transfer didn't go through. ${by} sent it back to ${refundPlace(t)}.`;
+      return `The transfer didn't go through. It went back to ${refundPlace(t)}.`;
     case "failed":
-      return `The transfer didn't go through. ${by} returns the money to ${refundPlace(t)}.`;
+      return `The transfer didn't go through. The money goes back to ${refundPlace(t)}.`;
   }
 }
 
@@ -683,7 +681,7 @@ function QuoteRows({
       {q.receive.symbol}
     </span>,
   ];
-  const feeLabel = `${providerName(q)} fee`;
+  const feeLabel = "Bridge fee";
   // Once it is paid, only what was sent, what lands and what it cost: the rest was for deciding.
   const rows: [string, React.ReactNode][] = sentRow
     ? [["Sent", `${typedAmount(q.send.amount)} ${q.send.symbol} on ${q.send.chain}`], ...(returned ? [] : [lands]), ...feeRows(q, feeLabel)]
@@ -709,7 +707,7 @@ function QuoteRows({
 
 /**
  * The live price under the amount, before anything is asked of the wallet:
- * what lands privately, Relay's fee (and Gloam's when it takes one), the
+ * what lands privately, the bridge fee (and Gloam's when it takes one), the
  * network fee when the wallet pays, when it arrives, and the cost warning when
  * the route takes a large share. Relay delivers exactly what the amount buys
  * (exact input), so nothing comes back and there is no leftover line here.
@@ -719,14 +717,11 @@ function LivePrice({
   error,
   walletPays,
   onRetry,
-  provider = "Relay",
 }: {
   quote: SolanaBridgeQuote | null;
   error: string | null;
   walletPays: boolean;
   onRetry: () => void;
-  /** Whose fee the rows name: "Relay" or "NEAR Intents". */
-  provider?: string;
 }) {
   if (error) {
     return (
@@ -744,7 +739,7 @@ function LivePrice({
     : quote?.gasUsd != null && quote.gasUsd >= 0.01
       ? [["Network fee", `about $${fmtMoney(quote.gasUsd)} on ${quote.send.chain}`]]
       : [["Network fee", "Shown in your wallet"]];
-  const feeLabel = `${provider} fee`;
+  const feeLabel = "Bridge fee";
   const rows: [string, React.ReactNode][] = [
     ["At least", quote ? `${ringsAmountText(quote.receive.minimum, quote.receive.decimals)} ${quote.receive.symbol}` : wait],
     ...(quote ? feeRows(quote, feeLabel) : ([[feeLabel, wait]] as [string, React.ReactNode][])),
@@ -1083,7 +1078,7 @@ function BridgeSheet({
 
             {!onMainnet && !picking && (
               <p className="mt-4 rounded-2xl bg-surface px-4 py-3 text-[12.5px] leading-relaxed text-soft">
-                Preview. Relay only delivers to Solana mainnet, so this account on {SOLANA_RINGS_NETWORK} can&apos;t receive it.
+                Preview. Bringing money in only works on Solana mainnet, so this account on {SOLANA_RINGS_NETWORK} can&apos;t receive it.
               </p>
             )}
 
@@ -1113,7 +1108,7 @@ function BridgeSheet({
                         <TokenMark src={ZEC_LOGO} size={32} />
                         <span className="min-w-0 flex-1">
                           <span className="block text-[15px] text-foreground">Zcash</span>
-                          <span className="block truncate text-[12.5px] text-mute">ZEC, from any Zcash wallet, through NEAR Intents</span>
+                          <span className="block truncate text-[12.5px] text-mute">ZEC, from any Zcash wallet</span>
                         </span>
                       </button>
                     </li>
@@ -1180,7 +1175,7 @@ function BridgeSheet({
                 </div>
 
                 {chain.tokens.length > 1 && (
-                  <div role="radiogroup" aria-label="Token" className="flex flex-wrap gap-2">
+                  <div role="radiogroup" aria-label="Token" className="flex flex-wrap gap-1.5">
                     {chain.tokens.map((t) => (
                       <button
                         key={t.symbol}
@@ -1192,11 +1187,9 @@ function BridgeSheet({
                           setLanding(null);
                           setAmount("");
                         }}
-                        className={`inline-flex h-10 items-center gap-2 rounded-full border pl-1.5 pr-3.5 text-[14px] transition-colors ${
-                          t.symbol === token.symbol ? "border-foreground text-foreground" : "border-line text-soft hover:bg-surface"
-                        }`}
+                        className="gl-chip gl-chip-icon"
                       >
-                        <TokenMark src={t.logo} size={26} />
+                        <TokenMark src={t.logo} size={22} />
                         {t.symbol}
                       </button>
                     ))}
@@ -1205,7 +1198,7 @@ function BridgeSheet({
 
                 <div>
                   <p className="text-[13px] text-mute">To your private balance on Solana, as</p>
-                  <div role="radiogroup" aria-label="Lands as" className="mt-1.5 flex flex-wrap gap-2">
+                  <div role="radiogroup" aria-label="Lands as" className="mt-1.5 flex flex-wrap gap-1.5">
                     {shownLandingAssets(ready).map((a) => {
                       const off = ready[a.id] === false;
                       return (
@@ -1216,11 +1209,9 @@ function BridgeSheet({
                           aria-checked={a.id === landing}
                           disabled={off}
                           onClick={() => setLanding(a.id)}
-                          className={`inline-flex h-10 items-center gap-2 rounded-full border pl-1.5 pr-3.5 text-[14px] transition-colors disabled:opacity-40 ${
-                            a.id === landing ? "border-sealed/60 bg-sealed-soft text-foreground" : "border-line text-soft hover:bg-surface"
-                          }`}
+                          className="gl-chip gl-chip-icon"
                         >
-                          <TokenMark src={`/brand/tokens/${a.id}.png`} size={26} />
+                          <TokenMark src={`/brand/tokens/${a.id}.png`} size={22} />
                           {a.symbol}
                         </button>
                       );
@@ -1387,7 +1378,7 @@ function BridgeSheet({
                   </button>
                 )}
                 <p className="mt-3 text-[12px] leading-relaxed text-mute">
-                  It lands in your private account on Solana and goes private by itself. If the bridge can&apos;t finish, Relay returns it to
+                  It lands in your private account on Solana and goes private by itself. If the bridge can&apos;t finish, it comes back to
                   your wallet on {flow.quote.send.chain}.{(flow.quote.evmTxs?.length ?? 1) > 1 && " Your wallet asks twice: once to approve, once to bridge."}
                 </p>
               </div>
@@ -1455,7 +1446,7 @@ function ZcashForm({
     dispatch({ type: "quoting" });
     try {
       const quote = await deps.zcashQuote({ amount: text, recipient: account.address, refundTo: refund.trim() });
-      if (quote.via !== "near" || !quote.depositAddress) throw new Error("NEAR Intents couldn't make a route right now. Try again.");
+      if (quote.via !== "near" || !quote.depositAddress) throw new Error("The bridge couldn't make a route right now. Try again.");
       saveZcashRefund(deps.store(), refundKey, refund.trim());
       const t = trackedFrom(quote, "address", Date.now(), { baseline: waiting(quote.receive.assetId) });
       dispatch({ type: "track", t });
@@ -1467,7 +1458,7 @@ function ZcashForm({
           /* the address and copy button still work */
         });
     } catch (err) {
-      dispatch({ type: "quoteFailed", error: err instanceof Error ? err.message : "Couldn't reach NEAR Intents. Check your connection and try again." });
+      dispatch({ type: "quoteFailed", error: err instanceof Error ? err.message : "Couldn't reach the bridge. Check your connection and try again." });
     }
   }
 
@@ -1510,7 +1501,7 @@ function ZcashForm({
         <p className="mt-1.5 text-[12px] text-mute">{ZCASH_LIMIT_LINE} All of what arrives goes private.</p>
       </div>
 
-      {price.key && <LivePrice quote={price.live?.quote ?? null} error={price.live?.error ?? null} walletPays={false} onRetry={price.retry} provider="NEAR Intents" />}
+      {price.key && <LivePrice quote={price.live?.quote ?? null} error={price.live?.error ?? null} walletPays={false} onRetry={price.retry} />}
 
       <div>
         <label htmlFor="sol-zcash-refund" className="text-[13px] text-mute">
@@ -1552,7 +1543,7 @@ function ZcashForm({
       <button type="submit" disabled={!canAsk} className="btn btn-ink btn-lg btn-block h-auto min-h-12 whitespace-normal py-3 text-center leading-snug">
         {button.label}
       </button>
-      <p className="text-center text-[12px] leading-relaxed text-mute">{ZCASH_IN_PRIVACY_NOTE} Through NEAR Intents.</p>
+      <p className="text-center text-[12px] leading-relaxed text-mute">{ZCASH_IN_PRIVACY_NOTE}</p>
     </form>
   );
 }
@@ -1678,7 +1669,7 @@ function Tracking({
           )}
           {near && phase !== "waiting" && (
             <p className="mt-2 text-[12px] leading-relaxed text-mute">
-              Your deposit and NEAR Intents&apos; delivery to Solana are public. Once private, the token and amount stay hidden.
+              Your deposit and its delivery to Solana are public. Once private, the token and amount stay hidden.
             </p>
           )}
         </>
