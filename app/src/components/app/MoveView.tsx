@@ -119,7 +119,7 @@ import {
   scheduledCashOutNotes,
   type CashOutWindow,
 } from "@/lib/cashOutLater";
-import { freshPath, networkOfNote, roundDownToWhole, spendPlanFor, spendWaitMessage, splitForCashOut } from "@/lib/cashOutSplit";
+import { freshPath, networkOfNote, spendPlanFor, spendWaitMessage, splitForCashOut } from "@/lib/cashOutSplit";
 import { CASH_OUT_EMPTY_HELP, readCashOutAmount } from "@/lib/cashOutAmount";
 import {
   findCashOutLink,
@@ -1287,18 +1287,6 @@ export function MoveView() {
   const sweepNow = sweepKey ? (sweepResults[sweepKey] ?? null) : null;
   const sweepSays = sweepVerdict(sweepNow, { ownGloamWallet: ownGloamWallet(cashOutTo) });
   const sweepHold = sweepSays === "swept" && sweepOkFor !== sweepKey;
-
-  /** What Round it starts from and gives: the amount (or the whole balance) down to whole units. */
-  const roundFrom = cashOutAmountInvalid ? noteWei : cashOutAmount;
-  const roundsTo = selected ? roundDownToWhole(roundFrom, assetDecimals(selected.asset)) : 0n;
-
-  /** Round it: the amount down to whole units, so odd cents stay in the private balance. */
-  function roundCashOut() {
-    if (!selected) return;
-    const decimals = assetDecimals(selected.asset);
-    const whole = roundDownToWhole(cashOutAmountInvalid ? noteWei : cashOutAmount, decimals);
-    if (whole > 0n) setCashOutInput(formatUnits(whole, decimals));
-  }
 
   /** Privately or all at once, remembered in this browser for next time. */
   function choosePrivately(on: boolean) {
@@ -3410,14 +3398,6 @@ export function MoveView() {
                           requestAnimationFrame(() => el.select());
                         }}
                         disabled={working}
-                        extra={
-                          // only where it changes something: there are cents to drop and whole units left
-                          roundsTo > 0n && roundsTo !== roundFrom ? (
-                            <button type="button" className="gl-chip" disabled={working} onClick={roundCashOut}>
-                              Round it
-                            </button>
-                          ) : null
-                        }
                       />
                       {!privateOn && <CashOutWarnings
                         warnings={amountWarnings}
@@ -3651,10 +3631,8 @@ export function MoveView() {
                         asset={selected.asset}
                         amount={planTotal}
                         avoiding={avoiding}
-                        tailMatch={plan.tailMatch}
                         run={planRun}
                         onReroll={working ? undefined : () => setPlanSeed((v) => v + 1)}
-                        onRound={roundCashOut}
                       />
                       <div>
                         {whereLine && <p className="text-[12.5px] leading-relaxed text-warn">{whereLine}</p>}

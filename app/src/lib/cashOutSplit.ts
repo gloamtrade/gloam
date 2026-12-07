@@ -61,12 +61,6 @@ export type TransferArgs = {
   commitments: readonly [Hex, Hex];
 };
 
-/** Rounds a base-unit amount down to whole units of the asset (whole dollars for a stablecoin). */
-export function roundDownToWhole(amountWei: bigint, decimals: number): bigint {
-  const unit = BigInt(10) ** BigInt(decimals);
-  return (amountWei / unit) * unit;
-}
-
 /** The network a note is on (its chain and vault), if Gloam runs it now. */
 export function networkOfNote(n: Pick<LocalNote, "chainId" | "pool">): GloamNetwork | undefined {
   return NETWORK_KEYS.map(getNetwork).find((x) => x.chainId === n.chainId && x.pool?.toLowerCase() === n.pool.toLowerCase());

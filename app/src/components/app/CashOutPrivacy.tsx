@@ -18,7 +18,6 @@ export function CashOutAmountChips({
   maxActive,
   onPick,
   onMax,
-  extra,
   disabled,
 }: {
   /** lib/cashOutPrivacy presetAmounts: already only those up to the balance. */
@@ -29,8 +28,6 @@ export function CashOutAmountChips({
   maxActive: boolean;
   onPick: (value: string) => void;
   onMax: () => void;
-  /** More chips after Max (Round it). */
-  extra?: ReactNode;
   disabled?: boolean;
 }) {
   return (
@@ -60,7 +57,6 @@ export function CashOutAmountChips({
         >
           Max
         </button>
-        {extra}
       </div>
       {presets.length > 0 && (
         <p className="mt-2 text-[12.5px] leading-relaxed text-mute">
@@ -83,8 +79,7 @@ export function percentOf(balance: bigint, pct: number, decimals: number): bigin
 
 /**
  * 25%, 50%, 75%, Max and Custom under a cash-out amount. Custom puts the
- * cursor in the field to type any amount. `extra` (Round it) shows only when it
- * changes something, with the one line on why round amounts help.
+ * cursor in the field to type any amount.
  */
 export function CashOutPercentChips({
   balance,
@@ -94,7 +89,6 @@ export function CashOutPercentChips({
   onPick,
   onMax,
   onCustom,
-  extra,
   disabled,
 }: {
   /** The whole balance this cash out spends, base units. */
@@ -108,7 +102,6 @@ export function CashOutPercentChips({
   onPick: (value: string) => void;
   onMax: () => void;
   onCustom: () => void;
-  extra?: ReactNode;
   disabled?: boolean;
 }) {
   const shares = PERCENTS.map((pct) => ({ pct, wei: percentOf(balance, pct, decimals) })).filter((s) => s.wei > 0n);
@@ -135,13 +128,7 @@ export function CashOutPercentChips({
         <button type="button" disabled={disabled} aria-pressed={customOn} onClick={onCustom} className="gl-chip">
           Custom
         </button>
-        {extra}
       </div>
-      {extra && (
-        <p className="mt-2 text-[12.5px] leading-relaxed text-mute">
-          Round amounts are common, so they are harder to match to your deposit.
-        </p>
-      )}
     </div>
   );
 }
