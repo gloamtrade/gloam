@@ -30,6 +30,7 @@ import {
   noteCommitmentPoseidon,
   noteNullifierPoseidon,
   planVaultMove,
+  relayVaultMove,
   pqArtifactsReady,
   pqNetwork,
   pqProver,
@@ -172,6 +173,23 @@ const [fs, fd] = finCall.args;
 eq([fs.proof, fs.nullifier, fs.asset, fs.amount], ["0x", mv.nullifier, USDC, 1_000_000n], "naming the same spend, with no proof (the router skips a spent note's unshield)");
 eq([fd.commitment, fd.amount], [mv.newNote.commitment, 995_000n], "and the same deposit, so the same escrow");
 ok(await stub.verify("shield", fd.proof, [c, 995_000n, toField(BigInt(USDC))]), "with a fresh shield proof of that note");
+
+// --- the relay gets the move as flat fields, with both proofs
+{
+  let sent = null;
+  const fakeFetch = async (_url, init) => {
+    sent = JSON.parse(init.body);
+    return new Response(JSON.stringify({ ok: true, hash: "0x" + "ab".repeat(32) }), { status: 200 });
+  };
+  const h = await relayVaultMove(8453, mv.call, { url: "http://relay.test", fetch: fakeFetch });
+  eq(h, "0x" + "ab".repeat(32), "relayVaultMove returns the relay's hash");
+  const [ms, md] = mv.call.args;
+  eq(
+    [sent.action, sent.chainId, sent.unshieldProof, sent.root, sent.nullifier, sent.asset, sent.amount, sent.newCommitment, sent.newAmount, sent.shieldProof],
+    ["move", 8453, ms.proof, ms.root, ms.nullifier, ms.asset, ms.amount.toString(), md.commitment, md.amount.toString(), md.proof],
+    "and posts action move with the spend and the deposit"
+  );
+}
 
 // --- cash-out targets
 PQ_VAULTS[8453] = { pool: NEW, deployBlock: 123, router: ROUTER };

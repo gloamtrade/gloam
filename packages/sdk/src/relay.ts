@@ -10,6 +10,7 @@
  */
 import type { Address, Hex } from "viem";
 import type { GloamIntent } from "./intents.js";
+import type { VaultMove } from "./vaultMove.js";
 import { assertSwapSendable, type SwapRelayCall } from "./swapIntent.js";
 
 export const GLOAM_RELAY_URL = "https://www.gloam.trade/api/relay";
@@ -82,15 +83,41 @@ export async function relayIntent(intent: GloamIntent, opts: RelayOptions = {}):
   const a = exec.args;
   if (exec.fn === "transfer") {
     const [proof, root, nullifier, commitments] = a as readonly [Hex, Hex, Hex, readonly [Hex, Hex]];
-    return post({ action: "transfer", chainId: intent.chainId, proof, root, nullifier, commitments }, opts);
+    // `pool` names the vault: a chain that moved to its post-quantum vault still serves its old one for notes there
+    return post({ action: "transfer", chainId: intent.chainId, pool: exec.poolAddress, proof, root, nullifier, commitments }, opts);
   }
   if (exec.fn === "unshield") {
     const [proof, root, nullifier, asset, to, amount] = a as readonly [Hex, Hex, Hex, Address, Address, bigint];
-    return post({ action: "unshield", chainId: intent.chainId, proof, root, nullifier, asset, to, amount }, opts);
+    return post({ action: "unshield", chainId: intent.chainId, pool: exec.poolAddress, proof, root, nullifier, asset, to, amount }, opts);
   }
   throw new GloamRelayError(
     `Only private sends and cash outs can be relayed (got ${exec.fn}). Deposits come from your own wallet.`,
     "unsupported"
+  );
+}
+
+/**
+ * Send one note's move from a chain's old vault into its new, post-quantum one
+ * (buildVaultMove's or buildVaultMoveFinish's `call`) through the relay, which
+ * pays the gas: no wallet is on the transaction. Keep the new note's secret
+ * before calling this. Returns the transaction hash.
+ */
+export async function relayVaultMove(chainId: number, call: VaultMove["call"], opts: RelayOptions = {}): Promise<Hex> {
+  const [s, d] = call.args;
+  return post(
+    {
+      action: "move",
+      chainId,
+      unshieldProof: s.proof,
+      root: s.root,
+      nullifier: s.nullifier,
+      asset: s.asset,
+      amount: s.amount,
+      newCommitment: d.commitment,
+      newAmount: d.amount,
+      shieldProof: d.proof,
+    },
+    opts
   );
 }
 
