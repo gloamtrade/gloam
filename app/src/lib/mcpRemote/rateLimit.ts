@@ -157,6 +157,11 @@ function rateKeySecret(): Buffer | null {
   return bytes;
 }
 
+/** The server secret GLOAM_RATE_LIMIT_KEY as bytes, for other keyed uses (each with its own label), or null when unset or short. */
+export function serverSecretBytes(): Buffer | null {
+  return rateKeySecret();
+}
+
 /** Whether key names are keyed (GLOAM_RATE_LIMIT_KEY is set and long enough). */
 export function rateKeysKeyed(): boolean {
   return rateKeySecret() !== null;
