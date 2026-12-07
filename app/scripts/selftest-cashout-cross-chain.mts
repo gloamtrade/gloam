@@ -443,8 +443,8 @@ await test("a proof call for Relay's address and the exact amount passes", () =>
 });
 
 await test("a proof call to any other address is refused", () => {
-  assert.match(crossChainProblem(q, { ...call, to: RECIPIENT }, NOW) ?? "", /address Relay gave/);
-  assert.match(crossChainProblem(q, { ...call, to: REFUND }, NOW) ?? "", /address Relay gave/);
+  assert.match(crossChainProblem(q, { ...call, to: RECIPIENT }, NOW) ?? "", /bridge address it was priced for/);
+  assert.match(crossChainProblem(q, { ...call, to: REFUND }, NOW) ?? "", /bridge address it was priced for/);
 });
 
 await test("a proof call whose amount, after the fee, isn't the order's is refused", () => {

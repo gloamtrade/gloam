@@ -33,7 +33,11 @@
  * Base, and 9.68 to 9.76 from Ethereum. On 2026-11-22 they worked from BNB
  * Chain USDT and USDC (18 decimals there) into USDC on Base, Arbitrum and
  * Solana and USDG on X Layer. On 2026-12-02 they worked from Elysium USDC: 20
- * in came out at 19.94 USDC on Base, Arbitrum or Solana. Tempo answered "strict
+ * in came out at 19.94 USDC on Base, Arbitrum or Solana. The same day they
+ * worked from Arc USDC (its 6-decimal ERC-20): 20 in came out at 19.963 USDC on
+ * Base, 19.929 on Ethereum, 19.961 on Arbitrum and 19.959 on Solana; and into
+ * Arc USDC from Base USDC (19.973), Ethereum USDC (19.844) and Robinhood Chain
+ * USDG (19.962). Arc is a source and a destination only while it is on (lib/arc). Tempo answered "strict
  * is not supported for this origin chain", so a cash out on Tempo stays on Tempo
  * for now. Elysium HYPE (and its other coins) got "Deposit addresses only
  * supported for major tokens", so only its USDC leaves this way.
@@ -45,6 +49,7 @@
 import { decodeFunctionData, formatUnits, isAddress, parseAbi, parseUnits, zeroAddress } from "viem";
 import { displayAmountNumber } from "./amountShort";
 import { BRIDGE_MAX_USD, BRIDGE_MIN_USD, RELAY_REFERRER, relayChainName } from "./bridge";
+import { ARC } from "./arc";
 
 /** Relay's id for Solana. */
 export const SOLANA_RELAY_ID = 792703809;
@@ -89,6 +94,7 @@ const usdg = (address: string, decimals: number): CrossChainToken => ({ symbol: 
 
 const bscscanTx = (h: string) => `https://bscscan.com/tx/${h}`;
 const xlayerTx = (h: string) => `https://www.oklink.com/x-layer/evm/tx/${h}`;
+const arcTx = (explorer: string) => (h: string) => `${explorer}/tx/${h}`;
 
 /**
  * Where a cash out can land instead of its own chain. Checked with live strict
@@ -109,6 +115,8 @@ export const CROSS_CHAIN_DESTINATIONS: readonly CrossChainDestination[] = [
   // X Layer (196), OKX's chain: USDC and USDG, both 6 decimals. Relay delivers to a wallet there; Gloam has no vault on it.
   { id: "xlayer-usdc", chainId: 196, chain: "X Layer", kind: "evm", token: usdc("0xb6ceceab302e2e4948951ee7843fc24e92933061", 6), explorerTx: xlayerTx },
   { id: "xlayer-usdg", chainId: 196, chain: "X Layer", kind: "evm", token: usdg("0x4ae46a509f6b1d9056937ba4500cb143933d2dc8", 6), explorerTx: xlayerTx },
+  // Arc (5042), Circle's stablecoin chain: USDC through its ERC-20, 6 decimals. Only while Arc is on (lib/arc).
+  ...(ARC ? [{ id: "arc-usdc", chainId: ARC.chainId, chain: "Arc", kind: "evm" as const, token: usdc(ARC.usdc.address, ARC.usdc.decimals), explorerTx: arcTx(ARC.explorerUrl) }] : []),
 ];
 
 /**
@@ -137,6 +145,8 @@ export const CROSS_CHAIN_SOURCES: Readonly<Record<number, readonly { symbol: str
     { symbol: "USDT", address: "0x55d398326f99059ff775485246999027b3197955", decimals: 18 },
     { symbol: "USDC", address: "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d", decimals: 18 },
   ],
+  // Arc: USDC through its ERC-20 (6 decimals), only while Arc is on. Never its own destination.
+  ...(ARC ? { [ARC.chainId]: [{ symbol: "USDC", address: ARC.usdc.address.toLowerCase(), decimals: ARC.usdc.decimals }] } : {}),
 };
 
 /** The asset as a cross-chain source on this chain, or null when it can't leave this way. */
@@ -377,7 +387,7 @@ export function crossChainProblem(
   if (q.sourceChainId !== c.chainId || q.asset.toLowerCase() !== c.asset.toLowerCase()) return stale;
   if (q.destination.id !== c.destinationId) return stale;
   if (!isAddress(q.depositAddress) || q.depositAddress.toLowerCase() !== c.to.toLowerCase()) {
-    return "This cash out isn't going to the address Relay gave. Nothing was sent. Try again.";
+    return "This cash out isn't going to the bridge address it was priced for. Nothing was sent. Try again.";
   }
   if (cashOutNet(c.gross, c.feeBps).toString() !== q.amountIn) {
     return "The amount no longer matches the price for the other chain. Nothing was sent. Try again.";
@@ -421,9 +431,9 @@ export async function requestCrossChainQuote(p: {
     });
   } catch (e) {
     if (e instanceof DOMException && e.name === "AbortError") throw e;
-    throw new Error("Couldn't reach Relay. Try again.");
+    throw new Error("Couldn't reach the bridge. Try again.");
   }
   const json = (await res.json().catch(() => null)) as { ok?: boolean; data?: CrossChainQuote; error?: { message?: string } } | null;
-  if (!res.ok || !json?.ok || !json.data) throw new Error(json?.error?.message ?? "Relay couldn't price this right now. Try again.");
+  if (!res.ok || !json?.ok || !json.data) throw new Error(json?.error?.message ?? "Couldn't get a price right now. Try again.");
   return json.data;
 }

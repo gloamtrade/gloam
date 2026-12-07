@@ -239,6 +239,22 @@ const bobProof = await receiptProof({ secret: S(3), amount: bobAmt, leafIndex: s
   assert(r2.ok, "a recent payment with no tx hash is found by the scan");
 }
 
+// ── a field written any other way than 0x hex is not the field ─────────────
+// BigInt reads "" as 0 and takes decimals and padded text, so a passing proof could
+// hand back an asset of "" (native) or a commitment in decimal to whoever reads claims.
+{
+  for (const [label, edit] of [
+    ["the asset written in decimal", { asset: BigInt(USD).toString() }],
+    ["the asset with a space in front", { asset: ` ${USD}` }],
+    ["the commitment written in decimal", { commitment: BigInt(bobProof.commitment).toString() }],
+    ["an empty commitment", { commitment: "" }],
+  ]) {
+    const { r, calls } = await run({ ...bobProof, ...edit });
+    assert(!r.ok && check(r, "Asset and amount match")?.state === "fail", `${label} fails the field check`);
+    assert(calls === 0, `${label}: nothing read from the chain`);
+  }
+}
+
 // ── N-1 A: the prover's own change ─────────────────────────────────────────
 {
   const p = await receiptProof({ secret: S(4), amount: changeAmt, leafIndex: send.i1, txHash: send.hash });

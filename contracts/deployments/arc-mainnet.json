@@ -1,0 +1,25 @@
+{
+  "deployedAt": null,
+  "network": "Arc",
+  "chainId": 5042,
+  "testnet": false,
+  "note": "NOT DEPLOYED YET. Arc mainnet (Circle's stablecoin chain, gas paid in USDC): ShieldPoolPayments on the ceremony's final keys, born guarded like Elysium and BNB Chain, with the 0.5% cash-out fee. Its guard is VaultOwnerGuardArc (no sweepStrayNative: on Arc the native coin is the USDC that backs the notes). USDC is listed through its ERC-20 0x3600...0000 only, never as the native coin. To be deployed with script/DeployArcMainnet.s.sol (DEPLOY-ARC.md); arc-mainnet-after-deploy.sh replaces this file with what the chain reads back. Until then this file names no vault, so the deploy's redeploy check (script/RedeployGuard.sol) only checks the deployer's own nonces.",
+  "ceremony": "final (13 contributors, drand 6561386, release ceremony-final)",
+  "plan": {
+    "deployer": "0xec9993765e249e8e9DC677B7BCB61F78b31c6b60",
+    "deployerNonceChecked": "0 on 2026-12-02",
+    "PoseidonT3": "0x62c435CE6886fa91e3b0e91500c6dC9219723457",
+    "ShieldPoolPayments": "0x89d3042390204f57b8b4F8949D3c2203E4002164",
+    "VaultOwnerGuardArc": "0x268D7CAd645282D1e77461b5B2dd997bd54eFAf5",
+    "GloamPayMemo": "0x6f9fB06e7aF1e15193CC0C1E5fd2Aa923967B9DB",
+    "guardController": "0x8E74b2b85b40f36771f92392b42BBaeacDC75507",
+    "addressesNote": "Where each lands if the deployer sends nothing else first: PoseidonT3 at nonce 0, the vault at nonce 8 (the same addresses as on Elysium and BNB Chain), the guard at nonce 13 (one listing), the memo board at nonce 18. The guard controller is the Gloam Owner Safe (2 of 3), replayed on Arc at the same address first (DEPLOY-ARC.md step 1)."
+  },
+  "feeRecipient": "0xB3900ac9350903218e4c7597bAb0f008F01B30B8",
+  "withdrawFeeBps": 50,
+  "relayer": "0xb1E994586E62994648a0b866BF33F2EDd942512e",
+  "assets": {
+    "USDC": { "address": "0x3600000000000000000000000000000000000000", "decimals": 6, "perDeposit": "340282366920938463463374607431768211455", "total": "340282366920938463463374607431768211455" }
+  },
+  "limitsNote": "Planned launch limit, the stablecoin policy live on Base and BNB Chain: USDC with no limit (type(uint128).max), through its ERC-20 only. The native coin (address(0)) is never listed on Arc. arc-mainnet-env.sh computes the limit from the ERC-20's decimals()."
+}

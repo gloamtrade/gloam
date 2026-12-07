@@ -262,7 +262,8 @@ export class NoteStore {
     if (file?.format !== "gloam-note-store" || file.version !== 1) throw unusable("it is not a Gloam note store");
     if (file.agent !== this.agent) throw unusable(`it belongs to agent "${file.agent}", not "${this.agent}"`);
     try {
-      const decipher = createDecipheriv("aes-256-gcm", this.key, Buffer.from(file.iv, "base64"));
+      // A whole 16-byte tag only: Node takes a cut-down one unless told its length.
+      const decipher = createDecipheriv("aes-256-gcm", this.key, Buffer.from(file.iv, "base64"), { authTagLength: 16 });
       decipher.setAAD(this.aad());
       decipher.setAuthTag(Buffer.from(file.tag, "base64"));
       const plain = Buffer.concat([decipher.update(Buffer.from(file.data, "base64")), decipher.final()]);

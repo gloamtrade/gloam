@@ -316,6 +316,16 @@ if (existsSync(join(circuits, "receipt_final.zkey")) && existsSync(join(circuits
   const edited = await checkPaymentReceipt({ ...record, minAmount: "1" }, { verifySnark, client: chain(), allowTestnet: true });
   // The leaf binds the signals; the plain fields are checked against them.
   assert(!edited.ok && state(edited, "fields") === "fail" && state(edited, "leaf") === "pass", "an edited plain minimum fails the fields check");
+  // Asset and commitment count only as 0x hex: BigInt would read "" as 0 and take decimal or padded text.
+  for (const [label, edit] of [
+    ["asset in decimal", { asset: BigInt(record.asset).toString() }],
+    ["asset with a space in front", { asset: ` ${record.asset}` }],
+    ["commitment in decimal", { commitment: BigInt(record.commitment).toString() }],
+    ["empty commitment", { commitment: "" }],
+  ]) {
+    const r = await checkPaymentReceipt({ ...record, ...edit }, { verifySnark, client: chain(), allowTestnet: true });
+    assert(!r.ok && state(r, "fields") === "fail", `a record with its ${label} fails the fields check`);
+  }
   const relabeled = { ...record, verifier: "someone else" };
   const relabel = await checkPaymentReceipt({ ...relabeled, leaf: paymentReceiptLeaf(relabeled) }, { verifySnark, client: chain(), allowTestnet: true });
   assert(!relabel.ok && state(relabel, "context") === "fail", "a new label fails the context check");

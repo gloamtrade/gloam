@@ -19,6 +19,7 @@ import {
   nameFromPayInput,
   nameProblem,
   nameStillPays,
+  namesReader,
   readNameRecord,
   type NameReader,
 } from "../src/lib/gloamNames";
@@ -256,6 +257,45 @@ await test("a name read again before sealing: the same key pays, a new key or a 
   // the name points at another key now
   assert.equal(nameStillPays(pqTag, { tag: other, classicTag: classicAddress(other)! }), null);
   assert.equal(nameStillPays(classic, { tag: classicAddress(other)!, classicTag: classicAddress(other)! }), null);
+});
+
+await test("right before sealing to gloamr2, a dropped GloamNamesPQ read fails the lookup, never answers gloamr1", async () => {
+  const { tag: pqTag } = await generateReceiveKey();
+  const classic = classicAddress(pqTag)!;
+  const { x, y } = receiveTagPoint(pqTag)!;
+  const key = receiveTagMlkemKey(pqTag)!;
+  let registryReads = 0;
+  const registry: NameReader = async () => {
+    registryReads++;
+    return [HOLDER, x, y, 2_000_000_000n] as const;
+  };
+  const down: NameReader = async () => {
+    throw new Error("rpc dropped");
+  };
+  const up = (k: Hex): NameReader => async () => [HOLDER, x, y, 2_000_000_000n, k] as const;
+
+  // for the Pay box the registry still answers: the same person's gloamr1
+  const loose = await lookupNameRecord("duke", namesReader(down, registry));
+  assert.ok(loose && loose !== "failed");
+  assert.equal(loose.tag, classic);
+  assert.equal(registryReads, 1);
+  // right before sealing to gloamr2 it fails, so nothing is sealed classically
+  const strict = await lookupNameRecord("duke", namesReader(down, registry, { strict: true }));
+  assert.equal(strict, "failed");
+  assert.equal(registryReads, 1, "the registry is not read in its place");
+  // a strict read that works gives gloamr2 as before
+  const ok = await lookupNameRecord("duke", namesReader(up(key), registry, { strict: true }));
+  assert.ok(ok && ok !== "failed");
+  assert.equal(ok.tag, pqTag);
+  assert.equal(nameStillPays(pqTag, ok), pqTag);
+  // and a holder who cleared the ML-KEM key on purpose (a read that works, no key) still answers gloamr1
+  const cleared = await lookupNameRecord("duke", namesReader(up("0x"), registry, { strict: true }));
+  assert.ok(cleared && cleared !== "failed");
+  assert.equal(cleared.tag, classic);
+  // no GloamNamesPQ configured: the registry answers, strict or not
+  const plain = await lookupNameRecord("duke", namesReader(null, registry, { strict: true }));
+  assert.ok(plain && plain !== "failed");
+  assert.equal(plain.tag, classic);
 });
 
 await test("a private claim counts as landed when the name pays either form of the key", async () => {

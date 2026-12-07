@@ -80,7 +80,7 @@ function isSolanaAddress(v: string): boolean {
 export async function POST(req: Request) {
   if (!SOLANA_RINGS_ENABLED || !SOLANA_BRIDGE_IN_ENABLED) return fail(404, "Bringing money over to Solana isn't on here.");
   // A private account has the same address on every network: never send mainnet money to a devnet build's account.
-  if (SOLANA_RINGS_NETWORK !== "mainnet") return fail(400, "Relay only delivers to Solana mainnet.");
+  if (SOLANA_RINGS_NETWORK !== "mainnet") return fail(400, "Bringing money in only works on Solana mainnet.");
 
   let parsed: unknown;
   try {

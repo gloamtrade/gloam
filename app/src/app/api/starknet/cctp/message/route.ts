@@ -39,10 +39,10 @@ export async function GET(req: Request) {
     try {
       r = await irisGet(cctp, `/v2/messages/${CCTP_STARKNET_DOMAIN}?transactionHash=0x${tx.slice(2).padStart(64, "0")}`);
     } catch {
-      return refuse(502, "circle_unavailable", "Circle is slow to answer. Trying again.");
+      return refuse(502, "circle_unavailable", "The bridge is slow to answer. Trying again.");
     }
     if (r.status === 404) return NextResponse.json({ ok: true, status: "pending" }, { headers: NO_STORE });
-    if (r.status !== 200) return refuse(502, "circle_unavailable", "Circle is slow to answer. Trying again.");
+    if (r.status !== 200) return refuse(502, "circle_unavailable", "The bridge is slow to answer. Trying again.");
     const out = irisOutboundFrom(r.json);
     if (!out) return refuse(404, "not_a_cash_out", "That transaction has no USDC transfer from Starknet.");
     return NextResponse.json({ ok: true, ...out }, { headers: NO_STORE });
@@ -56,7 +56,7 @@ export async function GET(req: Request) {
   try {
     found = await irisBurn(cctp, domain, tx);
   } catch {
-    return refuse(502, "circle_unavailable", "Circle is slow to answer. Trying again.");
+    return refuse(502, "circle_unavailable", "The bridge is slow to answer. Trying again.");
   }
   if (!found) return refuse(404, "not_to_starknet", "That transaction has no USDC transfer to Starknet.");
   if (found.status === "pending") return NextResponse.json({ ok: true, status: "pending" }, { headers: NO_STORE });
@@ -94,6 +94,6 @@ export async function POST(req: Request) {
   if (typeof nonce !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(nonce)) return refuse(400, "bad_request", "Send { nonce }.");
   if (!(await cctpLookRate(req))) return refuse(429, "rate_limited", "Too many requests. Try again in a little while.");
   const asked = await irisReattest(cctp, nonce).catch(() => false);
-  if (!asked) return refuse(502, "circle_unavailable", "Circle didn't take that. Try again in a minute.");
+  if (!asked) return refuse(502, "circle_unavailable", "The bridge didn't take that. Try again in a minute.");
   return NextResponse.json({ ok: true }, { headers: NO_STORE });
 }

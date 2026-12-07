@@ -48,6 +48,15 @@ test("the store is one ciphertext, opens only with its key, and is never overwri
   const otherAgent = new NoteStore(path, "agent-2", key, source);
   assert.throws(() => otherAgent.list(), /belongs to agent "agent-1"/);
 
+  // A tag cut short does not open: Node checks only as many tag bytes as it is handed, unless told 16.
+  const parsed = JSON.parse(file) as { tag: string };
+  for (const n of [4, 8, 12]) {
+    writeFileSync(path, JSON.stringify({ ...parsed, tag: Buffer.from(parsed.tag, "base64").subarray(0, n).toString("base64") }));
+    assert.throws(() => new NoteStore(path, "agent-1", key, source).list(), /never overwritten/, `a ${n}-byte tag`);
+  }
+  writeFileSync(path, file);
+  assert.equal(store.get(a.handle)?.secret, a.secret, "the whole store opens again");
+
   writeFileSync(join(dir, "junk.json"), "{");
   assert.throws(() => new NoteStore(join(dir, "junk.json"), "agent-1", key, source).list(), /not valid JSON/);
 });

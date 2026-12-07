@@ -9,6 +9,7 @@ import { VAULT_SWAP_ROUTERS, swapMainnets, swapV3Live } from "@/lib/vaultSwap";
 import { GLOAM_OWNER, GLOAM_OWNER_SAFE, GLOAM_RELAYERS, GLOAM_TREASURY, MAINNET_POSEIDON_T3 } from "@/lib/contractDirectory";
 import { ELYSIUM, ELYSIUM_FLAG, ELYSIUM_LIVE_SINCE, ELYSIUM_RPC_DISPLAY, ELYSIUM_TESTNET, ELYSIUM_TESTNET_FLAG } from "@/lib/elysium";
 import { BNB, BNB_LIVE_SINCE } from "@/lib/bnb";
+import { ARC, ARC_LIVE_SINCE } from "@/lib/arc";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 import { AppLink } from "@/components/AppLink";
 import { RINGS_PAYROLL_NOTE, RINGS_PRIVACY_NOTE, SOLANA_CLAIM_LINKS_ENABLED, SOLANA_NAME, SOLANA_RINGS_ENABLED, SOLANA_RINGS_NETWORK, ringsAssets } from "@/lib/solanaRings/config";
@@ -55,10 +56,10 @@ const ETHEREUM_SEPOLIA_MEMO = ethereumSepoliaPayMemo();
 const MAINNETS_HEADING = liveMainnetCountWords().replace(/^./, (c) => c.toUpperCase());
 /**
  * "each with a testnet", or naming the mainnets that have none: Elysium (until
- * its testnet is on) and BNB Chain (while it is on: Gloam has no testnet there).
+ * its testnet is on), BNB Chain and Arc (while each is on: Gloam has no testnet there).
  */
 function testnetPhrase(): string {
-  const none = [...(ELYSIUM && !ELYSIUM_TESTNET ? ["Elysium"] : []), ...(BNB ? ["BNB Chain"] : [])];
+  const none = [...(ELYSIUM && !ELYSIUM_TESTNET ? ["Elysium"] : []), ...(BNB ? ["BNB Chain"] : []), ...(ARC ? ["Arc"] : [])];
   return none.length ? `each but ${joinNames(none)} with a testnet` : "each with a testnet";
 }
 
@@ -67,6 +68,22 @@ const ELYSIUM_SAME_VAULT = ELYSIUM !== null && ELYSIUM.pool.toLowerCase() === "0
 
 /** The v3 chains still waiting for their swap router, for the overview sentence. */
 const SWAPLESS = [...(swapV3Live(8453) ? [] : ["Base"]), ...(swapV3Live(1) ? [] : ["Ethereum"]), ...(ELYSIUM && !swapV3Live(99901) ? ["Elysium"] : [])];
+
+/**
+ * The newer mainnets that share one vault address of their own (not the first
+ * four's): "; Elysium, BNB Chain and Arc share another", or nothing when fewer
+ * than two do.
+ */
+function sharedNewerVault(): string {
+  const newer = [
+    ...(ELYSIUM && !ELYSIUM_SAME_VAULT ? [{ name: "Elysium", pool: ELYSIUM.pool }] : []),
+    ...(BNB ? [{ name: "BNB Chain", pool: BNB.pool }] : []),
+    ...(ARC ? [{ name: "Arc", pool: ARC.pool }] : []),
+  ];
+  const first = newer[0]?.pool.toLowerCase();
+  const same = newer.filter((n) => n.pool.toLowerCase() === first).map((n) => n.name);
+  return same.length > 1 ? `; ${joinNames(same)} share another` : "";
+}
 
 /** A mainnet swap router, or "Not deployed" where there is none. */
 function SwapRouterAddress({ chainId }: { chainId: MainnetChainId }) {
@@ -86,12 +103,13 @@ export default function DocsNetworksPage() {
         { label: "Ethereum mainnet", value: "1" },
         ...(ELYSIUM ? [{ label: "Elysium mainnet", value: String(ELYSIUM.chainId) }] : []),
         ...(BNB ? [{ label: "BNB Chain mainnet", value: String(BNB.chainId) }] : []),
+        ...(ARC ? [{ label: "Arc mainnet", value: String(ARC.chainId) }] : []),
         // Solana has no chain id: it runs through Helius Privacy Rings, not the vault
         ...(SOLANA_RINGS_ENABLED ? [{ label: SOLANA_NAME, value: "Privacy Rings" }] : []),
         // Starknet runs through Starknet's own privacy pool, not the vault (lib/starknetPrivacy/config)
         ...(STARKNET_ENABLED ? [{ label: STARKNET_DOCS_NAME, value: "Privacy pool" }] : []),
         { label: "Testnets", value: ELYSIUM_TESTNET ? "46630 · 42431 · 84532 · 11155111 · 99801" : "46630 · 42431 · 84532 · 11155111" },
-        { label: "Gas", value: `ETH; stablecoins on Tempo${ELYSIUM ? "; HYPE on Elysium" : ""}${BNB ? "; BNB on BNB Chain" : ""}` },
+        { label: "Gas", value: `ETH; stablecoins on Tempo${ELYSIUM ? "; HYPE on Elysium" : ""}${BNB ? "; BNB on BNB Chain" : ""}${ARC ? "; USDC on Arc" : ""}` },
       ]}
     >
       <h2>{MAINNETS_HEADING}, one shielded pool design</h2>
@@ -102,7 +120,8 @@ export default function DocsNetworksPage() {
         differs is the asset each chain leads with: USDG, $GLOAM, PONS and CASHCAT
         on Robinhood Chain, dollar stablecoins on Tempo, USDC, EURC, USDT and ETH on Base and
         Ethereum, with USDG and PYUSD on Ethereum too{ELYSIUM ? ", and USDC on Elysium" : ""}
-        {BNB ? ", and USDT, USDC, BNB and BDX on BNB Chain" : ""}. The app switches networks at runtime
+        {BNB ? ", and USDT, USDC, BNB and BDX on BNB Chain" : ""}
+        {ARC ? ", and USDC on Arc" : ""}. The app switches networks at runtime
         and points at the right pool for each.
       </p>
       {SOLANA_RINGS_ENABLED && (
@@ -125,10 +144,11 @@ export default function DocsNetworksPage() {
         Gloam went live on Robinhood Chain and Tempo mainnet on 21 October 2026,
         13:00 UTC, and on Base and Ethereum mainnet on 26 October 2026
         {ELYSIUM ? `, then on Elysium mainnet on ${ELYSIUM_LIVE_SINCE}` : ""}
-        {BNB ? `, and on BNB Chain mainnet on ${BNB_LIVE_SINCE}` : ""}. The
+        {BNB ? `, ${ARC ? "then" : "and"} on BNB Chain mainnet on ${BNB_LIVE_SINCE}` : ""}
+        {ARC ? `, and on Arc mainnet on ${ARC_LIVE_SINCE}` : ""}. The
         vault has the same address on{" "}
-        {(ELYSIUM && !ELYSIUM_SAME_VAULT) || BNB ? "the first four" : `all ${liveMainnetCountWords().split(" ")[0]}`}
-        {BNB && ELYSIUM && BNB.pool.toLowerCase() === ELYSIUM.pool.toLowerCase() ? "; Elysium and BNB Chain share another" : ""}. The mainnet pools
+        {(ELYSIUM && !ELYSIUM_SAME_VAULT) || BNB || ARC ? "the first four" : `all ${liveMainnetCountWords().split(" ")[0]}`}
+        {sharedNewerVault()}. The mainnet pools
         (<code>ShieldPoolPayments</code>) take shield, private send, cash out
         and proofs, and have no swap code.{" "}
         <Link href="/docs/private-swaps">Private swaps</Link>{" "}
@@ -432,7 +452,8 @@ export default function DocsNetworksPage() {
           24,000,000.{ELYSIUM ? " USDC on Elysium: 500 per deposit and 25,000 in total at launch." : ""}
           {BNB
             ? " On BNB Chain, USDT, USDC and BNB have no limit, and BDX is capped at 100,000 per deposit and 2,000,000 in total. USDT and USDC have 18 decimals there, not 6."
-            : ""}{" "}
+            : ""}
+          {ARC ? " On Arc the vault lists USDC alone, see Arc below." : ""}{" "}
           The app
           shows the room left before you sign.
         </li>
@@ -479,7 +500,8 @@ export default function DocsNetworksPage() {
           can never get a new proof checker or a new owner. Since 12 November
           2026 it holds the vault on Robinhood Chain, Tempo, Base and Ethereum,
           run by the Gloam Owner Safe (2 of 3, <code>{GLOAM_OWNER_SAFE}</code>).
-          {BNB || ELYSIUM ? ` ${[BNB ? "BNB Chain" : null, ELYSIUM ? "Elysium" : null].filter(Boolean).join(" and ")} ${BNB && ELYSIUM ? "were" : "was"} born with ${BNB && ELYSIUM ? "their" : "its"} own guard${BNB && ELYSIUM ? "s" : ""}.` : ""}{" "}
+          {BNB || ELYSIUM ? ` ${[BNB ? "BNB Chain" : null, ELYSIUM ? "Elysium" : null].filter(Boolean).join(" and ")} ${BNB && ELYSIUM ? "were" : "was"} born with ${BNB && ELYSIUM ? "their" : "its"} own guard${BNB && ELYSIUM ? "s" : ""}.` : ""}
+          {ARC ? " Arc was born with its own guard too, one with no sweep (see Arc below)." : ""}{" "}
           Nobody can withdraw pooled funds: there is no admin withdraw. The launch owner
           was the wallet <code>{GLOAM_OWNER}</code>, now one of the Safe&apos;s
           three signers. Read <code>owner()</code> on a vault to see which holds
@@ -1057,6 +1079,69 @@ export default function DocsNetworksPage() {
               <strong>Not on BNB Chain yet.</strong> Private swaps and bringing money over into
               the vault there. Payments, payroll, payment requests, claim links and proofs work as
               on the other chains.
+            </li>
+          </ul>
+        </>
+      )}
+
+      {ARC && (
+        <>
+          <h2 id="arc">Arc</h2>
+          <p>
+            Arc is Circle&apos;s stablecoin chain, an EVM chain whose gas is paid in USDC,
+            with a block about every half second. Gloam there is the same vault as on the
+            other mainnets: <code>ShieldPoolPayments</code>, the ceremony&apos;s final keys and
+            the {CASH_OUT_FEE_PERCENT} cash-out fee. Its owner is a guard from the deploy
+            itself, so its proof checkers can never be replaced and its ownership can never
+            move, run by the Gloam Owner Safe, 2 of 3. There is no Gloam testnet on Arc.
+          </p>
+          <ul>
+            <li>
+              <strong>Chain ID</strong>, {ARC.chainId}
+            </li>
+            <li>
+              <strong>RPC</strong>, <code>{ARC.rpcUrls[0]}</code>
+            </li>
+            <li>
+              <strong>Explorer</strong>, <code>{ARC.explorerUrl}</code>
+            </li>
+            <li>
+              <strong>Pool</strong>, <code>{ARC.pool}</code>, from block <code>{ARC.deployBlock.toString()}</code>
+            </li>
+            <li>
+              <strong>Payment-message board</strong>, {ARC.payMemo ? <code>{ARC.payMemo.address}</code> : <>Not deployed yet</>}
+            </li>
+            <li>
+              <strong>Asset</strong>, USDC only, through its token contract{" "}
+              <code>{ARC.usdc.address}</code> ({ARC.usdc.decimals} decimals). On Arc a wallet&apos;s
+              USDC is also its gas coin: the chain counts the same balance with 18 decimals
+              natively and with 6 through that contract. The vault takes it through the contract
+              and never as the native coin, so a deposit is an approve and a deposit like any
+              token, and the app keeps a little back for gas when you add the most you can.
+            </li>
+            <li>
+              <strong>Owner guard with no sweep.</strong> On the other chains the guard can sweep
+              native coin sent to the vault by mistake. On Arc the vault&apos;s native balance is
+              the USDC behind its notes, so Arc&apos;s guard (<code>VaultOwnerGuardArc</code>) has
+              no sweep at all; only limit and fee changes go through it.
+            </li>
+            <li>
+              <strong>Deposit limits</strong>, read from the vault; the app shows the room left
+              before you sign. Raising one waits the vault&apos;s 3-day timelock.
+            </li>
+            <li>
+              <strong>Reads.</strong> Arc&apos;s public RPC keeps every log and answers{" "}
+              <code>eth_getLogs</code> over up to 9,999 blocks at a time; the app and the SDK
+              read in ranges of that size.
+            </li>
+            <li>
+              <strong>Moving money.</strong> Bringing money over lands as USDC on Arc. A cash out
+              from Arc can land as USDC on Base, Ethereum, Arbitrum or Solana in the same step, and
+              a cash out from another chain can land as USDC on Arc, both through Relay.
+            </li>
+            <li>
+              <strong>Not on Arc yet.</strong> Private swaps. Payments, payroll, payment requests,
+              claim links and proofs work as on the other chains.
             </li>
           </ul>
         </>

@@ -5,6 +5,7 @@ import { CodeBlock } from "@/components/ui/CodeBlock";
 import { Card } from "./ui";
 import { ELYSIUM } from "@/lib/elysium";
 import { BNB } from "@/lib/bnb";
+import { ARC } from "@/lib/arc";
 
 export function QuickstartPanel({
   origin,
@@ -22,7 +23,7 @@ export function QuickstartPanel({
   const env = liveKeys
     ? `# .env on your server, never in a browser bundle
 # These examples use Robinhood Chain testnet (46630) and a test key.
-# On mainnet, use a gloam_live_ key and the mainnet's chain id (${[4663, 4217, 8453, 1, ...(ELYSIUM ? [ELYSIUM.chainId] : []), ...(BNB ? [BNB.chainId] : [])].join(", ").replace(/, (\d+)$/, " or $1")}).
+# On mainnet, use a gloam_live_ key and the mainnet's chain id (${[4663, 4217, 8453, 1, ...(ELYSIUM ? [ELYSIUM.chainId] : []), ...(BNB ? [BNB.chainId] : []), ...(ARC ? [ARC.chainId] : [])].join(", ").replace(/, (\d+)$/, " or $1")}).
 GLOAM_API_KEY=gloam_test_…`
     : `# .env on your server, never in a browser bundle
 GLOAM_API_KEY=gloam_test_…`;

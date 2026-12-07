@@ -276,11 +276,6 @@ export function SolanaAmountCard({
           maxActive={typed !== null && typed === spend}
           onPick={onAmount}
           onMax={() => onAmount(plainSolAmount(spend, asset.decimals))}
-          onCustom={() => {
-            const el = document.getElementById(id) as HTMLInputElement | null;
-            el?.focus();
-            requestAnimationFrame(() => el?.select());
-          }}
           disabled={disabled}
         />
       )}

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ELYSIUM_ENABLED } from "@/lib/elysium";
 import { BNB_ENABLED } from "@/lib/bnb";
+import { ARC_ENABLED } from "@/lib/arc";
 import Link from "next/link";
 import { AppLink } from "@/components/AppLink";
 import { DocsLayout } from "@/components/DocsLayout";
@@ -25,10 +26,11 @@ const LANDS = listed([
   "USDG on Robinhood Chain",
   `USDC on Tempo, Base${ELYSIUM_ENABLED ? ", Ethereum and Elysium" : " and Ethereum"}`,
   ...(BNB_ENABLED ? ["USDT on BNB Chain"] : []),
+  ...(ARC_ENABLED ? ["USDC on Arc"] : []),
 ]);
 
 /** Where a cash out can leave for another chain (lib/cashOutCrossChain CROSS_CHAIN_SOURCES). */
-const XCHAIN_FROM = listedOr(["Robinhood Chain", "Base", "Ethereum", ...(BNB_ENABLED ? ["BNB Chain"] : []), ...(ELYSIUM_ENABLED ? ["Elysium (USDC)"] : [])]);
+const XCHAIN_FROM = listedOr(["Robinhood Chain", "Base", "Ethereum", ...(BNB_ENABLED ? ["BNB Chain"] : []), ...(ELYSIUM_ENABLED ? ["Elysium (USDC)"] : []), ...(ARC_ENABLED ? ["Arc"] : [])]);
 
 export default function DocsBridgePage() {
   return (
@@ -100,7 +102,7 @@ export default function DocsBridgePage() {
       <p>
         It works the other way too. On {XCHAIN_FROM}, a cash out can land as
         USDC on Base, Ethereum, Arbitrum or Solana, as USDT or USDC on BNB
-        Chain, or as USDC or USDG on X Layer, in one step, on any chain but
+        Chain{ARC_ENABLED ? ", as USDC on Arc" : ""}, or as USDC or USDG on X Layer, in one step, on any chain but
         the one it leaves. Under <strong>Lands on</strong>,
         pick the chain, then the address there. The vault pays a one-time Relay
         address for exactly the amount after the {CASH_OUT_FEE_PERCENT} cash-out
