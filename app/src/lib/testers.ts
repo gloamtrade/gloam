@@ -178,7 +178,6 @@ export async function saveTesterApplication(
   return { application, duplicate: false };
 }
 
-/** Applications, newest first. */
 /**
  * Applications, newest first. Who is paid comes from the order people applied
  * in: the oldest `testersCap()` are the paid spots, everyone after is a
