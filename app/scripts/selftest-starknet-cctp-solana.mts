@@ -166,7 +166,10 @@ const event = new PublicKey("Evnt111111111111111111111111111111111111111");
   eq(await post({ ...good, account: "0x0" }), 400, "an open Starknet account");
   eq(await post(good, { "sec-fetch-site": "cross-site" }), 403, "same site only");
   const get = async (q: string) => (await route.GET(new Request(`https://www.gloam.trade/api/starknet/cctp/solana?${q}`, { headers: { "x-forwarded-for": "198.51.100.61" } }))).status;
-  eq(await get("owner=0x12"), 400, "a balance only for a Solana wallet");
+  eq(await get("owner=0x12"), 400, "no wallet in the URL");
+  eq(await get(`owner=${OWNER.toBase58()}`), 400, "a real wallet in the URL is refused unread (it would sit in request logs)");
+  eq(await post({ owner: "0x1234", balances: true }), 400, "balances: a Solana wallet, in the body");
+  eq(await post({ owner: OWNER.toBase58(), balances: true }, { "sec-fetch-site": "cross-site" }), 403, "balances: same site only");
   eq(await get("signature=abc&lastValid=1"), 400, "a status only for a signature");
 }
 

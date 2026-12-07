@@ -38,7 +38,7 @@ export function StarknetBringInSolana({ token, onDone }: { token: StarknetToken;
     if (!owner) return;
     let live = true;
     const read = () =>
-      void fetch(`/api/starknet/cctp/solana?owner=${encodeURIComponent(owner)}`, { cache: "no-store" })
+      void fetch("/api/starknet/cctp/solana", { method: "POST", cache: "no-store", headers: { "content-type": "application/json" }, body: JSON.stringify({ owner, balances: true }) })
         .then((r) => r.json() as Promise<{ ok?: boolean; usdc?: string | null }>)
         .then((b) => live && setUsdc(b.ok && b.usdc != null ? BigInt(b.usdc) : null))
         .catch(() => {});
