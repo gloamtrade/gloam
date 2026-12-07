@@ -4,6 +4,7 @@ import { STARKNET_MAINNET_LIST_ID } from "./starknetInfo.js";
 import { base, baseSepolia, bsc, mainnet as ethereum, sepolia } from "viem/chains";
 import { baseSepoliaPool, ethereumSepoliaPayMemo, ethereumSepoliaPool, mainnetPoolFor, type MainnetChainId } from "./mainnet.js";
 import type { HistoryRpc, LogCanary } from "./rpc.js";
+import { pqVaultFor } from "./pq.js";
 import {
   ELYSIUM_NATIVE_CURRENCY,
   ELYSIUM_TESTNET_CHAIN_ID,
@@ -1165,10 +1166,11 @@ export function cashOutTargetProblem(to: string, net: CashOutTargetNetwork): str
   const target = to.trim().toLowerCase();
   const isTarget = (a: string | null | undefined) => a?.trim().toLowerCase() === target;
   const known = networkForChainId(net.chainId);
-  if ([net.pool, known?.pool].some(isTarget)) return CASH_OUT_TO_VAULT_MESSAGE;
+  const pq = pqVaultFor(net.chainId);
+  if ([net.pool, known?.pool, pq?.pool].some(isTarget)) return CASH_OUT_TO_VAULT_MESSAGE;
   if ([net.payMemo, known?.payMemo].some(isTarget)) return CASH_OUT_TO_BOARD_MESSAGE;
   if (isTarget(zeroAddress)) return CASH_OUT_TO_ZERO_MESSAGE;
-  const routers = [...(VAULT_SWAP_ROUTERS[net.chainId] ?? []), ...(net.routers ?? [])];
+  const routers = [...(VAULT_SWAP_ROUTERS[net.chainId] ?? []), ...(pq?.router ? [pq.router] : []), ...(net.routers ?? [])];
   if (routers.some(isTarget)) return CASH_OUT_TO_ROUTER_MESSAGE;
   const tokens = [...(known?.assets ?? []).map((a) => a.address), ...(UNLISTED_TOKENS[net.chainId] ?? []), ...(net.tokens ?? [])];
   return tokens.some(isTarget) ? CASH_OUT_TO_TOKEN_MESSAGE : null;

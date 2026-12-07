@@ -1,0 +1,150 @@
+/**
+ * Post-quantum vaults in the SDK (src/pq.ts, src/vaultMove.ts):
+ *  - the new-vault table is empty until deploy, checked when filled, and a vault's proof system follows its address
+ *  - networkVaults / pqNetwork point a network at its new vault and keep the old one as legacy
+ *  - pqProver passes the witness's public inputs through, and refuses a proof that differs or is too large
+ *  - the stub backend's proofs are tagged, sized like the real ones, and never pass for another statement
+ *  - planVaultMove / buildVaultMove: every note moves whole to a fresh secret, the fee comes off, empty notes skip
+ *  - a cash out to the new vault or its router is refused
+ * Run after build:  node test/pq.selftest.mjs
+ */
+import assert from "node:assert/strict";
+import { decodeFunctionData } from "viem";
+import {
+  PQ_VAULTS,
+  PQ_ARTIFACTS,
+  PQ_PROOF_MAX_BYTES,
+  VAULT_MOVE_ROUTER_ABI,
+  IncrementalMerkleTreePoseidon,
+  buildVaultMove,
+  cashOutFee,
+  cashOutTargetProblem,
+  expectedPublicSignals,
+  isStubPqProof,
+  makeBoundNotePoseidon,
+  moveAmount,
+  networkVaults,
+  noteCommitmentPoseidon,
+  noteNullifierPoseidon,
+  planVaultMove,
+  pqArtifactsReady,
+  pqNetwork,
+  pqProver,
+  pqVaultFor,
+  proofSystemOf,
+  stubPqBackend,
+  hexToField,
+  toField,
+} from "../dist/index.js";
+
+let n = 0;
+const ok = (c, m) => { assert.ok(c, m); n++; };
+const eq = (a, b, m) => { assert.deepEqual(a, b, m); n++; };
+
+const OLD = "0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194";
+const NEW = "0x1111111111111111111111111111111111111111";
+const ROUTER = "0x2222222222222222222222222222222222222222";
+const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+
+// --- the table
+for (const id of Object.keys(PQ_VAULTS)) eq(pqVaultFor(Number(id)), null, `chain ${id}: no new vault until deploy`);
+eq(proofSystemOf(8453, OLD), "groth16", "the old vault proves with Groth16");
+const table = { 8453: { pool: NEW, deployBlock: 123, router: ROUTER } };
+eq(pqVaultFor(8453, table), { pool: NEW, deployBlock: 123n, router: ROUTER }, "a filled-in vault reads back");
+eq(proofSystemOf(8453, NEW.toUpperCase().replace("0X", "0x"), table), "pq", "the new vault proves post-quantum (any case)");
+eq(proofSystemOf(8453, OLD, table), "groth16", "the old vault stays Groth16 next to it");
+eq(proofSystemOf(1, NEW, table), "groth16", "the same address on another chain is not that vault");
+assert.throws(() => pqVaultFor(8453, { 8453: { pool: "0x12", deployBlock: 1, router: null } }), /not an address/); n++;
+assert.throws(() => pqVaultFor(8453, { 8453: { pool: NEW, deployBlock: 0, router: null } }), /above 0/); n++;
+eq(pqVaultFor(8453, { 8453: { pool: NEW, deployBlock: null, router: null } }), null, "a pool without its block is not in yet");
+
+// --- networks
+const net = { chainId: 8453, pool: OLD, deployBlock: 53109632n, key: "base-mainnet" };
+eq(networkVaults(net).legacy, null, "no legacy vault before the new one exists");
+const pqNet = pqNetwork(net, table);
+eq([pqNet.pool, pqNet.deployBlock, pqNet.proofSystem, pqNet.moveRouter], [NEW, 123n, "pq", ROUTER], "pqNetwork points at the new vault");
+eq(pqNet.legacyPool, { pool: OLD, deployBlock: 53109632n, proofSystem: "groth16" }, "and keeps the old one");
+eq(pqNet.key, "base-mainnet", "the rest of the network is unchanged");
+eq(pqNetwork(net).proofSystem, "groth16", "with no new vault the network stays as it is");
+
+// --- artifacts
+eq(pqArtifactsReady(), false, "no prover files are pinned until the prover lands");
+ok(pqArtifactsReady({ ...PQ_ARTIFACTS, prover: { ...PQ_ARTIFACTS.prover, sha256: { js: "a".repeat(64), wasm: "b".repeat(64) } }, r1cs: { shield: { file: "x", sha256: "c".repeat(64) }, transfer: { file: "x", sha256: "d".repeat(64) }, unshield: { file: "x", sha256: "e".repeat(64) } } }), "ready once every file is pinned");
+
+// --- public inputs and the prover adapter
+const shieldIn = { commitment: "7", amount: "1000000", asset: BigInt(USDC).toString(), secret: "5" };
+eq(expectedPublicSignals("shield", shieldIn), ["7", "1000000", BigInt(USDC).toString()], "shield: commitment, amount, asset");
+eq(expectedPublicSignals("unshield", { root: "1", nullifier: "2", asset: "3", amount: "4", recipient: "5" }), ["1", "2", "3", "4", "5"], "unshield: root, nullifier, asset, amount, recipient");
+eq(expectedPublicSignals("transfer", { root: "1", nullifier: "2", newCommitment0: "3", newCommitment1: "4" }), ["1", "2", "3", "4"], "transfer: root, nullifier, payment, change");
+assert.throws(() => expectedPublicSignals("shield", { amount: "1", asset: "2" }), /no commitment/); n++;
+
+const stub = stubPqBackend();
+const files = async () => ({ r1cs: new Uint8Array([1]), wasm: new Uint8Array([2]) });
+const prove = pqProver({ backend: stub, circuit: "shield", load: files });
+const made = await prove(shieldIn);
+eq(made.publicSignals, ["7", "1000000", BigInt(USDC).toString()], "the prover returns the witness's public inputs");
+eq((made.proofBytes.length - 2) / 2, 24 * 1024, "a stub proof is sized like a real one (24 KB)");
+ok(isStubPqProof(made.proofBytes), "and is tagged as a stub");
+ok(await stub.verify("shield", made.proofBytes, made.publicSignals), "the stub checks its own proof");
+ok(!(await stub.verify("shield", made.proofBytes, ["8", "1000000", BigInt(USDC).toString()])), "not for another commitment");
+ok(!(await stub.verify("unshield", made.proofBytes, made.publicSignals)), "not for another circuit");
+const liar = { kind: "pq", prove: async () => ({ proof: "0x01", publicInputs: [8n, 1000000n, BigInt(USDC)] }), verify: async () => true };
+await assert.rejects(pqProver({ backend: liar, circuit: "shield", load: files })(shieldIn), /did not come out as expected/); n++;
+const huge = { kind: "pq", prove: async ({ input }) => ({ proof: new Uint8Array(PQ_PROOF_MAX_BYTES + 1), publicInputs: expectedPublicSignals("shield", input) }), verify: async () => true };
+await assert.rejects(pqProver({ backend: huge, circuit: "shield", load: files })(shieldIn), /too large/); n++;
+
+// --- the move plan
+const notes = [
+  { id: "a", amount: 1_000_000n, asset: USDC },
+  { id: "b", amount: 0n, asset: USDC },
+  { id: "c", amount: 5n, asset: "0x3333333333333333333333333333333333333333" },
+  { id: "d", amount: 1n, asset: USDC },
+];
+const plan = planVaultMove(notes, (a) => a.toLowerCase() === USDC.toLowerCase(), 50);
+eq(plan.move.map((x) => x.id), ["a", "d"], "notes with money in a listed asset move, dust included");
+eq(plan.empty.map((x) => x.id), ["b"], "a note of 0 holds nothing and is skipped");
+eq(plan.unlisted.map((x) => x.id), ["c"], "an asset the new vault does not take is named");
+eq(plan.total.get(USDC.toLowerCase()), { in: 1_000_001n, out: 1_000_001n - cashOutFee(1_000_000n, 50) }, "totals in and out per asset");
+eq(moveAmount(1_000_000n, 50), 995_000n, "0.5% comes off on the way out");
+eq(moveAmount(1n, 50), 1n, "1 unit moves whole (the fee rounds down)");
+
+// --- one move, end to end with the stub prover
+const old = await makeBoundNotePoseidon(1_000_000n, USDC);
+const tree = new IncrementalMerkleTreePoseidon();
+await tree.insert(123n);
+const index = await tree.insert(old.commitmentField);
+const path = await tree.path(index);
+const proveShield = pqProver({ backend: stub, circuit: "shield", load: files });
+const proveUnshield = pqProver({ backend: stub, circuit: "unshield", load: files }); // stands in for Groth16 here
+const mv = await buildVaultMove({ router: ROUTER, secretHex: old.secret, amount: 1_000_000n, asset: USDC, path, feeBps: 50, proveUnshield, proveShield, newSecret: 99n });
+eq(mv.newNote.amount, 995_000n, "the new note holds what arrives");
+eq(mv.fee, 5_000n, "the fee is the old vault's");
+const c = await noteCommitmentPoseidon(99n, 995_000n, USDC);
+eq(hexToField(mv.newNote.commitment), c, "under a fresh secret");
+eq(hexToField(mv.newNote.nullifier), await noteNullifierPoseidon(99n, c), "with its nullifier");
+eq(hexToField(mv.nullifier), old.nullifierField, "spending the old note");
+eq(hexToField(mv.root), path.root, "at the old vault's root");
+const call = decodeFunctionData({ abi: VAULT_MOVE_ROUTER_ABI, data: mv.call.data });
+eq(call.functionName, "migrate", "a router migrate call");
+eq(call.args.slice(1, 7), [mv.root, mv.nullifier, USDC, 1_000_000n, mv.newNote.commitment, 995_000n], "with the spend and the new deposit");
+eq(mv.call.to, ROUTER, "to the router");
+// the unshield proof names the router as its recipient: nobody can send the money elsewhere
+const unshieldPublic = [hexToField(mv.root), hexToField(mv.nullifier), toField(BigInt(USDC)), 1_000_000n, BigInt(ROUTER)];
+ok(await stub.verify("unshield", call.args[0], unshieldPublic), "the unshield proof pays the router");
+ok(await stub.verify("shield", call.args[7], [c, 995_000n, toField(BigInt(USDC))]), "the shield proof binds the new note");
+const fresh = await buildVaultMove({ router: ROUTER, secretHex: old.secret, amount: 1_000_000n, asset: USDC, path, feeBps: 50, proveUnshield, proveShield });
+ok(fresh.newNote.secret !== mv.newNote.secret && fresh.newNote.secret !== old.secret, "a fresh secret per move by default");
+await assert.rejects(buildVaultMove({ router: ROUTER, secretHex: old.secret, amount: 0n, asset: USDC, path, feeBps: 50, proveUnshield, proveShield }), /nothing to move/); n++;
+await assert.rejects(
+  buildVaultMove({ router: ROUTER, secretHex: (await makeBoundNotePoseidon(1n, USDC)).secret, amount: 1_000_000n, asset: USDC, path, feeBps: 50, proveUnshield, proveShield }),
+  /does not open/
+); n++;
+
+// --- cash-out targets
+PQ_VAULTS[8453] = { pool: NEW, deployBlock: 123, router: ROUTER };
+ok(cashOutTargetProblem(NEW, { chainId: 8453, pool: OLD }), "a cash out to the new vault is refused");
+ok(cashOutTargetProblem(ROUTER, { chainId: 8453, pool: OLD }), "and to its move router");
+PQ_VAULTS[8453] = { pool: null, deployBlock: null, router: null };
+eq(cashOutTargetProblem(NEW, { chainId: 8453, pool: OLD }), null, "an ordinary address is fine while no new vault exists");
+
+console.log(`pq.selftest: ${n} checks passed`);

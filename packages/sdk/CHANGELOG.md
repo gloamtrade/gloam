@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**Post-quantum vaults (0.13.0, not published yet).** Each EVM chain gets a new vault whose proofs are hash-based instead of Groth16 on BN254. Same circuits, notes, tree and public inputs; only the proof system changes.
+
+- `PQ_VAULTS` (empty until each new vault is deployed), `pqVaultFor(chainId)` and `proofSystemOf(chainId, pool)`: a vault's proof system follows its address.
+- `networkVaults(net)` and `pqNetwork(net)` point a network at its new vault and keep the old one as `legacyPool`, with the move router.
+- `pqProver({ backend, circuit, load })` binds a hash-based prover (`PqBackend`) to a `Prover`, and refuses a proof whose public inputs differ from the witness's or that is over `PQ_PROOF_MAX_BYTES`. `PQ_ARTIFACTS` pins its files; `pqArtifactsReady()` is false until they are in. `stubPqBackend()` is for tests: no vault accepts its proofs.
+- `planVaultMove` and `buildVaultMove`: move a note from the old vault to the new one in one router call (old-vault unshield to the router, new-vault shieldBound to a fresh secret). The old vault's cash-out fee comes off on the way; a note of 0 is skipped.
+- `cashOutTargetProblem` refuses a cash out to a new vault or its move router.
+
 - `ApiProofReport` (from `GloamApiClient.verifyProof`) types the fields `POST /api/v1/proofs/verify` returns: `unspent`, `checkedAt`, and now `final` (always false) and `finality`, a sentence on why a passing check is not settlement. All optional, so results from an older server still fit.
 
 ## 0.12.0 (3 December 2026)
