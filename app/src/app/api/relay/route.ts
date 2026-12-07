@@ -18,6 +18,8 @@ import {
   relayStatus,
   relayTransfer,
   relayUnshield,
+  relayMove,
+  vaultNetwork,
   relayVaultSwap,
   relayVaultSwapExit,
   type SendHooks,
@@ -109,7 +111,7 @@ export async function POST(req: Request) {
     let hash: `0x${string}`;
     switch (body.action) {
       case "transfer": {
-        hash = await relayTransfer(net, body, requester, hooks);
+        hash = await relayTransfer(vaultNetwork(net, body.pool), body, requester, hooks);
         if (partnerFee) {
           const sent = hash;
           const f = partnerFee;
@@ -124,7 +126,11 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, hash, memoTicket: memoTicket(net.chainId, payment) });
       }
       case "unshield":
-        hash = await relayUnshield(net, body, requester, hooks);
+        // `pool` names the old vault for a cash out of a note left there after a move (lib/pqVaults)
+        hash = await relayUnshield(vaultNetwork(net, body.pool), body, requester, hooks);
+        break;
+      case "move":
+        hash = await relayMove(net, body, requester);
         break;
       case "gas-station":
         hash = await relayGasStation(net, body, requester);

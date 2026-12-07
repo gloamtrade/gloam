@@ -51,6 +51,7 @@ import { ELYSIUM, ELYSIUM_CHAIN_ID, ELYSIUM_LOG_RANGE, ELYSIUM_TESTNET } from ".
 import { BNB, BNB_LOG_GUARD, BNB_LOG_RANGE } from "./bnb";
 import { ARC, ARC_LOG_RANGE } from "./arc";
 import { SHOW_TESTNETS } from "./showTestnets";
+import { withPqVault, type PqFields } from "./pqVaults";
 
 export type NetworkKey =
   | "robinhood"
@@ -181,7 +182,19 @@ export interface GloamNetwork {
   note: string;
   explorerTx: (hash: string) => string;
   explorerAddress: (addr: string) => string;
+  /**
+   * How `pool` checks proofs: "groth16" (the old vaults) or "pq" (the new,
+   * hash-based vaults, behind NEXT_PUBLIC_PQ_VAULTS, lib/pqVaults). On a network
+   * that moved, `pool` and `deployBlock` are the new vault's and the old one is
+   * `legacyVault`, whose notes keep proving with Groth16 (move across, cash out).
+   */
+  proofSystem: PqFields["proofSystem"];
+  legacyVault: PqFields["legacyVault"];
+  moveRouter: PqFields["moveRouter"];
 }
+
+/** A network as written below, before its new vault (if any) is applied. */
+type BaseGloamNetwork = Omit<GloamNetwork, keyof PqFields>;
 
 /**
  * Tempo testnet (Moderato). Payments-first EVM L1 (Reth) incubated by Stripe +
@@ -387,7 +400,7 @@ const BASE_SEPOLIA_POOL = baseSepoliaPool();
 const ETHEREUM_SEPOLIA_POOL = ethereumSepoliaPool();
 const ETHEREUM_SEPOLIA_MEMO = ethereumSepoliaPayMemo();
 
-const NETWORKS: Record<NetworkKey, GloamNetwork> = {
+const BASE_NETWORKS: Record<NetworkKey, BaseGloamNetwork> = {
   robinhood: {
     key: "robinhood",
     label: "Robinhood Chain",
@@ -733,6 +746,15 @@ const NETWORKS: Record<NetworkKey, GloamNetwork> = {
     explorerAddress: (addr) => `${arcMainnet.blockExplorers.default.url}/address/${addr}`,
   },
 };
+
+/**
+ * Every network with its new (post-quantum) vault applied: with
+ * NEXT_PUBLIC_PQ_VAULTS on and the chain's new vault in the SDK's PQ_VAULTS,
+ * `pool` is the new vault and the old one is `legacyVault` (lib/pqVaults).
+ */
+const NETWORKS = Object.fromEntries(
+  (Object.keys(BASE_NETWORKS) as NetworkKey[]).map((k) => [k, withPqVault(BASE_NETWORKS[k])])
+) as Record<NetworkKey, GloamNetwork>;
 
 const hasPool = (k: NetworkKey) => NETWORKS[k].pool !== null && NETWORKS[k].deployBlock !== null;
 

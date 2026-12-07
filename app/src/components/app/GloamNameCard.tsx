@@ -33,7 +33,8 @@ import { SuccessModal } from "./SuccessModal";
 import { Select } from "@/components/ui/Select";
 import { useLocalShieldNotes } from "@/hooks/useLocalShieldNotes";
 import { isUnsecuredClaim } from "@/lib/claimSweep";
-import { NAMES_REGISTRAR_ADDRESS, noteForPrice, waitForNameClaim } from "@/lib/nameClaim";
+import { NAMES_REGISTRAR_ADDRESS, NAME_CLAIM_CHAIN_ID, noteForPrice, waitForNameClaim } from "@/lib/nameClaim";
+import { movedToPq } from "@/lib/pqVaults";
 import { CLAIM_MAYBE_SENT, pickClaimNote, runPrivateNameClaim } from "@/lib/nameClaimRun";
 import {
   GLOAM_NAMES_ADDRESS,
@@ -640,6 +641,7 @@ function NameCard({ tag, registry }: { tag: string; registry: `0x${string}` }) {
   // a private claim needs one private note that covers the price after the vault's fee
   const privateOk =
     Boolean(NAMES_REGISTRAR_ADDRESS && address) &&
+    !movedToPq(NAME_CLAIM_CHAIN_ID) &&
     current?.status === "free" &&
     feeBps !== null &&
     pickClaimNote(privateGloam, noteForPrice(current.price, feeBps)) !== null;

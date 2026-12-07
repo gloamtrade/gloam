@@ -25,7 +25,7 @@ import {
 } from "@/lib/relay/scheduled";
 import { webhookUrlProblem } from "@/lib/relay/webhookUrl";
 import { scheduledStore, scheduledStoreReady } from "@/lib/relay/scheduledStore";
-import { RelayError, checkRateLimit, checkUnshieldForLater, networkForChain } from "@/lib/relay/server";
+import { RelayError, checkRateLimit, checkUnshieldForLater, networkForChain, vaultNetwork } from "@/lib/relay/server";
 import { bindScheduledJob } from "@/lib/partnerAttribution";
 
 export const runtime = "nodejs";
@@ -138,7 +138,8 @@ export async function POST(req: Request) {
     } else if (typeof window !== "string" || !Object.hasOwn(DELAY_WINDOWS, window)) {
       throw new RelayError("Pick within an hour, 6 hours or a day.");
     }
-    const net = networkForChain(body.chainId);
+    // `pool` names the old vault for a note left there after a move (lib/pqVaults)
+    const net = vaultNetwork(networkForChain(body.chainId), body.pool);
     // Before any count or dry run: this is the chain's rule, whatever the app says.
     if (dated && datedOff(net.chainId)) throw new RelayError(DATED_OFF_MESSAGE, 400, "dated_off");
     if (dated && !jobKeyReady()) throw new RelayError(DATED_KEY_OFF_MESSAGE, 503, "dated_no_key");
@@ -173,6 +174,7 @@ export async function POST(req: Request) {
       asset,
       to,
       amount: amount.toString(),
+      ...(net.pool ? { pool: net.pool } : {}),
       createdAt: now,
       sendAfter: dated ? drawSendOn(now, body.day as number) : drawSendAfter(now, window),
       status: "scheduled",

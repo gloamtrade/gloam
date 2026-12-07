@@ -148,6 +148,7 @@ import {
   senderSharePct,
 } from "@/lib/relay/spendCap";
 import { GAS_STATION_CHAIN_ID, GAS_STATION_FACTORY, gasStationAbi, gasStationFactoryAbi, readStationState } from "@/lib/gasStation";
+import { VAULT_MOVE_ROUTER_ABI } from "@gloamtrade/sdk";
 import {
   STATION_BAD_STEP_MESSAGE,
   STATION_BUSY_MESSAGE,
@@ -774,6 +775,9 @@ const SEND_GAS_MOST: Partial<Record<Call["kind"], bigint>> = {
   // a cash out and one swap: about 450k
   montraBuy: 1_000_000n,
   montraExit: 400_000n,
+  // a move to the post-quantum vault: an old-vault cash out (Groth16, ~0.4M with the
+  // tree) and a new-vault deposit whose proof check is hash-based (a few million gas)
+  move: 9_000_000n,
 };
 // Elysium (99901, testnet 99801) is an Arbitrum Orbit chain like Robinhood Chain: its
 // estimates carry a parent-chain (HyperEVM) cost too, so it gets the same room.
@@ -810,7 +814,11 @@ export type Call =
   | { kind: "nameClaim"; registrar: Address; args: ReturnType<typeof claimArgs> }
   | { kind: "montraLaunch"; launcher: Address; args: readonly [MontraSpend, MontraLaunchParams, Address, MontraRefund, Address, bigint] }
   | { kind: "montraBuy"; launcher: Address; args: readonly [MontraSpend, MontraBuy, MontraRefund, Address, bigint] }
-  | { kind: "montraExit"; launcher: Address; args: readonly [Address, MontraEscrowKey, Address, Hex] };
+  | { kind: "montraExit"; launcher: Address; args: readonly [Address, MontraEscrowKey, Address, Hex] }
+  | { kind: "move"; router: Address; args: MoveArgs };
+
+/** router.migrate(unshieldProof, root, nullifier, asset, amount, newCommitment, newAmount, shieldProof) */
+type MoveArgs = readonly [Hex, Hex, Hex, Address, bigint, Hex, bigint, Hex];
 
 /** Public addresses a call pays out to: a cash out's and a swap exit's. */
 function publicRecipients(call: Call): Address[] {
@@ -970,6 +978,8 @@ function callTx(net: GloamNetwork, call: Call): { to: Address; data: Hex } | nul
       return { to: call.launcher, data: encodeFunctionData({ abi: montraCallAbi, functionName: "launch", args: call.args }) };
     case "montraBuy":
       return { to: call.launcher, data: encodeFunctionData({ abi: montraCallAbi, functionName: "buy", args: call.args }) };
+    case "move":
+      return { to: call.router, data: encodeFunctionData({ abi: VAULT_MOVE_ROUTER_ABI, functionName: "migrate", args: call.args }) };
     default:
       return null;
   }
@@ -1171,6 +1181,8 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
         return pub.estimateContractGas({ address: call.launcher, abi: montraCallAbi, functionName: "buy", args: call.args, account });
       case "montraExit":
         return pub.estimateContractGas({ address: call.launcher, abi: montraCallAbi, functionName: "exit", args: call.args, account });
+      case "move":
+        return pub.estimateContractGas({ address: call.router, abi: VAULT_MOVE_ROUTER_ABI, functionName: "migrate", args: call.args, account });
     }
   };
   let fees: FeeCap | undefined;
@@ -1201,6 +1213,8 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
         return wallet.writeContract({ address: call.launcher, abi: montraCallAbi, functionName: "buy", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
       case "montraExit":
         return wallet.writeContract({ address: call.launcher, abi: montraCallAbi, functionName: "exit", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
+      case "move":
+        return wallet.writeContract({ address: call.router, abi: VAULT_MOVE_ROUTER_ABI, functionName: "migrate", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
     }
   };
 
@@ -1362,7 +1376,7 @@ function afterReply(task: () => Promise<void>): void {
  */
 async function submitSpend(
   net: GloamNetwork,
-  call: Extract<Call, { kind: "transfer" | "unshield" | "swap" | "swapV3" | "swapExit" | "nameClaim" | "montraLaunch" | "montraBuy" | "montraExit" }>,
+  call: Extract<Call, { kind: "transfer" | "unshield" | "swap" | "swapV3" | "swapExit" | "nameClaim" | "montraLaunch" | "montraBuy" | "montraExit" | "move" }>,
   opts: Pick<SubmitOpts, "afterDryRun" | "returning" | "onEnd" | "sender" | "screened" | "watchUntil" | "beforeBroadcast"> & {
     precheck?: () => Promise<void>;
     /** What the lock is on, the nullifier unless said. */
@@ -1497,6 +1511,88 @@ export async function relayTransfer(net: GloamNetwork, body: Record<string, unkn
     { sender: () => sender, beforeBroadcast: hooks.beforeBroadcast, onEnd: hooks.onEnd }
   );
 }
+
+/**
+ * A network that moved to its post-quantum vault (lib/pqVaults), seen as its OLD
+ * vault: notes there keep their Groth16 proofs, so a cash out (or a scheduled one
+ * made before the move) goes to that vault.
+ */
+export function legacyNetwork(net: GloamNetwork): GloamNetwork {
+  const old = net.legacyVault;
+  if (!old) throw new RelayError("This network has no older vault.", 400, "network");
+  return { ...net, pool: old.pool, deployBlock: old.deployBlock, proofSystem: "groth16", legacyVault: null, moveRouter: null };
+}
+
+/**
+ * The vault a request names (`pool`): the network's own vault when it names none
+ * or that one, its old vault when it names that, refused otherwise.
+ */
+export function vaultNetwork(net: GloamNetwork, pool: unknown): GloamNetwork {
+  if (pool === undefined || pool === null || pool === "") return net;
+  const p = asAddress(pool, "vault").toLowerCase();
+  if (net.pool && net.pool.toLowerCase() === p) return net;
+  if (net.legacyVault && net.legacyVault.pool.toLowerCase() === p) return legacyNetwork(net);
+  throw new RelayError("The relay does not serve that vault.", 400, "network");
+}
+
+/**
+ * The vault a scheduled cash out goes to: the one it names, else (a job saved
+ * before the network moved to its post-quantum vault) the old one.
+ */
+export function jobNetwork(net: GloamNetwork, job: { pool?: string | null }): GloamNetwork {
+  if (job.pool) return vaultNetwork(net, job.pool);
+  return net.legacyVault ? legacyNetwork(net) : net;
+}
+
+export const MOVE_OFF_MESSAGE = "Moving to the new vault is not open on this network yet.";
+
+/**
+ * Moves one note from a network's old vault into its new one, in one router call:
+ * the old vault's unshield to the router (Groth16, recipient bound in the proof)
+ * and the new vault's shieldBound of what arrived, under a fresh commitment
+ * (post-quantum proof). The router can't redirect the money and the relay can't
+ * change a thing: both proofs pin the amounts, the asset and the new note.
+ * Checked before the dry run: the old note unspent at a root the old vault knows,
+ * the new commitment unseen, the amount after the old vault's fee.
+ */
+export async function relayMove(net: GloamNetwork, body: Record<string, unknown>, sender?: Sender): Promise<Hex> {
+  const router = net.moveRouter;
+  if (!net.legacyVault || !router || !net.pool) throw new RelayError(MOVE_OFF_MESSAGE, 400, "move_off");
+  const unshieldProof = asProof(body.unshieldProof);
+  const root = asBytes32(body.root, "root");
+  const nullifier = asBytes32(body.nullifier, "nullifier");
+  const asset = asAddress(body.asset, "asset");
+  const amount = asAmount(body.amount);
+  const newCommitment = asBytes32(body.newCommitment, "commitment");
+  const newAmount = asAmount(body.newAmount);
+  const shieldProof = asProof(body.shieldProof);
+  if (newAmount > amount) throw new RelayError("Invalid amount.");
+  const old = legacyNetwork(net);
+  const pub = relayPublicClient(net);
+  return submitSpend(
+    old,
+    { kind: "move", router, args: [unshieldProof, root, nullifier, asset, amount, newCommitment, newAmount, shieldProof] },
+    {
+      sender: () => sender,
+      precheck: async () => {
+        await precheckSpend(old, root, nullifier);
+        const [seen, feeBps, feeTo] = await Promise.all([
+          pub.readContract({ address: net.pool!, abi: relayPoolAbi, functionName: "commitmentSeen", args: [newCommitment] }),
+          pub.readContract({ address: old.pool!, abi: moveFeeAbi, functionName: "withdrawFeeBps" }),
+          pub.readContract({ address: old.pool!, abi: moveFeeAbi, functionName: "feeRecipient" }),
+        ]);
+        if (seen) throw new RelayError("This balance is already in the new vault.", 409, "DuplicateCommitment");
+        const fee = Number(feeBps) === 0 || /^0x0{40}$/i.test(feeTo) ? 0n : (amount / 10_000n) * BigInt(feeBps) + ((amount % 10_000n) * BigInt(feeBps)) / 10_000n;
+        if (amount - fee !== newAmount) throw new RelayError("The old vault's fee changed. Refresh and try again.", 409, "fee_changed");
+      },
+    }
+  );
+}
+
+const moveFeeAbi = [
+  { type: "function", name: "withdrawFeeBps", stateMutability: "view", inputs: [], outputs: [{ type: "uint16" }] },
+  { type: "function", name: "feeRecipient", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
+] as const;
 
 type UnshieldCall = Extract<Call, { kind: "unshield" }>;
 

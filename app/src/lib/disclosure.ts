@@ -44,12 +44,17 @@ export async function buildDisclosure(args: {
   amount: bigint;
   asset: string; // token address; 0x000…000 for ETH
 }): Promise<Disclosure> {
-  const { proof, publicSignals } = await proveShieldInBrowser({
-    commitment: BigInt(args.commitment).toString(),
-    amount: args.amount.toString(),
-    asset: BigInt(args.asset).toString(),
-    secret: BigInt(args.secret).toString(),
-  });
+  // Checked off chain against the shield circuit's Groth16 key, whichever vault the note is in.
+  const { proof, publicSignals } = await proveShieldInBrowser(
+    {
+      commitment: BigInt(args.commitment).toString(),
+      amount: args.amount.toString(),
+      asset: BigInt(args.asset).toString(),
+      secret: BigInt(args.secret).toString(),
+    },
+    { system: "groth16" }
+  );
+  if (!proof) throw new Error("Could not make this disclosure. Refresh and try again.");
   // publicSignals order matches shield.circom: [commitment, amount, asset]
   return {
     v: 1,

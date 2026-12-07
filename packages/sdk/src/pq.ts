@@ -23,7 +23,6 @@
  */
 import { bytesToHex, encodeAbiParameters, hexToBytes, isAddress, keccak256, type Address, type Hex } from "viem";
 import type { PoolCircuit } from "./constants.js";
-import type { Prover } from "./prove.js";
 
 /** How a vault's proofs are made: Groth16 on BN254 (the old vaults) or the hash-based post-quantum system (the new ones). */
 export type ProofSystem = "groth16" | "pq";
@@ -169,6 +168,9 @@ function proofHex(p: Uint8Array | Hex): Hex {
   return bytesToHex(p);
 }
 
+/** A Prover whose public signals are always there. */
+export type PqProve = (input: Record<string, string | string[]>) => Promise<{ proofBytes: Hex; publicSignals: string[] }>;
+
 /**
  * A Prover (circom input -> proof bytes and public signals) on the hash-based
  * system for one circuit. `load` gives the circuit's R1CS and witness generator
@@ -179,8 +181,8 @@ export function pqProver(opts: {
   backend: PqBackend;
   circuit: PqCircuit;
   load: () => Promise<{ r1cs: Uint8Array; wasm: Uint8Array }>;
-}): Prover {
-  return async (input) => {
+}): PqProve {
+  return async (input: Record<string, string | string[]>) => {
     const expected = expectedPublicSignals(opts.circuit, input);
     const files = await opts.load();
     const out = await opts.backend.prove({ circuit: opts.circuit, r1cs: files.r1cs, wasm: files.wasm, input });

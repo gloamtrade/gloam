@@ -4,7 +4,7 @@ import { webhookSecretOk } from "@/lib/telegramBot/rules";
 import { runDueJobs, takeNotices } from "@/lib/relay/scheduled";
 import { deliverNotices } from "@/lib/relay/webhook";
 import { scheduledStore, scheduledStoreReady } from "@/lib/relay/scheduledStore";
-import { networkForChain, readSpendState, relayGasHigh, sendUnshieldNow } from "@/lib/relay/server";
+import { jobNetwork, networkForChain, readSpendState, relayGasHigh, sendUnshieldNow } from "@/lib/relay/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,10 +31,10 @@ export async function GET(req: Request) {
   const watchUntil = Date.now() + 50_000;
   const results = await runDueJobs(store, {
     now: () => Date.now(),
-    readChain: (job) => readSpendState(networkForChain(job.chainId), job.root, job.nullifier),
+    readChain: (job) => readSpendState(jobNetwork(networkForChain(job.chainId), job), job.root, job.nullifier),
     gasHigh: (job) => relayGasHigh(networkForChain(job.chainId)),
     send: (job) =>
-      sendUnshieldNow(networkForChain(job.chainId), {
+      sendUnshieldNow(jobNetwork(networkForChain(job.chainId), job), {
         proof: job.proof,
         root: job.root,
         nullifier: job.nullifier,

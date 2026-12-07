@@ -38,6 +38,7 @@ import {
   type PublicClient,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { movedToPq } from "./pqVaults";
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -133,7 +134,14 @@ export function swapOpenTo(address: string | undefined): boolean {
   return Boolean(address) && SWAP_PREVIEW_WALLETS.some((w) => w.toLowerCase() === address!.toLowerCase());
 }
 
+/**
+ * The router NEW swaps go through on a chain, or null while swaps are off there.
+ * Off on a chain whose vault moved to the post-quantum one (lib/pqVaults): every
+ * router is bound to the old vault. A refund still finds its router by address
+ * (swapRouterFor with the swap's router).
+ */
 export function vaultSwapRouter(chainId: number): Address | null {
+  if (movedToPq(chainId)) return null;
   return VAULT_SWAP_ROUTERS[chainId] ?? null;
 }
 
@@ -529,6 +537,8 @@ export function swapRouterFor(chainId: number, address?: string | null): SwapRou
   if (!current) return null;
   const all = routerList(chainId);
   if (!all.length) return null;
+  // New swaps are off once the chain's vault moved; a refund names its router.
+  if (!address && movedToPq(chainId)) return null;
   if (!address || same(address, current)) return { ...all[0]!, address: current };
   return all.find((r) => same(r.address, address)) ?? null;
 }

@@ -20,6 +20,7 @@ import { scanDeposits } from "./depositScan";
 import { isElysiumFamilyChainId } from "./elysium";
 import { BNB_GAS_PRICE_FALLBACK, isBnbChainId } from "./bnb";
 import { ARC_GAS_PRICE_FALLBACK, isArcChainId } from "./arc";
+import { PQ_VERIFY_GAS, movedToPq } from "./pqVaults";
 import {
   activeHashScheme,
   activePoolAddress,
@@ -288,7 +289,10 @@ export const APPROVE_GAS_LIMIT = 120_000n;
  * Arc too, while it is on: blocks every 0.51 s, and a wallet pays for the gas used.
  */
 export function gasFor(chainId: number, limit: bigint): bigint | undefined {
-  return chainId === 46630 || chainId === 4663 || isElysiumFamilyChainId(chainId) || isBnbChainId(chainId) || isArcChainId(chainId) ? limit : undefined;
+  const fixed = chainId === 46630 || chainId === 4663 || isElysiumFamilyChainId(chainId) || isBnbChainId(chainId) || isArcChainId(chainId);
+  if (!fixed) return undefined;
+  // A post-quantum vault checks a hash-based proof: millions of gas more than Groth16 (lib/pqVaults).
+  return movedToPq(chainId) ? limit + PQ_VERIFY_GAS : limit;
 }
 
 /** The least a native deposit leaves in the wallet for its gas: 0.00005, the fixed buffer every chain kept before. */

@@ -132,6 +132,11 @@ export type CashOutJob = {
   to: Address;
   /** Base units, as a decimal string. */
   amount: string;
+  /**
+   * The vault the proof is for. Missing on jobs from before vaults moved to the
+   * post-quantum ones: those are for the network's old vault (jobNetwork).
+   */
+  pool?: Address;
   createdAt: number;
   sendAfter: number;
   status: JobStatus;

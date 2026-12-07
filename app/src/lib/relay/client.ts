@@ -3,6 +3,7 @@
  * and will not do. Everything here degrades to "send from your wallet".
  */
 import type { Address, Hex, PublicClient } from "viem";
+import { PQ_PROOF_MAX_BYTES } from "@gloamtrade/sdk";
 import { getRhPublicClient } from "@/lib/rhClient";
 import { readDemo } from "@/lib/demoFlag";
 import { demoRelay, demoRelayStatus, demoWaitForTx } from "@/lib/demo/chain";
@@ -87,6 +88,7 @@ export const RELAY_UNREACHABLE_MESSAGE = "Could not reach the relay. Check your 
 type RelayReply = { hash: Hex; memoTicket?: string | null };
 
 async function post(body: Record<string, unknown>): Promise<RelayReply> {
+  if (typeof body.proof === "string") assertProofSize(body.proof as Hex);
   if (readDemo()) return { hash: await demoRelay(body) };
   let res: Response;
   try {
@@ -157,8 +159,41 @@ export async function relayUnshield(p: {
   amount: bigint;
   /** A partner's link code: the relay counts the cash out to them once it lands. */
   partnerCode?: string;
+  /** The vault the proof is for, when it is not the network's own: the old vault of a network that moved (lib/pqVaults). */
+  pool?: Address;
 }): Promise<Hex> {
   return (await post({ action: "unshield", ...p })).hash;
+}
+
+/**
+ * Moves one note from the network's old vault into its new one (lib/vaultMove):
+ * the old vault's unshield proof (to the move router) and the new vault's shield
+ * proof for a fresh note, sent together by the relay in one router call.
+ */
+export async function relayMove(p: {
+  chainId: number;
+  unshieldProof: Hex;
+  root: Hex;
+  nullifier: Hex;
+  asset: Address;
+  amount: bigint;
+  newCommitment: Hex;
+  newAmount: bigint;
+  shieldProof: Hex;
+}): Promise<Hex> {
+  assertProofSize(p.unshieldProof);
+  assertProofSize(p.shieldProof);
+  return (await post({ action: "move", ...p })).hash;
+}
+
+/**
+ * Post-quantum proofs are tens of KB (Groth16 is 256 bytes). Anything past the
+ * SDK's limit is refused here, before it is sent; the relay has its own cap.
+ */
+function assertProofSize(proof: Hex) {
+  if ((proof.length - 2) / 2 > PQ_PROOF_MAX_BYTES) {
+    throw new RelaySubmitError("This proof is too large to send.", "proof_too_large");
+  }
 }
 
 /** One gas station step for a fresh wallet (lib/relay/gasStation): only the wallet and the step go to the relay. */
