@@ -57,7 +57,7 @@ export async function POST(req: Request) {
   if (!sender) return refuse(400, "Connect a wallet to pay from.");
 
   const bps = (await cctpFastFees(cctp).catch(() => ({}) as Record<number, number | null>))[RELAY_HOP.domain] ?? null;
-  if (bps === null) return refuse(503, "Circle's fee isn't available right now. Try again in a minute.");
+  if (bps === null) return refuse(503, "The bridge fee isn't available right now. Try again in a minute.");
   const out = await relayOrder({ source, token, amount, account, sender, bps });
   if (!out.ok) return refuse(out.status, out.message);
   return NextResponse.json({ ok: true, quote: out.quote, bps }, { headers: NO_STORE });

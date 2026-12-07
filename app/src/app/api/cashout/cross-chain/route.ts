@@ -94,18 +94,18 @@ export async function POST(req: Request) {
       cache: "no-store",
     });
   } catch {
-    return fail(502, "Couldn't reach Relay. Try again.");
+    return fail(502, "Couldn't reach the bridge. Try again.");
   }
 
   const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
   if (!res.ok || !data) {
     const msg = typeof data?.message === "string" ? data.message : "";
-    return fail(502, /amount|too (low|small)|insufficient/i.test(msg) ? "That amount is too small to send to another chain. Try a little more." : "Relay couldn't make a route right now. Try again.");
+    return fail(502, /amount|too (low|small)|insufficient/i.test(msg) ? "That amount is too small to send to another chain. Try a little more." : "The bridge couldn't make a route right now. Try again.");
   }
   const read = readCrossChainQuote(data, ask);
   if (!read.ok) {
     console.warn("xchain_cashout_quote_refused", read.reason);
-    return fail(502, "Relay couldn't make a route right now. Try again.");
+    return fail(502, "The bridge couldn't make a route right now. Try again.");
   }
   // For /admin's count (lib/relayLedger), with no wallet.
   if (apiKey) await noteRelayQuote(read.quote.requestId, read.quote.depositAddress);

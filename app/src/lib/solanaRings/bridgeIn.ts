@@ -129,11 +129,6 @@ export type SolanaBridgeQuote = {
  */
 export type NearTerms = { signature: string; sendBy: number; addressUntil: string | null; refundFee: string | null };
 
-/** Who carries a transfer, in the panel's words. */
-export function providerName(t: { via?: "near" }): string {
-  return t.via === "near" ? "NEAR Intents" : "Relay";
-}
-
 /**
  * A quote as the cost warning reads it (lib/bridge routeCost). USDC or USDT
  * landing counts its amount as dollars, as every other bridge does. SOL or ZEC
@@ -296,7 +291,7 @@ export function bridgeButton(s: {
 }): { label: string; ready: boolean } {
   const no = (label: string) => ({ label, ready: false });
   if (s.busy) return no(s.route === "wallet" ? "Getting a price…" : "Getting an address…");
-  if (!s.onMainnet) return no("Relay delivers to Solana mainnet only");
+  if (!s.onMainnet) return no("Works on Solana mainnet only");
   const text = s.amount.trim();
   const n = Number(text);
   if (text === "" || (/^\d*\.?\d*$/.test(text) && n === 0)) return no("Enter an amount");
@@ -349,19 +344,19 @@ export function relayRefusal(
   const code = r.code.toUpperCase();
   const msg = r.message.toLowerCase();
   if (code === "AMOUNT_TOO_LOW" || /amount.{0,20}(too )?(low|small)|too (low|small)|below.{0,20}min/.test(msg)) {
-    return `That amount is under Relay's minimum for ${route.symbol} on ${route.chain}. Try a little more.`;
+    return `That amount is under the minimum for ${route.symbol} on ${route.chain}. Try a little more.`;
   }
   if (code === "INSUFFICIENT_FUNDS" || /insufficient (funds|balance)/.test(msg)) {
     return `Your wallet doesn't hold enough ${route.symbol} on ${route.chain} for this and its network fee.`;
   }
   if (code === "INSUFFICIENT_LIQUIDITY" || code === "SWAP_IMPACT_TOO_HIGH" || /liquidity|impact too high/.test(msg)) {
-    return `Relay can't fill that much ${route.symbol} into ${route.lands} right now. Try a smaller amount.`;
+    return `That much ${route.symbol} can't be turned into ${route.lands} right now. Try a smaller amount.`;
   }
   if (
     /^(NO_SWAP_ROUTES_FOUND|NO_INTERNAL_SWAP_ROUTES_FOUND|NO_QUOTES|UNSUPPORTED_ROUTE|UNSUPPORTED_CHAIN|UNSUPPORTED_CURRENCY|CHAIN_DISABLED|ROUTE_TEMPORARILY_RESTRICTED|SWAP_QUOTE_FAILED)$/.test(code) ||
     /no (swap )?routes? found|not supported|no quotes/.test(msg)
   ) {
-    return `Relay has no route from ${route.symbol} on ${route.chain} to ${route.lands} on Solana right now. A larger amount, another token or landing as another asset may work.`;
+    return `There's no route from ${route.symbol} on ${route.chain} to ${route.lands} on Solana right now. A larger amount, another token or landing as another asset may work.`;
   }
   return null;
 }
@@ -585,4 +580,4 @@ export function refundPlace(t: Pick<TrackedBridge, "mode" | "send">): string {
 
 /** The one line on what is public, said wherever money comes in from another chain. */
 export const SOLANA_BRIDGE_PRIVACY_NOTE =
-  "Bridging in is public, like any deposit: the chain you pay from and Relay show it. Once private on Solana, the token and amount stay hidden.";
+  "Bridging in is public, like any deposit: the chain you pay from and the bridge show it. Once private on Solana, the token and amount stay hidden.";
