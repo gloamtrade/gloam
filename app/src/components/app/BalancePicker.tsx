@@ -69,7 +69,8 @@ export function BalancePicker({
     <>
       {o.mark}
       <span className="min-w-0 flex-1">
-        <span className="tnum block truncate text-[16px] text-foreground">{o.title}</span>
+        {/* an amount is never cut: on a narrow phone it wraps instead */}
+        <span className="tnum block break-words text-[16px] text-foreground">{o.title}</span>
         <span className="block truncate text-[12px] text-mute">
           {o.network}
           {o.network && o.sub ? " · " : null}
@@ -102,7 +103,7 @@ export function BalancePicker({
         {row(current)}
         {!single && (
           <span className="flex shrink-0 items-center gap-2 text-mute">
-            <span className="text-[12.5px]">{options.length} balances</span>
+            <span className="text-[12.5px] max-[399px]:sr-only">{options.length} balances</span>
             <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" className={`transition-transform ${open ? "rotate-180" : ""}`}>
               <path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
             </svg>

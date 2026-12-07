@@ -372,7 +372,7 @@ export function FundsFlow({ notes, empty }: { notes: LocalNote[]; empty: ReactNo
                     }`}
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="tnum block truncate text-[15px] text-foreground">
+                      <span className="tnum block break-words text-[15px] text-foreground">
                         {formatAssetAmount(n.amountWei, n.asset)} <span className="text-mute">{sym}</span>
                       </span>
                       <span className="block truncate text-[12px] text-mute">

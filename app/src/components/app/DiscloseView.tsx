@@ -61,7 +61,7 @@ export function DiscloseView() {
               aria-controls="prove-panel"
               title={m.hint}
               onClick={() => select(m.id)}
-              className={`h-10 whitespace-nowrap rounded-full px-[18px] text-[14px] transition-colors duration-200 max-sm:flex-auto max-sm:px-3 ${
+              className={`gl-tap h-8 whitespace-nowrap rounded-full px-4 text-[13px] transition-colors duration-200 max-sm:flex-auto max-sm:px-3 ${
                 active
                   ? "bg-panel font-medium text-foreground shadow-card dark:bg-surface-2"
                   : "text-mute hover:text-foreground"

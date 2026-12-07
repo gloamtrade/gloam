@@ -188,7 +188,7 @@ export function ActivityFeed() {
                   >
                     <DirIcon kind={isVault ? "vault" : out ? "out" : "in"} />
                     <div className="min-w-0 flex-1">
-                      <p className="tnum truncate text-[14px] text-foreground">{title}</p>
+                      <p className="tnum break-words text-[14px] text-foreground">{title}</p>
                       <p className="tnum truncate text-[12.5px] text-mute">
                         {out ? "To" : "From"} {who}
                       </p>

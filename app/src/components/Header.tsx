@@ -59,8 +59,8 @@ export function Header() {
       }`}
     >
       <div className="mx-auto flex h-16 max-w-[1400px] items-center justify-between gap-4 px-4 sm:px-7">
-        <Logo />
-        <nav className="hidden items-center gap-8 lg:flex" aria-label="Primary">
+        <Logo className="shrink-0" />
+        <nav className="hidden min-w-0 items-center gap-6 lg:flex xl:gap-8" aria-label="Primary">
           {MARKETING_LINKS.map((l) => (
             <Link
               key={l.href}
@@ -74,12 +74,12 @@ export function Header() {
             </Link>
           ))}
         </nav>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <ThemeToggle className="hidden sm:grid" />
           {/* One action. Docs is already in the nav, and the green tint is kept
               for what is private, so the button is plain ink. */}
           <AppLink href="/app" className="btn btn-ink btn-sm">
-            Open app <ArrowUpRight />
+            Open app <ArrowUpRight className="max-sm:hidden" />
           </AppLink>
           <button
             type="button"

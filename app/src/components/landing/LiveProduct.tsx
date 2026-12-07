@@ -286,7 +286,7 @@ export function LiveProduct() {
               type="button"
               aria-pressed={view === v.key}
               onClick={() => setView(v.key)}
-              className={`h-10 rounded-full px-4 text-[14px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sealed ${
+              className={`gl-tap h-8 rounded-full px-3.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sealed ${
                 view === v.key ? "bg-foreground text-panel" : "text-mute hover:text-foreground"
               }`}
             >

@@ -253,7 +253,7 @@ function Meta({ k, v, sub }: { k: string; v: string; sub: string }) {
   return (
     <div className="min-w-0">
       <dt className="text-[11px] font-medium uppercase tracking-[0.14em] text-mute">{k}</dt>
-      <dd className="tnum mt-1.5 truncate text-[14.5px] text-foreground">{v}</dd>
+      <dd className="tnum mt-1.5 break-words text-[14.5px] text-foreground">{v}</dd>
       <dd className="mt-0.5 truncate text-[12px] text-mute">{sub}</dd>
     </div>
   );

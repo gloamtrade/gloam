@@ -397,7 +397,7 @@ function HoldingsCard({ ledger, prices, waiting }: { ledger: Ledger; prices: Pri
                   <EthGlyph size={30} />
                 )}
                 <span className="min-w-0 flex-1">
-                  <span className="tnum block truncate text-[15px] text-foreground">
+                  <span className="tnum block break-words text-[15px] text-foreground">
                     {fmtAmount(amount)} <span className="text-mute">{h.symbol}</span>
                   </span>
                 </span>

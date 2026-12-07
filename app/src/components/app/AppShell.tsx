@@ -415,9 +415,12 @@ export function AppShell({
       if (e.key === "Escape") setOpen(false);
     };
     document.body.style.overflow = "hidden";
+    // the cookie notice steps aside while the menu is open, so it never sits on the menu's last links
+    document.documentElement.classList.add("gl-menu-open");
     window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = "";
+      document.documentElement.classList.remove("gl-menu-open");
       window.removeEventListener("keydown", onKey);
     };
   }, [open]);
@@ -461,8 +464,8 @@ export function AppShell({
       <header className="gl-mobilebar sticky top-0 z-40 border-b border-line bg-background/90 backdrop-blur-xl">
         <div className="flex h-14 items-center justify-between gap-2 px-4">
           {/* Under 360px wide the mark alone, so the wallet and menu still fit on one line. */}
-          <Logo size={22} className="max-[359px]:[&>span]:hidden" />
-          <div className="flex items-center gap-1.5">
+          <Logo size={22} className="shrink-0 max-[359px]:[&>span]:hidden" />
+          <div className="flex min-w-0 items-center gap-1.5">
             <WalletMenu />
             <button
               type="button"
@@ -534,7 +537,8 @@ export function AppShell({
                 </p>
               )}
             </div>
-            {shownActions && <div className="flex shrink-0 items-center gap-2">{shownActions}</div>}
+            {/* wraps under large text instead of pushing past a phone's edge */}
+            {shownActions && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-x-2 gap-y-1">{shownActions}</div>}
           </div>
           <div className="rise rise-1">{children}</div>
         </main>

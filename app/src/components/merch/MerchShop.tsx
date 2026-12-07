@@ -28,9 +28,7 @@ function Choice<T extends string>({
             role="radio"
             aria-checked={on}
             onClick={() => onChange(o.value)}
-            className={`inline-flex h-10 items-center gap-2 rounded-full border px-3.5 text-[13px] transition-colors sm:h-9 ${
-              on ? "border-foreground text-foreground" : "border-line text-soft hover:border-line-strong hover:text-foreground"
-            }`}
+            className="gl-chip"
           >
             {o.swatch && (
               <span aria-hidden className="h-3.5 w-3.5 rounded-full ring-1 ring-black/10 dark:ring-white/15" style={{ background: o.swatch }} />

@@ -99,7 +99,7 @@ function SideSwitch({ value, onChange }: { value: NetworkKey; onChange: (k: Netw
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(keyFor(side, family))}
             onKeyDown={onKey}
-            className={`flex h-11 items-center justify-center whitespace-nowrap rounded-full px-5 text-[14px] transition-colors duration-200 max-sm:flex-1 ${
+            className={`gl-tap flex h-8 items-center justify-center whitespace-nowrap rounded-full px-4 text-[13px] transition-colors duration-200 max-sm:flex-1 ${
               active ? "bg-panel font-medium text-foreground shadow-card dark:bg-surface-2" : "text-mute hover:text-foreground"
             }`}
           >

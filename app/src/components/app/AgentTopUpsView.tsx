@@ -806,7 +806,7 @@ function Upcoming({
         <h3 id="topups-upcoming" className="text-[15px] font-medium text-foreground">
           Upcoming
         </h3>
-        {setAside && <p className="tnum min-w-0 truncate text-right text-[13px] text-mute">{setAside} set aside</p>}
+        {setAside && <p className="tnum min-w-0 break-words text-right text-[13px] text-mute">{setAside} set aside</p>}
       </div>
       {oneAgent && <p className="mt-0.5 text-[12.5px] text-mute">{`To ${shortAddress(oneAgent)}`}</p>}
       {rows.length === 0 ? (
