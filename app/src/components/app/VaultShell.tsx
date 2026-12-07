@@ -8,10 +8,10 @@ import { VAULT_OVERVIEW_LINE, vaultActionFromParams, vaultPageTitle } from "@/li
 /**
  * The Vault page's frame. Each action is a place of its own in the nav, so the
  * header names the one on screen (Pay, Receive, Add funds, Cash out…) and says
- * "Vault" only on the overview of the private balance. The action's card keeps
- * its own one line under it and drops its title (globals.css .gl-titled), so a
- * name shows once. It follows the URL, so Pay switching to Receive after a
- * claim retitles too.
+ * "Vault" only on the overview of the private balance. The action's card drops
+ * its title (globals.css .gl-titled), so a name shows once, and keeps a line
+ * under it only where the line says something the form doesn't. It follows the
+ * URL, so Pay switching to Receive after a claim retitles too.
  */
 export function VaultShell({ children }: { children: ReactNode }) {
   const sp = useSearchParams();

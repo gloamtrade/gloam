@@ -341,6 +341,26 @@ await test("a new page's first read says nothing of what it finds spent", async 
   assert.equal(movedBack.length, before, "a closed page's gap is history: secured on another device, or long ago");
 });
 
+await test("a code with a broken secret, posted to my address, is skipped and the read moves on", async () => {
+  // Anyone who knows a Gloam address can post to it. A code that opens with my key but
+  // whose secret is not a number used to throw out of the whole pass: the cursor never
+  // moved, and no payment to this address landed on that network again.
+  const poison = (fields: Record<string, unknown>) =>
+    `gloam1.${Buffer.from(JSON.stringify({ v: 1, t: "gloam-private-note", s: "poseidon", p: POOL, a: ETH, w: "1", c: `0x${"56".repeat(32)}`, ch: 1, ...fields })).toString("base64url")}`;
+  post(`0x${"56".repeat(32)}`, await receive.encryptTicketForTag(poison({ k: "zz" }), myTag), 2110n);
+  post(`0x${"57".repeat(32)}`, await receive.encryptTicketForTag(poison({ k: "1e5" }), myTag), 2111n);
+  post(`0x${"58".repeat(32)}`, await receive.encryptTicketForTag(poison({ k: `0x${"ff".repeat(32)}` }), myTag), 2112n);
+  const p = await payment(21n);
+  chain.inVault.add(p.commitment);
+  post(p.commitment, await receive.encryptTicketForTag(p.plain, myTag), 2113n);
+  chain.head = 2120n;
+  const landed = await auto.receiveWaitingPayments(NET as never, ME, { client, force: true });
+  assert.equal(landed.length, 1, "the real payment after the broken codes still lands");
+  assert.ok(mine().some((n) => n.commitment.toLowerCase() === p.commitment));
+  const cursor = [...Array(localStorage.length).keys()].map((i) => localStorage.key(i)!).find((k) => k.startsWith("gloam.receive.cursor.v1"))!;
+  assert.equal(localStorage.getItem(cursor), "2120", "and the read moves on past them");
+});
+
 await test("signed out, nothing is read or saved", async () => {
   await vault.notesSettled();
   await slot.unbindSlot();

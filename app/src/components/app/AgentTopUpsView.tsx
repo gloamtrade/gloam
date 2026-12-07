@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ELYSIUM_ENABLED } from "@/lib/elysium";
 import { BNB_ENABLED } from "@/lib/bnb";
+import { ARC_ENABLED } from "@/lib/arc";
 import { joinNames } from "@/lib/mainnet";
 import { CASH_OUT_FEE_BPS } from "@gloamtrade/sdk";
 import { isAddress, type Address } from "viem";
@@ -473,7 +474,7 @@ export function AgentTopUpsView() {
       <div className="gl-card max-w-[640px] p-5 sm:p-7">
         <h2 className="gl-action-title t-title">Agent top-ups</h2>
         <p className="mt-2 text-[14px] leading-relaxed text-soft">{DATED_OFF_MESSAGE}</p>
-        <p className="mt-2 text-[14px] leading-relaxed text-mute">They work on {joinNames(["Robinhood Chain", "Tempo", "Base", ...(ELYSIUM_ENABLED ? ["Elysium"] : []), ...(BNB_ENABLED ? ["BNB Chain"] : [])])}.</p>
+        <p className="mt-2 text-[14px] leading-relaxed text-mute">They work on {joinNames(["Robinhood Chain", "Tempo", "Base", ...(ELYSIUM_ENABLED ? ["Elysium"] : []), ...(BNB_ENABLED ? ["BNB Chain"] : []), ...(ARC_ENABLED ? ["Arc"] : [])])}.</p>
         <button type="button" className="btn btn-ghost mt-5" onClick={() => setNetworkKey("base-mainnet")}>
           Switch to Base
         </button>

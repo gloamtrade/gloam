@@ -16,7 +16,7 @@ import type { Address, Hex } from "viem";
 import { NATIVE_ASSET } from "./shield";
 import { cleanPaymentNote } from "./paymentNote";
 import { codeFromLinkText } from "./claimLink";
-import { SHORT_CLAIM_PREFIX, decodeShortClaim, seedMakesSecret, shortClaimBodyIn } from "@gloamtrade/sdk";
+import { SHORT_CLAIM_PREFIX, decodeShortClaim, noteFieldProblem, seedMakesSecret, shortClaimBodyIn } from "@gloamtrade/sdk";
 
 export type NotePackage = {
   v: 1;
@@ -240,21 +240,22 @@ function seedOf(obj: Record<string, unknown>, secret: unknown): { seed?: Hex } {
   return typeof sd === "string" && typeof secret === "string" && seedMakesSecret(sd, secret) ? { seed: sd as Hex } : {};
 }
 
-/** Notes are range checked to < 2^128 in every Gloam circuit. */
-const AMOUNT_LIMIT = 1n << 128n;
-
 /**
- * An amount the circuits can hold: plain digits below 2^128. Poseidon reads the
- * amount mod the field prime, so a code claiming amount + p would open the same
- * note as the real one and show a balance it does not have.
+ * Fields the circuits see as written, the SDK's own rule (noteFieldProblem): the
+ * amount in plain digits below 2^128, the secret and commitment hex below the
+ * field prime, the asset a 20-byte address. Poseidon reads its inputs mod p, so
+ * a code claiming amount + p would open the same note as the real one and show
+ * a balance it does not have; a secret that is no number at all used to throw
+ * later, where nothing expected it (lib/autoReceive). An older code that left
+ * the commitment out still reads: every claim works it out again.
  */
-function amountInRange(w: string): boolean {
-  return /^\d{1,39}$/.test(w) && BigInt(w) < AMOUNT_LIMIT;
+function fieldsCanonical(pack: NotePackage): boolean {
+  return noteFieldProblem({ ...pack, commitment: pack.commitment === "0x" ? "0x0" : pack.commitment }) === null;
 }
 
 function expandCompact(obj: Record<string, unknown>): NotePackage | null {
   const pack = readFields(obj);
-  return pack && amountInRange(pack.amountWei) ? pack : null;
+  return pack && fieldsCanonical(pack) ? pack : null;
 }
 
 function readFields(obj: Record<string, unknown>): NotePackage | null {

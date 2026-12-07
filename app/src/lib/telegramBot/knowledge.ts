@@ -23,6 +23,7 @@ import {
 } from "@/lib/mainnet";
 import { ELYSIUM, ELYSIUM_FLAG, ELYSIUM_RPC_DISPLAY, ELYSIUM_TESTNET } from "@/lib/elysium";
 import { BNB, BNB_LIVE_SINCE } from "@/lib/bnb";
+import { ARC, ARC_LIVE_SINCE } from "@/lib/arc";
 import { RINGS_PAYROLL_NOTE, RINGS_PRIVACY_NOTE, SOLANA_CLAIM_LINKS_ENABLED, SOLANA_NAME, SOLANA_RINGS_ENABLED, ringsAssets } from "@/lib/solanaRings/config";
 import { STARKNET_PRIVACY, STARKNET_PRIVACY_NOTE } from "@gloamtrade/sdk";
 import { STARKNET_CASHOUT_SOLANA, STARKNET_ENABLED, STARKNET_NETWORK, starknetConfig } from "@/lib/starknetPrivacy/config";
@@ -451,6 +452,23 @@ export function bnbFacts(): string | null {
 }
 
 /**
+ * What Glim knows about Arc, only while it is on (NEXT_PUBLIC_ARC_ENABLED and
+ * its pool, lib/arc.ts). Off, Glim says nothing about Arc at all: no "coming",
+ * no date, no plan. The RPC is the public one, never a keyed one.
+ */
+export function arcFacts(): string | null {
+  const a = ARC;
+  if (!a) return null;
+  return [
+    "ARC (overrides any line below that names fewer mainnets)",
+    `- Arc mainnet (chain ID ${a.chainId}): live since ${ARC_LIVE_SINCE}. Arc is Circle's stablecoin chain, and its gas is paid in USDC, not ETH. The vault takes USDC only, through USDC's token contract on Arc, ${a.usdc.address} (6 decimals). A wallet's USDC on Arc is also its gas, so the app keeps a little back when someone adds the most they can. Same ${CASH_OUT_FEE_PERCENT} cash-out fee as the other mainnets, same final keys.`,
+    "- Arc's vault is owned by a guard contract from the day it was deployed: nobody, the Gloam team included, can ever change its proof checkers. A 2 of 3 multisig runs the guard. Limits and the fee still change only with three days of public notice, and can be lowered at once. Arc's guard has no way to sweep coins out of the vault at all.",
+    "- Bring money over works on Arc and lands as USDC. A cash out from Arc can also land on another chain in the same step (USDC on Base, Ethereum, Arbitrum or Solana, through Relay), and a cash out from another chain can land as USDC on Arc. Relay's fee shows before anything is sent; bridging is public, like any deposit. Gloam has no partnership with Circle or Arc; never say or suggest one.",
+    `- There are no private swaps on Arc yet; never give a date. In the network selector it shows as Arc, with Mainnet beside it. Details, if someone adds the chain by hand: RPC ${a.rpcUrls[0]}, chain ID ${a.chainId}, currency USDC, explorer ${a.explorerUrl}.`,
+  ].join("\n");
+}
+
+/**
  * What Glim knows about Gloam on Solana, only while it is on
  * (NEXT_PUBLIC_SOLANA_RINGS_ENABLED, lib/solanaRings/config). Off, Glim says
  * nothing about it: no "coming", no date, no plan. On Solana a payment hides
@@ -532,7 +550,7 @@ const LAUNCH_DAY = MAINNET_CHAINS.find((c) => c.chainId === 4663)!.liveSince;
 
 /** The mainnets that joined after the 21 October launch, with a pool in: "Base", "Base and Ethereum". */
 export function laterMainnets(): string[] {
-  return [mainnetPool(8453) ? "Base" : null, mainnetPool(1) ? "Ethereum" : null, ELYSIUM ? "Elysium" : null, BNB ? "BNB Chain" : null].filter(
+  return [mainnetPool(8453) ? "Base" : null, mainnetPool(1) ? "Ethereum" : null, ELYSIUM ? "Elysium" : null, BNB ? "BNB Chain" : null, ARC ? "Arc" : null].filter(
     (n): n is string => n !== null,
   );
 }
@@ -775,6 +793,7 @@ export function knowledgeBlock(): string {
   const sepolia = ethereumSepoliaFacts();
   const elysium = elysiumFacts();
   const bnb = bnbFacts();
+  const arc = arcFacts();
   const solana = solanaFacts();
   const starknet = starknetFacts();
   const block = [
@@ -784,6 +803,7 @@ export function knowledgeBlock(): string {
     ...(sepolia ? [sepolia] : []),
     ...(elysium ? [elysium] : []),
     ...(bnb ? [bnb] : []),
+    ...(arc ? [arc] : []),
     ...(solana ? [solana] : []),
     ...(starknet ? [starknet] : []),
     TOKEN.trim(),

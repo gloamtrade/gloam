@@ -41,6 +41,8 @@ const LOGOS: Record<ChainFamily, string> = {
   ethereum: "/brand/networks/ethereum.svg",
   elysium: "/brand/networks/elysium.png",
   bnb: "/brand/networks/bnb.png",
+  // Arc (behind NEXT_PUBLIC_ARC_ENABLED): its tile goes in before the flag is turned on (DEPLOY-ARC.md).
+  arc: "/brand/networks/arc.png",
 };
 
 type Side = "mainnet" | "testnet";

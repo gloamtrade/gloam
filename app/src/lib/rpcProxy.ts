@@ -22,9 +22,10 @@ export const RPC_PROXY_PATH = "/api/rpc";
 /**
  * The mainnets whose browser reads have one public RPC behind them, and BNB
  * Chain, whose public RPCs keep about a day of logs: the browser asks the proxy
- * for older logs (lib/readTransport), which reads through GLOAM_RPC_URL_56.
+ * for older logs (lib/readTransport), which reads through GLOAM_RPC_URL_56. Arc
+ * (one public RPC) while it is on.
  */
-const PROXIED_KEYS: readonly NetworkKey[] = ["robinhood-mainnet", "tempo-mainnet", "elysium-mainnet", "bnb-mainnet"];
+const PROXIED_KEYS: readonly NetworkKey[] = ["robinhood-mainnet", "tempo-mainnet", "elysium-mainnet", "bnb-mainnet", "arc-mainnet"];
 
 /** Chain ids the proxy serves: the mainnets above that are live in this build. */
 export function rpcProxyChainIds(): number[] {

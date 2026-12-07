@@ -129,7 +129,7 @@ abstract contract MainnetDeploy is RedeployGuard {
         _startDeployerBroadcast();
         (ShieldPoolPayments pool, address dual, address shieldI) = _deployAndWire(poseidon2, lim, feeBps, feeRecipient);
         // The guard comes after the pool, so the pool keeps its address on every chain.
-        VaultOwnerGuard guard = new VaultOwnerGuard(address(pool), deployer);
+        VaultOwnerGuard guard = VaultOwnerGuard(_newGuard(address(pool), deployer));
         pool.transferOwnership(address(guard));
         // FINAL STEP of setup: irreversible. The guard refuses a vault still in setup.
         pool.endSetup();
@@ -141,6 +141,17 @@ abstract contract MainnetDeploy is RedeployGuard {
 
         _report(pool, poseidon2, dual, shieldI, lim.assets);
         _reportGuard(pool, guard, deployer, controller);
+    }
+
+    /**
+     * @dev The owner guard this chain's vault gets, created in the broadcast. Every
+     *      chain but Arc takes VaultOwnerGuard. Arc overrides this with
+     *      VaultOwnerGuardArc, which has the same functions minus sweepStrayNative
+     *      (there the native coin is USDC itself), so the calls below, made by
+     *      selector through the VaultOwnerGuard type, work on either.
+     */
+    function _newGuard(address pool, address controller) internal virtual returns (address) {
+        return address(new VaultOwnerGuard(pool, controller));
     }
 
     /// @dev Verifiers, key gate, pool, limits, shield verifier, assets and fee, in the order every chain uses.

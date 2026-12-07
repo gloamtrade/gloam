@@ -439,13 +439,8 @@ const KNOWN_ROOT_ABI = [
 /** The chain reads a full check needs: a viem PublicClient fits. */
 export type ReceiptChainReader = Pick<PublicClient, "getChainId" | "readContract" | "getTransactionReceipt">;
 
-const sameField = (hex: string, field: bigint) => {
-  try {
-    return BigInt(hex) === field;
-  } catch {
-    return false;
-  }
-};
+/** A field as written (0x hex only, never "" or decimal, which BigInt also reads) is the signal. */
+const sameField = (hex: unknown, field: bigint) => typeof hex === "string" && /^0x[0-9a-fA-F]{1,64}$/.test(hex) && BigInt(hex) === field;
 
 /**
  * Check one record end to end:

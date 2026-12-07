@@ -268,6 +268,26 @@ export type NameReader = (
 ) => Promise<readonly [Address, Hex, Hex, bigint] | readonly [Address, Hex, Hex, bigint, Hex]>;
 
 /**
+ * GloamNamesPQ first (it adds the ML-KEM key), then the registry when that read
+ * fails, which still gives the same person's gloamr1. Right before sealing to a
+ * gloamr2 address pass strict: a failed GloamNamesPQ read then fails the lookup
+ * instead of answering gloamr1, so a dropped read never seals a payment classically.
+ * A read that works and has no ML-KEM key (the holder cleared it) still answers gloamr1.
+ */
+export function namesReader(readPq: NameReader | null, readRegistry: NameReader, opts: { strict?: boolean } = {}): NameReader {
+  return async (name) => {
+    if (readPq) {
+      try {
+        return await readPq(name);
+      } catch (e) {
+        if (opts.strict) throw e;
+      }
+    }
+    return readRegistry(name);
+  };
+}
+
+/**
  * The record for `name`; null when nobody holds it (never taken, or past its
  * grace period), the name is blocked, or the key does not make a whole Gloam
  * address; "failed" when the chain could not be read, which says nothing

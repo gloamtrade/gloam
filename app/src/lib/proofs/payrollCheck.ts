@@ -124,12 +124,9 @@ const LOOKUP_PARALLEL = 6;
 /** Payments looked up together: one part's worth. */
 const LOOKUP_GROUP = 32;
 
+/** A field as written (0x hex only, never "" or decimal, which BigInt also reads) is the signal. */
 function sameHex(a: unknown, b: bigint): boolean {
-  try {
-    return typeof a === "string" && BigInt(a) === b;
-  } catch {
-    return false;
-  }
+  return typeof a === "string" && /^0x[0-9a-fA-F]{1,64}$/.test(a) && BigInt(a) === b;
 }
 
 /** A 0x field element below p, or null. */
@@ -279,8 +276,11 @@ export async function checkPayrollProof(p: PayrollProof, deps: PayrollCheckDeps)
   const payments = listed;
   const pairs = payments.map((x) => ({ commitment: fieldOf(x?.commitment), nullifier: fieldOf(x?.nullifier) }));
   const listOk = pairs.every((x) => x.commitment !== null && x.commitment !== 0n && x.nullifier !== null && x.nullifier !== 0n);
+  // A named transaction is a 32-byte hash, as a payment proof's is: anything else would reach the RPC and read as offline.
+  const hashesOk = payments.every((x) => x?.txHash == null || (typeof x.txHash === "string" && /^0x[0-9a-fA-F]{64}$/.test(x.txHash)));
   let fieldsMatch =
     listOk &&
+    hashesOk &&
     Number.isSafeInteger(p.count) &&
     p.count === payments.length &&
     /^\d+$/.test(String(p.total)) &&

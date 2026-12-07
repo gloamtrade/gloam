@@ -49,6 +49,7 @@ import {
 } from "@/lib/notePackage";
 import {
   getOrCreateReceiveIdentity,
+  isPostQuantumAddress,
   isReceiveTag,
   isValidReceiveTag,
   encryptTicketForTag,
@@ -1114,7 +1115,6 @@ export function MoveView() {
   /** Nothing to cash out: the field is empty, or holds something that isn't an amount up to the balance. */
   const cashOutAmountInvalid = cashOutRead.amount === null;
   const cashOutAmount = cashOutRead.amount ?? 0n;
-  const cashOutPartial = cashOutRead.partial;
   // Where it goes: the connected wallet, or another address (a fresh one is best).
   const otherToClean = otherTo.trim();
   const cashOutTo: Address | null =
@@ -1943,7 +1943,8 @@ export function MoveView() {
       // a name is read again right before sealing: it pays whoever holds it now, not when it was typed
       let sealTag = payTag;
       if (payStyle === "direct" && payRecipient.kind === "name") {
-        const fresh = await lookupGloamName(payRecipient.name);
+        // a gloamr2 address stays sealed twice: a dropped GloamNamesPQ read is "failed", never gloamr1
+        const fresh = await lookupGloamName(payRecipient.name, { strictPostQuantum: isPostQuantumAddress(payTag) });
         if (fresh === "failed") throw new Error(`Could not check @${payRecipient.name} just now. Try again in a moment.`);
         const still = fresh ? nameStillPays(payTag, fresh) : null;
         if (!still) {
@@ -2881,16 +2882,9 @@ export function MoveView() {
         <div id="pay-card" className="gl-card min-w-0 scroll-mt-24 p-5 sm:p-7 [&>*:first-child]:mt-0">
           <DevKeysBanner compact />
 
-          {/* A title and one line, like Add, Swap and Public send here and Pay and Cash out on Solana. Receive titles its own parts. */}
+          {/* A title with no line under it: the page titles it, and From and To say the rest, as on Add. Receive titles its own parts. */}
           {mode !== "receive" && (
-            <div className="min-w-0">
-              <h2 className="gl-action-title t-title text-foreground">{mode === "cashout" ? "Cash out" : "Pay privately"}</h2>
-              <p className="mt-1 text-[14px] leading-relaxed text-mute">
-                {mode === "cashout"
-                  ? "From your private balance back to any wallet."
-                  : "Send from your private balance to a Gloam address or a claim link."}
-              </p>
-            </div>
+            <h2 className="gl-action-title t-title text-foreground">{mode === "cashout" ? "Cash out" : "Pay privately"}</h2>
           )}
 
           {!poseidonMode && (
@@ -3318,12 +3312,6 @@ export function MoveView() {
                         maxActive={sendTypedWei !== null && sendTypedWei === BigInt(selected.amountWei)}
                         onPick={setSendAmount}
                         onMax={() => setSendAmount(maxEth)}
-                        onCustom={() => {
-                          const el = sendAmountRef.current;
-                          if (!el) return;
-                          el.focus();
-                          requestAnimationFrame(() => el.select());
-                        }}
                         disabled={working}
                       />
                     )}
@@ -3518,23 +3506,20 @@ export function MoveView() {
                           value={cashOutText}
                           onChange={(e) => setCashOutInput(amountChars(e.target.value))}
                           placeholder="0"
-                          aria-describedby="cashout-amt-help"
+                          aria-describedby={cashOutRead.empty || cashOutRead.invalid ? "cashout-amt-help" : undefined}
                           className="tnum min-w-0 flex-1 bg-transparent text-[32px] font-light leading-[1.25] tracking-[-0.02em] text-foreground outline-none! placeholder:text-faint"
                         />
                         <span className="shrink-0 text-[15px] text-mute">{assetLabel(selected.asset)}</span>
                       </div>
-                      <p id="cashout-amt-help" className={`mt-1 text-[12.5px] leading-relaxed ${cashOutRead.invalid ? "text-warn" : "text-mute"}`}>
-                        {cashOutRead.empty
-                          ? CASH_OUT_EMPTY_HELP
-                          : cashOutRead.invalid
-                          ? (amountTextError(cashOutText, assetDecimals(selected.asset)) ??
-                            `Enter an amount up to ${formatAssetLabel(noteWei, selected.asset)}.`)
-                          : cashOutPartial
-                            ? planActive
-                              ? `First this sets ${formatAssetLabel(cashOutAmount, selected.asset)} aside privately in pieces, then schedules each one. The rest stays in your private balance.`
-                              : `First this sets ${formatAssetLabel(cashOutAmount, selected.asset)} aside privately, then cashes it out. The rest stays in your private balance.`
-                            : `The whole balance: ${formatAssetLabel(noteWei, selected.asset)}.`}
-                      </p>
+                      {/* only to say what's missing or wrong: a good amount reads for itself, and You get shows what lands */}
+                      {(cashOutRead.empty || cashOutRead.invalid) && (
+                        <p id="cashout-amt-help" className={`mt-1 text-[12.5px] leading-relaxed ${cashOutRead.invalid ? "text-warn" : "text-mute"}`}>
+                          {cashOutRead.empty
+                            ? CASH_OUT_EMPTY_HELP
+                            : (amountTextError(cashOutText, assetDecimals(selected.asset)) ??
+                              `Enter an amount up to ${formatAssetLabel(noteWei, selected.asset)}.`)}
+                        </p>
+                      )}
                       <CashOutPercentChips
                         balance={noteWei}
                         decimals={assetDecimals(selected.asset)}
@@ -3543,12 +3528,6 @@ export function MoveView() {
                         onPick={setCashOutInput}
                         // the whole balance written back in, to the last unit
                         onMax={() => setCashOutInput(null)}
-                        onCustom={() => {
-                          const el = cashOutInputRef.current;
-                          if (!el) return;
-                          el.focus();
-                          requestAnimationFrame(() => el.select());
-                        }}
                         disabled={working}
                       />
                       {!privateOn && <CashOutWarnings
@@ -3721,14 +3700,10 @@ export function MoveView() {
                         )}
                       </>
                     )}
+                    {/* "A fresh one is best" is said once, on the choice; a warning shows only when the address ties back to you */}
                     {selected && !privateOn && (
                       <CashOutWarnings warnings={addressWarnings} scope={selected.id} onElsewhere={cashOutElsewhere} disabled={working} />
                     )}
-                    {!privateOn && addressWarnings.length === 0 && cashOutDest === "other" && cashOutTo ? (
-                      <p className="mt-2 text-[12.5px] leading-relaxed text-mute">
-                        For privacy, a fresh wallet that never added money to Gloam is best.
-                      </p>
-                    ) : null}
                     {sweepNow?.swept && cashOutTo && sweepSays === "own-wallet" ? (
                       <p className="mt-2 text-[12.5px] leading-relaxed text-mute">
                         Money that reached this Gloam wallet left again soon after, in a transaction another account sent.
@@ -4009,7 +3984,7 @@ export function MoveView() {
                     <button
                       type="button"
                       onClick={() => selectMode("receive")}
-                      className="btn btn-ghost"
+                      className="btn btn-quiet"
                     >
                       Receive
                     </button>
@@ -4077,7 +4052,7 @@ export function MoveView() {
                             el?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "center" });
                             el?.focus({ preventScroll: true });
                           }}
-                          className="btn btn-ghost"
+                          className="btn btn-quiet"
                         >
                           Request a payment
                         </button>
@@ -4239,7 +4214,8 @@ export function MoveView() {
                       type="button"
                       onClick={() => void scanInbox()}
                       disabled={scanning}
-                      className="btn btn-ghost btn-sm"
+                      // rare: payments land on their own, so a quiet action, like New address above
+                      className="btn btn-quiet btn-sm -my-2 -mr-2 text-mute"
                     >
                       {scanning ? (
                         <>

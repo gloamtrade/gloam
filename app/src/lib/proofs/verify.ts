@@ -56,12 +56,13 @@ function localWhen(unix: number): string {
   return new Date(unix * 1000).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 }
 
-function sameHex(a: string, b: bigint): boolean {
-  try {
-    return BigInt(a) === b;
-  } catch {
-    return false;
-  }
+/**
+ * A proof's field as written (0x hex) is the signal. Only 0x hex counts:
+ * BigInt also reads "" as 0, decimals and padded text, which would let a
+ * passing proof hand back an asset of "" or a commitment in decimal.
+ */
+function sameHex(a: unknown, b: bigint): boolean {
+  return typeof a === "string" && /^0x[0-9a-fA-F]{1,64}$/.test(a) && BigInt(a) === b;
 }
 
 /** Signals as field elements, or null when any is not a canonical decimal below p. */

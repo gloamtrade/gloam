@@ -104,7 +104,7 @@ export const ELYSIUM_TESTNET_RPC_FALLBACK = "https://rpc-elysium-testnet.t.condu
 export const ELYSIUM_NATIVE_CURRENCY = { name: "HYPE", symbol: "HYPE", decimals: 18 } as const;
 
 /** Chain ids Gloam already runs on, mainnet and testnet: none of them can be Elysium. */
-const OTHER_GLOAM_CHAIN_IDS = new Set([1, 4663, 4217, 8453, 46630, 42431, 84532, 11155111]);
+const OTHER_GLOAM_CHAIN_IDS = new Set([1, 4663, 4217, 8453, 5042, 46630, 42431, 84532, 11155111]);
 
 /** Elysium mainnet with every value in and checked. */
 export interface ElysiumMainnet {
