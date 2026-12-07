@@ -93,8 +93,13 @@ fn verify_inner(c: &Circuit, proof: &[u8], pubs: &[F]) -> Option<()> {
     let top = ry[p.nu];
     let zry = (F::one() - top) * vw + top * xpub;
     let eqx = eq_table(&rx);
-    let eqy = eq_table(&ry);
-    let mx = eval_blob(&c.blob, &eqx, &eqy, gamma)?;
+    let ey = eq_table(ry_lo);
+    let span = c.n_priv + 7;
+    let mut eqc: Vec<F> = ey[..span].iter().map(|e| (F::one() - top) * e).collect();
+    for i in 0..=c.n_pub {
+        eqc.push(top * ey[i]);
+    }
+    let mx = eval_blob(&c.blob, &eqx, &eqc, gamma)?;
     ensure(claim == mx * zry + rho2 * e2)?;
     tr.absorb(&fin2);
 

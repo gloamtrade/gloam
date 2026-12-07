@@ -114,8 +114,8 @@ hash of the circuit blob below (pins the R1CS and every parameter).
    `Q = E*(X) sum_i a_i P_i + BG*(X) P_G + M0 + X^k M1` (`2k + t` coefficients) where
    `E*(X) = sum_j b_j X^(k-1-j)` and `BG*(X) = sum_j bG_j X^(k-1-j)`. Both absorbed.
    Verifier checks `Q[k-1] = T`.
-5. Grinding: the prover finds a 32-byte `nonce` with `uint256(H(h || nonce)) < 2^(256-grind)`;
-   `h = H(h || nonce)`.
+5. Grinding: the prover finds a 32-byte `nonce` (any word; the reference prover counts in the
+   last 8 bytes) with `uint256(H(h || nonce)) < 2^(256-grind)`; `h = H(h || nonce)`.
 6. Queries: `t` draws `idx = uint256(h = H(h)) mod n`. Unique indices, sorted ascending, are
    opened. For each, with `eta = w^idx`:
    - the salted leaf is in the Merkle multiproof for `root`;
@@ -166,12 +166,20 @@ Two proofs of the same statement differ (fresh randomness every time).
 
 ## Circuit blob and on-chain data
 
-`circuitBlob` = parameters (one 32-byte word each: `mu, nu, m, k, t, n, grind, nPub,
-numRows, numValues`) then the value table (`numValues` words) then the rows as 32-bit items,
-8 per word, big-endian: a row header `0xFF | nA | nB | nC`, then `nA + nB + nC` terms
-`col (16 bits) | valueIndex (16 bits)`, columns already in the layout above. The two padding
-rows are included. `circuitDigest = H(circuitBlob)`. The Solidity verifier reads the value table
-and rows from SSTORE2-style data contracts whose code hashes it pins.
+`circuitBlob` = 11 parameter words (one 32-byte word each: `mu, nu, m, k, t, n, grind, nPub,
+nWires, numRows, numValues`), then the value table (`numValues` words, each `< p`), then the rows
+as 32-bit items, 8 per word, big-endian. A row is a header `0xFF | nA | nB | nC` (one byte each)
+followed by `nA + nB + nC` terms `col (16 bits) | valueIndex (16 bits)`. Columns are compact:
+`col < span` (with `span = nWires - 1 - nPub + 7`) is private block column `col` (the circom
+private wires, then the 7 ZK padding entries); `col = span + i` is public block column `N + i`
+(`i = 0` the constant 1, `i >= 1` public input `i`). The two padding rows are included.
+
+The blob is cut into 24,544-byte chunks (767 words, one data contract each). A row never crosses
+a chunk boundary: when the next row does not fit, the rest of the chunk is zero and a zero row
+header (or fewer than 4 bytes left) means "continue at the next chunk". The blob ends with zero
+bytes up to a 32-byte boundary and nothing else. The verifier reads each chunk with one
+`EXTCODECOPY` from SSTORE2-style data contracts (code `0x00 || chunk`) and checks the Keccak of
+the whole blob against the pinned `circuitDigest = H(circuitBlob)` once, at deploy time.
 
 ## Proof bytes
 

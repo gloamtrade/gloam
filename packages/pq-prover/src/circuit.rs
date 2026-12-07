@@ -353,43 +353,31 @@ impl Circuit {
         if n_pub != kind.num_public() || n_wires < 1 + n_pub {
             return Err(bad);
         }
-        let mut values = Vec::with_capacity(num_values);
-        for i in 0..num_values {
-            values.push(from_word(&word(BLOB_HEADER_WORDS + i)?).ok_or(bad.clone())?);
+        let n_priv = n_wires - 1 - n_pub;
+        let span = n_priv + 7;
+        let parsed = parse_blob(blob).ok_or(bad.clone())?;
+        if parsed.num_rows != num_rows || parsed.values.len() != num_values {
+            return Err(bad);
         }
-        let off = 32 * (BLOB_HEADER_WORDS + num_values);
-        let item = |j: usize| -> Result<u32, Error> {
-            blob.get(off + 4 * j..off + 4 * j + 4).map(|s| u32::from_be_bytes(s.try_into().unwrap())).ok_or(bad.clone())
-        };
+        let values = parsed.values;
         let mut rows = Vec::with_capacity(num_rows);
-        let mut j = 0;
-        for _ in 0..num_rows {
-            let h = item(j)?;
-            j += 1;
-            if h >> 24 != 0xff {
-                return Err(bad);
-            }
-            let counts = [(h >> 16) & 0xff, (h >> 8) & 0xff, h & 0xff];
+        for r in &parsed.rows {
             let mut row: [Vec<Term>; 3] = Default::default();
-            for (m, cnt) in counts.iter().enumerate() {
-                for _ in 0..*cnt {
-                    let it = item(j)?;
-                    j += 1;
-                    let vi = (it & 0xffff) as usize;
-                    let col = it >> 16;
-                    if vi >= values.len() || col as usize >= 2 * params.n_w() {
+            for m in 0..3 {
+                for (c, vi) in &r[m] {
+                    let c = *c as usize;
+                    let col = if c < span {
+                        c
+                    } else if c <= span + n_pub {
+                        params.n_w() + (c - span)
+                    } else {
                         return Err(bad);
-                    }
-                    row[m].push((col, values[vi]));
+                    };
+                    row[m].push((col as u32, *values.get(*vi as usize).ok_or(bad.clone())?));
                 }
             }
             rows.push(row);
         }
-        // trailing bytes: only zero padding of the last word
-        if blob.len() != off + 32 * ((j + 7) / 8) || blob[off + 4 * j..].iter().any(|b| *b != 0) {
-            return Err(bad);
-        }
-        let n_priv = n_wires - 1 - n_pub;
         if n_priv + 7 > params.n_w() || num_rows > (1 << params.mu) {
             return Err(bad);
         }
@@ -449,35 +437,57 @@ fn build_blob(
     for v in values {
         out.extend_from_slice(&to_word(v));
     }
-    let mut items: Vec<u32> = Vec::new();
+    let span = n_wires - 1 - n_pub + 7;
+    let compact = |c: u32| -> u32 {
+        let c = c as usize;
+        if c < p.n_w() {
+            c as u32
+        } else {
+            (span + c - p.n_w()) as u32
+        }
+    };
     for r in rows {
         for lc in r {
             if lc.len() > 255 {
                 return Err(Error::Format("row too long"));
             }
         }
-        items.push(0xff00_0000 | ((r[0].len() as u32) << 16) | ((r[1].len() as u32) << 8) | r[2].len() as u32);
+        let len = 1 + r[0].len() + r[1].len() + r[2].len();
+        // a row never crosses a data-contract chunk: pad to the next chunk boundary
+        if (out.len() % CHUNK_BYTES) + 4 * len > CHUNK_BYTES {
+            let pad = CHUNK_BYTES - out.len() % CHUNK_BYTES;
+            out.extend(std::iter::repeat(0u8).take(pad));
+        }
+        out.extend_from_slice(&(0xff00_0000u32 | ((r[0].len() as u32) << 16) | ((r[1].len() as u32) << 8) | r[2].len() as u32).to_be_bytes());
         for lc in r {
             for (c, v) in lc {
-                if *c >= 0x4000 {
+                let cc = compact(*c);
+                if cc as usize > span + n_pub || cc >= 0x10000 {
                     return Err(Error::Format("column out of range"));
                 }
-                items.push((*c << 16) | index[&to_word(v)] as u32);
+                out.extend_from_slice(&((cc << 16) | index[&to_word(v)] as u32).to_be_bytes());
             }
         }
     }
-    while items.len() % 8 != 0 {
-        items.push(0);
-    }
-    for it in items {
-        out.extend_from_slice(&it.to_be_bytes());
+    while out.len() % 32 != 0 {
+        out.push(0);
     }
     Ok(out)
 }
 
-/// Decode the rows section of a blob and evaluate `A~ + gamma B~ + gamma^2 C~` at
-/// `(eqx, eqy)` tables. Mirrors the Solidity loop.
-pub fn eval_blob(blob: &[u8], eqx: &[F], eqy: &[F], gamma: F) -> Option<F> {
+/// Bytes of blob per data contract (767 words; code = 0x00 STOP byte + chunk, 24,545 bytes).
+pub const CHUNK_BYTES: usize = 24544;
+
+pub struct ParsedBlob {
+    pub num_rows: usize,
+    pub values: Vec<F>,
+    /// per row: [A, B, C] lists of (compact column, value index)
+    pub rows: Vec<[Vec<(u32, u16)>; 3]>,
+}
+
+/// Strict parse of a circuit blob: canonical values, rows never crossing a chunk, zero padding
+/// only at chunk ends and at the end. The Solidity verifier walks the same structure.
+pub fn parse_blob(blob: &[u8]) -> Option<ParsedBlob> {
     let word = |i: usize| -> Option<Word> { blob.get(32 * i..32 * i + 32).map(|s| s.try_into().unwrap()) };
     let num = |i: usize| -> Option<usize> {
         let w = word(i)?;
@@ -492,29 +502,62 @@ pub fn eval_blob(blob: &[u8], eqx: &[F], eqy: &[F], gamma: F) -> Option<F> {
     for i in 0..num_values {
         values.push(from_word(&word(BLOB_HEADER_WORDS + i)?)?);
     }
-    let items_off = 32 * (BLOB_HEADER_WORDS + num_values);
-    let item = |j: usize| -> Option<u32> {
-        let o = items_off + 4 * j;
-        blob.get(o..o + 4).map(|s| u32::from_be_bytes(s.try_into().unwrap()))
-    };
-    let mut j = 0usize;
-    let mut total = F::zero();
-    let gamma2 = gamma * gamma;
-    for r in 0..num_rows {
-        let h = item(j)?;
-        j += 1;
+    let mut pos = 32 * (BLOB_HEADER_WORDS + num_values);
+    let item = |o: usize| -> Option<u32> { blob.get(o..o + 4).map(|s| u32::from_be_bytes(s.try_into().unwrap())) };
+    let mut rows = Vec::with_capacity(num_rows);
+    while rows.len() < num_rows {
+        let chunk_end = (pos / CHUNK_BYTES + 1) * CHUNK_BYTES;
+        let h = if pos + 4 <= chunk_end { item(pos)? } else { 0 };
+        if h == 0 {
+            // padding to the chunk end
+            if blob.get(pos..chunk_end.min(blob.len()))?.iter().any(|b| *b != 0) {
+                return None;
+            }
+            pos = chunk_end;
+            continue;
+        }
         if h >> 24 != 0xff {
             return None;
         }
         let counts = [(h >> 16) & 0xff, (h >> 8) & 0xff, h & 0xff];
-        let mut acc = [F::zero(); 3];
+        let total: usize = counts.iter().map(|c| *c as usize).sum();
+        if pos + 4 * (1 + total) > chunk_end {
+            return None;
+        }
+        pos += 4;
+        let mut row: [Vec<(u32, u16)>; 3] = Default::default();
         for (m, cnt) in counts.iter().enumerate() {
             for _ in 0..*cnt {
-                let it = item(j)?;
-                j += 1;
-                let c = (it >> 16) as usize;
-                let vi = (it & 0xffff) as usize;
-                acc[m] += *values.get(vi)? * eqy.get(c)?;
+                let it = item(pos)?;
+                pos += 4;
+                let vi = (it & 0xffff) as u16;
+                if vi as usize >= num_values {
+                    return None;
+                }
+                row[m].push((it >> 16, vi));
+            }
+        }
+        rows.push(row);
+    }
+    // only zeros up to the next 32-byte boundary, and nothing after
+    let end = (pos + 31) / 32 * 32;
+    if blob.len() != end || blob[pos..].iter().any(|b| *b != 0) {
+        return None;
+    }
+    Some(ParsedBlob { num_rows, values, rows })
+}
+
+/// Evaluate `A~ + gamma B~ + gamma^2 C~` from a blob at `eqx` (rows) and `eqc` (compact
+/// columns). Same loop as the Solidity verifier.
+pub fn eval_blob(blob: &[u8], eqx: &[F], eqc: &[F], gamma: F) -> Option<F> {
+    let parsed = parse_blob(blob)?;
+    let mut total = F::zero();
+    let gamma2 = gamma * gamma;
+    for (r, row) in parsed.rows.iter().enumerate() {
+        let mut acc = [F::zero(); 3];
+        for m in 0..3 {
+            for (c, vi) in &row[m] {
+                acc[m] += parsed.values[*vi as usize] * eqc.get(*c as usize)?;
             }
         }
         total += *eqx.get(r)? * (acc[0] + gamma * acc[1] + gamma2 * acc[2]);

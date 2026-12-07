@@ -25,10 +25,11 @@ verify(circuit: PqCircuit, proof: Uint8Array, publicInputs: bigint[]): Promise<b
 transfer `[root, nullifier, newCommitment0, newCommitment1]`, unshield
 `[root, nullifier, asset, amount, recipient]`. Every value is `< p`.
 
-Artifacts per circuit: `<circuit>.r1cs` (Circom 2.1.9 output of the circuit at main, whose
-witness `.wasm` is byte-identical to `app/public/circuits/<circuit>.wasm`) and
-`pq_prover.wasm` (the prover and verifier, no wasm-bindgen, plain C ABI). Their SHA-256 hashes
-are in `artifacts/SHA256SUMS`. `loadCircuit` refuses an R1CS whose digest is not the pinned one.
+Artifacts per circuit: `artifacts/<circuit>.pqc`, the preprocessed circuit blob (R1CS of the
+circuit at main, compiled with Circom 2.1.9, whose witness `.wasm` is byte-identical to
+`app/public/circuits/<circuit>.wasm`; format in DESIGN.md), and `pq_prover.wasm` (the prover and
+verifier, no wasm-bindgen, plain C ABI). `loadCircuit` takes either the blob or the raw `.r1cs`
+and refuses anything whose blob digest is not the pinned one. Hashes are in `artifacts/SHA256SUMS`.
 
 ### Solidity
 
