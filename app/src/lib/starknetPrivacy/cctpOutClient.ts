@@ -41,7 +41,12 @@ export async function solanaBurnRecipient(text: string, origin = ""): Promise<{ 
   const owner = sol.solanaAddress(text);
   if (!owner) throw new Error("That isn't an address on Solana.");
   const ata = await sol.solanaUsdcAta(owner);
-  const res = await fetch(`${origin}/api/starknet/cctp/solana-recipient?to=${encodeURIComponent(owner)}`, { cache: "no-store" }).catch(() => null);
+  const res = await fetch(`${origin}/api/starknet/cctp/solana-recipient`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ to: owner }),
+    cache: "no-store",
+  }).catch(() => null);
   const body = (res ? await res.json().catch(() => null) : null) as SolanaRecipientState | { ok: false; error?: { code?: string; message?: string } } | null;
   if (!body || !body.ok) {
     const err = (body as { error?: { code?: string; message?: string } } | null)?.error;

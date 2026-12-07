@@ -82,8 +82,9 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Gloam's relay, as the page sees it. */
 export async function readRelayInfo(base = "", account?: string): Promise<StarknetRelayInfo> {
-  const q = account ? `?account=${encodeURIComponent(num.toHex(BigInt(account)))}` : "";
-  const res = await fetch(`${base}${STARKNET_PROXY_PATHS.relay}${q}`, { cache: "no-store" });
+  // the account rides in a header, never the URL, so it stays out of request logs
+  const headers: Record<string, string> = account ? { "x-gloam-account": num.toHex(BigInt(account)) } : {};
+  const res = await fetch(`${base}${STARKNET_PROXY_PATHS.relay}`, { cache: "no-store", headers });
   if (!res.ok) throw new StarknetRelayError("relay_unavailable", "Gloam's Starknet relay can't be reached.");
   return (await res.json()) as StarknetRelayInfo;
 }

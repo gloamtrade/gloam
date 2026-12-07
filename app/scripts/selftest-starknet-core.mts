@@ -373,10 +373,12 @@ const ctxBase = {
   const asked: string[] = [];
   const realFetch = globalThis.fetch;
   let query = "";
+  let accountHeader: string | null = null;
   globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
-    // The session reads the relay for its own account (?account=: whether its first add is free).
+    // The session reads the relay for its own account (x-gloam-account: whether its first add is free), never in the URL.
     const [path, q = ""] = String(url).replace("https://gloam.test", "").split("?");
     query = q;
+    accountHeader = new Headers(init?.headers).get("x-gloam-account");
     asked.push(`${init?.method ?? "GET"} ${path}`);
     if (path === "/api/starknet/relay" && (init?.method ?? "GET") === "GET") return Response.json(relayAnswer);
     throw new Error(`no network in this self-test: ${path}`);
@@ -396,7 +398,8 @@ const ctxBase = {
       await assert.rejects(s.cashOut(OUT, usdc, 1_000n, () => {}), (e: Error & { code?: string }) => e.code === "relay_changed");
       pass++;
       eq(asked, ["GET /api/starknet/relay"], "a changed fee stops a cash out before any proof or send");
-      eq(query, `account=${num.toHex(BigInt(s.address))}`, "the relay is read for this account");
+      eq(accountHeader, num.toHex(BigInt(s.address)), "the relay is read for this account");
+      eq(query, "", "with the account out of the URL");
       eq(s.feeFor(usdc)?.amount, 20_000n, "and the page then shows the new fee");
       relayAnswer = info("20000", { funded: false });
       await assert.rejects(s.pay(OUT, usdc, 1_000n, () => {}), (e: Error & { code?: string }) => e.code === "relay_paused");
