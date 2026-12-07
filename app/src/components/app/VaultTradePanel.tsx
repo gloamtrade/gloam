@@ -59,6 +59,7 @@ import { StatusPill } from "./StatusPill";
 import { SuccessModal } from "./SuccessModal";
 import { WalletMenu } from "./WalletMenu";
 import { DevKeysBanner } from "./DevKeysBanner";
+import { SIGN_IN_WORDS } from "@/lib/embeddedWallet";
 
 type Side = "buy" | "sell";
 type Phase =
@@ -523,7 +524,7 @@ export function VaultTradePanel({
     handledHash.current = null;
 
     if (!selected || !address || !tokenAddress || !SHIELD_POOL_ADDRESS) {
-      setError("Connect a wallet and pick a vault balance.");
+      setError(`${SIGN_IN_WORDS} and pick a vault balance.`);
       return;
     }
     if (!hasPool) {

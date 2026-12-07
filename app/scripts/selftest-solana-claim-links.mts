@@ -581,7 +581,7 @@ function claimerTab(w: World, dest: string, modes: Mode[]) {
   eq(K.keptSolanaClaim(s, 1001), null, "dropped on claim or sign out");
   mem.set(K.SOLANA_CLAIM_KEY, "{bad json");
   eq(K.keptSolanaClaim(s, 1001), null, "unreadable: dropped");
-  eq(K.SOLANA_CLAIM_KEY, "gloam.solanaClaim", "the key WelcomeModal's first paint reads");
+  eq(K.SOLANA_CLAIM_KEY, "gloam.solanaClaim", "the key a kept link waits under");
 }
 
 // ------------------------------------------------------------------ requests

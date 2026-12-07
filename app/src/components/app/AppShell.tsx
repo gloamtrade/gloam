@@ -7,7 +7,6 @@ import { Suspense, useEffect, useState } from "react";
 import { Logo } from "@/components/Logo";
 import { WalletMenu } from "./WalletMenu";
 import { AutoSwitchNetwork } from "./AutoSwitchNetwork";
-import { WelcomeModal } from "./WelcomeModal";
 import { PasskeyGate } from "./PasskeyGate";
 import { NetworkSelector } from "./NetworkSelector";
 import { useNetwork } from "./NetworkProvider";
@@ -428,7 +427,6 @@ export function AppShell({
     // window, so the footer sits at its foot (above the phone's tab bar), and
     // on a long one it follows the content as before.
     <div className="gloam-app relative flex min-h-full flex-1 flex-col bg-background">
-      <WelcomeModal />
       <PasskeyGate />
       <AutoSwitchNetwork />
 

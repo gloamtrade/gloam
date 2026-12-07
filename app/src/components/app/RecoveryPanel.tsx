@@ -28,7 +28,7 @@ import {
   type RecoveryWallet,
 } from "@/lib/recovery";
 import { isTempoWallet } from "@/lib/tempoWallet";
-import { EMBEDDED_CONNECTOR_ID } from "@/lib/embeddedWallet";
+import { EMBEDDED_CONNECTOR_ID, signInTo } from "@/lib/embeddedWallet";
 import { TURNKEY_CAN_OPEN_TEXT } from "@/lib/embeddedRecovery";
 import { useAutoRestore } from "@/hooks/useAutoRestore";
 import { backupRoute, backupSkippedAt, backupStepNeeded, keepStorage, skipBackupStep, type BackupRoute } from "@/lib/backupGate";
@@ -285,7 +285,7 @@ export function RecoverySettingsCard() {
       </header>
       <div className="mt-2 divide-y divide-line pb-1 max-sm:px-5 max-sm:pb-4 sm:px-6 sm:pb-5">
         {!r.active ? (
-          <Choice label="Off" hint="Connect a wallet to set up recovery.">
+          <Choice label="Off" hint={signInTo("set up recovery")}>
             {null}
           </Choice>
         ) : state.on ? (

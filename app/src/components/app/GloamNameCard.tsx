@@ -55,6 +55,7 @@ import {
   rememberMyName,
   type NameRecord,
 } from "@/lib/gloamNames";
+import { signInTo } from "@/lib/embeddedWallet";
 
 type Check =
   | { status: "idle" }
@@ -549,7 +550,7 @@ function NameCard({ tag, registry }: { tag: string; registry: `0x${string}` }) {
   }
 
   const walletStep = !isConnected ? (
-    <p className="mt-2 text-[12.5px] leading-relaxed text-mute">Connect a wallet to continue.</p>
+    <p className="mt-2 text-[12.5px] leading-relaxed text-mute">{signInTo("continue")}</p>
   ) : !onRh ? (
     <button type="button" onClick={() => setNetworkKey("robinhood-mainnet")} className="btn btn-ghost mt-3">
       Switch to Robinhood Chain

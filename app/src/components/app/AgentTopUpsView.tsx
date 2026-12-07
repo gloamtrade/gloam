@@ -77,6 +77,7 @@ import { RelayGasNotice } from "./RelayGasNotice";
 import { TokenLogo } from "./TokenLogo";
 import { WalletMenu } from "./WalletMenu";
 import { amountChars } from "@/lib/amountText";
+import { signInTo } from "@/lib/embeddedWallet";
 
 /** The older testnet pools carry no cash-out fee; every other network must report its fee first. */
 const NO_FEE_CHAINS = new Set<number>([46630, 42431]);
@@ -694,7 +695,7 @@ export function AgentTopUpsView() {
             </>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] bg-surface px-4 py-3">
-              <p className="text-[14px] text-mute">Connect a wallet to set up top-ups.</p>
+              <p className="text-[14px] text-mute">{signInTo("set up top-ups")}</p>
               <WalletMenu />
             </div>
           )}

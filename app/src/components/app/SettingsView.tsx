@@ -46,6 +46,7 @@ import { embeddedSignInEmail, onEmbeddedSignInEmail } from "@/lib/turnkeyBridge"
 import { forgetClaim } from "@/lib/claimLinkStore";
 import { subscribeToUpdates } from "@/lib/updatesClient";
 import { BusyLabel } from "@/components/ui/Spinner";
+import { SIGN_IN_WORDS } from "@/lib/embeddedWallet";
 
 /* ------------------------------------------------------------ primitives */
 
@@ -658,7 +659,7 @@ export function SettingsView() {
         </p>
         {!backupReady && (
           <Status>
-            Connect your wallet to back up or restore. A backup holds the private balances of the wallet you
+            {SIGN_IN_WORDS} to back up or restore. A backup holds the private balances of the wallet you
             connect, and a restore adds them to that wallet, so nothing is copied or restored until one is
             connected.
           </Status>

@@ -90,7 +90,7 @@ export default function DocsComparePage() {
           {
             n: "B",
             title: "Owner model",
-            body: "Gloam. Your device makes the proof. Nobody else holds a key, including us.",
+            body: "Gloam's vault. Your device makes the proof. Nobody else holds a key, including us.",
           },
         ]}
       />

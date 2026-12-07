@@ -35,6 +35,7 @@ import { useNetwork } from "./NetworkProvider";
 import { TokenLogo } from "./TokenLogo";
 import { WalletMenu } from "./WalletMenu";
 import { TempoFaucetButton } from "./TempoFaucetButton";
+import { signInTo } from "@/lib/embeddedWallet";
 
 export type Holding = { id: string; symbol: string; logoId: string; text: string; amount: number; dollar: boolean };
 
@@ -140,7 +141,7 @@ export function VaultHome({ actions }: { actions: readonly VaultActionInfo[] }) 
         action: null,
       }
     : !isConnected
-      ? { text: "Connect a wallet to see both balances and start.", action: <WalletMenu /> }
+      ? { text: signInTo("see both balances and start"), action: <WalletMenu /> }
       : !onNetwork
         ? {
             text: `Your wallet is on another network. Switch it to ${network.label} to see your balances.`,

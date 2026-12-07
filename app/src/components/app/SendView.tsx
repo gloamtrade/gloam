@@ -32,6 +32,7 @@ import { TokenLogo } from "./TokenLogo";
 import { WalletMenu } from "./WalletMenu";
 import { SuccessModal } from "./SuccessModal";
 import { walletErrorForPeople } from "@/lib/walletErrors";
+import { signInTo } from "@/lib/embeddedWallet";
 
 export function SendView() {
   const { address, isConnected, chainId, demo } = useAppAccount();
@@ -374,11 +375,17 @@ export function SendView() {
           )}
 
           <div className="mt-6">
+            {/* Fast send skips the review, never the warning: a public send always says what shows, right by its button */}
+            {connectedOk && settings.fastSend && (
+              <p className="mb-3 text-[12.5px] leading-relaxed text-mute">
+                Public: the amount and both addresses show on the explorer.
+              </p>
+            )}
             {!connectedOk ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] bg-surface px-4 py-3">
                 <p className="text-[14px] text-mute">
                   {!isConnected
-                    ? "Connect a wallet to send."
+                    ? signInTo("send")
                     : `Switch to ${network.label} to send.`}
                 </p>
                 <WalletMenu />
@@ -395,7 +402,7 @@ export function SendView() {
                   : confirming
                     ? "Sending…"
                     : settings.fastSend
-                      ? "Send now"
+                      ? "Send publicly now"
                       : "Review and send"}
               </button>
             )}
