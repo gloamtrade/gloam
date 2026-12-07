@@ -1,0 +1,699 @@
+{
+ "note": "What each post-quantum vault deploy (script/DeployPQVault.s.sol) is wired with: the old vault it takes notes from (through GloamVaultMigrate), the PoseidonT3 already on the chain, who runs the new vault's owner guard (the same controller as the old vault's guard on mainnet; the old vault's owner on the testnets), the cash-out fee, and every asset with its deposit limits, all read on chain on readAt. Limits mirror the old vault's: type(uint128).max is no limit. The old testnet vaults on Robinhood Chain and Tempo (ShieldPoolPoseidon) have no limits and no fee, so their assets are listed with no limit and the fee stays off. Nothing here has been deployed.",
+ "readAt": "2026-12-07",
+ "treasury": "0xB3900ac9350903218e4c7597bAb0f008F01B30B8",
+ "networks": {
+  "ethereum-mainnet": {
+   "network": "Ethereum",
+   "chainId": 1,
+   "testnet": false,
+   "oldVault": "0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194",
+   "oldVaultKind": "ShieldPoolPayments",
+   "oldVaultGuard": "0x183e915113cbef42bc15a342ec48307e184eceab",
+   "poseidon2": "0x1a32c2c2a77225ec2dd3bf7be1018819b1039cb4",
+   "controller": "0x8e74b2b85b40f36771f92392b42bbaeacdc75507",
+   "controllerKind": "Safe 2-of-3",
+   "withdrawFeeBps": 50,
+   "feeRecipient": "0xb3900ac9350903218e4c7597bab0f008f01b30b8",
+   "allowNative": true,
+   "assets": [
+    {
+     "symbol": "native",
+     "address": "0x0000000000000000000000000000000000000000",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "EURC",
+     "address": "0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "PYUSD",
+     "address": "0x6c3ea9036406852006290770BEdFcAbA0e23A0e8",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "USDC",
+     "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "USDT",
+     "address": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "USDG",
+     "address": "0xe343167631d89B6Ffc58B88d6b7fB0228795491D",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    }
+   ]
+  },
+  "bnb-mainnet": {
+   "network": "BNB Chain",
+   "chainId": 56,
+   "testnet": false,
+   "oldVault": "0x89d3042390204f57b8b4F8949D3c2203E4002164",
+   "oldVaultKind": "ShieldPoolPayments",
+   "oldVaultGuard": "0x633b24cf4c48cf68cb815bc87c110c47e218b4af",
+   "poseidon2": "0x62c435ce6886fa91e3b0e91500c6dc9219723457",
+   "controller": "0x8e74b2b85b40f36771f92392b42bbaeacdc75507",
+   "controllerKind": "Safe 2-of-3",
+   "withdrawFeeBps": 50,
+   "feeRecipient": "0xb3900ac9350903218e4c7597bab0f008f01b30b8",
+   "allowNative": true,
+   "assets": [
+    {
+     "symbol": "native",
+     "address": "0x0000000000000000000000000000000000000000",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "USDT",
+     "address": "0x55d398326f99059fF775485246999027B3197955",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "USDC",
+     "address": "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "BDX",
+     "address": "0x9d10a1ec41Fe7878429BB457e31F9b050D38c633",
+     "decimals": 9,
+     "perDeposit": "100000000000000",
+     "total": "2000000000000000"
+    }
+   ]
+  },
+  "tempo-mainnet": {
+   "network": "Tempo",
+   "chainId": 4217,
+   "testnet": false,
+   "oldVault": "0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194",
+   "oldVaultKind": "ShieldPoolPayments",
+   "oldVaultGuard": "0x183e915113cbef42bc15a342ec48307e184eceab",
+   "poseidon2": "0x1a32c2c2a77225ec2dd3bf7be1018819b1039cb4",
+   "controller": "0x8e74b2b85b40f36771f92392b42bbaeacdc75507",
+   "controllerKind": "Safe 2-of-3",
+   "withdrawFeeBps": 50,
+   "feeRecipient": "0xb3900ac9350903218e4c7597bab0f008f01b30b8",
+   "allowNative": false,
+   "assets": [
+    {
+     "symbol": "pathUSD",
+     "address": "0x20C0000000000000000000000000000000000000",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "USDT0",
+     "address": "0x20C00000000000000000000014f22CA97301EB73",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "OUSD",
+     "address": "0x20c0000000000000000000006a37DA5C996874BE",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "USDC.e",
+     "address": "0x20C000000000000000000000b9537d11c60E8b50",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    }
+   ]
+  },
+  "robinhood-mainnet": {
+   "network": "Robinhood Chain",
+   "chainId": 4663,
+   "testnet": false,
+   "oldVault": "0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194",
+   "oldVaultKind": "ShieldPoolPayments",
+   "oldVaultGuard": "0x183e915113cbef42bc15a342ec48307e184eceab",
+   "poseidon2": "0x1a32c2c2a77225ec2dd3bf7be1018819b1039cb4",
+   "controller": "0x8e74b2b85b40f36771f92392b42bbaeacdc75507",
+   "controllerKind": "Safe 2-of-3",
+   "withdrawFeeBps": 50,
+   "feeRecipient": "0xb3900ac9350903218e4c7597bab0f008f01b30b8",
+   "allowNative": true,
+   "assets": [
+    {
+     "symbol": "native",
+     "address": "0x0000000000000000000000000000000000000000",
+     "decimals": 18,
+     "perDeposit": "11000000000000000000",
+     "total": "110000000000000000000"
+    },
+    {
+     "symbol": "CASHCAT",
+     "address": "0x020bfC650A365f8BB26819deAAbF3E21291018b4",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "AMC",
+     "address": "0x05a3d1Cd21d0C88145E82600E62e7E496e0F222B",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "WETH",
+     "address": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "SPY",
+     "address": "0x117cc2133c37B721F49dE2A7a74833232B3B4C0C",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "AMZN",
+     "address": "0x12f190a9F9d7D37a250758b26824B97CE941bF54",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "GOOGL",
+     "address": "0x2e0847E8910a9732eB3fb1bb4b70a580ADAD4FE3",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "AI",
+     "address": "0x2E8c31162b855A2ffa90F6F8634643Ad6F111e18",
+     "decimals": 18,
+     "perDeposit": "400000000000000000000000",
+     "total": "4000000000000000000000000"
+    },
+    {
+     "symbol": "TSLA",
+     "address": "0x322F0929c4625eD5bAd873c95208D54E1c003b2d",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "PONS",
+     "address": "0x39dBED3a2bd333467115dE45665cC57F813C4571",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "SPCX",
+     "address": "0x4a0E65A3EcceC6dBe60AE065F2e7bb85Fae35eEa",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "TSM",
+     "address": "0x58FfE4a942d3885bAa22D7520691F611EF09e7AA",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "USDe",
+     "address": "0x5d3a1Ff2b6BAb83b63cd9AD0787074081a52ef34",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "USDG",
+     "address": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "COIN",
+     "address": "0x6330D8C3178a418788dF01a47479c0ce7CCF450b",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "AMD",
+     "address": "0x86923f96303D656E4aa86D9d42D1e57ad2023fdC",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "PLTR",
+     "address": "0x894E1EC2D74FFE5AEF8Dc8A9e84686acCB964F2A",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "GRIFT",
+     "address": "0x9f4BA41F91a59A34e17eE8C9EB3A51363B11aBD5",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "ORBIO",
+     "address": "0xAa07A0e9209e16aC99708C3EC70159c6eF3128A3",
+     "decimals": 18,
+     "perDeposit": "1000000000000000000000000",
+     "total": "10000000000000000000000000"
+    },
+    {
+     "symbol": "AAPL",
+     "address": "0xaF3D76f1834A1d425780943C99Ea8A608f8a93f9",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "META",
+     "address": "0xc0D6457C16Cc70d6790Dd43521C899C87ce02f35",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "VIRTUAL",
+     "address": "0xc6911796042b15d7Fa4F6CDe69e245DdCd3d9c31",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "INTC",
+     "address": "0xc72b96e0E48ecd4DC75E1e45396e26300BC39681",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "GLD",
+     "address": "0xC9a981FEE1F9DEc688bb123ccDeCc63D0deBFC4e",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "HIMS",
+     "address": "0xCceE82fE024c36fA15E1005edE3E9e4787e23D09",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "U",
+     "address": "0xcE24439F2D9C6a2289F741120FE202248B666666",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "cbBTC",
+     "address": "0xCEC185eB182c47d1bA1EFc84e6959e18cd620Be4",
+     "decimals": 8,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "NVDA",
+     "address": "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "QQQ",
+     "address": "0xD5f3879160bc7c32ebb4dC785F8a4F505888de68",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "GLOAM",
+     "address": "0xDcD885F5c60b3aD49F6D58718696417314e8724d",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "CRCL",
+     "address": "0xdF0992E440dD0be65BD8439b609d6D4366bf1CB5",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "MSFT",
+     "address": "0xe93237C50D904957Cf27E7B1133b510C669c2e74",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "MSTR",
+     "address": "0xec262a75e413fAfD0dF80480274532C79D42da09",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "MU",
+     "address": "0xfF080c8ce2E5feadaCa0Da81314Ae59D232d4afD",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    }
+   ]
+  },
+  "base-mainnet": {
+   "network": "Base",
+   "chainId": 8453,
+   "testnet": false,
+   "oldVault": "0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194",
+   "oldVaultKind": "ShieldPoolPayments",
+   "oldVaultGuard": "0x183e915113cbef42bc15a342ec48307e184eceab",
+   "poseidon2": "0x1a32c2c2a77225ec2dd3bf7be1018819b1039cb4",
+   "controller": "0x8e74b2b85b40f36771f92392b42bbaeacdc75507",
+   "controllerKind": "Safe 2-of-3",
+   "withdrawFeeBps": 50,
+   "feeRecipient": "0xb3900ac9350903218e4c7597bab0f008f01b30b8",
+   "allowNative": true,
+   "assets": [
+    {
+     "symbol": "native",
+     "address": "0x0000000000000000000000000000000000000000",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "EURC",
+     "address": "0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "USDC",
+     "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "USDT",
+     "address": "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    }
+   ]
+  },
+  "elysium-mainnet": {
+   "network": "Elysium",
+   "chainId": 99901,
+   "testnet": false,
+   "oldVault": "0x89d3042390204f57b8b4F8949D3c2203E4002164",
+   "oldVaultKind": "ShieldPoolPayments",
+   "oldVaultGuard": "0x268d7cad645282d1e77461b5b2dd997bd54efaf5",
+   "poseidon2": "0x62c435ce6886fa91e3b0e91500c6dc9219723457",
+   "controller": "0x76b7e410a227c888abd2bdc24ee32e094b0fd4d8",
+   "controllerKind": "EOA",
+   "withdrawFeeBps": 50,
+   "feeRecipient": "0xb3900ac9350903218e4c7597bab0f008f01b30b8",
+   "allowNative": true,
+   "assets": [
+    {
+     "symbol": "native",
+     "address": "0x0000000000000000000000000000000000000000",
+     "decimals": 18,
+     "perDeposit": "12000000000000000000",
+     "total": "600000000000000000000"
+    },
+    {
+     "symbol": "CLOAK",
+     "address": "0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877",
+     "decimals": 18,
+     "perDeposit": "10000000000000000000000000",
+     "total": "100000000000000000000000000"
+    },
+    {
+     "symbol": "USDC",
+     "address": "0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65",
+     "decimals": 6,
+     "perDeposit": "500000000",
+     "total": "25000000000"
+    },
+    {
+     "symbol": "KNTQ",
+     "address": "0xe45a355d9e9cAd2aD85F2d03E3eE3102A036acF0",
+     "decimals": 18,
+     "perDeposit": "1400000000000000000000",
+     "total": "70000000000000000000000"
+    }
+   ]
+  },
+  "base-sepolia": {
+   "network": "Base Sepolia",
+   "chainId": 84532,
+   "testnet": true,
+   "oldVault": "0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194",
+   "oldVaultKind": "ShieldPoolPayments",
+   "oldVaultGuard": null,
+   "poseidon2": "0x1a32c2c2a77225ec2dd3bf7be1018819b1039cb4",
+   "controller": "0x76b7e410a227c888abd2bdc24ee32e094b0fd4d8",
+   "controllerKind": "EOA",
+   "withdrawFeeBps": 25,
+   "feeRecipient": "0xB3900ac9350903218e4c7597bAb0f008F01B30B8",
+   "allowNative": true,
+   "assets": [
+    {
+     "symbol": "USDC",
+     "address": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+     "decimals": 6,
+     "perDeposit": "500000000",
+     "total": "25000000000"
+    },
+    {
+     "symbol": "EURC",
+     "address": "0x808456652fdb597867f38412077A9182bf77359F",
+     "decimals": 6,
+     "perDeposit": "500000000",
+     "total": "25000000000"
+    },
+    {
+     "symbol": "native",
+     "address": "0x0000000000000000000000000000000000000000",
+     "decimals": 18,
+     "perDeposit": "200000000000000000",
+     "total": "10000000000000000000"
+    }
+   ]
+  },
+  "ethereum-sepolia": {
+   "network": "Ethereum Sepolia",
+   "chainId": 11155111,
+   "testnet": true,
+   "oldVault": "0x465EbfcdE1e384C7B1e8388E1aFEA95438c7A0ef",
+   "oldVaultKind": "ShieldPoolPayments",
+   "oldVaultGuard": null,
+   "poseidon2": "0x1a32c2c2a77225ec2dd3bf7be1018819b1039cb4",
+   "controller": "0x76b7e410a227c888abd2bdc24ee32e094b0fd4d8",
+   "controllerKind": "EOA",
+   "withdrawFeeBps": 25,
+   "feeRecipient": "0xB3900ac9350903218e4c7597bAb0f008F01B30B8",
+   "allowNative": true,
+   "assets": [
+    {
+     "symbol": "USDC",
+     "address": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+     "decimals": 6,
+     "perDeposit": "500000000",
+     "total": "25000000000"
+    },
+    {
+     "symbol": "USDG",
+     "address": "0xfBb2A78CceEb415b00300925e464C3E44E6e06b0",
+     "decimals": 6,
+     "perDeposit": "500000000",
+     "total": "25000000000"
+    },
+    {
+     "symbol": "PYUSD",
+     "address": "0xCaC524BcA292aaade2DF8A05cC58F0a65B1B3bB9",
+     "decimals": 6,
+     "perDeposit": "500000000",
+     "total": "25000000000"
+    },
+    {
+     "symbol": "EURC",
+     "address": "0x08210F9170F89Ab7658F0B5E3fF39b0E03C594D4",
+     "decimals": 6,
+     "perDeposit": "500000000",
+     "total": "25000000000"
+    },
+    {
+     "symbol": "native",
+     "address": "0x0000000000000000000000000000000000000000",
+     "decimals": 18,
+     "perDeposit": "200000000000000000",
+     "total": "10000000000000000000"
+    }
+   ]
+  },
+  "robinhood-testnet": {
+   "network": "Robinhood Chain testnet",
+   "chainId": 46630,
+   "testnet": true,
+   "oldVault": "0x72406D9597807A46f730d8b4fDBC5aC45Dc1d740",
+   "oldVaultKind": "ShieldPoolPoseidon",
+   "oldVaultGuard": null,
+   "poseidon2": "0x46b33ced153199036f267cd19f45e246767a0540",
+   "controller": "0x7db545c4f0247888b832644ea7165eaac04635a9",
+   "controllerKind": "EOA",
+   "withdrawFeeBps": 0,
+   "feeRecipient": null,
+   "allowNative": true,
+   "assets": [
+    {
+     "symbol": "native",
+     "address": "0x0000000000000000000000000000000000000000",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "USDG",
+     "address": "0x7E955252E15c84f5768B83c41a71F9eba181802F",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "TSLA",
+     "address": "0xC9f9c86933092BbbfFF3CCb4b105A4A94bf3Bd4E",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "AMZN",
+     "address": "0x5884aD2f920c162CFBbACc88C9C51AA75eC09E02",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "PLTR",
+     "address": "0x1FBE1a0e43594b3455993B5dE5Fd0A7A266298d0",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "NFLX",
+     "address": "0x3b8262A63d25f0477c4DDE23F83cfe22Cb768C93",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "AMD",
+     "address": "0x71178BAc73cBeb415514eB542a8995b82669778d",
+     "decimals": 18,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    }
+   ]
+  },
+  "tempo-moderato": {
+   "network": "Tempo Moderato testnet",
+   "chainId": 42431,
+   "testnet": true,
+   "oldVault": "0x841DC046Ea3CC842BA3A855731472c6Eb0F2d5eb",
+   "oldVaultKind": "ShieldPoolPoseidon",
+   "oldVaultGuard": null,
+   "poseidon2": "0xac25c3c4a880194324d1fc78722694e0f315af1c",
+   "controller": "0x7db545c4f0247888b832644ea7165eaac04635a9",
+   "controllerKind": "EOA",
+   "withdrawFeeBps": 0,
+   "feeRecipient": null,
+   "allowNative": false,
+   "assets": [
+    {
+     "symbol": "OUSD",
+     "address": "0x20c0000000000000000000006a37da5c996874be",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "PathUSD",
+     "address": "0x20c0000000000000000000000000000000000000",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "AlphaUSD",
+     "address": "0x20c0000000000000000000000000000000000001",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "BetaUSD",
+     "address": "0x20c0000000000000000000000000000000000002",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    },
+    {
+     "symbol": "ThetaUSD",
+     "address": "0x20c0000000000000000000000000000000000003",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    }
+   ]
+  }
+ }
+}

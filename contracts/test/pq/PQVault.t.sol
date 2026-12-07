@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {ShieldPoolCore} from "../../src/ShieldPoolCore.sol";
+import {ShieldPoolPayments} from "../../src/ShieldPoolPayments.sol";
+import {ChangeTimelock} from "../../src/lib/ChangeTimelock.sol";
+import {VaultOwnerGuard} from "../../src/VaultOwnerGuard.sol";
+import {IVerifier} from "../../src/interfaces/IVerifier.sol";
+import {PQInputCheck} from "../../src/pq/PQInputCheck.sol";
+import {PQVaultDeploy} from "../../script/PQVaultDeploy.sol";
+import {StandInPQVerifier} from "./StandInPQVerifier.sol";
+import {PQBase, PQWireHarness} from "./PQBase.sol";
+
+contract RevertingVerifier is IVerifier {
+    function verify(bytes calldata, uint256[] calldata) external pure returns (bool) {
+        revert("boom");
+    }
+}
+
+/// Answers with two words: not a plain bool.
+contract OddVerifier {
+    function verify(bytes calldata, uint256[] calldata) external pure returns (uint256, uint256) {
+        return (1, 1);
+    }
+}
+
+/// Answers 2: truthy to a careless decoder, not a valid ABI bool.
+contract TwoVerifier {
+    function verify(bytes calldata, uint256[] calldata) external pure returns (uint256) {
+        return 2;
+    }
+}
+
+/**
+ * The post-quantum vault as the deploy wires it: the live vault source with
+ * hash-based checkers behind PQInputCheck, born owned by the guard. And the
+ * checks PQInputCheck adds in front of any backend.
+ */
+contract PQVaultTest is PQBase {
+    // ───────────────────────────────────────────────────────────── the wiring
+
+    function test_wiring_matches_the_live_vaults_but_the_checkers() public view {
+        ShieldPoolPayments pool = nv.pool;
+        assertEq(pool.owner(), address(nv.guard), "born owned by the guard");
+        assertEq(pool.pendingOwner(), address(0));
+        assertFalse(pool.setupMode(), "setup over");
+        assertTrue(pool.depositLimitsOn());
+        assertEq(address(pool.shieldVerifier()), address(nv.shieldCheck));
+        assertEq(address(pool.verifier()), address(nv.dual));
+        assertEq(address(nv.dual.unshieldVerifier()), address(nv.unshieldCheck));
+        assertEq(address(nv.dual.transferVerifier()), address(nv.transferCheck));
+        assertEq(address(nv.shieldCheck.inner()), address(pqShieldV));
+        assertEq(address(nv.unshieldCheck.inner()), address(pqUnshieldV));
+        assertEq(address(nv.transferCheck.inner()), address(pqTransferV));
+        assertEq(nv.shieldCheck.inputCount(), 3);
+        assertEq(nv.unshieldCheck.inputCount(), 5);
+        assertEq(nv.transferCheck.inputCount(), 4);
+        assertEq(pool.withdrawFeeBps(), 50);
+        assertEq(pool.feeRecipient(), TREASURY);
+        (uint128 per, uint128 tot) = pool.depositLimit(address(usd));
+        assertEq(per, 50_000e18);
+        assertEq(tot, 2_500_000e18);
+        (per, tot) = pool.depositLimit(NATIVE);
+        assertEq(per, 20 ether);
+        assertEq(tot, 1_000 ether);
+        assertEq(address(nv.guard.vault()), address(pool));
+        assertEq(nv.guard.pendingController(), SAFE, "the Safe is offered the guard");
+        assertEq(address(nv.migrator.from()), address(oldVault));
+        assertEq(address(nv.migrator.to()), address(pool));
+        assertEq(nv.migrator.treasury(), TREASURY);
+        assertEq(pool.sealedSwapVerifier(), address(0));
+    }
+
+    /// The vault code is the live code: the same contract, nothing added.
+    function test_the_vault_is_the_live_source() public view {
+        assertEq(
+            keccak256(_strip(address(nv.pool).code, address(nv.pool))),
+            keccak256(_strip(address(oldVault).code, address(oldVault))),
+            "the new vault's code is the old vault's but for immutables"
+        );
+    }
+
+    function test_the_guard_can_never_change_a_checker() public {
+        vm.prank(SAFE);
+        nv.guard.acceptController();
+        vm.startPrank(SAFE);
+        vm.expectRevert(VaultOwnerGuard.ChangeNotAllowed.selector);
+        nv.guard.queueChange(abi.encodeWithSignature("setVerifier(address)", address(1)));
+        vm.expectRevert(VaultOwnerGuard.ChangeNotAllowed.selector);
+        nv.guard.queueChange(abi.encodeWithSignature("setShieldVerifier(address)", address(1)));
+        vm.stopPrank();
+        vm.prank(address(nv.guard));
+        vm.expectRevert(ChangeTimelock.TimelockRequired.selector);
+        nv.pool.setVerifier(address(1));
+        // limits and the fee, as on the live vaults
+        vm.prank(SAFE);
+        nv.guard.lowerDepositLimit(address(usd), 0, 0);
+        vm.prank(SAFE);
+        nv.guard.lowerWithdrawFee(0);
+        assertEq(nv.pool.withdrawFeeBps(), 0);
+    }
+
+    function test_shield_send_and_cash_out_with_hash_based_proofs() public {
+        uint256 amount = 2_000e18;
+        bytes32 c = _f("deposit");
+        vm.startPrank(user);
+        usd.approve(address(nv.pool), amount);
+        nv.pool.shieldBound(address(usd), amount, c, pqShieldV.proofFor(_in(uint256(c), amount, uint256(uint160(address(usd))))));
+        vm.stopPrank();
+
+        bytes32 root = nv.pool.currentRoot();
+        bytes32 n = _f("deposit-nul");
+        bytes32[2] memory outs = [_f("a"), _f("b")];
+        uint256 g = gasleft();
+        nv.pool.transfer(pqTransferV.proofFor(_in4(uint256(root), uint256(n), uint256(outs[0]), uint256(outs[1]))), root, n, outs);
+        emit log_named_uint("transfer gas, stand-in verifier (not a measurement of pq/core)", g - gasleft());
+
+        root = nv.pool.currentRoot();
+        address to = makeAddr("to");
+        bytes32 n2 = _f("a-nul");
+        nv.pool.unshield(
+            pqUnshieldV.proofFor(_in5(uint256(root), uint256(n2), uint256(uint160(address(usd))), 500e18, uint256(uint160(to)))),
+            root,
+            n2,
+            address(usd),
+            to,
+            500e18
+        );
+        assertEq(usd.balanceOf(to), 500e18 - (500e18 * 50) / 10_000);
+        assertEq(nv.pool.feesOwed(address(usd)), (500e18 * 50) / 10_000);
+
+        // the same nullifier twice
+        bytes memory again = pqUnshieldV.proofFor(_in5(uint256(root), uint256(n2), uint256(uint160(address(usd))), 500e18, uint256(uint160(to))));
+        vm.expectRevert(ShieldPoolCore.AlreadySpent.selector);
+        nv.pool.unshield(
+            again,
+            root,
+            n2,
+            address(usd),
+            to,
+            500e18
+        );
+    }
+
+    function test_a_proof_bound_to_other_inputs_is_refused() public {
+        bytes32 c = _f("deposit");
+        vm.startPrank(user);
+        usd.approve(address(nv.pool), 10e18);
+        bytes memory proof = pqShieldV.proofFor(_in(uint256(c), 1e18, uint256(uint160(address(usd)))));
+        vm.expectRevert(ShieldPoolCore.InvalidProof.selector);
+        nv.pool.shieldBound(address(usd), 10e18, c, proof); // proved for 1, sends 10
+        vm.stopPrank();
+    }
+
+    // ───────────────────────────────────────────────────────────── PQInputCheck
+
+    /// A backend that reduces inputs mod r would take nullifier n + r as n: two
+    /// spends of one note. PQInputCheck refuses every input at or above r.
+    function test_an_input_at_or_above_r_is_refused_even_by_a_lax_backend() public {
+        StandInPQVerifier lax = new StandInPQVerifier("unshield", PQ_PROOF, 0, true);
+        PQInputCheck check = new PQInputCheck(IVerifier(address(lax)), 5, 2 * PQ_PROOF, "unshield");
+        uint256 n = uint256(_f("n"));
+        uint256[] memory x = _in5(1, n, 2, 3, 4);
+        bytes memory proof = lax.proofFor(x);
+        assertTrue(check.verify(proof, x));
+        x[1] = n + R;
+        assertTrue(lax.verify(proof, x), "the lax backend takes the aliased nullifier");
+        assertFalse(check.verify(proof, x), "the check does not");
+        x[1] = R;
+        assertFalse(check.verify(lax.proofFor(x), x));
+        x[1] = R - 1;
+        assertTrue(check.verify(lax.proofFor(x), x));
+    }
+
+    function test_input_count_proof_size_and_odd_answers() public {
+        StandInPQVerifier v = new StandInPQVerifier("t", 64, 0, false);
+        PQInputCheck check = new PQInputCheck(IVerifier(address(v)), 4, 64, "transfer");
+        uint256[] memory four = _in4(1, 2, 3, 4);
+        assertTrue(check.verify(v.proofFor(four), four));
+        uint256[] memory five = _in5(1, 2, 3, 4, 5);
+        assertFalse(check.verify(v.proofFor(five), five), "wrong count");
+        assertFalse(check.verify("", four), "empty proof");
+        StandInPQVerifier big = new StandInPQVerifier("t", 65, 0, false);
+        assertFalse(check.verify(big.proofFor(four), four), "over the cap");
+        // a tampered byte
+        bytes memory p = v.proofFor(four);
+        p[40] = bytes1(uint8(p[40]) ^ 1);
+        assertFalse(check.verify(p, four));
+
+        assertFalse(new PQInputCheck(IVerifier(address(new RevertingVerifier())), 4, 64, "x").verify(hex"01", four), "a revert is no");
+        assertFalse(new PQInputCheck(IVerifier(address(new OddVerifier())), 4, 64, "x").verify(hex"01", four), "two words is no");
+        assertFalse(new PQInputCheck(IVerifier(address(new TwoVerifier())), 4, 64, "x").verify(hex"01", four), "2 is no");
+    }
+
+    function testFuzz_any_input_at_or_above_r_is_no(uint256 bad, uint8 at) public {
+        bad = bound(bad, R, type(uint256).max);
+        StandInPQVerifier v = new StandInPQVerifier("t", 64, 0, true);
+        PQInputCheck check = new PQInputCheck(IVerifier(address(v)), 3, 64, "shield");
+        uint256[] memory x = _in(7, 8, 9);
+        x[at % 3] = bad;
+        assertFalse(check.verify(v.proofFor(x), x));
+    }
+
+    function test_input_check_constructor() public {
+        vm.expectRevert(PQInputCheck.ZeroAddress.selector);
+        new PQInputCheck(IVerifier(address(0)), 3, 1, "x");
+        vm.expectRevert(PQInputCheck.NotAContract.selector);
+        new PQInputCheck(IVerifier(makeAddr("eoa")), 3, 1, "x");
+        vm.expectRevert(PQInputCheck.BadInputCount.selector);
+        new PQInputCheck(IVerifier(address(pqShieldV)), 2, 1, "x");
+        vm.expectRevert(PQInputCheck.BadInputCount.selector);
+        new PQInputCheck(IVerifier(address(pqShieldV)), 6, 1, "x");
+        vm.expectRevert(PQInputCheck.BadMaxProof.selector);
+        new PQInputCheck(IVerifier(address(pqShieldV)), 3, 0, "x");
+    }
+
+    // ───────────────────────────────────────────────────────────── the deploy's gate and plan
+
+    /// Today the gate file does not exist: the deploy refuses every verifier.
+    function test_the_gate_refuses_without_pq_core_proofs() public {
+        if (vm.exists("test/fixtures/pq-gate-proofs.json")) return; // pq/core merged: covered by PQGate tests
+        vm.expectRevert(bytes("no test/fixtures/pq-gate-proofs.json: pq/core's verifiers are not merged yet"));
+        harness.gate(_verifiers());
+    }
+
+    function test_the_plan_reads_every_network() public view {
+        string[10] memory keys = [
+            "base-sepolia",
+            "ethereum-sepolia",
+            "robinhood-testnet",
+            "tempo-moderato",
+            "robinhood-mainnet",
+            "tempo-mainnet",
+            "base-mainnet",
+            "ethereum-mainnet",
+            "bnb-mainnet",
+            "elysium-mainnet"
+        ];
+        uint256[10] memory ids = [uint256(84532), 11155111, 46630, 42431, 4663, 4217, 8453, 1, 56, 99901];
+        for (uint256 i = 0; i < keys.length; i++) {
+            PQVaultDeploy.Plan memory p = harness.plan(keys[i]);
+            assertEq(p.chainId, ids[i], keys[i]);
+            assertTrue(p.oldVault != address(0) && p.poseidon2 != address(0) && p.controller != address(0), keys[i]);
+            assertGt(p.assets.length, 0, keys[i]);
+            assertEq(p.treasury, TREASURY);
+            if (!p.testnet) {
+                assertEq(p.feeBps, 50, keys[i]);
+                assertEq(p.feeRecipient, TREASURY, keys[i]);
+            }
+        }
+        PQVaultDeploy.Plan memory rh = harness.plan("robinhood-mainnet");
+        assertEq(rh.assets.length, 34, "every Robinhood Chain listing");
+        PQVaultDeploy.Plan memory ely = harness.plan("elysium-mainnet");
+        assertTrue(ely.controllerIsEOA, "Elysium's guard is run by the owner wallet, as today");
+        assertEq(ely.controller, 0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8);
+        PQVaultDeploy.Plan memory base = harness.plan("base-mainnet");
+        assertFalse(base.controllerIsEOA);
+        assertEq(base.controller, SAFE);
+    }
+
+    /// Runtime code with its immutables zeroed (the vault's only one is poseidon2).
+    function _strip(bytes memory code, address pool) internal view returns (bytes memory out) {
+        out = bytes.concat(code);
+        uint256 p = uint256(uint160(address(ShieldPoolPayments(payable(pool)).poseidon2())));
+        for (uint256 i = 0; i + 32 <= out.length; i++) {
+            uint256 w;
+            assembly {
+                w := mload(add(add(out, 32), i))
+            }
+            if (w == p) {
+                assembly {
+                    mstore(add(add(out, 32), i), 0)
+                }
+            }
+        }
+    }
+}
