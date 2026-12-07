@@ -67,7 +67,6 @@ export const ZCASH_SEND_WITHIN_MS = 60 * 60 * 1000;
  */
 export const ZCASH_PREVIEW_REFUND = "t1Hsc1LR8yKnbbe3twRp88p6vFfC5t7DLbs";
 export const ZCASH_CHAIN = "Zcash";
-export const ZCASH_PROVIDER = "NEAR Intents";
 export const ZEC_LOGO = "/brand/tokens/zec.png";
 /** Zcash has no chain id; screens show its mark by `via` (SolanaBridgeIn SourceMark). */
 export const ZCASH_CHAIN_ID = 0;
@@ -123,7 +122,7 @@ function num(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-const BUSY = "NEAR Intents couldn't make a route right now. Try again.";
+const BUSY = "The bridge couldn't make a route right now. Try again.";
 
 export type ZcashParsed = { ok: true; quote: SolanaBridgeQuote } | { ok: false; status: number; message: string };
 
@@ -226,14 +225,14 @@ export function parseZcashQuote(data: unknown, asked: ZcashQuoteRequest): ZcashP
  */
 export function zcashRefusal(message: string): string | null {
   const low = /amount is too low for bridge, try at least (\d{1,30})/i.exec(message);
-  if (low) return `That's under NEAR Intents' minimum from Zcash. Send at least ${formatUnits(BigInt(low[1]!), ZEC_DECIMALS)} ZEC.`;
+  if (low) return `That's under the minimum from Zcash. Send at least ${formatUnits(BigInt(low[1]!), ZEC_DECIMALS)} ZEC.`;
   if (/refundTo\b.{0,80}\bnot valid/i.test(message)) return "Check your Zcash address. A refund needs a transparent one, starting with t1 or t3.";
   if (/recipient\b.{0,80}\bnot valid/i.test(message)) return "Open your private account on Solana first.";
   if (/minimum swap amount is \$?([\d,]+)/i.test(message)) {
     const m = /minimum swap amount is \$?([\d,]+)/i.exec(message)!;
-    return `That's under NEAR Intents' minimum of $${m[1]}. Send a little more.`;
+    return `That's under the minimum of $${m[1]}. Send a little more.`;
   }
-  if (/no (quotes?|route)|not supported|disabled|unavailable/i.test(message)) return "NEAR Intents has no route from Zcash to Solana right now. Try again in a few minutes.";
+  if (/no (quotes?|route)|not supported|disabled|unavailable/i.test(message)) return "There's no route from Zcash to Solana right now. Try again in a few minutes.";
   return null;
 }
 
@@ -294,7 +293,7 @@ export function zcashPaymentUri(t: Pick<TrackedBridge, "depositAddress" | "send"
 export function zcashButton(s: { busy: boolean; onMainnet: boolean; zecReady: boolean; amount: string; refund: string }): { label: string; ready: boolean } {
   const no = (label: string) => ({ label, ready: false });
   if (s.busy) return no("Getting an address…");
-  if (!s.onMainnet) return no("NEAR Intents delivers to Solana mainnet only");
+  if (!s.onMainnet) return no("Works on Solana mainnet only");
   if (!s.zecReady) return no("ZEC isn't set up on Gloam yet");
   const text = s.amount.trim();
   if (text === "" || (/^\d*\.?\d*$/.test(text) && Number(text) === 0)) return no("Enter an amount");

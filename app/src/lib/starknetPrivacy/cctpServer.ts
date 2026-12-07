@@ -89,7 +89,7 @@ export async function irisBurn(cctp: Pick<StarknetCctp, "iris">, domain: number,
   const r = await irisGet(cctp, `/v2/messages/${domain}?transactionHash=${encodeURIComponent(tx)}`, fetcher);
   // Iris answers 404 until it has seen the burn.
   if (r.status === 404) return { status: "pending" };
-  if (r.status !== 200) throw new Error(`Circle answered ${r.status}.`);
+  if (r.status !== 200) throw new Error(`Couldn't read this transfer's status (${r.status}).`);
   return irisMessageFrom(r.json, CCTP_STARKNET_DOMAIN);
 }
 
