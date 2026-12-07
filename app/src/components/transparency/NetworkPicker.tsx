@@ -2,25 +2,29 @@
 
 import Image from "next/image";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { NETWORK_KEYS, getNetwork, type ChainFamily, type NetworkKey } from "@/lib/networks";
+import { SHOWN_NETWORK_KEYS, getNetwork, type ChainFamily, type NetworkKey } from "@/lib/networks";
 
 /**
  * The transparency page's network choice: Mainnets or Testnets, then the chain.
- * Every key in NETWORK_KEYS is one side plus one chain, so ?chain= deep links
- * land on the same pair of controls.
+ * Every key in SHOWN_NETWORK_KEYS is one side plus one chain, so ?chain= deep
+ * links land on the same pair of controls. While the testnets are hidden
+ * (lib/showTestnets) there is one side, so the Mainnets or Testnets switch is
+ * not shown.
  */
 
 type Side = "mainnet" | "testnet";
 
 const LOGOS: Record<ChainFamily, string> = {
-  robinhood: "/brand/chains/4663.png",
-  tempo: "/brand/logos/tempo.svg",
-  base: "/brand/chains/8453.png",
-  ethereum: "/brand/chains/1.png",
+  robinhood: "/brand/networks/robinhood.png",
+  tempo: "/brand/networks/tempo.svg",
+  base: "/brand/networks/base.svg",
+  ethereum: "/brand/networks/ethereum.svg",
+  elysium: "/brand/networks/elysium.png",
+  bnb: "/brand/networks/bnb.png",
 };
 
 const sideOf = (k: NetworkKey): Side => (getNetwork(k).testnet ? "testnet" : "mainnet");
-const keysOn = (side: Side) => NETWORK_KEYS.filter((k) => sideOf(k) === side);
+const keysOn = (side: Side) => SHOWN_NETWORK_KEYS.filter((k) => sideOf(k) === side);
 const SIDES: { side: Side; label: string }[] = (
   [
     { side: "mainnet", label: "Mainnets" },
@@ -93,7 +97,7 @@ function SideSwitch({ value, onChange }: { value: NetworkKey; onChange: (k: Netw
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(keyFor(side, family))}
             onKeyDown={onKey}
-            className={`flex h-11 items-center justify-center whitespace-nowrap rounded-full px-5 text-[14px] transition-colors duration-200 max-sm:flex-1 ${
+            className={`gl-tap flex h-8 items-center justify-center whitespace-nowrap rounded-full px-4 text-[13px] transition-colors duration-200 max-sm:flex-1 ${
               active ? "bg-panel font-medium text-foreground shadow-card dark:bg-surface-2" : "text-mute hover:text-foreground"
             }`}
           >
@@ -185,7 +189,7 @@ function ChainMenu({ value, onChange }: { value: NetworkKey; onChange: (k: Netwo
         onKeyDown={onButtonKey}
         className="flex h-[52px] w-full items-center gap-2.5 rounded-full bg-surface-2 pl-2.5 pr-4 text-[14px] font-medium text-foreground transition-colors duration-200 hover:bg-surface dark:bg-panel dark:ring-1 dark:ring-line dark:hover:bg-surface-2 sm:min-w-[208px]"
       >
-        <Image src={LOGOS[current.family]} alt="" width={28} height={28} className="h-7 w-7 rounded-lg ring-1 ring-line" />
+        <Image src={LOGOS[current.family]} alt="" width={28} height={28} className="h-7 w-7 rounded-lg object-cover outline outline-1 -outline-offset-1 outline-black/5 dark:outline-white/10" />
         <span className="flex-1 whitespace-nowrap text-left">{current.label}</span>
         <Chevron open={open} />
       </button>
@@ -215,7 +219,7 @@ function ChainMenu({ value, onChange }: { value: NetworkKey; onChange: (k: Netwo
                   i === cursor ? "bg-surface-2 text-foreground dark:bg-surface" : "text-soft"
                 }`}
               >
-                <Image src={LOGOS[n.family]} alt="" width={24} height={24} className="h-6 w-6 rounded-md ring-1 ring-line" />
+                <Image src={LOGOS[n.family]} alt="" width={24} height={24} className="h-6 w-6 rounded-md object-cover outline outline-1 -outline-offset-1 outline-black/5 dark:outline-white/10" />
                 <span className="flex-1 whitespace-nowrap">{n.label}</span>
                 {selected && <Check />}
               </li>

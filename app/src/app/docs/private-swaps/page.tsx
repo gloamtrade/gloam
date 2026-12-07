@@ -1,21 +1,26 @@
 import type { Metadata } from "next";
+import { ELYSIUM_ENABLED } from "@/lib/elysium";
+import { BNB_ENABLED } from "@/lib/bnb";
 import Link from "next/link";
 import { AppLink } from "@/components/AppLink";
 import { DocsLayout } from "@/components/DocsLayout";
 import { FlowDiagram } from "@/components/docs/FlowDiagram";
 import { VAULT_SWAP_ROUTERS, VAULT_SWAP_V2_ROUTER, VAULT_SWAP_V3_ADDRESS, swapV3Live } from "@/lib/vaultSwap";
+import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 
 /** Private swaps v3 (lib/vaultSwap VAULT_SWAP_V3_LIVE), chain by chain: the page follows each switch. */
 const V3_RH = swapV3Live(4663);
 const V3_TEMPO = swapV3Live(4217);
 const V3_BASE = swapV3Live(8453);
 const V3_ETHEREUM = swapV3Live(1);
-const V3 = V3_RH || V3_TEMPO || V3_BASE || V3_ETHEREUM;
+/** Elysium: HYPE, USDC and KNTQ. One dollar there, so it joins none of the stablecoin sentences. */
+const V3_ELYSIUM = ELYSIUM_ENABLED && swapV3Live(99901);
+const V3 = V3_RH || V3_TEMPO || V3_BASE || V3_ETHEREUM || V3_ELYSIUM;
 /** The chains that joined with v3, and every chain with swaps, for the sentences that name them. */
 const NEW_CHAINS = [...(V3_BASE ? ["Base"] : []), ...(V3_ETHEREUM ? ["Ethereum"] : [])];
 const and = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
-const WHERE = and(["Robinhood Chain", "Tempo", ...NEW_CHAINS]);
-const V4_WHERE = and(["Robinhood Chain", ...NEW_CHAINS]);
+const WHERE = and(["Robinhood Chain", "Tempo", ...NEW_CHAINS, ...(V3_ELYSIUM ? ["Elysium"] : [])]);
+const V4_WHERE = and(["Robinhood Chain", ...NEW_CHAINS, ...(V3_ELYSIUM ? ["Elysium"] : [])]);
 
 export const metadata: Metadata = {
   title: "Private swaps",
@@ -23,6 +28,7 @@ export const metadata: Metadata = {
 };
 
 const VAULT = "0x39e28cde55cab798874746ac52cb4b5cc99a0194";
+const ELYSIUM_VAULT = "0x89d3042390204f57b8b4f8949d3c2203e4002164";
 const TREASURY = "0xB3900ac9350903218e4c7597bAb0f008F01B30B8";
 const RH_V1_ROUTER = "0x34AB06208586A737Bf1607fa996Bc9162271c52d";
 /** Private swaps v2 on Robinhood Chain (lib/vaultSwap VAULT_SWAP_V2_ROUTER): the page follows the switch. */
@@ -71,6 +77,8 @@ export default function DocsPrivateSwapsPage() {
         the relay. Sending one from your own wallet would put your wallet right
         next to the swap, so the app does not offer it.
       </p>
+      {ELYSIUM_ENABLED && !V3_ELYSIUM && <p>Private swaps are not on Elysium yet: there is no swap router there.</p>}
+      {BNB_ENABLED && <p>Private swaps are not on BNB Chain yet: there is no swap router there.</p>}
 
       <h2 id="pairs">What you can swap</h2>
       <div className="overflow-x-auto">
@@ -125,6 +133,13 @@ export default function DocsPrivateSwapsPage() {
                 <td>Ethereum</td>
                 <td>USDC, USDT, USDG, EURC and ETH, any one for another</td>
                 <td>Uniswap v4, in up to three hops over hookless pools, whichever route pays the most</td>
+              </tr>
+            )}
+            {V3_ELYSIUM && (
+              <tr>
+                <td>Elysium</td>
+                <td>HYPE, USDC and KNTQ, any one for another</td>
+                <td>Uniswap v4, over hookless pools, KNTQ and USDC through HYPE</td>
               </tr>
             )}
           </tbody>
@@ -213,15 +228,17 @@ export default function DocsPrivateSwapsPage() {
       <h2 id="costs">What it costs</h2>
       <ul>
         <li>
-          <strong>Vault fee, 0.5% of the amount you swap.</strong> A swap takes
+          <strong>Vault fee, {CASH_OUT_FEE_PERCENT} of the amount you swap.</strong> A swap takes
           the note out of the vault the same way a cash out does, so the vault
           keeps its usual cash-out fee.
         </li>
         <li>
           <strong>Price buffer, 0.5% on Robinhood Chain and 0.1% on Tempo.</strong>{" "}
           The swap asks for a little less than the quote, so a small price move
-          before it lands does not make it fail. Whatever the trade does not use
-          goes to the Gloam treasury.
+          before it lands does not make it fail. On Robinhood Chain that means
+          every swap is planned to leave about 0.5% of its input unspent.
+          Whatever the trade does not use is not returned to you: it goes to
+          the Gloam treasury.
           {NEW_CHAINS.length > 0 && ` On ${and(NEW_CHAINS)} it is 0.1% between two dollar stablecoins and 0.5% otherwise.`}
         </li>
         <li>
@@ -246,7 +263,7 @@ export default function DocsPrivateSwapsPage() {
         nothing moves.
       </p>
       <p>
-        Beta deposit limits apply to what lands, because the new note is a
+        Deposit limits apply to what lands, because the new note is a
         deposit. One swap brings in at most 50,000 of a stablecoin, or 2,500,000
         $GLOAM, and only while the vault has room under its total.
         {V2 &&
@@ -298,7 +315,7 @@ export default function DocsPrivateSwapsPage() {
       <p>
         So the money comes back to your private balance as a refund note, made
         in advance with the swap. You get back 99% of the note. The other 1%
-        covers the vault&apos;s cash-out fee (0.5% today), and what is left of
+        covers the vault&apos;s cash-out fee ({CASH_OUT_FEE_PERCENT} today), and what is left of
         it goes to the Gloam treasury. The app finishes the refund by itself,
         through the relay, the next time it syncs your balance.
         {V3 && " Through the newest routers the refund is the note less the vault's fee and 0.1%."}
@@ -429,7 +446,9 @@ export default function DocsPrivateSwapsPage() {
         <li>
           <strong>Not part of the external review.</strong>{" "}
           <Link href="/security">Kann Audits</Link> reviewed the vault contracts,
-          not the routers. The routers have only had internal review.
+          not the routers. The routers have had internal review only, most
+          recently on 7 November 2026. An outside review of them is being
+          sourced.
         </li>
       </ul>
       <p>
@@ -471,10 +490,20 @@ export default function DocsPrivateSwapsPage() {
             <strong>Ethereum router</strong> (GloamVaultSwapV4c), <code>{VAULT_SWAP_V3_ADDRESS[1]}</code>
           </li>
         )}
+        {V3_ELYSIUM && (
+          <li>
+            <strong>Elysium router</strong> (GloamVaultSwapV4c), <code>{VAULT_SWAP_V3_ADDRESS[99901]}</code>
+          </li>
+        )}
         <li>
-          <strong>Vault</strong>, the same address on every mainnet,{" "}
+          <strong>Vault</strong>, the same address on {V3_ELYSIUM ? "the other swap chains" : "every mainnet"},{" "}
           <code>{VAULT}</code>
         </li>
+        {V3_ELYSIUM && (
+          <li>
+            <strong>Elysium vault</strong>, its own address, <code>{ELYSIUM_VAULT}</code>
+          </li>
+        )}
         <li>
           <strong>Treasury</strong>, where unused input goes, fixed in each
           router, <code>{TREASURY}</code>
@@ -484,8 +513,10 @@ export default function DocsPrivateSwapsPage() {
       <h2 id="sealed-trade">The old sealed trade</h2>
       <p>
         Private swaps replace the first private trade design, the sealed swap.
-        That one is retired and stays off. See{" "}
-        <Link href="/docs/sealed-trade">sealed trade (retired)</Link>.
+        It tried to keep the size of a trade private too, but no tokens moved,
+        so the pool could end up owing an asset it did not hold (audit H1). It
+        is retired and stays off: the testnet pools have no sealed swap
+        verifier set, and the mainnet vaults have no sealed swap code at all.
       </p>
 
       <h2 id="try">Try it</h2>
@@ -512,7 +543,7 @@ export default function DocsPrivateSwapsPage() {
           SDK (<code>@gloamtrade/sdk</code> 0.5.0): <code>quoteSwap</code>, <code>buildSwapIntent</code>,{" "}
           <code>sendSwap</code>, and <code>readSwapOutcome</code>, <code>buildSwapRefund</code> and{" "}
           <code>buildSwapExit</code> to always get the money back. See the{" "}
-          <a href="https://github.com/cryptoduke01/gloam/tree/main/packages/sdk#private-swaps">SDK README</a>.
+          <a href="https://github.com/gloamtrade/gloam/tree/main/packages/sdk#private-swaps">SDK README</a>.
         </li>
         <li>
           Partner API: action <code>&quot;swap&quot;</code> on <code>POST /api/v1/relay</code>, and a read-only quote at{" "}

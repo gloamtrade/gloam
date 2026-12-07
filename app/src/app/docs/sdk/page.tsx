@@ -3,6 +3,11 @@ import Link from "next/link";
 import { DocsLayout } from "@/components/DocsLayout";
 import { liveMainnetNames, mainnetPool } from "@/lib/mainnet";
 import { swapMainnets } from "@/lib/vaultSwap";
+import { ELYSIUM, ELYSIUM_TESTNET } from "@/lib/elysium";
+import { BNB } from "@/lib/bnb";
+import { CASH_OUT_FEE_BPS, CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
+import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
+import { STARKNET_DOCS_NAME, STARKNET_DOCS_NOTE } from "../starknet/starknetDocs";
 
 const MAINNETS = liveMainnetNames();
 
@@ -12,8 +17,19 @@ const MAINNET_IDS = [
   "Tempo 4217",
   ...(mainnetPool(8453) ? ["Base 8453"] : []),
   ...(mainnetPool(1) ? ["Ethereum 1"] : []),
+  // Elysium, only while it is on (lib/elysium.ts)
+  ...(ELYSIUM ? [`Elysium ${ELYSIUM.chainId}`] : []),
+  // BNB Chain, only while it is on (lib/bnb.ts)
+  ...(BNB ? [`BNB Chain ${BNB.chainId}`] : []),
 ].join(", ");
-const MAINNET_CHAIN_IDS = [4663, 4217, ...(mainnetPool(8453) ? [8453] : []), ...(mainnetPool(1) ? [1] : [])].join(" · ");
+const MAINNET_CHAIN_IDS = [
+  4663,
+  4217,
+  ...(mainnetPool(8453) ? [8453] : []),
+  ...(mainnetPool(1) ? [1] : []),
+  ...(ELYSIUM ? [ELYSIUM.chainId] : []),
+  ...(BNB ? [BNB.chainId] : []),
+].join(" · ");
 
 export const metadata: Metadata = {
   title: "SDK",
@@ -29,7 +45,7 @@ export default function DocsSdkPage() {
       glance={[
         { label: "Package", value: "@gloamtrade/sdk" },
         { label: "Runtime", value: "browser + node" },
-        { label: "Chains", value: `Mainnet ${MAINNET_CHAIN_IDS}, testnet 46630 · 42431 · 84532 · 11155111` },
+        { label: "Chains", value: `Mainnet ${MAINNET_CHAIN_IDS}, testnet 46630 · 42431 · 84532 · 11155111${ELYSIUM_TESTNET ? " · 99801" : ""}` },
         { label: "Proofs", value: "Groth16 + Poseidon" },
       ]}
       quickLinks={[
@@ -125,20 +141,38 @@ npm install snarkjs   # optional peer, for proving`}</code>
           <code>TEMPO_OUSD</code>.
         </li>
         <li>
-          Beta deposit limits: 50,000 per deposit and 2,500,000 in total for
+          Deposit limits: 50,000 per deposit and 2,500,000 in total for
           each stablecoin; $GLOAM 2,500,000 per deposit and 25,000,000 in total.
           Each network&apos;s <code>assets</code> carry a snapshot in{" "}
           <code>depositLimit</code>; <code>readDepositLimit</code> reads the
           live limit from the vault.
         </li>
         <li>
-          A mainnet cash out costs 0.5% (<code>CASH_OUT_FEE_BPS = 50</code>);{" "}
+          A mainnet cash out costs {CASH_OUT_FEE_PERCENT} (<code>CASH_OUT_FEE_BPS = {CASH_OUT_FEE_BPS}</code>);{" "}
           <code>cashOutFee(amount)</code> is what the pool keeps. The pool takes
           it when the cash out lands, so for a rate that matters read{" "}
           <code>readCashOutFeeBps(client, pool)</code>. Direct deposits and
           private payments are free.
         </li>
       </ul>
+
+      {STARKNET_ENABLED && (
+        <>
+          <h3 id="starknet">{STARKNET_DOCS_NAME}</h3>
+          <p>
+            From 0.10.0, <code>@gloamtrade/sdk/starknet</code> opens the same
+            private Starknet account the app opens, and adds, pays (one person
+            or up to 28 in one proof), cashes out and makes claim links through
+            Gloam&apos;s routes. It runs on Starknet&apos;s own privacy pool, not
+            the vault, and needs <code>starknet</code> and StarkWare&apos;s
+            privacy SDK next to it. {STARKNET_DOCS_NOTE} Errors are typed:{" "}
+            <code>StarknetOffError</code>, <code>StarknetBusyError</code>,{" "}
+            <code>StarknetFeeChangedError</code> and{" "}
+            <code>StarknetInsufficientError</code>. See{" "}
+            <Link href="/docs/starknet#sdk">{STARKNET_DOCS_NAME}</Link>.
+          </p>
+        </>
+      )}
 
       <h2>The model</h2>
       <p>
@@ -179,7 +213,7 @@ const intent = await buildShieldBoundIntent({
   chainId: net.chainId,
   poolAddress: net.pool,
   asset: TEMPO_USDCE,
-  amountWei: 25_000_000n,                    // 25 USDC.e (6 decimals); beta cap is 50,000 per deposit
+  amountWei: 25_000_000n,                    // 25 USDC.e (6 decimals); the limit is 50,000 per deposit
   prover: artifactProver(circuitArtifactUrls("shield", net.chainId)),
 });
 
@@ -194,7 +228,7 @@ await wallet.writeContract({
 });`}</code>
       </pre>
       <p>
-        To practice on the free testnet, use <code>GLOAM_NETWORKS.tempo</code>{" "}
+        To test it on testnet first, use <code>GLOAM_NETWORKS.tempo</code>{" "}
         (or <code>GLOAM_NETWORKS.robinhood</code>, where you can also shield
         test ETH) as <code>net</code>; the same code proves with the dev keys
         there. A complete runnable agent is in{" "}
@@ -339,7 +373,7 @@ const { proofBytes, publicSignals } = await prover(circomInput);`}</code>
       <ol>
         <li>
           <strong>Hold a receive key.</strong> <code>generateReceiveKey()</code>{" "}
-          gives you a Gloam address (<code>gloamr1.…</code>) to share and a
+          gives you a Gloam address (<code>gloamr2.…</code>) to share and a
           private key to keep on your server.
         </li>
         <li>
@@ -375,7 +409,7 @@ const { proofBytes, publicSignals } = await prover(circomInput);`}</code>
 } from "@gloamtrade/sdk";
 
 const net = mainnetNetwork("robinhood")!;
-const key = await generateReceiveKey();       // keep key.privateJwk secret
+const key = await generateReceiveKey();       // keep the whole key secret, mlkemSeed included
 const usdg = findRequestAsset(net, "USDG")!;  // the token you credit
 
 const link = buildPaymentRequestLink({
@@ -410,6 +444,25 @@ for (const p of payments) {
         version is in <code>packages/sdk/examples/receive-and-credit.ts</code>.
       </p>
 
+      <h3 id="post-quantum">Post-quantum addresses</h3>
+      <p>
+        From 0.12.0, <code>generateReceiveKey()</code> makes a{" "}
+        <code>gloamr2.…</code> address. Payments to it are sealed twice, with
+        ML-KEM-768 and P-256, so opening one takes both halves of your key.
+        Store the whole <code>ReceiveKey</code>: its <code>mlkemSeed</code> is
+        as secret as <code>privateJwk</code>.
+      </p>
+      <p>
+        A key made before 0.12.0 keeps working. <code>upgradeReceiveKey(key)</code>{" "}
+        adds the ML-KEM half to the same P-256 key, and payments to its old{" "}
+        <code>gloamr1.…</code> address still open with it.{" "}
+        <code>classicReceiveTag(tag)</code> gives that older form, and{" "}
+        <code>isOwnReceiveTag(payTo, key)</code> accepts either. Payers need SDK
+        0.12.0 or later to pay a <code>gloamr2.…</code> address;{" "}
+        <code>generateReceiveKey({"{ postQuantum: false }"})</code> still makes
+        a classic key.
+      </p>
+
       <h2>Public inputs are pinned</h2>
       <p>
         The SDK pins the exact public-input ordering the deployed verifiers
@@ -435,8 +488,8 @@ for (const p of payments) {
 
       <h2>Guardrails</h2>
       <p>
-        Mainnet ({MAINNET_IDS}) is beta software: final ceremony keys, beta
-        deposit limits, a 0.5% cash-out fee. It was reviewed internally before
+        Mainnet ({MAINNET_IDS}) runs on the final ceremony keys, with
+        deposit limits, a {CASH_OUT_FEE_PERCENT} cash-out fee. It was reviewed internally before
         launch, and Kann Audits has since reviewed the vault contracts (
         <Link href="/security">report, 1 November 2026</Link>) and found no Critical, High or Medium issues. The SDK was
         not part of that review. The Robinhood Chain and Tempo

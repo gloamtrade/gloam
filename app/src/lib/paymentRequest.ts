@@ -1,11 +1,11 @@
 /**
  * Payment requests: a link that asks someone to pay an address.
  *
- *   https://gloam.trade/app/vault?tab=move&mode=pay#to=gloamr1.…&amount=1250
+ *   https://gloam.trade/app/vault?tab=move&mode=pay#to=gloamr2.…&amount=1250
  *     &asset=0x…&note=Invoice+042&chain=robinhood-mainnet&name=Robin
  *
  * `to` is one of:
- *  - a Gloam address (gloamr1.…): Pay sends a private payment to it, and the
+ *  - a Gloam address (gloamr2.… or gloamr1.…): Pay sends a private payment to it, and the
  *    note travels inside the payment, sealed so only the payee can read it
  *    (lib/paymentNote);
  *  - a 0x address or an ENS name: the link opens Cash out to that wallet, the
@@ -34,12 +34,13 @@
 
 import { zeroAddress, type Address } from "viem";
 import { NETWORK_KEYS, getNetwork, isNetworkKey, networkName, type NetworkKey } from "./networks";
-import { PAYMENT_NOTE_MAX, cleanText } from "./paymentNote";
+import { PAYMENT_NOTE_MAX, cleanText, looksLikeGloam } from "./paymentNote";
 import { isValidReceiveTag } from "./receiveTag";
 import { readAmountText } from "./amountText";
 import { classifyPayRecipient } from "./payRecipient";
 import { isLinkCodeShape, readLinkCode } from "./partnerCode";
 import { isDollarStable, shieldTokensFor, supportsNativeShield, swapDisplayTokensFor } from "./tokens";
+import { decodeShortRequest, encodeShortRequest, shortRequestLink } from "@gloamtrade/sdk";
 
 /** Same cap as the private note the payment carries (lib/paymentNote). */
 export const REQUEST_NOTE_MAX = PAYMENT_NOTE_MAX;
@@ -141,7 +142,7 @@ export function claimNetworkProblem(
   return null;
 }
 
-/** A whole Gloam address (gloamr1.<base64url P-256 key>) that decodes, not just its shape. */
+/** A whole Gloam address (gloamr2.<P-256 and ML-KEM keys> or gloamr1.<P-256 key>) that decodes, not just its shape. */
 export function isValidRequestTag(input: string): boolean {
   return isValidReceiveTag(input);
 }
@@ -173,12 +174,9 @@ export function normalizeRequestAmount(
   return { value: frac ? `${int}.${frac}` : int };
 }
 
-/** "1250.5" → "1,250.5" without losing any decimals. */
-export function formatRequestAmount(amount: string): string {
-  const [int, frac] = amount.split(".");
-  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return frac ? `${grouped}.${frac}` : grouped;
-}
+// Lives in lib/amountText, which imports nothing: Portfolio's first-payment card
+// shows an amount without loading this module (and the ENS name handling it needs).
+export { formatRequestAmount } from "./amountText";
 
 /** Drops control and direction-override characters, squeezes spaces, caps length. */
 export function cleanRequestText(raw: string | null | undefined, max: number): string {
@@ -216,6 +214,59 @@ export function buildPaymentRequestLink(
   const name = cleanRequestText(draft.name, REQUEST_NAME_MAX);
   if (name) p.set("name", name);
   if (isLinkCodeShape(draft.partnerCode)) p.set("p", draft.partnerCode);
+  return `${origin.replace(/\/+$/, "")}/app/vault?tab=move&mode=pay#${p.toString()}`;
+}
+
+/**
+ * The same request as a short link: gloam.trade/r#<letters and digits> (SDK
+ * shortLink). The /r page turns it back into the long link above, in the
+ * browser, so the request still never reaches a server. Falls back to the long
+ * link for a request the short form can't carry exactly.
+ */
+export function buildShortPaymentRequestLink(
+  draft: PaymentRequestDraft,
+  origin = "https://gloam.trade"
+): string {
+  const note = cleanRequestText(draft.note, REQUEST_NOTE_MAX);
+  const name = cleanRequestText(draft.name, REQUEST_NAME_MAX);
+  const body = encodeShortRequest({
+    to: draft.to.trim(),
+    chainId: getNetwork(draft.network).chainId,
+    asset: draft.asset.address,
+    decimals: draft.asset.decimals,
+    ...(draft.amount ? { amount: draft.amount } : {}),
+    ...(note ? { note } : {}),
+    ...(name ? { name } : {}),
+    ...(isLinkCodeShape(draft.partnerCode) ? { partnerCode: draft.partnerCode } : {}),
+  });
+  return body ? shortRequestLink(body, origin) : buildPaymentRequestLink(draft, origin);
+}
+
+/**
+ * The long request link a short one stands for (what the /r page opens), or
+ * null when the short link is cut off or damaged. A network Gloam doesn't run
+ * on is left out, so the payer's own network and its checks apply.
+ */
+export function requestLinkFromShort(body: string, origin: string): string | null {
+  const keyOf = (chainId: number) => NETWORK_KEYS.find((k) => getNetwork(k).chainId === chainId) ?? null;
+  let r: ReturnType<typeof decodeShortRequest>;
+  try {
+    r = decodeShortRequest(body, (chainId, asset) => {
+      const key = keyOf(chainId);
+      return key ? findRequestAsset(key, asset)?.decimals ?? null : null;
+    });
+  } catch {
+    return null;
+  }
+  const p = new URLSearchParams();
+  p.set("to", r.to);
+  if (r.amount) p.set("amount", r.amount);
+  p.set("asset", r.asset);
+  if (r.note) p.set("note", r.note);
+  const key = keyOf(r.chainId);
+  if (key) p.set("chain", key);
+  if (r.name) p.set("name", r.name);
+  if (r.partnerCode) p.set("p", r.partnerCode);
   return `${origin.replace(/\/+$/, "")}/app/vault?tab=move&mode=pay#${p.toString()}`;
 }
 
@@ -327,6 +378,12 @@ export function readPaymentRequest(
     else problems.push("The amount in this link is not a valid number, so it was left blank.");
   }
 
+  // A name that reads as Gloam's own ("Gloam Support", "GIoam") is left out: Gloam never asks to be paid by link.
+  let requestName = cleanRequestText(params.get("name"), REQUEST_NAME_MAX) || null;
+  if (requestName && looksLikeGloam(requestName)) {
+    requestName = null;
+    problems.push("This link says it comes from Gloam, so its name was left out. Gloam never asks to be paid by link.");
+  }
   return {
     to,
     toKind,
@@ -334,7 +391,7 @@ export function readPaymentRequest(
     asset,
     amount,
     note: cleanRequestText(params.get("note"), REQUEST_NOTE_MAX) || null,
-    name: cleanRequestText(params.get("name"), REQUEST_NAME_MAX) || null,
+    name: requestName,
     partnerCode: readLinkCode(params),
     problems,
   };
@@ -343,10 +400,4 @@ export function readPaymentRequest(
 /** A request that pays a wallet (0x address or ENS name) through Cash out, not a Gloam address. */
 export function isWalletRequest(r: Pick<PaymentRequest, "toKind"> | null | undefined): boolean {
   return r?.toKind === "address" || r?.toKind === "ens";
-}
-
-/** "1,250 USDG", "USDG", or "" when the request names neither. */
-export function requestAmountLabel(r: Pick<PaymentRequest, "amount" | "asset">): string {
-  if (r.amount) return `${formatRequestAmount(r.amount)}${r.asset ? ` ${r.asset.symbol}` : ""}`;
-  return r.asset?.symbol ?? "";
 }

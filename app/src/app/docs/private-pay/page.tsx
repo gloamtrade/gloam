@@ -42,7 +42,7 @@ export default function DocsPrivatePayPage() {
           {
             n: "1",
             title: "Receive tag",
-            body: "Recipient publishes gloamr1… (shielded identity, not a public 0x transfer target).",
+            body: "Recipient publishes a Gloam address, gloamr2… (post-quantum) or gloamr1…: a shielded identity, not a public 0x transfer target.",
           },
           {
             n: "2",
@@ -52,12 +52,12 @@ export default function DocsPrivatePayPage() {
           {
             n: "3",
             title: "Encrypted package",
-            body: "Ticket sealed to their tag (gloam2t). Optional, where the network has a memo board: post as on-chain memo for Scan inbox.",
+            body: "Ticket sealed to their address (gloam2t): with ML-KEM-768 and P-256 for gloamr2, P-256 for gloamr1. Posted on the network's memo board, where only their app can open it.",
           },
           {
             n: "4",
-            title: "Claim",
-            body: "Recipient opens it with their tag key (or the claim link) and saves the note in their browser.",
+            title: "Lands",
+            body: "Their app finds it on its own, on any network, opens it with their tag key and adds it to their private balance. A claim link is pasted instead.",
           },
           {
             n: "5",
@@ -100,7 +100,10 @@ export default function DocsPrivatePayPage() {
         <li>
           <strong>If it cannot finish</strong> (a closed wallet prompt, a dropped
           connection), the payment stays in the balance marked not secured yet,
-          and Move offers to secure it. Nothing is lost: the new note is saved
+          and Move offers to secure it. With the relay on, the app also tries
+          again on its own while the page is open, and as soon as the
+          connection is back. A move whose reply was lost is looked for on the
+          chain, never sent twice. Nothing is lost: the new note is saved
           before anything is sent.
         </li>
         <li>
@@ -132,7 +135,7 @@ export default function DocsPrivatePayPage() {
         </li>
         <li>
           <strong>Gloam</strong> = private rails for{" "}
-          <em>stablecoins, $GLOAM and other listed tokens on RH mainnet</em> (and
+          <em>stablecoins, $GLOAM and other listed tokens on Robinhood Chain mainnet</em> (and
           stock tokens on testnet): hold and pay privately next to open settlement
           on the same chain. On mainnet you can also swap them from the
           private balance. A private swap keeps who swapped private; its

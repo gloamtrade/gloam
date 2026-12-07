@@ -17,8 +17,9 @@ import {
   useWaitForTransactionReceipt,
   useWriteContract,
 } from "wagmi";
-import { formatEther, formatUnits, type Address, type Hex } from "viem";
+import { type Address, type Hex } from "viem";
 import { formatEth } from "@/lib/chain";
+import { displayAmount } from "@/lib/amountShort";
 import { useNetwork } from "./NetworkProvider";
 import {
   DEX_ROUTER,
@@ -41,9 +42,11 @@ import {
   isShieldDeployed,
   saveLocalNote,
   shieldPoolAbi,
+  SIGNED_OUT_BALANCE_MESSAGE,
   updateLocalNote,
   type LocalNote,
 } from "@/lib/shield";
+import { useDemo } from "@/lib/demo";
 import { makeBoundNotePoseidon } from "@/lib/notePoseidon";
 import { buildPoseidonUnshieldWitness } from "@/lib/proverPoseidon";
 import { fieldToBytes32, proveUnshieldInBrowser } from "@/lib/proveClient";
@@ -56,6 +59,7 @@ import { StatusPill } from "./StatusPill";
 import { SuccessModal } from "./SuccessModal";
 import { WalletMenu } from "./WalletMenu";
 import { DevKeysBanner } from "./DevKeysBanner";
+import { SIGN_IN_WORDS } from "@/lib/embeddedWallet";
 
 type Side = "buy" | "sell";
 type Phase =
@@ -81,20 +85,20 @@ export function VaultTradePanel({
   tokenAddress,
   hasPool,
   initialSide = "buy",
-  onUsePrivate,
 }: {
   marketId?: string;
   marketSymbol: string;
   tokenAddress?: Address;
   hasPool: boolean;
-  /** The saved default side (Settings), until a side is picked here. */
+  /** The side a link asked for, else the saved default (Settings), until a side is picked here. */
   initialSide?: Side;
-  onUsePrivate?: () => void;
 }) {
   const router = useRouter();
   const shieldLive = isShieldDeployed();
   const poseidonMode = HASH_SCHEME === "poseidon";
   const { address, isConnected } = useAccount();
+  // The recording demo lists the pretend wallet's notes here as before (hooks/useLocalShieldNotes).
+  const demo = useDemo();
   const { network } = useNetwork();
   const chainId = useChainId();
   const onProduct = chainId === network.chainId;
@@ -416,7 +420,7 @@ export function VaultTradePanel({
           unshieldDone.current = true;
           setNeedsRecovery(true);
           if (spentNoteId.current) {
-            updateLocalNote(spentNoteId.current, { status: "recovered" });
+            updateLocalNote(spentNoteId.current, { status: "recovered", movedBack: false });
             spentNoteId.current = null;
           }
           refreshNotes();
@@ -520,7 +524,7 @@ export function VaultTradePanel({
     handledHash.current = null;
 
     if (!selected || !address || !tokenAddress || !SHIELD_POOL_ADDRESS) {
-      setError("Connect a wallet and pick a vault balance.");
+      setError(`${SIGN_IN_WORDS} and pick a vault balance.`);
       return;
     }
     if (!hasPool) {
@@ -680,25 +684,13 @@ export function VaultTradePanel({
               No public pool for {marketSymbol}
             </p>
             <p className="mt-2 text-[14px] leading-relaxed text-mute">
-              This tab needs an open market. Testnet doesn&apos;t have one for{" "}
-              {marketSymbol} yet. Use{" "}
-              <strong className="font-medium text-foreground">Private</strong>{" "}
-              instead. It works without one.
+              This path needs an open market, and testnet doesn&apos;t have one
+              for {marketSymbol} yet. You can still hold {marketSymbol} in your
+              vault and pay with it privately.
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                if (onUsePrivate) onUsePrivate();
-                else {
-                  const u = new URL(window.location.href);
-                  u.searchParams.set("path", "sealed");
-                  window.location.href = u.toString();
-                }
-              }}
-              className="btn btn-ink btn-block mt-5"
-            >
-              Go to Private trade
-            </button>
+            <Link href="/app/vault?tab=move" className="btn btn-ink btn-block mt-5">
+              Pay privately
+            </Link>
           </div>
         )}
 
@@ -728,7 +720,7 @@ export function VaultTradePanel({
                   onClick={() => setSide(s)}
                   disabled={working}
                   aria-pressed={side === s}
-                  className={`h-10 truncate rounded-full px-2 text-[14px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                  className={`gl-tap h-8 truncate rounded-full px-2 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                     side === s
                       ? "bg-panel text-foreground shadow-card dark:bg-surface-2"
                       : "text-mute hover:text-foreground"
@@ -745,7 +737,11 @@ export function VaultTradePanel({
                   ? "ETH vault balance"
                   : `${marketSymbol} vault balance`}
               </p>
-              {eligible.length === 0 ? (
+              {!isConnected && !demo ? (
+                <p className="mt-2 rounded-[16px] border border-dashed border-line-strong px-4 py-4 text-[13px] leading-relaxed text-mute">
+                  {SIGNED_OUT_BALANCE_MESSAGE}
+                </p>
+              ) : eligible.length === 0 ? (
                 <p className="mt-2 rounded-[16px] border border-dashed border-line-strong px-4 py-4 text-[13px] leading-relaxed text-mute">
                   No matching balances.{" "}
                   <Link
@@ -785,9 +781,7 @@ export function VaultTradePanel({
                               )}
                             </span>
                             <span className="tnum text-[15px] font-medium text-foreground">
-                              {isNativeAsset(n.asset)
-                                ? formatEth(BigInt(n.amountWei))
-                                : formatUnits(BigInt(n.amountWei), 18)}{" "}
+                              {displayAmount(BigInt(n.amountWei), 18)}{" "}
                               {assetLabel(n.asset)}
                             </span>
                           </span>
@@ -808,8 +802,8 @@ export function VaultTradePanel({
                   <span className="text-mute">You get (est.)</span>
                   <span className="tnum text-[15px] font-medium text-foreground">
                     {side === "buy"
-                      ? `${formatUnits(quoteOut, 18)} ${marketSymbol}`
-                      : `${formatEther(quoteOut)} ETH`}
+                      ? `${displayAmount(quoteOut, 18)} ${marketSymbol}`
+                      : `${formatEth(quoteOut)} ETH`}
                   </span>
                 </div>
                 <p className="mt-1.5 text-[12px] text-mute">
@@ -941,7 +935,7 @@ export function VaultTradePanel({
           </p>
         }
         primaryHref="/app"
-        primaryLabel="Portfolio"
+        primaryLabel="Home"
         onClose={() => {
           setShowSuccess(false);
           setPipeline("idle");

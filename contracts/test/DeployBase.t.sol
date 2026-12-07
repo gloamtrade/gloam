@@ -10,6 +10,8 @@ import {DeployEthereumMainnet} from "../script/DeployEthereumMainnet.s.sol";
 import {MockERC20} from "./MockERC20.sol";
 import {DeployEthereumSepolia} from "../script/DeployEthereumSepolia.s.sol";
 import {DeployGloamPayMemo} from "../script/DeployGloamPayMemo.s.sol";
+import {ElysiumDeploySteps} from "./DeployElysium.t.sol";
+import {BnbDeploySteps} from "./DeployBnb.t.sol";
 
 /**
  * The Base deploy scripts, run in a local EVM with the exact settings in
@@ -17,9 +19,10 @@ import {DeployGloamPayMemo} from "../script/DeployGloamPayMemo.s.sol";
  * runs only on its own chain (test/DeployChains.t.sol covers every script),
  * lists native ETH next to the stablecoins with the beta limits, sets the 0.25%
  * cash-out fee for the treasury, starts the handoff to the owner wallet and
- * ends setup.
+ * ends setup. Elysium's guarded deploy runs here too (test/DeployElysium.t.sol),
+ * and BNB Chain's (test/DeployBnb.t.sol).
  */
-contract DeployBaseTest is Test {
+contract DeployBaseTest is Test, ElysiumDeploySteps, BnbDeploySteps {
     using stdJson for string;
 
     // Not a real key: a local test signer only.
@@ -96,11 +99,24 @@ contract DeployBaseTest is Test {
 
     /// One test runs every deploy in turn: the settings travel in process env vars,
     /// which tests running side by side would overwrite for each other. So the
-    /// Ethereum deploy runs here too, not in a test file of its own.
+    /// Ethereum deploy runs here too, not in a test file of its own. Each deploy
+    /// runs from a state snapshot it rolls back: the chains share one local EVM, and
+    /// a mainnet deploy refuses to run where a vault is already deployed
+    /// (script/RedeployGuard.sol, test/RedeployGuard.t.sol).
     function test_deploys_with_runbook_settings() public {
+        // Elysium (test/DeployElysium.t.sol) first, from the fresh deployer, rolled back after.
+        _elysiumSteps();
+        // BNB Chain (test/DeployBnb.t.sol), from its own fresh deployer, rolled back after.
+        _bnbSteps();
+        uint256 snap = vm.snapshotState();
         _ethereumSepoliaDeploy();
+        vm.revertToState(snap);
+        snap = vm.snapshotState();
         _sepoliaDeploy();
+        vm.revertToState(snap);
+        snap = vm.snapshotState();
         _mainnetDeploy();
+        vm.revertToState(snap);
         _ethereumDeploy();
     }
 
@@ -109,7 +125,9 @@ contract DeployBaseTest is Test {
         _token(SEPOLIA_USDC);
         _token(SEPOLIA_EURC);
         _env(
-            string.concat(vm.toString(SEPOLIA_USDC), ",", vm.toString(SEPOLIA_EURC), ",0x0000000000000000000000000000000000000000"),
+            string.concat(
+                vm.toString(SEPOLIA_USDC), ",", vm.toString(SEPOLIA_EURC), ",0x0000000000000000000000000000000000000000"
+            ),
             "500000000,500000000,200000000000000000",
             "25000000000,25000000000,10000000000000000000"
         );
@@ -128,7 +146,14 @@ contract DeployBaseTest is Test {
         _token(EURC);
         _token(USDT);
         _env(
-            string.concat(vm.toString(USDC), ",", vm.toString(EURC), ",", vm.toString(USDT), ",0x0000000000000000000000000000000000000000"),
+            string.concat(
+                vm.toString(USDC),
+                ",",
+                vm.toString(EURC),
+                ",",
+                vm.toString(USDT),
+                ",0x0000000000000000000000000000000000000000"
+            ),
             "500000000,500000000,500000000,200000000000000000",
             "25000000000,25000000000,25000000000,10000000000000000000"
         );
@@ -211,7 +236,9 @@ contract DeployBaseTest is Test {
         vm.prank(DEPLOYER);
         address poseidon = _deployPoseidon();
         assertEq(poseidon, 0x1a32C2c2A77225EC2dD3BF7be1018819b1039Cb4, "PoseidonT3 where it is on the other chains");
-        assertEq(poseidon.codehash, 0x354b26999e434f8256d168395315e1f51fc15bf49bf2e6bb58fc549bd597e7da, "PoseidonT3 code");
+        assertEq(
+            poseidon.codehash, 0x354b26999e434f8256d168395315e1f51fc15bf49bf2e6bb58fc549bd597e7da, "PoseidonT3 code"
+        );
 
         // Step 3: the vault, sent as the deployer with no key in the environment.
         vm.setEnv("DEPLOYER_PK", "");

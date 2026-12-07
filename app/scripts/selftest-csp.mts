@@ -70,7 +70,7 @@ n++;
 // nothing that would break the app if enforced by mistake, and nothing wide open
 assert.ok(CSP_REPORT_ONLY.includes("'wasm-unsafe-eval'"), "the prover's WebAssembly is allowed");
 assert.ok(!/connect-src[^;]*\s(https:|wss:|\*)(\s|;|$)/.test(CSP_REPORT_ONLY), "connect-src is a list, not every https host");
-assert.ok(!CSP_REPORT_ONLY.includes("report-uri"), "no report endpoint: reports go to the browser console");
+assert.ok(CSP_REPORT_ONLY.includes("report-uri /api/csp-report; report-to csp"), "reports go to /api/csp-report (scripts/selftest-claim-csp.mts)");
 n += 3;
 
 // next.config sends it Report-Only, next to the enforced framing policy
@@ -102,5 +102,11 @@ assert.ok(
 );
 assert.ok(config.indexOf("CSP_APP_ENFORCED }") > config.indexOf("frame-ancestors 'none'; base-uri"), "after the framing policy, so it replaces it on /app");
 n += 5;
+
+// Continue with Google: the token goes to Turnkey's authproxy (allowed); Google itself is
+// only ever a popup window, so the enforced policy names no Google host.
+assert.ok(allowed("https://authproxy.turnkey.com/v1/oauth_login"), "Google's token reaches Turnkey");
+assert.ok(!/google/i.test(CSP_APP_ENFORCED), "no Google host to load scripts or frames from");
+n += 2;
 
 console.log(`csp: ${n} passed`);

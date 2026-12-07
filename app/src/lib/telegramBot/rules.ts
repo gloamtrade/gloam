@@ -6,9 +6,11 @@
  */
 import { createHash, timingSafeEqual } from "crypto";
 import { english } from "viem/accounts";
-import { baseSepoliaPool, ethereumSepoliaPool, isMainnetLive, liveMainnetNames, mainnetPool } from "@/lib/mainnet";
+import { baseSepoliaPool, ethereumSepoliaPool, liveMainnetNames, mainnetPool } from "@/lib/mainnet";
 import { COPYCAT_GLOAM, GLOAM_TOKEN } from "./knowledge";
 import type { TgMessage, TgPhotoSize, TgUser } from "./telegram";
+import { ELYSIUM, ELYSIUM_RPC_DISPLAY, ELYSIUM_TESTNET } from "@/lib/elysium";
+import { BNB } from "@/lib/bnb";
 
 /** Forum topics in t.me/gloamhq, by message_thread_id. General messages carry no thread id. */
 export const TOPIC = { general: 1, testers: 2, announcements: 3, help: 4, feedback: 5, buys: 798 } as const;
@@ -563,7 +565,7 @@ export function plain(raw: string): string {
  */
 export function scorable(raw: string): string {
   let text = plain(raw);
-  for (const line of tokenCard().split("\n")) if (line.trim()) text = text.split(line.trim()).join(" ");
+  for (const line of [...tokenCard().split("\n"), ...buyGuide().split("\n")]) if (line.trim()) text = text.split(line.trim()).join(" ");
   return text.replace(new RegExp(SHARED_LABEL.source, "gi"), " ").replace(NO_DROP, " ");
 }
 
@@ -963,15 +965,16 @@ export function moderationAsk(text: string, command: string | null, tagged: bool
 /**
  * The Gloam strings people paste, by prefix (lib/notePackage, lib/receiveTag,
  * lib/payroll, lib/paymentRequest):
- *  - address: gloamr1.<key>, a Gloam address. Made to be shared.
+ *  - address: gloamr2.<keys> or gloamr1.<key>, a Gloam address. Made to be shared.
  *  - sealed: gloam2t.<...>, a payment sealed to one Gloam address. Only that
  *    address's owner can open it, so it is safe to share.
- *  - plain: gloam1.<...>, a plain payment code. A bearer secret: whoever has
- *    it can claim the money.
+ *  - plain: gloam1.<...>, a plain payment code, or its short form
+ *    gloam3.<letters and digits>. A bearer secret: whoever has it can claim the money.
  *  - locked: gloam1e.<...>, a code locked with a phrase. The code plus the
  *    phrase claims it.
- *  - claim_link: ...#claim=<code>, as bearer as the plain code inside it.
- *  - request_link: ...#to=gloamr1...&amount=..., only says where to pay.
+ *  - claim_link: ...#claim=<code>, as bearer as the plain code inside it, or
+ *    a short one, gloam.trade/c#<letters and digits> (the same payment).
+ *  - request_link: ...#to=gloamr2...&amount=..., only says where to pay.
  * A "Scan to pay privately" QR holds an address or a request, so it is safe too.
  */
 export type CodeKind = "address" | "sealed" | "plain" | "locked" | "claim_link" | "request_link";
@@ -988,18 +991,25 @@ const CODE_LABEL: Record<CodeKind, string> = {
 const NOT_URL = String.raw`[^\s<>"'()\[\]]`;
 /** A link with #claim=<code> (or the encoded %23claim%3D), all of it. */
 const CLAIM_LINK_RE = new RegExp(`${NOT_URL}*?(?:#|%23)claim(?:=|%3D)([A-Za-z0-9_.%=-]{20,})${NOT_URL}*`, "gi");
-/** A payment request link: to=gloamr1... in the fragment or the query. */
-const REQUEST_LINK_RE = new RegExp(`${NOT_URL}*?[#?&]to(?:=|%3D)gloamr1\\.[A-Za-z0-9_-]{20,}${NOT_URL}*`, "gi");
-/** A bare code. Real ones run to dozens or hundreds of characters; "gloamr1." in a sentence is not one. */
+/**
+ * A short claim link: gloam.trade/c#<base62> (www., a scheme, "/c/" or %23 for
+ * the "#" all read), all of it. Only on gloam.trade: a lookalike host is left
+ * for the scam checks to see.
+ */
+const SHORT_CLAIM_LINK_RE = new RegExp(String.raw`(?<![A-Za-z0-9.-])(?:https?(?::|%3A)(?:\/|%2F){2})?(?:www\.)?gloam\.trade(?:\/|%2F)c(?:\/|%2F)?(?:#|%23)[0-9A-Za-z]{20,}${NOT_URL}*`, "gi");
+/** A payment request link: to=gloamr2... or to=gloamr1... in the fragment or the query. */
+const REQUEST_LINK_RE = new RegExp(`${NOT_URL}*?[#?&]to(?:=|%3D)gloamr[12]\\.[A-Za-z0-9_-]{20,}${NOT_URL}*`, "gi");
+/** A bare code. Real ones run to dozens or hundreds of characters; "gloamr2." in a sentence is not one. */
 // Links write the dot after the prefix as "=" (older ones "-", launch-day ones "%2E"), so a code cut
 // from one is still caught.
-const RAW_CODE_RE = /(?<![A-Za-z0-9])gloam(r1|2t|1e|1)(?:[.=-]|%2[Ee])[A-Za-z0-9_=-]{20,}/g;
+// A short code (gloam3.<base62>, the same payment as a short claim link) is as bearer as a plain one.
+const RAW_CODE_RE = /(?<![A-Za-z0-9])gloam(r2|r1|2t|1e|1|3)(?:[.=-]|%2[Ee])[A-Za-z0-9_=-]{20,}/g;
 /**
  * What a chat app leaves of a plain code it cut at "gloam1": the base64 JSON body ("eyJ..."), maybe
  * after "%2E", ".", "=" or "-". The claim box takes it as the code, so it is masked as one.
  */
 const BARE_BODY_RE = /(?<![A-Za-z0-9_-])(?:%2[Ee]|[.=-])?eyJ[A-Za-z0-9_-]{100,}/g;
-const RAW_KIND: Record<string, CodeKind> = { r1: "address", "2t": "sealed", "1e": "locked", "1": "plain" };
+const RAW_KIND: Record<string, CodeKind> = { r2: "address", r1: "address", "2t": "sealed", "1e": "locked", "1": "plain", "3": "plain" };
 
 /** What a claim link carries: a locked or sealed code keeps its own rules. */
 function claimLinkKind(inner: string): { kind: CodeKind; label: string } {
@@ -1024,7 +1034,13 @@ function sweepCodes(text: string, kinds: Set<CodeKind>, labels: boolean): string
       return labels ? k.label : " ";
     });
   }
-  if (/to(?:=|%3D)gloamr1\./i.test(t)) {
+  if (/gloam\.trade(?:\/|%2F)c/i.test(t)) {
+    t = t.replace(SHORT_CLAIM_LINK_RE, () => {
+      kinds.add("claim_link");
+      return labels ? CODE_LABEL.claim_link : " ";
+    });
+  }
+  if (/to(?:=|%3D)gloamr[12]\./i.test(t)) {
     t = t.replace(REQUEST_LINK_RE, () => {
       kinds.add("request_link");
       return labels ? CODE_LABEL.request_link : " ";
@@ -1170,22 +1186,28 @@ export function readSentinel(raw: string): { sentinel: Sentinel; text: string } 
 const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\u{FE0F}\u{200D}\u{20E3}]/gu;
 export const EMAIL_RE = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 const HANDLE_RE = /(?<![\w@.])@([A-Za-z0-9_]{3,32})\b/g;
-const MAINNET_LIVE =
-  /\bmainnet\s+(?:is\s+|has\s+)?(?:now\s+|already\s+)?(?:live|launched|out|open)\b|\b(?:live|launched|available|running)\s+on\s+mainnet\b/gi;
 const DATE_WORD = String.raw`(?:jan(?:uary)?|feb(?:ruary)?|march|apr(?:il)?|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|q[1-4]|20\d\d|next (?:week|month|year))`;
 const MAINNET_DATE = new RegExp(
   String.raw`\bmainnet\b[^.!?\n]{0,60}\b${DATE_WORD}\b|\b${DATE_WORD}\b[^.!?\n]{0,60}\bmainnet\b`,
   "i",
 );
 const DATE_WORDS = new RegExp(String.raw`\b${DATE_WORD}\b`, "gi");
-/** The announced launch: 21 October (2026), at 13:00 UTC or 14:00 WAT when a time is given. */
-const LAUNCH_DAY = /\b(?:21(?:st)?\s+oct(?:ober)?|oct(?:ober)?\s+21(?:st)?)\b/i;
+/**
+ * The mainnet launch days: 21 October 2026 (Robinhood Chain and Tempo, at 13:00 UTC or 14:00 WAT
+ * when a time is given), 26 October (Base and Ethereum) and 9 November (Elysium).
+ */
+const LAUNCH_DAY =
+  /\b(?:(?:21|26)(?:st|th)?\s+oct(?:ober)?|oct(?:ober)?\s+(?:21|26)(?:st|th)?|9(?:th)?\s+nov(?:ember)?|nov(?:ember)?\s+9(?:th)?)\b/i;
 const CLOCK = /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(utc|gmt|wat)\b/gi;
 
-/** A mainnet date that is the announced one, and nothing else. */
+/** A mainnet date that is one of the real launch days, and nothing else. */
 function officialLaunch(s: string): boolean {
   if (!LAUNCH_DAY.test(s)) return false;
-  if ([...s.matchAll(DATE_WORDS)].some((m) => !/^(?:oct(?:ober)?|2026)$/i.test(m[0]))) return false;
+  // only the months of the launch days named here: "21 October, or maybe November" is a hedge
+  const months = new Set([...s.matchAll(new RegExp(LAUNCH_DAY.source, "gi"))].map((m) => (/nov/i.test(m[0]) ? "nov" : "oct")));
+  const monthOk = (w: string) =>
+    w === "2026" || (/^oct(?:ober)?$/i.test(w) && months.has("oct")) || (/^nov(?:ember)?$/i.test(w) && months.has("nov"));
+  if ([...s.matchAll(DATE_WORDS)].some((m) => !monthOk(m[0]))) return false;
   for (const m of s.matchAll(CLOCK)) {
     const ampm = m[3]?.toLowerCase();
     const h = ampm ? (Number(m[1]) % 12) + (ampm === "pm" ? 12 : 0) : Number(m[1]);
@@ -1217,8 +1239,6 @@ export type ReplyPolicy = {
   team?: boolean;
   /** Values that must never appear in a reply: the deployment's own keys and tokens. */
   secrets?: string[];
-  /** Mainnet is live, so "mainnet is live" is true and may go out. Left out: worked out from the clock and the pools. */
-  mainnetLive?: boolean;
   /** What the asker wrote: a 0x address they posted may come back in a group reply. */
   askerText?: string;
 };
@@ -1237,7 +1257,6 @@ export function linkAllowed(link: string): boolean {
 }
 
 const ANY_EVM_ADDRESS = /\b0x[0-9a-fA-F]{40}\b/g;
-const ABOUT_TOKEN = /\$gloam\b|\btoken\b/i;
 /** An address in a reply, written with or without its 0x (40 hex characters standing alone, never part of a hash). */
 const REPLY_ADDRESS = /(?<![0-9a-zA-Z])(?:0x)?[0-9a-fA-F]{40}(?![0-9a-zA-Z])/g;
 /** A wallet name ("gloambuyback.eth"): it points at an address just as one does. */
@@ -1260,6 +1279,8 @@ export function ownAddress(a: string): boolean {
   if (l === GLOAM_TOKEN.address.toLowerCase()) return true;
   if (baseSepoliaPool()?.pool.toLowerCase() === l) return true;
   if (ethereumSepoliaPool()?.pool.toLowerCase() === l) return true;
+  if (ELYSIUM?.pool.toLowerCase() === l) return true;
+  if (BNB?.pool.toLowerCase() === l) return true;
   return ([4663, 4217, 8453, 1] as const).some((id) => mainnetPool(id)?.pool.toLowerCase() === l);
 }
 
@@ -1297,18 +1318,14 @@ const TOKEN_TALK = /\$gloam\b|\b(?:ca|contracts?|tokens?|addy|official|legit|gen
 const AUDITED_CLAIM =
   /\b(?:is|are|was|were|been|got|fully|already|externally|independently|professionally)\s+(?:fully\s+|externally\s+|independently\s+|professionally\s+)?audited\b/gi;
 
-/** One sentence breaks a rule that dropping it fixes: an off-list link, email or handle, a wrong address, a price, a mainnet claim or date, an "audited" claim, posing as a person. */
-function brokenSentence(s: string, team: boolean, okHandles: Set<string>, mainnetLive = false, posted = new Set<string>()): boolean {
+/** One sentence breaks a rule that dropping it fixes: an off-list link, email or handle, a wrong address, a price, a mainnet date, an "audited" claim, posing as a person. */
+function brokenSentence(s: string, team: boolean, okHandles: Set<string>, posted = new Set<string>()): boolean {
   if ((s.match(LINK_RE) ?? []).some((l) => !linkAllowed(l))) return true;
   if ((s.match(EMAIL_RE) ?? []).some((e) => e.toLowerCase() !== "hello@gloam.trade")) return true;
   for (const m of s.matchAll(HANDLE_RE)) if (!okHandles.has(m[1]!.toLowerCase())) return true;
   if (wrongAddress(s, team, posted)) return true;
   if (TOKEN_PRICE.test(s)) return true;
   for (const m of s.matchAll(AUDITED_CLAIM)) if (!negated(s, m.index ?? 0, m[0])) return true;
-  // $GLOAM really is on Robinhood Chain mainnet; the app is the part that is not, until mainnet is live
-  if (!mainnetLive && !ABOUT_TOKEN.test(s)) {
-    for (const m of s.matchAll(MAINNET_LIVE)) if (!negated(s, m.index ?? 0, m[0])) return true;
-  }
   if (MAINNET_DATE.test(s) && !officialLaunch(s)) return true;
   return HUMAN_CLAIM.test(s);
 }
@@ -1371,10 +1388,10 @@ export function tidyReply(raw: string): string {
  * The model's reply, made safe to post, or null. Anything shaped like a seed
  * phrase, key or deployment secret, or a payment code or claim link, sinks the
  * whole reply. A sentence with an off-list link, email or handle, an address
- * that is not $GLOAM's, a token price, a claim that the app is on mainnet
- * (until it is) or a date for it other than the announced one, a claim that
- * Gloam is audited, or claiming to be a person is dropped, and the rest goes out. A group reply that lost most
- * of its sentences is not sent at all.
+ * that is not $GLOAM's, a token price, a mainnet date other than the announced
+ * ones, a claim that Gloam is audited, or claiming to be a person is dropped,
+ * and the rest goes out. A group reply that lost most of its sentences is not
+ * sent at all.
  */
 export function cleanReply(raw: string, policy: ReplyPolicy): string | null {
   const text = clip(tidyReply(raw), policy.maxChars ?? MAX_REPLY);
@@ -1384,10 +1401,9 @@ export function cleanReply(raw: string, policy: ReplyPolicy): string | null {
   // a code or claim link read off a screenshot is never repeated; an address is fine
   if ([...scanCodes(text).kinds].some((k) => k !== "address" && k !== "request_link")) return null;
   const okHandles = new Set(["gloamtrade", "gloamhq", ...policy.handles.map((h) => h.toLowerCase())]);
-  const live = policy.mainnetLive ?? isMainnetLive();
   const asked = policy.askerText ?? "";
   const posted = new Set([...addressesIn(asked), ...walletNamesIn(asked)]);
-  const r = dropBroken(text, (s) => brokenSentence(s, Boolean(policy.team), okHandles, live, posted));
+  const r = dropBroken(text, (s) => brokenSentence(s, Boolean(policy.team), okHandles, posted));
   if (!r.kept) return null;
   if (!policy.team && r.dropped * 2 > r.kept + r.dropped) return null;
   return r.text;
@@ -1420,20 +1436,38 @@ const CA_ASKED =
 const BUY_ASKED =
   /\b(?:where|how)\s+(?:can|do|should|to)\s+(?:i\s+|we\s+|one\s+)?(?:buy|purchase|ape(?:\s+into)?|get)\s+(?:some\s+)?(?:\$gloam|gloam\s+tokens?|the\s+gloam\s+token)\b|\b(?:where|how)\s+(?:can|do|should|to)\s+(?:i\s+|we\s+)?(?:buy|purchase|ape)\b[^.!?\n]{0,20}\b(?:\$?gloam|the\s+token)\b/i;
 
+const askText = (raw: string) => norm(raw).replace(/(?<![\w@])@\w+/g, " ").replace(/\s+/g, " ").trim();
+
 /** "CA?", "wen contract", "what's the CA", "where can I buy $GLOAM": asking for the token's address. A message that already has one is not asking. */
 export function asksTokenAddress(raw: string): boolean {
-  const t = norm(raw).replace(/(?<![\w@])@\w+/g, " ").replace(/\s+/g, " ").trim();
+  const t = askText(raw);
   if (!t || wordCount(t) > 25 || EVM_ADDRESS.test(t)) return false;
   return CA_ONLY.test(t) || CA_ASKED.test(t) || BUY_ASKED.test(t);
 }
 
-/** The official answer to "CA?": the address, the facts that matter, and where the rest lives. */
+/** "How do I buy $GLOAM?", "where can I get gloam": asking how to buy, not only for the address. */
+export function asksHowToBuy(raw: string): boolean {
+  const t = askText(raw);
+  return Boolean(t) && wordCount(t) <= 25 && !EVM_ADDRESS.test(t) && BUY_ASKED.test(t);
+}
+
+/** The answer to "CA?": the address, the one warning that matters, and where the rest lives. */
 export function tokenCard(): string {
   return [
-    `$GLOAM on Robinhood Chain mainnet:\n${GLOAM_TOKEN.address}`,
-    "Fixed supply of 500,000. Launch liquidity locked for good. No presale and no team allocation.",
-    `Uses, tokenomics and roadmap: ${GLOAM_TOKEN.page}\nGet it on Orynth: ${GLOAM_TOKEN.orynth}\nChart: ${GLOAM_TOKEN.chart}`,
-    "That address is the only real one. A copycat token also called GLOAM trades on Robinhood Chain too, so on Uniswap paste this address instead of searching the name. Not financial advice.",
+    `$GLOAM on Robinhood Chain:\n${GLOAM_TOKEN.address}`,
+    "On Uniswap, paste this address instead of searching the name. A copycat called GLOAM trades there too.",
+    `Chart: ${GLOAM_TOKEN.chart}\nMore: ${GLOAM_TOKEN.page}`,
+  ].join("\n\n");
+}
+
+/** The answer to "how do I buy $GLOAM?": the practical ways, with the address. */
+export function buyGuide(): string {
+  return [
+    "A few ways to get $GLOAM:",
+    "1. Privately on Gloam. Add ETH or USDG at gloam.trade, on Robinhood Chain or straight from Solana, Base, Ethereum and more. Then Vault > Swap to $GLOAM. Nobody sees who bought.",
+    "2. Any wallet on Robinhood Chain. Swap ETH or USDG for $GLOAM on Uniswap. Paste the address, don't search the name: a copycat uses it.",
+    "3. From an exchange. Withdraw ETH or USDC to your own wallet first, then add it on Gloam or bridge it to Robinhood Chain.",
+    `Address: ${GLOAM_TOKEN.address}\nNot financial advice.`,
   ].join("\n\n");
 }
 
@@ -1486,7 +1520,7 @@ const WELCOME_TAG_CHARS = 3_500;
  * username are tagged as @username; the rest get a mention link to their
  * account, so the tag works without a username.
  */
-export function welcomeHtml(joiners: Joiner[], testingOpen: boolean): string {
+export function welcomeHtml(joiners: Joiner[]): string {
   const tags: string[] = [];
   let used = 0;
   for (const j of joiners.slice(0, WELCOME_TAGS)) {
@@ -1501,11 +1535,10 @@ export function welcomeHtml(joiners: Joiner[], testingOpen: boolean): string {
   const others = joiners.length - tags.length;
   if (others > 0) tags.push(`${others} ${others === 1 ? "other" : "others"}`);
   const list = tags.length > 1 ? `${tags.slice(0, -1).join(", ")} and ${tags[tags.length - 1]}` : (tags[0] ?? "friends");
-  const testing = testingOpen ? " Testers, your guide is pinned in the Testers topic." : "";
   // A warm hello and where to start, naming every mainnet with a vault in. No admin handles: they would ping the admins on every welcome, and the group shows who they are.
   return (
     `Welcome to Gloam, ${list}. Glad you're here.\n\n` +
-    `Send and receive money privately on ${liveMainnetNames()} at gloam.trade/app. Questions go in Help.${testing}\n\n` +
+    `Send and receive money privately on ${liveMainnetNames()} at gloam.trade/app. Questions go in Help.\n\n` +
     `Never share your keys with anyone.`
   );
 }
@@ -1577,6 +1610,11 @@ const CHAIN_NAMES: Record<number, string> = {
   8453: "Base mainnet",
   84532: "Base Sepolia testnet",
   11155111: "Ethereum Sepolia testnet",
+  // Elysium, only while it is on (lib/elysium.ts)
+  ...(ELYSIUM ? { [ELYSIUM.chainId]: "Elysium mainnet" } : {}),
+  ...(ELYSIUM_TESTNET ? { [ELYSIUM_TESTNET.chainId]: "Elysium testnet" } : {}),
+  // BNB Chain, only while it is on (lib/bnb.ts)
+  ...(BNB ? { [BNB.chainId]: "BNB Chain mainnet" } : {}),
 };
 
 /** Hand-add details for a chain the app can ask for. */
@@ -1589,17 +1627,48 @@ const CHAIN_DETAILS: Record<number, string> = {
   84532: "RPC https://sepolia.base.org, chain ID 84532, currency ETH.",
   1: "RPC https://ethereum-rpc.publicnode.com, chain ID 1, currency ETH.",
   11155111: "RPC https://ethereum-sepolia-rpc.publicnode.com, chain ID 11155111, currency ETH.",
+  ...(ELYSIUM ? { [ELYSIUM.chainId]: `RPC ${ELYSIUM_RPC_DISPLAY}, chain ID ${ELYSIUM.chainId}, currency HYPE.` } : {}),
+  ...(ELYSIUM_TESTNET ? { [ELYSIUM_TESTNET.chainId]: `RPC ${ELYSIUM_TESTNET.rpcUrl}, chain ID ${ELYSIUM_TESTNET.chainId}, currency HYPE.` } : {}),
+  // the public RPC only, never a keyed one
+  ...(BNB ? { [BNB.chainId]: `RPC ${BNB.rpcUrls[0]}, chain ID ${BNB.chainId}, currency BNB.` } : {}),
 };
 
-/** The fix once mainnet is live: the wallet and the app can each be on a mainnet or a testnet. */
-function liveChainFix(name: string, m: ChainMismatch): string {
-  const mainnets = new Set<number>(([4663, 4217, 8453, 1] as const).filter((id) => mainnetPool(id)));
+/** The fix for a wrong-network error, in the helper's voice: the wallet and the app can each be on a mainnet or a testnet. */
+export function chainFix(name: string, m: ChainMismatch): string {
+  const mainnets = new Set<number>([
+    ...([4663, 4217, 8453, 1] as const).filter((id) => mainnetPool(id)),
+    ...(ELYSIUM ? [ELYSIUM.chainId] : []),
+    ...(BNB ? [BNB.chainId] : []),
+  ]);
   const want = `${chainLabel(m.want)} (${m.want})`;
   const tempo = m.want === 42431 || m.want === 4217;
   const base = m.want === 84532 || m.want === 8453;
   const ethereum = m.want === 11155111 || m.want === 1;
-  const button = tempo ? "Switch to Tempo" : base ? "Switch to Base" : ethereum ? "Switch to Ethereum" : "Switch to Robinhood Chain";
-  const twin: Record<number, number> = { 46630: 4663, 4663: 46630, 42431: 4217, 4217: 42431, 84532: 8453, 8453: 84532, 11155111: 1, 1: 11155111 };
+  const elysium = (ELYSIUM !== null && m.want === ELYSIUM.chainId) || (ELYSIUM_TESTNET !== null && m.want === ELYSIUM_TESTNET.chainId);
+  const bnb = BNB !== null && m.want === BNB.chainId;
+  const button = tempo
+    ? "Switch to Tempo"
+    : base
+      ? "Switch to Base"
+      : ethereum
+        ? "Switch to Ethereum"
+        : elysium
+          ? "Switch to Elysium"
+          : bnb
+            ? "Switch to BNB Chain"
+            : "Switch to Robinhood Chain";
+  const twin: Record<number, number> = {
+    46630: 4663,
+    4663: 46630,
+    42431: 4217,
+    4217: 42431,
+    84532: 8453,
+    8453: 84532,
+    11155111: 1,
+    1: 11155111,
+    // Elysium, when both sides are on
+    ...(ELYSIUM && ELYSIUM_TESTNET ? { [ELYSIUM.chainId]: ELYSIUM_TESTNET.chainId, [ELYSIUM_TESTNET.chainId]: ELYSIUM.chainId } : {}),
+  };
   const tap = `tap "${button}" on the wallet button at the top of the app (or Settings > Network > Add to wallet), approve it in your wallet, then try again.`;
   // the wallet sits on the other side (mainnet or testnet) of the chain the app is set to
   const otherSide = twin[m.want] === m.wallet && (mainnets.has(m.wallet) || mainnets.has(m.want));
@@ -1635,24 +1704,6 @@ export function chainMismatch(text: string): ChainMismatch | null {
 }
 
 const chainLabel = (id: number) => CHAIN_NAMES[id] ?? `chain ${id}`;
-
-/** The fix for a wrong-network error, in the helper's voice. Before mainnet is live, exactly as it always was. */
-export function chainFix(name: string, m: ChainMismatch, mainnetLive: boolean = isMainnetLive()): string {
-  if (mainnetLive) return liveChainFix(name, m);
-  const want = m.want === 42431 ? "Tempo testnet (42431)" : m.want === 46630 ? "Robinhood Chain testnet (46630)" : chainLabel(m.want);
-  const button = m.want === 42431 ? "Switch to Tempo" : "Switch to Robinhood Chain";
-  const why =
-    m.wallet === 4663
-      ? "Your wallet is on Robinhood Chain mainnet (4663). Gloam runs on the testnet, so the wallet has to be on " + want + "."
-      : `Your wallet is on ${chainLabel(m.wallet)} and the app is on ${want}, so the wallet refuses the transaction.`;
-  return (
-    `Easy one, ${name}. ${why} Tap "${button}" on the wallet button at the top of the app (or Settings > Network > Add to wallet), ` +
-    `approve it in your wallet, then try again. If your wallet won't switch, add the testnet by hand: ` +
-    (m.want === 42431
-      ? "RPC https://rpc.moderato.tempo.xyz, chain ID 42431, currency USD."
-      : "RPC https://rpc.testnet.chain.robinhood.com, chain ID 46630, currency ETH.")
-  );
-}
 
 // ---------------------------------------------------------------- links to group messages
 

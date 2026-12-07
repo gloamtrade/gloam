@@ -77,6 +77,7 @@ const { hourlySpendWei, ipSendsLimit } = await import("../src/lib/relay/spendCap
 const { resetGasReads } = await import("../src/lib/relay/gasCeiling");
 const { getNetwork } = await import("../src/lib/networks");
 const { knownTokens } = await import("../src/lib/tokens");
+const { ELYSIUM_ENABLED } = await import("../src/lib/elysium");
 
 let passed = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
@@ -133,8 +134,9 @@ function quotes(rate: (amount: bigint, hops: number) => number | null) {
 // ---------------------------------------------------------------- the switch
 
 await test("nothing is on until a router address is filled in, and only the pinned one turns a chain on", () => {
-  assert.deepEqual({ ...VAULT_SWAP_V3_LIVE }, { 4663: null, 8453: null, 1: null, 4217: null });
+  assert.deepEqual({ ...VAULT_SWAP_V3_LIVE }, { 4663: null, 8453: null, 1: null, 4217: null, 99901: null });
   assert.equal(vaultSwapRouter(8453), null);
+  assert.equal(vaultSwapRouter(99901), null);
   assert.equal(vaultSwapRouter(1), null);
   VAULT_SWAP_V3_LIVE[1] = "0x000000000000000000000000000000000000dEaD";
   assert.equal(swapV3Live(1), false, "a typo stays off");
@@ -145,7 +147,9 @@ await test("nothing is on until a router address is filled in, and only the pinn
 
 await test("every dollar stablecoin is 6 decimals, and EURC is not a dollar", () => {
   for (const a of DOLLARS) {
-    const t = knownTokens().find((x) => x.address.toLowerCase() === a.toLowerCase());
+    const t = knownTokens(99901).find((x) => x.address.toLowerCase() === a.toLowerCase());
+    // Elysium off: its tokens aren't listed, and nothing swaps there
+    if (!t && !ELYSIUM_ENABLED && a.toLowerCase() === "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65") continue;
     assert.equal(t?.decimals, 6, a);
   }
   assert.ok(!DOLLARS.some((d) => d.toLowerCase() === B.EURC.toLowerCase() || d.toLowerCase() === E.EURC.toLowerCase()));
@@ -218,8 +222,8 @@ await test("a route that can't fill at all is no quote", async () => {
   off(8453);
 });
 
-await test("only Base and Ethereum are held to the stops", async () => {
-  assert.ok(swapChecked(8453) && swapChecked(1));
+await test("only Base, Ethereum and Elysium are held to the stops", async () => {
+  assert.ok(swapChecked(8453) && swapChecked(1) && swapChecked(99901));
   assert.ok(!swapChecked(4663) && !swapChecked(4217));
   const USDG: Address = "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168";
   const GLOAM: Address = "0xDcD885F5c60b3aD49F6D58718696417314e8724d";
@@ -297,6 +301,7 @@ const SEL = {
   fee: toFunctionSelector("withdrawFeeBps()"),
   round: toFunctionSelector("latestRoundData()"),
   balanceOf: toFunctionSelector("balanceOf(address)"),
+  limitsOn: toFunctionSelector("depositLimitsOn()"),
 };
 const UNSHIELDED_TOPIC = toEventSelector(UNSHIELDED_EVENT);
 const word = (v: bigint | number | boolean) => `0x${BigInt(v).toString(16).padStart(64, "0")}`;
@@ -372,6 +377,7 @@ function answer(r: RpcReq, chainId: number): unknown {
       if (sel === SEL.commitmentSeen) return word(chain.seen);
       if (sel === SEL.fee) return word(25);
       if (sel === SEL.balanceOf) return word(chain.held);
+      if (sel === SEL.limitsOn) return word(false);
       if (sel === SEL.round) return `0x${[1, chain.ethUsd, chain.feedAt(), chain.feedAt(), 1].map((v) => word(BigInt(v)).slice(2)).join("")}`;
       throw new Error(`fake chain: eth_call ${sel}`);
     }
@@ -455,6 +461,10 @@ function fresh() {
   delete process.env.GLOAM_RELAY_HOURLY_SPEND_8453;
   delete process.env.GLOAM_RELAY_IP_SENDS_1;
   delete process.env.GLOAM_RELAY_SENDER_SHARE_1;
+  // The revert share has its own self-test (selftest-relay-review). These cases pin the cap and
+  // the other shares with sends whose receipts nobody sees, which the revert share counts as
+  // reverts, so it would stop them first.
+  for (const id of [1, 8453, 4663]) process.env[`GLOAM_RELAY_REVERT_SHARE_${id}`] = "off";
   resetSwapFloorReads();
   resetGasReads();
 }
@@ -538,7 +548,9 @@ await test("Base has no floor: a $1 swap goes out and the feed is never read", a
   fresh();
   const hash = await relayVaultSwap(base, { ...swapBody(B.USDC, B.USDT, usd(1), [BASE_SWAP_POOLS[2]!]), router: VAULT_SWAP_V3_ADDRESS[8453] });
   assert.ok(hash.startsWith("0x"));
-  assert.ok(!reads.includes(SEL.round) && !reads.includes(SEL.fee));
+  assert.ok(!reads.includes(SEL.round));
+  // the vault's fee is read once, for the refund note's rule (selftest-relay-review), never for a floor
+  assert.equal(reads.filter((r) => r === SEL.fee).length, 1);
 });
 
 await test("the relay's status names the floor on Ethereum and nowhere else", async () => {

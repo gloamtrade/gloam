@@ -2,18 +2,24 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { DocsLayout } from "@/components/DocsLayout";
 import { swapMainnets } from "@/lib/vaultSwap";
+import { joinNames, liveMainnetNames } from "@/lib/mainnet";
+import { ELYSIUM_ENABLED } from "@/lib/elysium";
+import { BNB_ENABLED } from "@/lib/bnb";
+import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
+import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
+import { STARKNET_DOCS_NAME, STARKNET_DOCS_NOTE } from "../starknet/starknetDocs";
 
 export const metadata: Metadata = {
   title: "Agents",
   description:
-    "Give an AI agent private payments on Robinhood Chain, Tempo, Base and Ethereum: shield, pay, and disclose end to end via @gloamtrade/sdk and the @gloamtrade/mcp server, under policy.",
+    `Give an AI agent private payments on ${liveMainnetNames()}: shield, pay, and disclose end to end via @gloamtrade/sdk and the @gloamtrade/mcp server, under policy.`,
 };
 
 export default function DocsAgentsPage() {
   return (
     <DocsLayout
       title="Build a private agent"
-      lede="Give an AI agent private payments on Robinhood Chain, Tempo, Base and Ethereum. It holds, pays and gets paid with amounts and payees hidden, proves what it holds when asked, and signs under policy."
+      lede={`Give an AI agent private payments on ${liveMainnetNames()}. It holds, pays and gets paid with amounts and payees hidden, proves what it holds when asked, and signs under policy.`}
       glance={[
         { label: "SDK", value: "@gloamtrade/sdk" },
         { label: "Server", value: "@gloamtrade/mcp (MCP)" },
@@ -195,7 +201,7 @@ export default function DocsAgentsPage() {
       <ul>
         <li>
           <code>to</code>: a 0x address, an ENS name, or a Gloam address
-          (<code>gloamr1.…</code>). A 0x address with mixed case must have a
+          (<code>gloamr2.…</code> or <code>gloamr1.…</code>). A 0x address with mixed case must have a
           valid checksum; the zero address is refused.
         </li>
         <li>
@@ -225,7 +231,7 @@ export default function DocsAgentsPage() {
         to a server. A Gloam address opens Pay and makes a private payment,
         free, with the amount hidden. A 0x address or an ENS name opens Cash out
         to that wallet: the relay sends it from the user&apos;s private balance
-        for 0.5%, so their wallet does not show, while the receiving wallet,
+        for {CASH_OUT_FEE_PERCENT}, so their wallet does not show, while the receiving wallet,
         the token and the amount are public. An ENS name is looked up on
         Ethereum mainnet and paid on the network the link names. A field that
         does not check out is left blank, with the reason shown to the user.
@@ -276,7 +282,7 @@ export default function DocsAgentsPage() {
           from the same screen.
         </li>
         <li>
-          <strong>Each top-up pays the usual 0.5% cash-out fee,</strong> taken
+          <strong>Each top-up pays the usual {CASH_OUT_FEE_PERCENT} cash-out fee,</strong> taken
           from that top-up when it goes out, at the vault&apos;s rate that day.
           A proof fixes the amount and the agent&apos;s wallet, not the fee, so if
           the fee goes up, the top-ups still ahead pay the agent less. The screen
@@ -291,7 +297,7 @@ export default function DocsAgentsPage() {
           address is kept encrypted with the job.
         </li>
         <li>
-          <strong>On Robinhood Chain, Tempo and Base.</strong> They aren&apos;t
+          <strong>On {joinNames(["Robinhood Chain", "Tempo", "Base", ...(ELYSIUM_ENABLED ? ["Elysium"] : []), ...(BNB_ENABLED ? ["BNB Chain"] : [])])}.</strong> They aren&apos;t
           offered on Ethereum: each one takes two relay transactions, and gas
           there costs more than the fee brings in.
         </li>
@@ -302,7 +308,8 @@ export default function DocsAgentsPage() {
         can add them up. Only where the money came from stays private. The agent
         needs its own gas: top-ups send stablecoins only, so on Robinhood Chain,
         where ETH isn&apos;t held in the vault, and on Base it needs ETH from
-        somewhere else.
+        somewhere else{ELYSIUM_ENABLED ? ", and HYPE on Elysium" : ""}
+        {BNB_ENABLED ? ", and BNB on BNB Chain" : ""}.
       </p>
       <p>
         Keep your backup current after setting one up. The proofs wait with the
@@ -469,6 +476,20 @@ const hash = await wallet.writeContract({
           </tbody>
         </table>
       </div>
+      {STARKNET_ENABLED && (
+        <>
+          <h3 id="starknet">On {STARKNET_DOCS_NAME}</h3>
+          <p>
+            From 0.12.0 the server has <code>gloam_starknet_*</code> tools: info,
+            balance, register, add, pay, cash out and transaction status. The
+            agent&apos;s key (<code>GLOAM_AGENT_PRIVATE_KEY</code>) opens the same
+            private Starknet account the app opens for that wallet. Spending
+            limits name the network <code>starknet-mainnet</code>, and a payment
+            or cash out counts its amount and Gloam&apos;s fee. {STARKNET_DOCS_NOTE}{" "}
+            See <Link href="/docs/starknet#mcp">{STARKNET_DOCS_NAME}</Link>.
+          </p>
+        </>
+      )}
 
       <h2>Private agent payments (x402)</h2>
       <p>
@@ -671,7 +692,7 @@ GLOAM_VEYA_AGENT_ID=an-id-you-choose`}</code>
         every spend until you set them (or turn them off on purpose). Every
         spend is logged before it is signed, under a lock, so two calls at once
         cannot both squeeze under the daily cap. Configuration lives in the{" "}
-        <a href="https://github.com/cryptoduke01/gloam/tree/main/mcp#spending-limits">
+        <a href="https://github.com/gloamtrade/gloam/tree/main/mcp#spending-limits">
           MCP README
         </a>
         .
@@ -713,8 +734,8 @@ GLOAM_VEYA_AGENT_ID=an-id-you-choose`}</code>
         ceremony; testnet runs on dev-ceremony keys. The code was reviewed
         internally before launch, and Kann Audits reviewed the vault contracts
         (<Link href="/security">report, 1 November 2026</Link>) and found no Critical, High or Medium issues. The SDK
-        and the MCP server were not part of that review. Mainnet is
-        beta software, so start an agent on small limits.
+        and the MCP server were not part of that review. Start an agent on
+        small limits and raise them as you go.
       </p>
     </DocsLayout>
   );

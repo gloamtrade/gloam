@@ -1,0 +1,118 @@
+/* The status page's grid of cards and their day bars. Real media queries, not
+   Tailwind variants, for the column counts: 1 on a phone, 2 on a tablet, 4 wide. */
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  /* every card in a group the same height, whatever its row */
+  grid-auto-rows: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1200px) {
+  .grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 18px 18px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.track {
+  position: relative;
+  touch-action: pan-y;
+}
+
+.bars {
+  display: flex;
+  gap: 1px;
+  height: 28px;
+}
+
+.bar {
+  flex: 1 1 0;
+  min-width: 0;
+  border-radius: 2px;
+  background: var(--surface-2);
+  cursor: default;
+  transition: opacity 120ms ease;
+}
+
+.bar[data-tone="ok"] {
+  background: color-mix(in srgb, var(--sealed) 78%, var(--background));
+}
+
+.bar[data-tone="degraded"] {
+  background: var(--warn);
+}
+
+.bar[data-tone="down"] {
+  background: var(--danger);
+}
+
+.bars[data-active] .bar:not([data-active="true"]) {
+  opacity: 0.55;
+}
+
+.bar:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.tip {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  z-index: 20;
+  min-width: 148px;
+  padding: 9px 12px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--shadow-pop);
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* the legend's swatches match the bars */
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--surface-2);
+}
+
+.swatch[data-tone="ok"] {
+  background: color-mix(in srgb, var(--sealed) 78%, var(--background));
+}
+
+.swatch[data-tone="degraded"] {
+  background: var(--warn);
+}
+
+.swatch[data-tone="down"] {
+  background: var(--danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar {
+    transition: none;
+  }
+}

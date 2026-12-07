@@ -18,24 +18,21 @@ export function CashOutAmountChips({
   maxActive,
   onPick,
   onMax,
-  extra,
   disabled,
 }: {
   /** lib/cashOutPrivacy presetAmounts: already only those up to the balance. */
   presets: PresetAmount[];
   /** The amount in the field now (base units), or null while it is not valid. */
   current: bigint | null;
-  /** The field is empty, which cashes out the whole balance. */
+  /** The whole balance is in the field. (An empty field is no amount, never the whole balance.) */
   maxActive: boolean;
   onPick: (value: string) => void;
   onMax: () => void;
-  /** More chips after Max (Round it). */
-  extra?: ReactNode;
   disabled?: boolean;
 }) {
   return (
     <div className="mt-3">
-      <div role="group" aria-label="Amount presets" className="flex flex-wrap gap-2">
+      <div role="group" aria-label="Amount presets" className="flex flex-wrap gap-1.5">
         {presets.map((p) => {
           const on = !maxActive && current === p.wei;
           return (
@@ -45,7 +42,7 @@ export function CashOutAmountChips({
               disabled={disabled}
               aria-pressed={on}
               onClick={() => onPick(p.value)}
-              className={`gl-chip tnum min-h-10 ${on ? "border-foreground! text-foreground!" : ""}`}
+              className="gl-chip tnum"
             >
               {p.label}
             </button>
@@ -56,11 +53,10 @@ export function CashOutAmountChips({
           disabled={disabled}
           aria-pressed={maxActive}
           onClick={onMax}
-          className={`gl-chip min-h-10 ${maxActive ? "border-foreground! text-foreground!" : ""}`}
+          className="gl-chip"
         >
           Max
         </button>
-        {extra}
       </div>
       {presets.length > 0 && (
         <p className="mt-2 text-[12.5px] leading-relaxed text-mute">
@@ -69,6 +65,85 @@ export function CashOutAmountChips({
       )}
     </div>
   );
+}
+
+const PERCENTS = [25, 50, 75] as const;
+
+/** A share of the balance, floored and cut to 4 decimals so it reads and types cleanly. */
+export function percentOf(balance: bigint, pct: number, decimals: number): bigint {
+  const raw = (balance * BigInt(pct)) / 100n;
+  if (decimals <= 4) return raw;
+  const step = 10n ** BigInt(decimals - 4);
+  return (raw / step) * step;
+}
+
+/**
+ * 25%, 50%, 75%, Max and Custom under a cash-out amount. Custom puts the
+ * cursor in the field to type any amount.
+ */
+export function CashOutPercentChips({
+  balance,
+  decimals,
+  current,
+  maxActive,
+  onPick,
+  onMax,
+  onCustom,
+  disabled,
+}: {
+  /** The whole balance this cash out spends, base units. */
+  balance: bigint;
+  decimals: number;
+  /** The amount in the field now (base units), or null while it is not valid. */
+  current: bigint | null;
+  /** The whole balance is going out. */
+  maxActive: boolean;
+  /** A share was picked: the amount as plain text for the field. */
+  onPick: (value: string) => void;
+  onMax: () => void;
+  onCustom: () => void;
+  disabled?: boolean;
+}) {
+  const shares = PERCENTS.map((pct) => ({ pct, wei: percentOf(balance, pct, decimals) })).filter((s) => s.wei > 0n);
+  const shareOn = shares.find((s) => !maxActive && current === s.wei)?.pct ?? null;
+  const customOn = !maxActive && shareOn === null && current !== null;
+    return (
+    <div className="mt-3">
+      <div role="group" aria-label="Amount" className="flex flex-wrap gap-1.5">
+        {shares.map((s) => (
+          <button
+            key={s.pct}
+            type="button"
+            disabled={disabled}
+            aria-pressed={shareOn === s.pct}
+            onClick={() => onPick(trimZeros(formatUnitsPlain(s.wei, decimals)))}
+            className="gl-chip tnum"
+          >
+            {s.pct}%
+          </button>
+        ))}
+        <button type="button" disabled={disabled} aria-pressed={maxActive} onClick={onMax} className="gl-chip">
+          Max
+        </button>
+        <button type="button" disabled={disabled} aria-pressed={customOn} onClick={onCustom} className="gl-chip">
+          Custom
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function formatUnitsPlain(wei: bigint, decimals: number): string {
+  const neg = wei < 0n;
+  const v = neg ? -wei : wei;
+  const base = 10n ** BigInt(decimals);
+  const whole = v / base;
+  const frac = (v % base).toString().padStart(decimals, "0");
+  return `${neg ? "-" : ""}${whole}${decimals > 0 ? `.${frac}` : ""}`;
+}
+
+function trimZeros(s: string): string {
+  return s.includes(".") ? s.replace(/\.?0+$/, "") : s;
 }
 
 /**

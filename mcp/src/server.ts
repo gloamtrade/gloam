@@ -2,7 +2,7 @@
  * The Gloam MCP tools.
  *
  * Gives an AI agent private payment tools across Gloam's networks: Robinhood
- * Chain and Tempo, each on mainnet (the ceremony's final keys, beta deposit
+ * Chain and Tempo, each on mainnet (the ceremony's final keys, deposit
  * limits, payments only) and testnet (dev keys). Tools take
  * a `network` (default: GLOAM_NETWORK, else Robinhood Chain testnet), and the
  * 402 payment tools settle on whatever network the price names. Private swaps
@@ -46,6 +46,7 @@ import {
   buildGloamPayment,
   verifyGloamPayment,
   verifyPaymentNoteBinding,
+  checkGloamPaymentBinding,
   noteFieldProblem,
   encodeRequirements,
   decodeRequirements,
@@ -54,9 +55,10 @@ import {
   openGloamPaymentNote,
   sweepReceivedNote,
   generateReceiveKey,
+  upgradeReceiveKey,
+  isOwnReceiveTag,
   isReceiveTag,
   isSealedTicket,
-  syncTree,
   noteCommitmentPoseidon,
   noteNullifierPoseidon,
   fieldToHex,
@@ -68,6 +70,9 @@ import {
   GLOAM_VS_ZONE,
   GLOAM_RELAY_URL,
   GLOAM_X402_SCHEME,
+  GLOAM_CASHOUT_SCHEME,
+  chooseGloamX402Scheme,
+  findGloamCashoutRequirement,
   relayIntent,
   relaySwapCall,
   relayStatus as readRelayStatus,
@@ -79,6 +84,7 @@ import {
   type GloamPaymentRequirements,
   type NoteExport,
   type Prover,
+  type ReceiveKey,
   type ReceiptProver,
   type RelayNetworkStatus,
   type RelayOptions,
@@ -91,6 +97,9 @@ import { checkAccessKey } from "./accessKey.js";
 import { packageVersion } from "./version.js";
 import { receiptArtifacts, shieldArtifacts, transferArtifacts, unshieldArtifacts } from "./artifacts.js";
 import { SWAP_PRIVACY, refreshSwapNotes, registerSwapTools, type SwapToolContext } from "./swaps.js";
+import { payGloamCashoutQuote } from "./x402Cashout.js";
+import { SOLANA_AGENT_PRIVACY, registerSolanaTools } from "./solana.js";
+import { STARKNET_AGENT_PRIVACY, STARKNET_NOT_OPEN, registerStarknetTools } from "./starknet.js";
 import {
   allNetworks,
   defaultNetworkKey,
@@ -98,11 +107,12 @@ import {
   networkByKey,
   networkByChainId,
   tempoAccessNetwork,
+  MCP_MAINNETS,
   MCP_NETWORKS,
   NETWORK_KEYS,
   type McpNetwork,
 } from "./networks.js";
-import { KNOWN_ASSETS, assetLabel, type Spend } from "./policy.js";
+import { KNOWN_ASSETS, assetLabel, networkName, type Spend } from "./policy.js";
 import { assetDecimals, authorizeSpend, limitsReport, previewSpend, settleSpend, spendingReport } from "./spendGuard.js";
 import {
   balances,
@@ -118,6 +128,8 @@ import {
   type StoredNote,
 } from "./noteStore.js";
 import { guardedFetch } from "./safeFetch.js";
+import { readTextCapped } from "./guardCall.js";
+import { keptPoolTrees, poolTreeParams, type PoolTree } from "./poolTree.js";
 import { WalletSendUnclear, walletSend } from "./walletSend.js";
 import { checkBeforePay } from "./wormholeGuard.js";
 import { checkVeyaBudget } from "./veyaGuard.js";
@@ -171,7 +183,11 @@ export interface ServerDeps {
   receiptProver(net?: McpNetwork): Promise<ReceiptProver>;
   /** The unshield prover for `net`'s key set: a private swap's note leaves the vault by an unshield to its escrow. */
   unshieldProver(net?: McpNetwork): Promise<Prover>;
-  syncTree: typeof syncTree;
+  /**
+   * The pool's tree, for membership paths. The default keeps one tree per chain and pool for the life of the
+   * server, so a spend reads only the blocks since the last one (keptPoolTrees).
+   */
+  syncTree: PoolTree;
   relay(intent: GloamIntent, opts: RelayOptions): Promise<Hex>;
   /** A private swap, its refund or its exit, through the relay. */
   relaySwap(call: SwapRelayCall, opts: RelayOptions): Promise<Hex>;
@@ -194,7 +210,7 @@ function defaultDeps(env: Env): ServerDeps {
       return (input) => proveGroth16(input, wasm, zkey);
     },
     unshieldProver: async (net) => artifactProver(await unshieldArtifacts(net?.ceremony ?? "dev")),
-    syncTree,
+    syncTree: keptPoolTrees(),
     relay: relayIntent,
     relaySwap: relaySwapCall,
     relayStatus: readRelayStatus,
@@ -315,7 +331,29 @@ function parsePriced(input: string): { req: GloamPaymentRequirements; mpp: Payme
 
 function assetInfo(chainId: number, asset: Address, fallbackDecimals = 18) {
   const known = KNOWN_ASSETS.find((a) => a.chainId === chainId && a.address.toLowerCase() === asset.toLowerCase());
-  return { symbol: known?.symbol ?? assetLabel(chainId, asset), decimals: known?.decimals ?? fallbackDecimals };
+  return { symbol: known?.symbol ?? assetLabel(chainId, asset), decimals: known?.decimals ?? fallbackDecimals, listed: Boolean(known) };
+}
+
+/**
+ * The decimals to count an amount in: the agent's `given` value only for an
+ * asset Gloam does not list. For a listed asset its own decimals win, and a
+ * `given` that disagrees is refused rather than used: 6 for USDT on BNB Chain
+ * (18 there) would price or deposit a trillionth of what was meant.
+ */
+export function amountDecimals(
+  chainId: number,
+  asset: Address,
+  given: number | undefined,
+  fallbackDecimals = 18
+): { decimals: number } | { error: string } {
+  const info = assetInfo(chainId, asset, fallbackDecimals);
+  if (given === undefined) return { decimals: info.decimals };
+  if (info.listed && given !== info.decimals) {
+    return {
+      error: `${info.symbol} on ${networkName(chainId)} has ${info.decimals} decimals, not ${given}. Leave decimals out to use the asset's own.`,
+    };
+  }
+  return { decimals: given };
 }
 
 /** A spend reservation with no transaction after this long was never sent (a crash between reserve and broadcast). */
@@ -352,6 +390,19 @@ const LEGACY_WARNING =
   "GLOAM_EXPOSE_NOTE_SECRETS=1 is set: note secrets are passed to and from the agent. Anyone who reads a secret can spend that money, and spending limits cannot stop that. Turn it off unless you are migrating old notes.";
 
 /** Build a Gloam MCP server. Pass deps to test it without a chain. */
+/** "Robinhood Chain, Tempo, Base and Ethereum", plus Elysium once the SDK has its values. */
+function mainnetChainNames(): string {
+  const names = [
+    "Robinhood Chain",
+    "Tempo",
+    "Base",
+    "Ethereum",
+    ...(MCP_MAINNETS.some((n) => n.family === "elysium") ? ["Elysium"] : []),
+    ...(MCP_MAINNETS.some((n) => n.family === "bnb") ? ["BNB Chain"] : []),
+  ];
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
 /** ", 20 and 1,000 for ETH on Base and Ethereum" for the chains in this build that list ETH. */
 function ethNativeLimitText(): string {
   const chains = [...new Set(allNetworks().filter((n) => n.family === "base" || n.family === "ethereum").map((n) => (n.family === "base" ? "Base" : "Ethereum")))];
@@ -371,7 +422,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
       .enum(NETWORK_KEYS)
       .default(defaultNet)
       .describe(
-        `${what} ${NETWORK_KEYS.map((k) => `"${k}"`).join(", ")}. The -mainnet ones are the mainnets (beta deposit limits); ${testnetKeys} are the testnets. Default here: "${defaultNet}".`
+        `${what} ${NETWORK_KEYS.map((k) => `"${k}"`).join(", ")}. The -mainnet ones are the mainnets (deposit limits); ${testnetKeys} are the testnets. Default here: "${defaultNet}".`
       );
   /** Old behavior: secrets in tool results and arguments. Read once; restart to change. */
   const legacy = env.GLOAM_EXPOSE_NOTE_SECRETS?.trim() === "1";
@@ -435,7 +486,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
       isCommitmentSeen: (commitment) =>
         client.readContract({ address: net.pool, abi: POOL_STATE_ABI, functionName: "commitmentSeen", args: [commitment] }),
       pathForCommitment: async (commitment) =>
-        (await deps.syncTree(client, { pool: net.pool, fromBlock: net.deployBlock })).pathForCommitment(commitment),
+        (await deps.syncTree(client, poolTreeParams(net))).pathForCommitment(commitment),
       waitForReceipt: async (hash) => ({ status: (await client.waitForTransactionReceipt({ hash })).status }),
     };
   }
@@ -449,19 +500,34 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
     },
     async () =>
       text({
-        what: "Gloam is private stablecoin payments for people and AI agents on Robinhood Chain, Tempo, Base and Ethereum. Hold a private balance, pay and get paid without putting amounts or counterparties on the public chain, and prove one fact to one reader when needed.",
+        what: `Gloam is private stablecoin payments for people and AI agents on ${mainnetChainNames()}. Hold a private balance, pay and get paid without putting amounts or counterparties on the public chain, and prove one fact to one reader when needed.`,
         whyAgentsCareMost:
           "Agents pay for tools and data all day. On a public chain every payment shows who it pays, how much and how often, which leaks the agent's whole strategy. Gloam keeps those payments private.",
-        networks: allNetworks().map((n) => ({
-          key: n.key,
-          network: describeNetwork(n),
-          chainId: n.chainId,
-          pool: n.pool,
-          keys: n.ceremony === "production" ? "the trusted setup's final keys" : "dev keys",
-        })),
+        networks: [
+          ...allNetworks().map((n) => ({
+            key: n.key,
+            network: describeNetwork(n),
+            chainId: n.chainId,
+            pool: n.pool,
+            keys: n.ceremony === "production" ? "the trusted setup's final keys" : "dev keys",
+          })),
+          {
+            key: "solana-mainnet",
+            network: "Solana mainnet, through Helius Solana Privacy Rings (gloam_solana_* tools; SOL, USDC, USDT, ZEC)",
+            privacy: SOLANA_AGENT_PRIVACY,
+          },
+          {
+            key: "starknet-mainnet",
+            network: "Starknet mainnet, through Starknet's privacy pool (gloam_starknet_* tools; USDC). Not open on Gloam yet",
+            status: STARKNET_NOT_OPEN,
+            privacy: STARKNET_AGENT_PRIVACY,
+          },
+        ],
         defaultNetwork: defaultNet,
+        solana: `Solana is live with its own tools (gloam_solana_info first). ${SOLANA_AGENT_PRIVACY} The agent's Solana key is GLOAM_AGENT_SOLANA_KEY.`,
+        starknet: `Starknet has its own tools (gloam_starknet_info first), and is not open on Gloam yet: until it opens they say "not_open" and send nothing. ${STARKNET_AGENT_PRIVACY} The agent's Starknet account comes from GLOAM_AGENT_PRIVATE_KEY, the same account the Gloam app opens for that wallet.`,
         mainnet:
-          `Mainnet is beta. Private payments on every mainnet, and private swaps where the network has a swap router (gloam_swap_quote says), with beta deposit limits of 50,000 per deposit and 2,500,000 in total for each stablecoin (2,500,000 and 25,000,000 for GLOAM${
+          `Mainnet is live. Private payments on every mainnet, and private swaps where the network has a swap router (gloam_swap_quote says), with deposit limits of 50,000 per deposit and 2,500,000 in total for each stablecoin (2,500,000 and 25,000,000 for GLOAM${
             ethNativeLimitText()
           }). Direct deposits and private payments are free; cashing out costs 0.5%. Reviewed internally before launch; Kann Audits reviewed the vault contracts (report, 1 November 2026: gloam.trade/security) and found no Critical, High or Medium issues. The swap routers, circuits, app, relay, this server and the SDK were not part of that review.`,
         tools: [
@@ -477,10 +543,24 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
           "gloam_payment_requirements: price an agent resource in a private payment, as x402 requirements and an MPP challenge (server side)",
           "gloam_pay_x402: plan the private payment for a 402 challenge, x402 or MPP (agent side)",
           "gloam_execute_private_pay: REAL private settlement from a note handle: sync, prove, broadcast transfer; returns the X-PAYMENT header, or the Authorization credential for an MPP challenge (execution; needs a signer)",
-          "gloam_fetch_paid: fetch a URL and, if it answers 402 with a Gloam price (x402, or MPP method gloam), pay privately and retry, all inside this server (execution; needs a signer)",
+          "gloam_fetch_paid: fetch a URL and, if it answers 402 with a Gloam price (x402, or MPP method gloam), pay privately and retry, all inside this server (execution; needs a signer). x402 gloam-cashout (a public payee on Robinhood Chain) is paid with a cash out through the relay, the payer kept private",
           "gloam_verify_payment: open a presented payment (x402 X-PAYMENT or MPP Authorization: Payment), verify it, and sweep it into a fresh note; grant access only when it says so (server side)",
           "gloam_get_limits: this agent's spending limits (read)",
           "gloam_get_spending_report: spent and remaining in the last 24 hours, recent payments and refusals (read)",
+          "gloam_solana_info: Gloam on Solana, what it hides and what it shows, the relay, this agent's private Solana address (read)",
+          "gloam_solana_balance: the private balance on Solana (read; needs GLOAM_AGENT_SOLANA_KEY)",
+          "gloam_solana_register: make the private Solana account payable; the relay pays the rent (needs GLOAM_AGENT_SOLANA_KEY)",
+          "gloam_solana_add: REAL add from the agent's Solana wallet; the wallet, asset and amount are public (execution; limits tool shield)",
+          "gloam_solana_pay: REAL private payment on Solana; hides the asset and amount, not the two private accounts (execution; limits tool pay)",
+          "gloam_solana_cash_out: REAL cash out on Solana; destination, asset and amount are public (execution; limits tool pay)",
+          "gloam_solana_tx_status: landed, failed, dropped or pending for a Solana send (read)",
+          "gloam_starknet_info: Gloam on Starknet (not open yet), what it hides and what it shows, the relay and its fee, this agent's private Starknet account (read)",
+          "gloam_starknet_balance: the private balance on Starknet, and what waits at the account's address (read; needs GLOAM_AGENT_PRIVATE_KEY)",
+          "gloam_starknet_register: put the private Starknet account on chain and open it, once; the relay pays (needs GLOAM_AGENT_PRIVATE_KEY)",
+          "gloam_starknet_add: REAL add from the account's address; the account and amount are public (execution; limits tool shield)",
+          "gloam_starknet_pay: REAL private payment on Starknet; a first payment shows the payee's account, later ones show nothing (execution; limits tool pay)",
+          "gloam_starknet_cash_out: REAL cash out on Starknet; the destination and amount are public (execution; limits tool pay)",
+          "gloam_starknet_tx_status: accepted, reverted or pending for a Starknet transaction (read)",
         ],
         notes: legacy
           ? LEGACY_WARNING
@@ -521,6 +601,11 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
     relayStatus: (opts) => deps.relayStatus(opts),
   };
   registerSwapTools(server, swapCtx);
+
+  // Solana (src/solana.ts): its own tools, on Helius Solana Privacy Rings, under the same limits.
+  registerSolanaTools(server, { env, text, errMsg });
+  // Starknet (src/starknet.ts): its own tools, on Starknet's privacy pool, under the same limits. Not open yet.
+  registerStarknetTools(server, { env, text, errMsg });
 
   server.registerTool(
     "gloam_plan_shield",
@@ -568,7 +653,9 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
           .number()
           .int()
           .optional()
-          .describe("Decimals of the asset; omit to use the asset's own (6 for the stablecoins, 18 for GLOAM and ETH)."),
+          .describe(
+            "Decimals of an asset Gloam does not list; omit it. A listed asset always counts in its own decimals (6 for most stablecoins, 18 for USDT and USDC on BNB Chain, GLOAM and the gas coins), and a value that disagrees is refused."
+          ),
       },
     },
     async ({ amount, network, asset, decimals }) => {
@@ -577,10 +664,12 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
       }
       const net = networkByKey(network);
       const assetAddr = (asset as Address | undefined) ?? net.defaultAsset;
-      const dec = decimals ?? (asset ? assetInfo(net.chainId, assetAddr).decimals : net.defaultAssetDecimals);
+      const decided = amountDecimals(net.chainId, assetAddr, decimals, asset ? 18 : net.defaultAssetDecimals);
+      if ("error" in decided) return text({ status: "error", network: net.key, error: decided.error });
+      const dec = decided.decimals;
       const amountWei = parseUnits(String(amount), dec);
       const isNative = assetAddr.toLowerCase() === NATIVE_ASSET.toLowerCase();
-      // Mainnet pools list their assets and cap each deposit during the beta: say so before anything is reserved or signed.
+      // Mainnet pools list their assets and cap each deposit: say so before anything is reserved or signed.
       // The caps are read live from the vault (they change through its timelock); a vault that can't be read refuses nothing here.
       try {
         assertDepositAllowed(net.chainId, assetAddr, amountWei);
@@ -917,8 +1006,12 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
     }
   );
 
+  /** This server's receive key, made on first use and upgraded to post-quantum (gloamr2) when it is older. */
   async function ownReceiveKey(notes: NoteStore) {
-    return notes.receiveKey() ?? notes.keepReceiveKey(await generateReceiveKey());
+    const kept = notes.receiveKey();
+    if (!kept) return notes.keepReceiveKey(await generateReceiveKey());
+    if (!kept.mlkemSeed) return notes.upgradeReceiveKey(upgradeReceiveKey) ?? kept;
+    return kept;
   }
 
   server.registerTool(
@@ -926,7 +1019,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
     {
       title: "This server's receive tag",
       description:
-        "The receive tag (gloamr1.…) others pay this server to. Payments sealed to it open only with the key this server keeps. Created on first use. Share it freely: it is a public key, not a secret.",
+        "The receive tag (gloamr2.…, post-quantum) others pay this server to. Payments sealed to it open only with the key this server keeps. Created on first use. Share it freely: it is a public key, not a secret.",
     },
     async () => {
       const opened = openStore();
@@ -956,7 +1049,9 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
           .min(0)
           .max(36)
           .optional()
-          .describe("Decimals of the settlement asset; omit for the asset's own (6 for the stablecoins)."),
+          .describe(
+            "Decimals of a settlement asset Gloam does not list; omit it. A listed asset always counts in its own decimals (6 for most stablecoins, 18 for USDT and USDC on BNB Chain), and a value that disagrees is refused."
+          ),
         assetSymbol: z.string().optional().describe("Asset label, e.g. USDC.e; omit for the asset's own symbol."),
         asset: z
           .string()
@@ -967,7 +1062,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
         payTo: z
           .string()
           .optional()
-          .describe("Payee receive tag (gloamr1.…). Omit to be paid to this server's own tag, which gloam_verify_payment can open."),
+          .describe("Payee receive tag (gloamr2.… or gloamr1.…). Omit to be paid to this server's own tag, which gloam_verify_payment can open."),
         resource: z.string().describe("What is being paid for: a URL or an MCP tool id."),
         network: networkArg("Which Gloam network the payer settles on:"),
         realm: z
@@ -1000,9 +1095,12 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
       const net = networkByKey(network);
       const settleAsset = (asset as Address | undefined) ?? net.defaultAsset;
       const known = assetInfo(net.chainId, settleAsset, net.defaultAssetDecimals);
+      const decided = amountDecimals(net.chainId, settleAsset, decimals, net.defaultAssetDecimals);
+      if ("error" in decided) return text({ status: "error", network: net.key, error: decided.error });
+      const dec = decided.decimals;
       try {
         const req = buildGloamPaymentRequirements({
-          amountWei: parseUnits(String(amount), decimals ?? known.decimals),
+          amountWei: parseUnits(String(amount), dec),
           asset: settleAsset,
           assetSymbol: assetSymbol ?? known.symbol,
           payTo: tag,
@@ -1013,7 +1111,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
         // The same price as an MPP challenge. It needs this server's challenge key (MPP_SECRET_KEY, or the note store key).
         let mpp: Record<string, unknown>;
         try {
-          const issued = await mppChallengeFor(req, { env, realm, decimals: decimals ?? known.decimals, expiresInSeconds });
+          const issued = await mppChallengeFor(req, { env, realm, decimals: dec, expiresInSeconds });
           mpp = {
             wwwAuthenticate: issued.wwwAuthenticate,
             challengeId: issued.challenge.id,
@@ -1086,7 +1184,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
           ? "A receive tag: the payment note will be sealed so only the payee can open it."
           : legacy
             ? "Not a receive tag. With GLOAM_EXPOSE_NOTE_SECRETS=1 the note would go in the header unsealed, readable by anyone who sees it."
-            : "Not a receive tag, so this payment would be refused. Ask the payee for its gloamr1. tag.",
+            : "Not a receive tag, so this payment would be refused. Ask the payee for its receive tag (gloamr2.… or gloamr1.…).",
         poolStatus: netForReq
           ? `Live: pool ${netForReq.pool} on ${describeNetwork(netForReq)}, chain ${netForReq.chainId}.${
               String(req.poolAddress).toLowerCase() === netForReq.pool.toLowerCase() ? "" : ` These requirements name ${req.poolAddress} instead, so this server will refuse to pay.`
@@ -1172,6 +1270,9 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
     }
   ): Promise<PayResult> {
     const fail = (result: Record<string, unknown>): PayResult => ({ ok: false, result });
+    if ((req.scheme as string) === GLOAM_CASHOUT_SCHEME) {
+      return fail({ status: "error", error: `This is a ${GLOAM_CASHOUT_SCHEME} price (a cash out to a public payee). Pay it with gloam_fetch_paid and a maxAmount.` });
+    }
     if (req.scheme !== GLOAM_X402_SCHEME) return fail({ status: "error", error: `Not a Gloam private payment (scheme "${req.scheme}").` });
     // The requirements name the network to settle on; use it for the signer,
     // tree scan, keys and explorer. A chain this build has no pool for is refused.
@@ -1204,7 +1305,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
       return fail({
         status: "refused",
         code: "payto_not_receive_tag",
-        message: `payTo "${shortTag(String(req.payTo ?? ""))}" is not a Gloam receive tag (gloamr1.…). The payment note must be sealed to the payee so only the payee can open it. Ask the payee for its receive tag.`,
+        message: `payTo "${shortTag(String(req.payTo ?? ""))}" is not a Gloam receive tag (gloamr2.… or gloamr1.…). The payment note must be sealed to the payee so only the payee can open it. Ask the payee for its receive tag.`,
       });
     }
     const signer = deps.signer(net);
@@ -1335,7 +1436,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
     try {
       const asset = spend.asset;
       const commitment = fieldToHex(await noteCommitmentPoseidon(hexToField(input.secret), input.amountWei, asset));
-      const synced = await deps.syncTree(signer.publicClient, { pool: req.poolAddress as Address, fromBlock: net.deployBlock });
+      const synced = await deps.syncTree(signer.publicClient, { ...poolTreeParams(net), pool: req.poolAddress as Address });
       const path = await synced.pathForCommitment(commitment);
       if (!path) {
         settleSpend(gate, "failed", { reason: "note not in the pool tree" });
@@ -1873,12 +1974,23 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
   }
 
   const BODY_LIMIT = 20_000;
+  /**
+   * The most of a paid endpoint's answer that is read into memory, streamed and stopped there:
+   * an answer of any size (a compressed body that inflates to gigabytes) is never held whole
+   * (30 November sweep). What the agent sees is cut further, to BODY_LIMIT characters.
+   */
+  const FETCH_BODY_BYTES = 256 * 1024;
   async function readBody(res: Response) {
-    const raw = await res.text();
+    const { text: raw, cut } = await readTextCapped(res, FETCH_BODY_BYTES);
     return {
       httpStatus: res.status,
       contentType: res.headers.get("content-type"),
-      body: raw.length > BODY_LIMIT ? `${raw.slice(0, BODY_LIMIT)}… (${raw.length - BODY_LIMIT} more characters)` : raw,
+      body:
+        raw.length > BODY_LIMIT
+          ? `${raw.slice(0, BODY_LIMIT)}… (${cut ? "more than " : ""}${raw.length - BODY_LIMIT} more characters)`
+          : cut
+            ? `${raw}… (cut at ${FETCH_BODY_BYTES} bytes)`
+            : raw,
     };
   }
 
@@ -1907,12 +2019,46 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
     return { "x-payment": payment };
   }
 
+  /** gloam_fetch_paid for an x402 gloam-cashout price: cash out to the payee, then retry with X-PAYMENT. */
+  async function fetchPaidCashout(a: {
+    cashout: Parameters<typeof payGloamCashoutQuote>[1];
+    url: string;
+    note: string | undefined;
+    maxAmount: number | undefined;
+    request: (payHeaders?: Record<string, string>) => Promise<Response>;
+  }) {
+    const paid = await payGloamCashoutQuote(swapCtx, a.cashout, { maxAmount: a.maxAmount, note: a.note, requested: a.url });
+    if (!paid.ok) return text({ ...paid.result, httpStatus: 402, scheme: GLOAM_CASHOUT_SCHEME });
+    let second: Response;
+    try {
+      second = await a.request({ "x-payment": paid.header });
+    } catch (e) {
+      return text({
+        ...paid.result,
+        status: "paid_not_served",
+        message: `Paid, but the retry failed (${errMsg(e)}). Call gloam_fetch_paid again with paymentHeader to present this payment without paying twice.`,
+        paymentHeader: paid.header,
+      });
+    }
+    const served = await readBody(second);
+    if (!second.ok) {
+      return text({
+        ...paid.result,
+        status: "paid_not_served",
+        message: "Paid, but the server did not serve the resource yet (it may still be checking the cash out). Retry with paymentHeader; do not pay again.",
+        paymentHeader: paid.header,
+        ...served,
+      });
+    }
+    return text({ ...paid.result, status: "ok", ...served, paymentResponse: second.headers.get("x-payment-response") ?? second.headers.get("payment-response") });
+  }
+
   server.registerTool(
     "gloam_fetch_paid",
     {
       title: "Fetch a paid resource (x402 or MPP, paid privately)",
       description:
-        "AGENT side, REAL execution. Request a URL; if it answers 402 with a Gloam private price, pay it privately from this server's notes (same limits as gloam_execute_private_pay), retry, and return the response. Understands both dialects: an MPP challenge (WWW-Authenticate: Payment with method gloam, answered with Authorization: Payment) is preferred when offered, else x402 (X-PAYMENT). The agent never handles a note secret or the payment header unless a retry is needed. A call whose answer never arrived is not paid twice: the same call again gets that answer, presents the first payment, or answers payment_in_progress while it is running. Requires GLOAM_AGENT_PRIVATE_KEY to pay.",
+        "AGENT side, REAL execution. Request a URL; if it answers 402 with a Gloam private price, pay it privately from this server's notes (same limits as gloam_execute_private_pay), retry, and return the response. Understands both dialects: an MPP challenge (WWW-Authenticate: Payment with method gloam, answered with Authorization: Payment) is preferred when offered, else x402 (X-PAYMENT). Also pays x402 scheme gloam-cashout (a gateway on Robinhood Chain that pays out to a public address): a cash out of exactly the quoted USDG from this server's notes to that address, sent through the Gloam relay. The payee and the amount are public there; this server's wallet and balance are not. gloam-cashout needs maxAmount. With gloam-private and gloam-cashout both offered, gloam-private is paid unless prefer says gloam-cashout. The agent never handles a note secret or the payment header unless a retry is needed. A call whose answer never arrived is not paid twice: the same call again gets that answer, presents the first payment, or answers payment_in_progress while it is running. Requires GLOAM_AGENT_PRIVATE_KEY to pay.",
       inputSchema: {
         url: z.string().url().describe("http(s) URL of the resource."),
         method: z.enum(["GET", "POST"]).default("GET"),
@@ -1928,9 +2074,13 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
           .string()
           .optional()
           .describe("Present a payment already made (paymentHeader from an earlier result: an X-PAYMENT value or an MPP Payment credential) instead of paying again."),
+        prefer: z
+          .enum([GLOAM_X402_SCHEME, GLOAM_CASHOUT_SCHEME])
+          .optional()
+          .describe("Which x402 scheme to pay when the resource offers both gloam-private and gloam-cashout. Default gloam-private, which keeps the payee private too."),
       },
     },
-    oncePerPurchase(async ({ url, method, body, contentType, note, maxAmount, paymentHeader }, slot) => {
+    oncePerPurchase(async ({ url, method, body, contentType, note, maxAmount, paymentHeader, prefer }, slot) => {
       if (!/^https?:\/\//i.test(url)) return text({ status: "error", error: "Only http and https URLs." });
       const request = (payHeaders: Record<string, string> = {}) =>
         deps.fetch(url, {
@@ -1956,7 +2106,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
         }
         return text({ status: first.ok ? "ok" : "http_error", paid: false, ...(await readBody(first)), ...(receipt ? { paymentReceipt: receipt } : {}) });
       }
-      const firstBody = await first.text();
+      const firstBody = (await readTextCapped(first, FETCH_BODY_BYTES)).text;
       if (paymentHeader) {
         return text({
           status: "payment_not_accepted",
@@ -1977,9 +2127,22 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
         });
       }
 
-      // MPP first: a gloam/charge challenge in WWW-Authenticate. Otherwise x402.
+      // MPP first: a gloam/charge challenge in WWW-Authenticate. Otherwise x402: gloam-private, or
+      // gloam-cashout when that is the only Gloam scheme offered or the caller prefers it.
       let req: GloamPaymentRequirements | string;
-      const mpp = gloamChallenges(first.headers.get("www-authenticate"))[0] ?? null;
+      const cashout = findGloamCashoutRequirement(first.headers, firstBody);
+      const mpp = prefer === GLOAM_CASHOUT_SCHEME && cashout ? null : (gloamChallenges(first.headers.get("www-authenticate"))[0] ?? null);
+      if (!mpp && cashout) {
+        let priv: GloamPaymentRequirements | string;
+        try {
+          priv = requirementsFrom402(first.headers, firstBody);
+        } catch {
+          priv = "does not decode";
+        }
+        if (chooseGloamX402Scheme({ gloamPrivate: typeof priv !== "string", gloamCashout: true }, prefer) === GLOAM_CASHOUT_SCHEME) {
+          return fetchPaidCashout({ cashout, url, note, maxAmount, request });
+        }
+      }
       if (mpp) {
         let request: GloamChargeRequest;
         try {
@@ -2516,7 +2679,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
     const notes = opened.store;
     const receiveKey = notes.receiveKey();
     if (!receiveKey) return reject("This server has no receive tag yet, so a sealed payment cannot be for it.");
-    if (request.recipient.trim() !== receiveKey.tag) {
+    if (!isOwnReceiveTag(request.recipient, receiveKey)) {
       return reject("The charge pays a receive tag that is not this server's, so this server cannot open the payment.");
     }
     // A challenge settles one payment: another payment for a challenge already used is refused before it is swept.
@@ -2652,7 +2815,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
       const receiveKey = notes.receiveKey();
       const sealed = isSealedTicket(pay.payload.paymentNote);
       if (sealed && !receiveKey) return reject("This server has no receive tag yet, so a sealed payment cannot be for it.");
-      if (sealed && receiveKey && String(req.payTo).trim() !== receiveKey.tag) {
+      if (sealed && receiveKey && !isOwnReceiveTag(String(req.payTo), receiveKey)) {
         return reject("payTo in these requirements is not this server's receive tag, so this server cannot open the payment.");
       }
       let note: NoteExport;
@@ -2671,6 +2834,11 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
       if (!verify.ok) return reject(verify.reason ?? "The payment did not verify.", { verify: verifyView });
       // A structural pass alone would trust a lying payer; the amount must bind to the commitment.
       if (!(await verifyPaymentNoteBinding(note))) return reject("The payment note's amount does not bind to its commitment.");
+      // Made as this payment by its payer, not a sealed ticket copied from the payment board: a payment
+      // made with the app or a payment request posts its ticket there, where anyone can read it.
+      // GLOAM_X402_ALLOW_UNBOUND=1 takes payments from payers older than the binding (and copies with them).
+      const unbound = await checkGloamPaymentBinding({ requirements: req, payload: pay, note, allowUnbound: env.GLOAM_X402_ALLOW_UNBOUND?.trim() === "1" });
+      if (unbound) return reject(unbound, { problem: "unbound-payment" });
       const paymentNullifier = fieldToHex(await noteNullifierPoseidon(hexToField(note.secret), hexToField(note.commitment)));
       return settleReceived({ net, notes, note, paymentNullifier, label: req.resource, sealed, verifyView });
     }

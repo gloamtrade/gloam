@@ -27,16 +27,18 @@ import {
 } from "@/lib/feeSponsor";
 import { isTempoWallet, preloadTempoWallet } from "@/lib/tempoWallet";
 import { WALLETCONNECT_ID, prefersWalletConnect } from "@/lib/walletConnect";
-import { EMBEDDED_CONNECTOR_ID } from "@/lib/embeddedWallet";
+import { EMBEDDED_CONNECTOR_ID, EMBEDDED_WALLETS } from "@/lib/embeddedWallet";
+import { walletDeclined } from "@/lib/walletErrors";
 import { embeddedAvailability, onEmbeddedAvailability, openEmbeddedSheet, signOutEmbedded } from "@/lib/turnkeyBridge";
+import { forgetClaim } from "@/lib/claimLinkStore";
 import { useNetwork } from "./NetworkProvider";
-import { TURNKEY_ENABLED } from "./TurnkeyEmbeddedProvider";
-import { ClientOnly } from "./ClientOnly";
-
-// Email and passkey sign-in (Gloam wallets) ships only when Turnkey is switched on.
-const TurnkeyHeaderSignIn = dynamic(() =>
-  import("./TurnkeyHeaderSignIn").then((m) => m.TurnkeyHeaderSignIn),
-);
+import { STARKNET_NETWORK } from "@/lib/starknetPrivacy/config";
+import { SolanaWalletMenu } from "./SolanaWalletMenu";
+import { ExitGlyph, GearGlyph, GridGlyph, SendGlyph } from "./MenuGlyphs";
+import { shortSol } from "./SolanaAccount";
+import { GLOAM_SOLANA_OFF, gloamSolana, onGloamSolana } from "@/lib/turnkeySolana";
+// Reads the kit's state from lib/turnkeyBridge; the kit itself loads only when needed (TurnkeyKitGate).
+import { TurnkeyHeaderSignIn } from "./TurnkeyHeaderSignIn";
 
 // The wallet-app sheet (and its animation library) loads the first time it opens, not with every app page.
 const WalletConnectSheet = dynamic(() => import("./WalletConnectSheet").then((m) => m.WalletConnectSheet), { ssr: false });
@@ -52,6 +54,10 @@ const WalletConnectSheet = dynamic(() => import("./WalletConnectSheet").then((m)
  * sidebar, `.gl-mobilebar` means compact, anything else is inline).
  */
 export type WalletMenuVariant = "sidebar" | "compact" | "inline";
+
+/** What the wallet control says it is on while Starknet is picked. */
+const STARKNET_LABEL = STARKNET_NETWORK === "mainnet" ? "Starknet" : STARKNET_NETWORK === "sepolia" ? "Starknet Sepolia" : "Starknet devnet";
+const STARKNET_LABEL_FULL = STARKNET_NETWORK === "mainnet" ? "Starknet mainnet" : STARKNET_LABEL;
 
 function detectVariant(el: HTMLElement | null): WalletMenuVariant {
   if (!el) return "inline";
@@ -71,7 +77,16 @@ function walletChainName(id: number): string {
   return ORIGIN_CHAINS.find((c) => c.id === id)?.name ?? `chain ${id}`;
 }
 
+/**
+ * The wallet control. While Solana is the network picked it is Solana's
+ * (SolanaWalletMenu): the EVM wallet stays connected underneath, untouched.
+ */
 export function WalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
+  const { solana } = useNetwork();
+  return solana ? <SolanaWalletMenu variant={variant} /> : <EvmWalletMenu variant={variant} />;
+}
+
+function EvmWalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
   const { address, isConnected, isConnecting, chainId, demo, connector } =
     useAppAccount();
   const { connect, connectors, isPending, error, variables, reset } = useConnect();
@@ -79,11 +94,19 @@ export function WalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
   const embedded = connector?.id === EMBEDDED_CONNECTOR_ID;
   // A Gloam wallet signs out of Turnkey: disconnecting alone would connect it again.
   const disconnect = demo ? exitDemo : () => (embedded ? void signOutEmbedded() : wagmiDisconnect());
-  const { network } = useNetwork();
-  const { switchChain, isPending: switching } = useSwitchChain();
+  // The menu's Sign out or Disconnect: leaving on purpose, so a claim link this tab
+  // holds goes too, with the claim box (lib/claimLinkStore forgetClaim). A shared
+  // computer never shows one person's payment to the next. The Disconnect after a
+  // failed network switch is a reconnect, so it keeps the claim.
+  const leave = () => {
+    forgetClaim();
+    disconnect();
+  };
+  const { network, starknet } = useNetwork();
+  const { switchChainAsync, isPending: switching } = useSwitchChain();
   // Gloam wallets: offered while the Turnkey kit can work on this page.
   const embeddedState = useSyncExternalStore(onEmbeddedAvailability, embeddedAvailability, () => "starting" as const);
-  const offerEmbedded = TURNKEY_ENABLED && embeddedState !== "unavailable";
+  const offerEmbedded = EMBEDDED_WALLETS && embeddedState !== "unavailable";
   // `wc`: no wallet in this browser, so "use a wallet" opens WalletConnect
   const [env, setEnv] = useState<{ mounted: boolean; auto: WalletMenuVariant; wc: boolean }>(
     { mounted: false, auto: "inline", wc: false }
@@ -155,16 +178,18 @@ export function WalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
     setSwitchFailed(false);
     try {
       try {
-        await switchChain({ chainId: network.chainId });
-      } catch {
+        await switchChainAsync({ chainId: network.chainId });
+      } catch (e) {
+        // turned down in the wallet: no second prompt, no error
+        if (walletDeclined(e)) return;
         // Robinhood Chain testnet keeps its old fallback; every other network adds its own chain
         await (network.key === "robinhood" ? ensureRhTestnetWallet() : ensureWalletOnChain(network.chain));
-        await switchChain({ chainId: network.chainId });
+        await switchChainAsync({ chainId: network.chainId });
       }
-    } catch {
+    } catch (e) {
       // A wallet app connected before it had this chain refuses the switch
       // until it connects again; say so instead of doing nothing.
-      setSwitchFailed(true);
+      if (!walletDeclined(e)) setSwitchFailed(true);
     } finally {
       setBusy(false);
     }
@@ -172,10 +197,13 @@ export function WalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
 
   function onCopy() {
     if (!address) return;
-    void navigator.clipboard?.writeText(address).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
-    });
+    void navigator.clipboard?.writeText(address).then(
+      () => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1400);
+      },
+      () => undefined
+    );
   }
 
   const v: WalletMenuVariant = variant ?? env.auto;
@@ -213,7 +241,9 @@ export function WalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
   if (!isConnected || !address) {
     const connecting = isPending || isConnecting;
 
-    // Gloam wallets: email or passkey on every network, a browser wallet beside it.
+    // Gloam wallets: one Sign in. Its sheet offers email, Google, Apple or a
+    // passkey, and a browser wallet under them, so there is no second button
+    // beside it (a review, 7 Dec 2026: "isn't the sign in bringing both flows").
     if (offerEmbedded) {
       const plainConnect = (
         <button type="button" onClick={openWallet} disabled={!canUseWallet || connecting} className={primary}>
@@ -230,25 +260,15 @@ export function WalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
               : "flex flex-col items-stretch gap-1"
           }
         >
-          <ClientOnly>
-            <TurnkeyHeaderSignIn
-              className={primary}
-              quietClassName={`text-[13px] text-mute transition-colors hover:text-foreground disabled:opacity-60 ${
-                compact ? "h-9 px-1" : "h-9 w-full rounded-full hover:bg-surface"
-              }`}
-              fallback={plainConnect}
-            />
-          </ClientOnly>
-          <button
-            type="button"
-            onClick={openWallet}
-            disabled={!canUseWallet || connecting}
-            className={`text-[13px] text-mute transition-colors hover:text-foreground disabled:opacity-60 ${
+          <TurnkeyHeaderSignIn
+            className={primary}
+            quietClassName={`text-[13px] text-mute transition-colors hover:text-foreground disabled:opacity-60 ${
               compact ? "h-9 px-1" : "h-9 w-full rounded-full hover:bg-surface"
             }`}
-          >
-            {connecting ? "Connecting…" : compact ? "Use a wallet" : wc ? "Use a wallet app" : "Use a browser wallet"}
-          </button>
+            fallback={plainConnect}
+            onUseWallet={canUseWallet ? openWallet : undefined}
+            walletLabel={wc ? "Use a wallet app" : "Use a browser wallet"}
+          />
           {v === "inline" && (
             <p className="mt-1 text-center text-[12px] leading-snug text-mute">
               Sign in with your email or a passkey. No seed phrase.
@@ -325,7 +345,7 @@ export function WalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
     }
 
     return (
-      <div ref={root} className={compact ? "relative inline-flex" : undefined}>
+      <div ref={root} className={compact ? "relative inline-flex min-w-0" : undefined}>
         <button
           type="button"
           onClick={openWallet}
@@ -364,7 +384,10 @@ export function WalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
     );
   }
 
-  const wrong = chainId !== network.chainId;
+  // On Starknet the wallet's own chain doesn't matter: it only opens the private account there.
+  const wrong = !starknet && chainId !== network.chainId;
+  const shownOn = starknet ? STARKNET_LABEL : network.label;
+  const shownOnFull = starknet ? STARKNET_LABEL_FULL : `${network.label}${network.testnet ? " testnet" : " mainnet"}`;
 
   // A passkey (Tempo Wallet) account cannot move to Robinhood Chain: offer a
   // browser wallet there instead of a network switch that cannot succeed.
@@ -447,7 +470,7 @@ export function WalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
   }
 
   return (
-    <div ref={root} className={`relative ${sidebar ? "w-full" : "inline-flex"}`}>
+    <div ref={root} className={`relative ${sidebar ? "w-full" : "inline-flex min-w-0"}`}>
       {sidebar ? (
         <button
           type="button"
@@ -464,7 +487,7 @@ export function WalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
               {shortAddress(address)}
             </span>
             <span className="mt-0.5 block truncate text-[12px] leading-tight text-mute">
-              {network.label}
+              {shownOn}
             </span>
           </span>
           <UpDownGlyph className="shrink-0 text-faint" />
@@ -475,12 +498,12 @@ export function WalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
           onClick={() => setOpen((x) => !x)}
           aria-expanded={open}
           aria-haspopup="menu"
-          className={`inline-flex h-10 items-center gap-2 rounded-full border bg-panel pl-1 pr-3 text-foreground transition-colors hover:border-line-strong ${
+          className={`inline-flex h-10 min-w-0 max-w-full items-center gap-2 rounded-full border bg-panel pl-1 pr-3 text-foreground transition-colors hover:border-line-strong ${
             open ? "border-line-strong" : "border-line"
           }`}
         >
           <AddressSeal address={address} size={32} />
-          <span className="tnum whitespace-nowrap text-[13px] font-medium">
+          <span className="tnum min-w-0 truncate text-[13px] font-medium">
             {shortAddress(address)}
           </span>
           <ChevronGlyph
@@ -506,7 +529,7 @@ export function WalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
                 {shortAddress(address, 6)}
               </p>
               <p className="mt-0.5 truncate text-[12px] text-mute">
-                {network.label}{network.testnet ? " testnet" : " mainnet"}
+                {shownOnFull}
               </p>
             </div>
             <button
@@ -519,7 +542,8 @@ export function WalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
               {copied ? <CheckGlyph /> : <CopyGlyph />}
             </button>
           </div>
-          {isTempoFeeChain(network.chainId) && !demo && (
+          {embedded && <GloamSolanaRow />}
+          {!starknet && isTempoFeeChain(network.chainId) && !demo && (
             <TempoFeeRow
               address={address as Address}
               passkey={isTempoWallet(connector)}
@@ -529,7 +553,7 @@ export function WalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
           <div className="mx-1 h-px bg-line" />
           <div className="py-1">
             <MenuLink href="/app" onClick={() => setOpen(false)} icon={<GridGlyph />}>
-              Portfolio
+              Home
             </MenuLink>
             {embedded && (
               <button
@@ -579,7 +603,7 @@ export function WalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
               role="menuitem"
               onClick={() => {
                 setOpen(false);
-                disconnect();
+                leave();
               }}
               className="flex h-10 w-full items-center gap-3 rounded-xl px-2.5 text-[14px] text-mute transition-colors hover:bg-surface hover:text-foreground"
             >
@@ -593,6 +617,40 @@ export function WalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
   );
 }
 
+/** A Gloam wallet's Solana account (lib/turnkeySolana), once it has one: its address, to copy. */
+function GloamSolanaRow() {
+  const gloam = useSyncExternalStore(onGloamSolana, gloamSolana, () => GLOAM_SOLANA_OFF);
+  const [copied, setCopied] = useState(false);
+  const address = gloam.status === "ready" ? gloam.address : null;
+  if (!address) return null;
+  const copy = () => {
+    void navigator.clipboard?.writeText(address).then(
+      () => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1400);
+      },
+      () => undefined
+    );
+  };
+  return (
+    <div className="-mt-1 flex items-center gap-3 pb-2.5 pl-2.5 pr-2.5">
+      <span className="text-[12.5px] text-mute">Solana</span>
+      <span className="tnum min-w-0 flex-1 truncate text-right text-[13px] text-foreground" title={address}>
+        {shortSol(address)}
+      </span>
+      <button
+        type="button"
+        onClick={copy}
+        className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-mute transition-colors hover:bg-surface hover:text-foreground"
+        aria-label={copied ? "Solana address copied" : "Copy Solana address"}
+        title={copied ? "Copied" : "Copy Solana address"}
+      >
+        {copied ? <CheckGlyph /> : <CopyGlyph />}
+      </button>
+    </div>
+  );
+}
+
 /** Friendly text for a failed connect (a closed passkey prompt is not an error). */
 function connectErrorText(error: Error): string {
   if (error.name === "UserRejectedRequestError") return "Sign-in cancelled.";
@@ -600,8 +658,14 @@ function connectErrorText(error: Error): string {
   if (error.name === "ProviderNotFoundError") {
     return "No wallet found in this browser. Add one such as MetaMask or Rabby, or open this page in your wallet app.";
   }
+  // MetaMask answers -32002 while an earlier connect request is still open in it
+  const code = (error as Error & { code?: number; cause?: { code?: number } }).code ?? (error as { cause?: { code?: number } }).cause?.code;
+  if (code === -32002 || /already pending/i.test(error.message)) {
+    return "Your wallet already has a request open. Check it, then try again.";
+  }
   const short = (error as Error & { shortMessage?: string }).shortMessage;
-  return (short ?? error.message).slice(0, 100);
+  const line = (short ?? error.message).split("\n")[0]!.trim();
+  return line ? line.slice(0, 100) : "Couldn't connect. Try again.";
 }
 
 /**
@@ -830,16 +894,6 @@ function CheckGlyph() {
     </svg>
   );
 }
-function GridGlyph() {
-  return (
-    <svg {...glyph}>
-      <rect x="4" y="4" width="6.5" height="6.5" rx="1.8" stroke="currentColor" strokeWidth="1.6" />
-      <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8" stroke="currentColor" strokeWidth="1.6" />
-      <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8" stroke="currentColor" strokeWidth="1.6" />
-      <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.8" stroke="currentColor" strokeWidth="1.6" />
-    </svg>
-  );
-}
 function TradeGlyph() {
   return (
     <svg {...glyph}>
@@ -847,37 +901,10 @@ function TradeGlyph() {
     </svg>
   );
 }
-function SendGlyph() {
-  return (
-    <svg {...glyph}>
-      <path d="M5 12h13M13 6.5 18.5 12 13 17.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-function GearGlyph() {
-  return (
-    <svg {...glyph}>
-      <circle cx="12" cy="12" r="2.75" stroke="currentColor" strokeWidth="1.6" />
-      <path
-        d="M12 3.75v2M12 18.25v2M20.25 12h-2M5.75 12h-2M17.83 6.17l-1.41 1.41M7.58 16.42l-1.41 1.41M17.83 17.83l-1.41-1.41M7.58 7.58L6.17 6.17"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
 function PlusGlyph() {
   return (
     <svg {...glyph}>
       <path d="M12 5.5v13M5.5 12h13" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
-  );
-}
-function ExitGlyph() {
-  return (
-    <svg {...glyph}>
-      <path d="M14 5.5H7A1.5 1.5 0 0 0 5.5 7v10A1.5 1.5 0 0 0 7 18.5h7M11 12h9M17 9l3 3-3 3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

@@ -124,7 +124,7 @@ says which passed:
 | `leaf` | The leaf recomputes from the record. Pass `leaf` to compare against the one in your root. |
 | `fields` | The asset and amounts written in the record match the proof. |
 | `context` | The label, expiry, chain and vault are the ones sealed into the proof. |
-| `vault` | The record names Gloam's vault on that chain. |
+| `vault` | The record names Gloam's vault on that chain, and the chain is a mainnet. A testnet record fails here unless you pass `allowTestnet: true` (the dry run and a testnet run do; a real city never should). |
 | `snark` | The proof verifies against the receipt checking key (`verifyGroth16` with `receipt_vkey.json`; mainnet uses the final keys, `circuits/final/receipt_vkey.json`). |
 | `chain` | Your client reads the record's chain. |
 | `root` | The vault has had the proof's root (`isKnownRoot`; the vault keeps every root it ever had). |
@@ -171,10 +171,10 @@ verify page fails a proof past its expiry; the default is 30 days, set it with
   deployed.
 - **GRIFT is queued, not live.** Its deposit limit is behind the vault's 3-day
   timelock and deposits revert until it lands. USDG works now.
-- **Beta.** Mainnet runs on the final keys of the 13-contributor trusted setup,
-  with beta deposit limits. It had an internal review on 20 October 2026, and
+- **Mainnet.** Mainnet runs on the final keys of the 13-contributor trusted setup,
+  with deposit limits. It had an internal review on 20 October 2026, and
   Kann Audits reviewed the vault contracts (report, 1 November 2026) and found no
-  Critical, High or Medium issues. Start small.
+  Critical, High or Medium issues.
 
 ## Run it on Robinhood Chain testnet
 

@@ -6,7 +6,8 @@ and no CI deploys it, and the proving keys are the dev ceremony, so this is a
 `0x39e28cde55cab798874746ac52cb4b5cc99a0194` (deploy block `45172561`), deployed with
 `contracts/script/DeployTempoMainnet.s.sol` on the ceremony's final keys; see
 [Tempo mainnet](#tempo-mainnet) below and `contracts/PRODUCTION.md`. Sealed swaps stay disabled (audit H1). Design and
-rationale: [`TEMPO_EXPANSION.md`](./TEMPO_EXPANSION.md).
+rationale: [`TEMPO_EXPANSION.md`](./TEMPO_EXPANSION.md). The Moderato deploy below is done, so its script now lives in
+`contracts/script/archive/`.
 
 ## What this deploys
 
@@ -16,7 +17,10 @@ Tempo has none of Gloam's on-chain deps, so this is a full-stack deploy:
 2. Raw Groth16 verifiers (shield, unshield, transfer) and their IVerifier adapters.
 3. The `DualProofVerifier` (unshield + transfer).
 4. The hardened `ShieldPoolPoseidon`, wired to the dual verifier, with the shield
-   verifier set so deposits go through `shieldBound()`.
+   verifier set so deposits go through `shieldBound()`, and deposit limits on
+   (the pool will not end setup without them). List assets with `LIMIT_ASSETS`,
+   `LIMIT_PER_DEPOSIT` and `LIMIT_TOTAL` (see `contracts/script/PoolDepositLimits.sol`);
+   with none, deposits stay closed until a limit clears the 3-day timelock.
 5. sealedSwap is left OFF (verifier unset), same as Robinhood.
 
 Live surface after deploy: shield, private send, cash out, selective disclosure.
@@ -54,7 +58,7 @@ export POSEIDON2=0x...          # PoseidonT3 address from the output
 ## Step 2: deploy the verifier stack and the pool
 
 ```bash
-forge script script/DeployTempo.s.sol:DeployTempo --rpc-url $RPC_URL --broadcast --gas-estimate-multiplier 105
+forge script script/archive/DeployTempo.s.sol:DeployTempo --rpc-url $RPC_URL --broadcast --gas-estimate-multiplier 105
 ```
 
 The script logs `ShieldPoolPoseidon`, `DualProofVerifier`, `ShieldIVerifier`, and
@@ -111,6 +115,8 @@ runs on chainId 4217:
 4. It sets the 0.25% cash-out fee (`WITHDRAW_FEE_BPS=25`) when `FEE_RECIPIENT` is set,
    starts the ownership handoff to `NEW_OWNER` if one is given (it must call
    `acceptOwnership()`), and ends setup in the same run.
+   At deploy: these limits and the 0.25% fee. Since then the stablecoin limits are 50,000
+   and 2,500,000 and the fee is 0.5% (from 3 November 2026), raised through the timelock.
 5. It reads every setting back and fails on a mismatch. If it fails, do not announce
    the pool; deploy a fresh one.
 
@@ -130,7 +136,7 @@ and its deploy block in `MAINNET_POOLS` in `app/src/lib/mainnet.ts` (the app's
 
 ## Do not
 
-- Run this testnet runbook (`DeployTempo.s.sol`) against Tempo mainnet (chainId 4217).
+- Run this testnet runbook (`script/archive/DeployTempo.s.sol`) against Tempo mainnet (chainId 4217).
   Mainnet uses `DeployTempoMainnet.s.sol` above, on the final keys.
 - Enable sealedSwap. It stays off until the H1 confidential-reserve work lands.
 - Ship a compliance-enforcing stablecoin without the issuer-viewing-key path.

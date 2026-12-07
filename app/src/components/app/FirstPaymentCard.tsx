@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { useMemo, useSyncExternalStore } from "react";
 import type { LocalNote } from "@/lib/shield";
 import {
@@ -12,7 +12,7 @@ import {
   parseFirstPay,
   subscribeFirstPay,
 } from "@/lib/firstPayment";
-import { formatRequestAmount } from "@/lib/paymentRequest";
+import { displayAmountText } from "@/lib/amountShort";
 import { track } from "@/lib/track";
 
 const serverSnapshot = () => "";
@@ -41,7 +41,7 @@ export function FirstPaymentCard({
   if (state.dismissed || hasPaidPrivately(state, all)) return null;
 
   const label = suggestion
-    ? `Send ${formatRequestAmount(suggestion.amount)} ${suggestion.symbol} privately`
+    ? `Send ${displayAmountText(suggestion.amount)} ${suggestion.symbol} privately`
     : "Pay privately";
 
   return (
@@ -74,13 +74,13 @@ export function FirstPaymentCard({
             Gloam transactions.
           </p>
         </div>
-        <Link
+        <IntentLink
           href={firstPayHref(suggestion)}
           onClick={() => track("first_pay_nudge_open", { chainId })}
           className="btn btn-ink btn-sm shrink-0 max-sm:self-start"
         >
           {label}
-        </Link>
+        </IntentLink>
       </div>
 
       <button

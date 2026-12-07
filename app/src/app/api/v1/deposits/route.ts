@@ -1,9 +1,15 @@
 import type { Hex } from "viem";
 import { ApiError, jsonBody, requireKeyEnv, withApiKey } from "@/lib/partnersApi";
 import { keyEnvForNetwork } from "@/lib/apiKeys";
-import { recordActivity } from "@/lib/partners";
+import { recordActivity, SOLANA_DEVNET_PARTNER_CHAIN_ID, SOLANA_PARTNER_CHAIN_ID, type Partner } from "@/lib/partners";
 import { depositIn } from "@/lib/partnerDeposits";
 import { networkForChain, relayPublicClient } from "@/lib/relay/server";
+import type { AuthedKey } from "@/lib/apiKeys";
+import { SOLANA_RINGS_ENABLED, SOLANA_RINGS_NETWORK } from "@/lib/solanaRings/config";
+import { isSignature } from "@/lib/solanaRings/metricsParse";
+import { solanaRelays } from "@/lib/solanaRings/metricsServer";
+import { attributeSolanaAdd, solanaKeyEnv, solanaRpc } from "@/lib/solanaRings/partnerAttribution";
+import { heliusRpcUrl } from "@/lib/solanaRings/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,10 +25,17 @@ const CLAIM_WINDOW_SEC = 24 * 60 * 60;
  * into Gloam's vault (not a swap's or a refund's note, which go in through a swap
  * router), at most 24 hours old, and not yet attributed to anyone.
  * Only what the chain already shows is kept (asset, amount, time).
+ *
+ * On Solana (chainId 792703809), txHash is the add's signature: one deposit
+ * of a listed asset into the Privacy Rings pool, from the wallet that signed
+ * it (lib/solanaRings/partnerAttribution attributeSolanaAdd).
  */
 export async function POST(req: Request) {
   return withApiKey(req, async ({ key, partner }) => {
     const body = await jsonBody(req);
+    if (body.chainId === SOLANA_PARTNER_CHAIN_ID || body.chainId === SOLANA_DEVNET_PARTNER_CHAIN_ID) {
+      return solanaDeposit(body, key, partner);
+    }
     const net = networkForChain(body.chainId);
     requireKeyEnv(key, keyEnvForNetwork(net), net.label);
     if (typeof body.txHash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(body.txHash)) {
@@ -49,4 +62,28 @@ export async function POST(req: Request) {
     if (!r.recorded) throw new ApiError(409, "already_attributed", "That deposit is already attributed.");
     return { data: { activity: r.record, charged: false }, status: 201 };
   });
+}
+
+async function solanaDeposit(body: Record<string, unknown>, key: AuthedKey, partner: Partner) {
+  const devnet = body.chainId === SOLANA_DEVNET_PARTNER_CHAIN_ID;
+  const label = devnet ? "Solana devnet" : "Solana";
+  const url = heliusRpcUrl();
+  if (!SOLANA_RINGS_ENABLED || !url || devnet !== (SOLANA_RINGS_NETWORK === "devnet")) {
+    throw new ApiError(422, "network_off", `${label} isn't served here.`);
+  }
+  requireKeyEnv(key, solanaKeyEnv(), label);
+  if (!isSignature(body.txHash)) throw new ApiError(400, "bad_tx", "On Solana, txHash is the transaction's signature (base58).");
+  const r = await attributeSolanaAdd(
+    { partner, keyId: key.id, signature: body.txHash, relays: await solanaRelays(), maxAgeSec: CLAIM_WINDOW_SEC },
+    { rpc: solanaRpc(url) }
+  );
+  if (r.recorded) return { data: { activity: r.record, charged: false }, status: 201 };
+  if (r.reason === "not_found") throw new ApiError(404, "tx_not_found", `No confirmed transaction with that signature on ${label} yet.`);
+  if (r.reason === "duplicate") throw new ApiError(409, "already_attributed", "That deposit is already attributed.");
+  if (r.reason === "not_a_deposit") {
+    if (r.detail === "failed") throw new ApiError(422, "tx_failed", "That transaction failed on chain.");
+    if (r.detail === "not recent") throw new ApiError(422, "too_old", "Deposits can be attributed for 24 hours after they land.");
+    throw new ApiError(422, "not_a_deposit", "That transaction is not a deposit into Gloam's private balance on Solana.");
+  }
+  throw new ApiError(503, "unavailable", "Couldn't count it right now. Try again shortly.");
 }

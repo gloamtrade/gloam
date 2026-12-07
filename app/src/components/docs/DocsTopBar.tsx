@@ -10,7 +10,7 @@ import { DOCS_TABS, DocsNavList, activeTab } from "./DocsNav";
 import { SearchField, SearchIconButton, SearchPalette, useSearchShortcut } from "./DocsSearch";
 import { CloseIcon, GitHubIcon, MenuIcon } from "./docsUi";
 
-const GITHUB_URL = "https://github.com/cryptoduke01/gloam";
+const GITHUB_URL = "https://github.com/gloamtrade/gloam";
 
 /** Desktop and mobile header heights, so sticky rails can sit right under it. */
 export const DOCS_HEADER_OFFSET = "top-[100px] lg:top-[112px]";
@@ -123,8 +123,9 @@ function MobileSheet({
         role="dialog"
         aria-modal="true"
         aria-label="Docs menu"
-        className={`absolute inset-y-0 left-0 flex w-[min(340px,88vw)] flex-col bg-background shadow-pop transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
-          open ? "translate-x-0" : "-translate-x-full"
+        className={`absolute inset-y-0 left-0 flex w-[min(340px,88vw)] flex-col bg-background transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+          // the shadow only while open: parked off screen, it bled a grey band down the page's left edge
+          open ? "translate-x-0 shadow-pop" : "-translate-x-full"
         }`}
       >
         <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-line pl-4 pr-2">
@@ -149,7 +150,7 @@ function MobileSheet({
           />
         </div>
         <nav aria-label="Docs" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-6 pt-6">
-          <DocsNavList pathname={pathname} onNavigate={onClose} dense />
+          <DocsNavList pathname={pathname} onNavigate={onClose} dense onIntent />
         </nav>
         <div className="shrink-0 space-y-3 border-t border-line px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-4">
           <div className="flex items-center justify-between gap-3">

@@ -8,11 +8,17 @@ import { knownTokens } from "./tokens";
 import { getActiveNetwork, type GloamNetwork } from "./networks";
 import { makeBoundNote } from "./note";
 import { readAmountText } from "./amountText";
-import { dataKeyLocked, getAllNotes, setAllNotes, syncFromDisk, unlockNoteVault } from "./noteVault";
+import { displayAmount } from "./amountShort";
+import { dataKeyLocked, getAllNotes, noteOwnerProblem, setAllNotes, syncFromDisk, unlockNoteVault } from "./noteVault";
+import { accountScopeOn, boundAccount, SIGNED_OUT_MESSAGE } from "./accountSlot";
 import { readDemo } from "./demoFlag";
 import type { VaultSwapRefundInfo } from "./vaultSwap";
+import type { NameClaimRefundInfo } from "./nameClaim";
+import { montraInfoOf, type MontraRefundInfo } from "./montra";
 import type { DelayWindow } from "./relay/scheduled";
 import { scanDeposits } from "./depositScan";
+import { isElysiumFamilyChainId } from "./elysium";
+import { BNB_GAS_PRICE_FALLBACK, isBnbChainId } from "./bnb";
 import {
   activeHashScheme,
   activePoolAddress,
@@ -93,7 +99,7 @@ export const shieldPoolAbi = [
     inputs: [{ name: "asset", type: "address" }],
     outputs: [{ type: "uint256" }],
   },
-  // Beta deposit limits (ShieldPoolCore). Pools deployed before them lack these
+  // Deposit limits (ShieldPoolCore). Pools deployed before them lack these
   // reads, so a failed read means no limits.
   {
     type: "function",
@@ -192,38 +198,6 @@ export const shieldPoolAbi = [
   },
   {
     type: "function",
-    name: "sealedSwap",
-    stateMutability: "nonpayable",
-    inputs: [
-      { name: "proof", type: "bytes" },
-      { name: "root", type: "bytes32" },
-      { name: "nullifier", type: "bytes32" },
-      { name: "newCommitmentOut", type: "bytes32" },
-      { name: "newCommitmentChange", type: "bytes32" },
-      { name: "assetIn", type: "address" },
-      { name: "assetOut", type: "address" },
-      { name: "amountOutMin", type: "uint256" },
-      { name: "rateIn", type: "uint256" },
-      { name: "rateOut", type: "uint256" },
-    ],
-    outputs: [],
-  },
-  {
-    type: "function",
-    name: "sealedSwapVerifier",
-    stateMutability: "view",
-    inputs: [],
-    outputs: [{ type: "address" }],
-  },
-  {
-    type: "function",
-    name: "setSealedSwapVerifier",
-    stateMutability: "nonpayable",
-    inputs: [{ name: "verifier_", type: "address" }],
-    outputs: [],
-  },
-  {
-    type: "function",
     name: "PROOF_LAYOUT_VERSION",
     stateMutability: "view",
     inputs: [],
@@ -288,8 +262,6 @@ export const SHIELD_GAS_LIMIT = 1_500_000n;
 export const TRANSFER_GAS_LIMIT = 2_400_000n;
 // shieldBound also verifies a Groth16 proof on-chain (~250k extra).
 export const SHIELD_BOUND_GAS_LIMIT = 1_900_000n;
-/** Sealed swap proof verify is heavier */
-export const SEALED_SWAP_GAS_LIMIT = 2_500_000n;
 export const APPROVE_GAS_LIMIT = 120_000n;
 
 /**
@@ -297,9 +269,57 @@ export const APPROVE_GAS_LIMIT = 120_000n;
  * differently (a fresh account's approve takes about 534k), and some wallets use
  * the app's number as-is, so on Tempo the wallet estimates instead. Base meters
  * plain EVM gas and estimates well, so it estimates too.
+ *
+ * Elysium takes the fixed limits like Robinhood Chain (both Arbitrum Orbit, with
+ * the same gas). Its blocks come every 100 ms, so a deposit goes out a moment after
+ * its approval lands, and a wallet estimating on its own RPC can ask a node that
+ * has not seen the approval yet: the estimate reverts and the wallet shows an RPC
+ * error before anything is sent. With the limit given, the wallet skips the
+ * estimate. A 7 USDC deposit there measured about 1.15M gas (limit 1.9M).
+ *
+ * BNB Chain takes them too, for the same reason: blocks every 0.45 s and public
+ * RPCs behind load balancers, so a wallet's estimate right after the approval can
+ * reach a node a block behind. On a fork of BNB Chain (test/fork/BnbMainnetFork.t.sol)
+ * the vault's very first deposit, the dearest one, used about 1.69M gas (limit 1.9M),
+ * a private send about 1.89M (limit 2.4M). Gas is about 0.05 gwei there, so the
+ * headroom costs nothing: a wallet pays for the gas used.
  */
 export function gasFor(chainId: number, limit: bigint): bigint | undefined {
-  return chainId === 46630 || chainId === 4663 ? limit : undefined;
+  return chainId === 46630 || chainId === 4663 || isElysiumFamilyChainId(chainId) || isBnbChainId(chainId) ? limit : undefined;
+}
+
+/** The least a native deposit leaves in the wallet for its gas: 0.00005, the fixed buffer every chain kept before. */
+export const NATIVE_GAS_FLOOR = 50_000_000_000_000n;
+
+/**
+ * Elysium's gas price while it is unread: 0.5 gwei, the base fee it has held
+ * since launch (read 11 Nov 2026; the 7 USDC deposit on 10 Nov paid 0.5009 gwei).
+ */
+const ELYSIUM_GAS_PRICE_FALLBACK = 500_000_000n;
+
+/**
+ * How much of the native coin a native deposit (Max, and the form's check)
+ * keeps back for the deposit's own gas. A wallet only sends when it holds the
+ * value plus the gas limit times its highest fee, and the deposit goes out with
+ * up to SHIELD_BOUND_GAS_LIMIT, so this is that limit at three times the
+ * chain's gas price now (wallets ask about 1.5x), never below NATIVE_GAS_FLOOR.
+ * Elysium pays in HYPE at about 0.5 gwei, so the old fixed 0.00005 there was a
+ * twentieth of what a wallet holds back and a Max deposit would be refused; it
+ * now keeps about 0.003 HYPE. Robinhood Chain (0.02 gwei on 11 Nov 2026) keeps
+ * about 0.0001 ETH, Base stays at the floor. With the price unread, Elysium
+ * assumes its 0.5 gwei base fee and every other chain keeps the floor, as before.
+ */
+export function nativeGasReserve(chainId: number, gasPrice?: bigint | null): bigint {
+  const price =
+    gasPrice && gasPrice > 0n
+      ? gasPrice
+      : isElysiumFamilyChainId(chainId)
+        ? ELYSIUM_GAS_PRICE_FALLBACK
+        : isBnbChainId(chainId)
+          ? BNB_GAS_PRICE_FALLBACK
+          : 0n;
+  const need = SHIELD_BOUND_GAS_LIMIT * price * 3n;
+  return need > NATIVE_GAS_FLOOR ? need : NATIVE_GAS_FLOOR;
 }
 
 export function isShieldDeployed(): boolean {
@@ -346,22 +366,77 @@ export function notesOnNetwork<T extends Pick<LocalNote, "chainId" | "pool">>(no
   return notes.filter((n) => inActiveScope(n, scope));
 }
 
+/** What every view that would show the private balance says while no one is signed in. */
+export const SIGNED_OUT_BALANCE_MESSAGE = SIGNED_OUT_MESSAGE;
+
+/**
+ * The notes of `notes` a view shows to `wallet`, the wallet connected now.
+ * With none connected: nothing. This browser holds the notes of everyone who
+ * used it, and a signed-out page listed all of them (Duke, 11 Nov 2026: after
+ * Sign out, Portfolio still showed 50, 1,192.5 and 1,631.85 USDG with Pay
+ * buttons), so the next person at the computer saw them.
+ *
+ * A note with no `from` was saved before notes named their wallet, or by a
+ * restore or a recovery sync run with no wallet to give them, so nothing here
+ * can tell whose it is. It stays shown to any connected wallet, as it always
+ * was: hiding it from every wallet would leave money only this browser can
+ * spend with no screen that offers it. `from` decides what a view lists, never
+ * who can spend: the secret sits in this browser either way.
+ *
+ * Display only: nothing here changes or drops a note. Background work (claim
+ * sweep, spent checks, cash outs, recovery backup) reads the store itself.
+ *
+ * Since 22 Nov 2026 each sign-in has its own store (lib/accountSlot), and the
+ * store is the line: every note in it is the bound account's, whichever wallet
+ * was connected when it was made here (a browser's first account can hold
+ * notes a second wallet made before the change, and hiding them would leave
+ * them on no screen at all). So with the scope on, `wallet` sees its store's
+ * notes, and the chain rows of its own deposits, when it is the account bound
+ * to this page, and nothing otherwise: a note a view still holds from another
+ * account is in neither. `from` still decides with the scope off (self-tests
+ * that predate it).
+ */
+export function notesForWallet<T extends Pick<LocalNote, "from">>(
+  notes: readonly T[],
+  wallet: string | null | undefined
+): T[] {
+  if (!wallet) return [];
+  const lower = wallet.toLowerCase();
+  if (accountScopeOn() && !readDemo()) {
+    if (boundAccount() !== lower) return [];
+    const held = new Set(getAllNotes().map((n) => `${n.id}|${n.commitment.toLowerCase()}`));
+    return notes.filter((n) => {
+      const x = n as Partial<LocalNote>;
+      if (x.source === "chain") return x.from?.toLowerCase() === lower;
+      return typeof x.id === "string" && typeof x.commitment === "string" && held.has(`${x.id}|${x.commitment.toLowerCase()}`);
+    });
+  }
+  return notes.filter((n) => !n.from || n.from.toLowerCase() === lower);
+}
+
 /**
  * What a view of notes shows (hooks/useLocalShieldNotes): only notes on
- * `network` (chain and vault), and none before the page knows its network.
+ * `network` (chain and vault), only `wallet`'s (notesForWallet: none while
+ * signed out), and none before the page knows its network.
  * The view's state can still hold another chain's notes for a moment (read
  * before a switch, or by a sync that started on the old network and finished
  * after it), and the mainnet vaults and Base Sepolia share one address, so
  * Robinhood Chain mainnet notes showed, and could be picked, on Base Sepolia.
+ * It can hold the last wallet's notes for a moment after a sign out or a
+ * switch of account too: the filter here hides them in that same render.
  */
 export function visibleNotes(
   local: readonly LocalNote[],
   chain: readonly LocalNote[],
   network: NetScope,
-  settled: boolean
+  settled: boolean,
+  wallet: string | null | undefined
 ): { local: LocalNote[]; chain: LocalNote[] } {
-  if (!settled) return { local: [], chain: [] };
-  return { local: notesOnNetwork(local, network), chain: notesOnNetwork(chain, network) };
+  if (!settled || !wallet) return { local: [], chain: [] };
+  return {
+    local: notesForWallet(notesOnNetwork(local, network), wallet),
+    chain: notesForWallet(notesOnNetwork(chain, network), wallet),
+  };
 }
 
 /**
@@ -385,8 +460,19 @@ export const NETWORK_SWITCHING_MESSAGE = "The network is still switching. Wait a
  * note's own chain and vault, the network lib code reads (the tree, the
  * proving keys, the relay's chain) must be `net` too: a proof is only ever
  * built and sent for the chain the page shows.
+ *
+ * A note (anything with an id and a commitment) must also be in the store of
+ * the account signed in now (lib/noteVault noteOwnerProblem): nothing is spent
+ * while no one is signed in, and never another sign-in's note.
  */
-export function noteNetworkProblem(note: { chainId: number; pool?: string | null }, net: NetScope): string | null {
+export function noteNetworkProblem(
+  note: { chainId: number; pool?: string | null; id?: unknown; commitment?: unknown },
+  net: NetScope
+): string | null {
+  if (typeof note.id === "string" && typeof note.commitment === "string") {
+    const owner = noteOwnerProblem(note);
+    if (owner) return owner;
+  }
   if (!net.pool || note.chainId !== net.chainId || !note.pool || note.pool.toLowerCase() !== net.pool.toLowerCase()) {
     return NOTE_OTHER_NETWORK_MESSAGE;
   }
@@ -424,29 +510,33 @@ export function assetDecimals(asset: string): number {
   return t?.decimals ?? 18;
 }
 
-/** Human amount for a raw note value, using the asset's real decimals (PathUSD 6, ETH 18). */
-export function formatAssetAmount(raw: bigint | string, asset: string, maxFrac = 6): string {
+/**
+ * A raw note value on screen, in the asset's real decimals (PathUSD 6, ETH 18):
+ * two places, cut down, through lib/amountShort displayAmount ("7.86",
+ * "1,200.00", "0.00", "<0.01"). For what is shown only; the amount field, Max,
+ * what is sent, copied or exported keep every unit (formatAssetAmountExact).
+ */
+export function formatAssetAmount(raw: bigint | string, asset: string): string {
   let v: bigint;
   try {
     v = typeof raw === "bigint" ? raw : BigInt(raw || "0");
   } catch {
     return String(raw);
   }
-  if (v === 0n) return "0";
-  const n = Number(formatUnits(v, assetDecimals(asset)));
-  if (!Number.isFinite(n)) return formatUnits(v, assetDecimals(asset));
-  const floor = 1 / 10 ** Math.min(maxFrac, 4);
-  if (n > 0 && n < floor) return `<${floor}`;
-  return n.toLocaleString("en-US", { maximumFractionDigits: maxFrac });
+  return displayAmount(v, assetDecimals(asset));
 }
 
 /**
- * Decimal places for a total or a balance in a summary (payroll runs, caps,
- * schedules): cents for the 6-decimal stablecoins, 6 places for an 18-decimal
- * coin such as ETH, where 0.01 is already a real amount (0.004 ETH read
- * "<0.01").
+ * The step a payroll deposit to add is rounded up to: cents for a stablecoin,
+ * whatever its decimals (USDT and USDC have 18 on BNB Chain, 6 elsewhere), 6
+ * places for anything else with more than 6 decimals, such as ETH, where 0.01
+ * is already a real amount. Decided by what the token is, never by its decimals
+ * alone. Not for display: every shown amount has two places (formatAssetAmount).
  */
 export function summaryDecimals(asset: string): number {
+  if (isNativeAsset(asset)) return 6;
+  const t = knownForActive().find((x) => x.address.toLowerCase() === asset.toLowerCase());
+  if (t?.kind === "stablecoin") return 2;
   return assetDecimals(asset) > 6 ? 6 : 2;
 }
 
@@ -469,9 +559,15 @@ export function formatAssetAmountExact(raw: bigint | string, asset: string, minF
   return digits ? `${grouped}.${digits}` : grouped;
 }
 
-/** "12.5 PathUSD" style label for a raw amount. */
+/** "12.50 PathUSD": formatAssetAmount with the token's symbol, for what is shown. */
 export function formatAssetLabel(raw: bigint | string, asset: string): string {
   return `${formatAssetAmount(raw, asset)} ${assetLabel(asset)}`;
+}
+
+/** A stablecoin on the active network (USDT and USDC have 18 decimals on BNB Chain, 6 elsewhere: decided by the token, not its decimals). */
+export function isStableAsset(asset: string): boolean {
+  if (isNativeAsset(asset)) return false;
+  return knownForActive().find((x) => x.address.toLowerCase() === asset.toLowerCase())?.kind === "stablecoin";
 }
 
 /**
@@ -554,6 +650,13 @@ export type LocalNote = {
    */
   secured?: boolean;
   /**
+   * A claimed payment found spent before it was secured, by no move of this
+   * browser's: most often the sender moved it back (lib/claimSweep). It can't
+   * back a payment proof. The payee's own spend of a payment not secured yet
+   * clears it, so that payment stays provable.
+   */
+  movedBack?: boolean;
+  /**
    * A claimed payment the vault has not shown yet (its commitment is not in the
    * pool): someone may have made the code without paying it, or the payment is
    * still on its way. Kept, out of the balance until the vault shows it;
@@ -616,7 +719,19 @@ export type LocalNote = {
    */
   vaultSwap?: VaultSwapRefundInfo;
   /**
-   * On a private swap's refund note, once a sync has found its money at the
+   * On a private name claim's refund note (lib/nameClaimRun): the claim it was made
+   * for, the same way: while the money waits at the claim's escrow the note stays
+   * pending, and a sync sends the claim again to put it back.
+   */
+  nameClaim?: NameClaimRefundInfo;
+  /**
+   * On a private Montra launch's or buy's refund note (lib/montraRun): the launch or buy
+   * it was made for, the same way: while the money waits at its escrow the note stays
+   * pending, and a sync sends it again to put the money back.
+   */
+  montra?: MontraRefundInfo;
+  /**
+   * On a private swap's (or name claim's) refund note, once a sync has found its money at the
    * swap's escrow: "returning" while the refund is on its way, "blocked" while
    * the vault won't take it (its limit for the asset is closed or full). The
    * note stays pending and every sync tries again (heldSwapRefunds lists it).
@@ -932,6 +1047,27 @@ function swapInfoOf(v: unknown): VaultSwapRefundInfo | undefined {
   };
 }
 
+function nameClaimInfoOf(v: unknown): NameClaimRefundInfo | undefined {
+  const o = v as Partial<NameClaimRefundInfo> | null;
+  if (!o || typeof o !== "object") return undefined;
+  const addr = (a: unknown): a is Address => typeof a === "string" && HEX_ADDRESS.test(a);
+  const field = (h: unknown): h is Hex => typeof h === "string" && HEX_32.test(h);
+  if (!addr(o.registrar) || !addr(o.holder) || !field(o.keyX) || !field(o.keyY)) return undefined;
+  if (typeof o.amount !== "string" || !DIGITS.test(o.amount) || typeof o.years !== "string" || !DIGITS.test(o.years)) return undefined;
+  if (typeof o.name !== "string" || !/^[a-z0-9_]{3,20}$/.test(o.name)) return undefined;
+  const sent = o.sent && typeof o.sent.hash === "string" && HEX_32.test(o.sent.hash) && timeOrNone(o.sent.at) ? { hash: o.sent.hash, at: o.sent.at } : undefined;
+  return {
+    registrar: o.registrar,
+    amount: o.amount,
+    name: o.name,
+    keyX: o.keyX,
+    keyY: o.keyY,
+    holder: o.holder,
+    years: o.years,
+    ...(sent ? { sent } : {}),
+  };
+}
+
 /**
  * A restored note, rebuilt from what a backup proves (the money fields, checked
  * by backupNoteValid) and nothing it merely says: the spend marker is worked
@@ -966,6 +1102,8 @@ async function restoredNote(
     else if (!state.taken.has(from.id)) linked = { id: restoredId(from.id, state.taken), nullifier: from.nullifier };
   }
   const swap = linked ? swapInfoOf(n.vaultSwap) : undefined;
+  const nameClaim = linked ? nameClaimInfoOf(n.nameClaim) : undefined;
+  const montra = linked ? montraInfoOf(n.montra) : undefined;
   const memo = typeof n.note === "string" && n.note.trim() ? n.note.slice(0, 500) : undefined;
   const marks = {
     ...(timeOrNone(n.fundsProofAt) ? { fundsProofAt: n.fundsProofAt } : {}),
@@ -992,7 +1130,7 @@ async function restoredNote(
     ...(state.waiting ? { unfunded: true } : {}),
     ...(memo ? { note: memo } : {}),
     ...marks,
-    ...(linked ? { sweptFrom: linked, ...(n.sweepPending === true ? { sweepPending: true } : {}), ...(swap ? { vaultSwap: swap } : {}) } : {}),
+    ...(linked ? { sweptFrom: linked, ...(n.sweepPending === true ? { sweepPending: true } : {}), ...(swap ? { vaultSwap: swap } : {}), ...(nameClaim ? { nameClaim } : {}), ...(montra ? { montra } : {}) } : {}),
   };
 }
 
@@ -1178,14 +1316,28 @@ export function markAllNotesRecovered(
  * This browser's notes on the active network (chain and vault), or on `net`
  * when given: a view passes the network it shows, so what it lists always
  * matches its own label.
+ *
+ * With no `address` it returns every wallet's notes: for work that is not a
+ * view (a backup made for a wallet, payroll, a check across this browser).
+ * Never list or sum them for a screen with it: a view reads loadWalletNotes,
+ * which returns nothing while signed out.
  */
 export function loadLocalNotes(address?: string | null, net?: NetScope): LocalNote[] {
   if (typeof window === "undefined") return [];
   const scope = net ? scopeOf(net) : activeScope();
   const filtered = getAllNotes().filter((n) => inActiveScope(n, scope));
   if (!address) return filtered;
-  const lower = address.toLowerCase();
-  return filtered.filter((n) => !n.from || n.from.toLowerCase() === lower);
+  return notesForWallet(filtered, address);
+}
+
+/**
+ * The notes a view shows for `wallet` on the active network, or on `net`:
+ * that wallet's (and the ones no wallet is named on, see notesForWallet), and
+ * none at all while no wallet is connected.
+ */
+export function loadWalletNotes(wallet: string | null | undefined, net?: NetScope): LocalNote[] {
+  if (!wallet) return [];
+  return loadLocalNotes(wallet, net);
 }
 
 /** Spent/history rows kept for the activity view. Spendable notes are never trimmed. */
@@ -1224,6 +1376,7 @@ export function updateLocalNote(
       | "txHash"
       | "status"
       | "secured"
+      | "movedBack"
       | "sweepPending"
       | "unfunded"
       | "cashOut"
@@ -1233,6 +1386,8 @@ export function updateLocalNote(
       | "proofOutAt"
       | "handoverUntil"
       | "vaultSwap"
+      | "nameClaim"
+      | "montra"
       | "refundHeld"
     >
   >

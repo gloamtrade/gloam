@@ -3,198 +3,172 @@ import Link from "next/link";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { FlowField } from "@/components/ui/FlowField";
-import { SealedField } from "@/components/ui/SealedField";
 import { SealDots } from "@/components/ui/SealDots";
-import { CodeTabs, type CodeTab } from "@/app/sdk/SdkClient";
-import { MainnetCopy } from "@/components/MainnetCountdown";
-import { MAINNET_CONFIGURED } from "@/lib/mainnet";
 import { EMBEDDED_WALLETS } from "@/lib/embeddedWallet";
 import { LivePartnersSection } from "@/components/LivePartners";
+import { KeyText } from "@/components/partners/KeyText";
 
 export const metadata: Metadata = {
   title: "Partners",
-  // Fixed at build time: names mainnet once a mainnet pool is filled in (lib/mainnet.ts).
-  description: MAINNET_CONFIGURED
-    ? "Add private payments to your app with one API key. Set your own fee, paid privately by your users on top, and see every payment your app brings in."
-    : "Add private payments to your app with one API key. Set your own fee, paid privately by your users on top, and see every payment your app brings in. On testnet fees are in test tokens.",
+  description:
+    "Add private payments to your app with one API key. Set your own fee, paid privately by your users on top, and see every payment your app brings in.",
   alternates: { canonical: "/partners" },
 };
 
-/* ---------- the statement: what a partner sees ---------- */
+/* ---------- the hero's stage: the key, sealed, and what it counts ---------- */
 
-type Row = {
+type Float = {
   kind: "private" | "public";
   title: string;
-  sub: string;
-  amount: string | null;
+  /** What the chain shows; null when the amount is sealed. */
+  detail: string | null;
+  where: string;
   fee: string;
+  live?: boolean;
+  /** Where it drifts on the stage (lg and up) and its tilt, as whole lg: classes so Tailwind sees them. */
+  at: string;
 };
 
-const ROWS: Row[] = [
-  { kind: "private", title: "Private payment", sub: "Robinhood Chain, 2 min ago", amount: null, fee: "$0.05" },
-  { kind: "public", title: "Cash out", sub: "Tempo, 9 min ago", amount: "400 OUSD", fee: "1.00 OUSD" },
-  { kind: "private", title: "Private payment", sub: "Tempo, 14 min ago", amount: null, fee: "$0.05" },
-  { kind: "public", title: "Deposit", sub: "Robinhood Chain, 1 hr ago", amount: "1,000 USDG", fee: "1.00 USDG" },
+/** Examples of what arrives under a live key, placed around the seal. */
+const FLOATS: Float[] = [
+  { kind: "private", title: "Private payment", detail: null, where: "Base, just now", fee: "+$0.05", live: true, at: "lg:left-[2%] lg:top-[4%] lg:-rotate-[4deg]" },
+  { kind: "public", title: "Deposit", detail: "1,000 USDG", where: "Robinhood Chain", fee: "Counted", at: "lg:left-[8%] lg:bottom-[4%] lg:rotate-[3deg]" },
+  { kind: "public", title: "Cash out", detail: "400 OUSD", where: "Tempo, 9 min ago", fee: "+1.00 OUSD", at: "lg:right-[2%] lg:top-[10%] lg:rotate-[4deg]" },
+  { kind: "private", title: "Private payment", detail: null, where: "Solana, 2 min ago", fee: "+$0.05", at: "lg:right-[7%] lg:bottom-[2%] lg:-rotate-[3deg]" },
 ];
 
-function LockGlyph({ size = 13 }: { size?: number }) {
+function LockGlyph({ size = 12 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
-      <rect x="4.5" y="10.5" width="15" height="10" rx="2.5" stroke="currentColor" strokeWidth="1.9" />
-      <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+      <rect x="4.5" y="10.5" width="15" height="10" rx="2.5" stroke="currentColor" strokeWidth="2" />
+      <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
     </svg>
   );
 }
 
-function EdgeGlyph({ up }: { up: boolean }) {
+function OutGlyph() {
   return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
-      <path
-        d={up ? "M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5M5 19.5h14" : "M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14"}
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5M5 19.5h14" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
 
-function Statement() {
+function FloatCard({ f, className = "" }: { f: Float; className?: string }) {
   return (
-    <div className="rounded-[12px] bg-panel p-4 sm:p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[13px] text-mute">Example statement</p>
-          <p className="mt-0.5 truncate text-[15px] text-foreground">Acme Pay, this week</p>
-        </div>
-        <span className="shrink-0 rounded-full bg-surface px-2.5 py-1 text-[12px] text-mute">Your fee</span>
-      </div>
-      <ul className="mt-3 divide-y divide-line">
-        {ROWS.map((r, i) => (
-          <li key={i} className="flex min-h-[58px] items-center gap-3 py-2">
-            <span
-              aria-hidden
-              className={`grid h-8 w-8 shrink-0 place-items-center rounded-full ${
-                r.kind === "private" ? "bg-sealed-soft text-sealed" : "bg-surface text-soft"
-              }`}
-            >
-              {r.kind === "private" ? <LockGlyph /> : <EdgeGlyph up={r.title === "Cash out"} />}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[14px] text-foreground">{r.title}</span>
-              <span className="block truncate text-[12px] text-mute">
-                {r.amount ?? (
-                  <span className="inline-flex items-center gap-1.5">
-                    <SealDots n={4} className="text-sealed" label="Amount hidden" /> Amount hidden
-                  </span>
-                )}
-                <span className="max-sm:hidden">{` · ${r.sub}`}</span>
-              </span>
-            </span>
-            <span className="tnum shrink-0 text-right text-[14px] text-foreground">{r.fee}</span>
-          </li>
-        ))}
-      </ul>
-      <div className="mt-2 flex items-center justify-between gap-3 rounded-[10px] bg-surface px-3.5 py-2.5 text-[13px]">
-        <span className="text-mute">Fees charged</span>
-        <span className="tnum text-foreground">$2.10</span>
-      </div>
-      <p className="mt-3 text-[12px] leading-relaxed text-mute">
-        <MainnetCopy
-          live="Paid by your users on top, privately, to your Gloam address."
-          before="Testnet: fees in test tokens, paid privately to your Gloam address."
-        />
-      </p>
+    <div className={`gl-float w-[236px] rounded-[16px] px-3.5 py-3 text-left ${className}`}>
+      <span className="flex items-center gap-2.5">
+        <span
+          aria-hidden
+          className={`grid h-6 w-6 shrink-0 place-items-center rounded-full ${f.kind === "private" ? "bg-sealed-soft text-sealed" : "bg-surface text-soft"}`}
+        >
+          {f.kind === "private" ? <LockGlyph size={10} /> : <OutGlyph />}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[13.5px] text-foreground">{f.title}</span>
+        <span className="tnum shrink-0 text-[13px] text-sealed">{f.fee}</span>
+      </span>
+      <span className="mt-1.5 flex items-center gap-2 pl-[34px] text-[12px] text-mute">
+        {f.detail ? <span className="tnum text-soft">{f.detail}</span> : <SealDots n={4} className="text-sealed" label="Amount hidden" />}
+        <span className="min-w-0 truncate">{f.where}</span>
+        {f.live && <span className="livedot ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-sealed" aria-hidden />}
+      </span>
     </div>
   );
 }
 
-/* ---------- how fees work ---------- */
+/** The key, glass over a turning green seal, with the payments it counted drifting round it. */
+function SealStage() {
+  return (
+    <figure aria-label="Example: a live API key and the payments counted to it" className="relative mx-auto w-full max-w-[1180px] lg:min-h-[430px]">
+      {/* the seal: two rings of green glass turning slowly, and their glow */}
+      <div aria-hidden className="gl-seal">
+        <span className="gl-seal-glow" />
+        <span className="gl-seal-ring gl-seal-ring-a">
+          <i />
+        </span>
+        <span className="gl-seal-ring gl-seal-ring-b">
+          <i />
+        </span>
+        <span className="gl-seal-core" />
+      </div>
+
+      {/* the key, in front of the seal */}
+      <div className="relative z-[2] mx-auto w-full max-w-[520px] pt-[118px] sm:pt-[150px] lg:pt-[132px]">
+        <div className="gl-key gl-key-glass px-5 py-4 text-left sm:px-6 sm:py-5">
+          <div className="flex items-center justify-between gap-3 text-[13px]">
+            <span className="flex items-center gap-2.5">
+              <span className="text-mute">API key</span>
+              <span className="rounded-full bg-sealed-soft px-2 py-0.5 text-[11.5px] text-sealed">Live</span>
+            </span>
+            <span className="truncate text-mute">Counted to Acme Pay</span>
+          </div>
+          <p className="mt-3 overflow-hidden text-[18px] font-light leading-none tracking-[-0.01em] sm:text-[26px]">
+            <span className="sm:hidden">
+              <KeyText display="gloam_live_7f3a…c21e" dots={8} />
+            </span>
+            <span className="max-sm:hidden">
+              <KeyText display="gloam_live_7f3a…c21e" dots={12} />
+            </span>
+          </p>
+        </div>
+      </div>
+
+      {/* what it counted: drifting round the seal on wide screens, a short list under the key on small ones */}
+      <ul aria-label="Payments counted to this key" className="relative z-[3] mx-auto mt-4 grid max-w-[520px] grid-cols-1 gap-2 sm:grid-cols-2 lg:contents">
+        {FLOATS.map((f, i) => (
+          <li key={i} className={`${i > 1 ? "max-sm:hidden" : ""} lg:absolute lg:z-[3] lg:block ${f.at}`}>
+            <FloatCard f={f} className={`max-lg:w-full gl-drift-${i % 2 ? "b" : "a"}`} />
+          </li>
+        ))}
+      </ul>
+    </figure>
+  );
+}
+
+/* ---------- one section: how it works, the fee, what we keep ---------- */
+
+const HOW = [
+  { k: "Sign in", v: EMBEDDED_WALLETS ? "With a wallet or your email. A signature, no money moves." : "With your wallet. A signature, no money moves." },
+  { k: "Make a key", v: "Shown once, kept on your server. Gloam keeps only a fingerprint." },
+  { k: "Relay payments", v: "Your users prove each payment. Your server sends it with your key." },
+  { k: "Watch it count", v: "Each one shows in your portal once it lands." },
+];
 
 const FEES = [
-  {
-    what: "Private payments",
-    how: "A flat fee per payment",
-    cap: "Up to $1.00",
-    why: "The amount is hidden from everyone, Gloam included, so a share of it cannot be worked out. A flat fee can.",
-    sealed: true,
-  },
-  {
-    what: "Cash outs",
-    how: "A share of the amount",
-    cap: "Up to 1%",
-    why: "Money leaving the vault for a public wallet shows its amount on chain, so a percentage is fair and checkable.",
-    sealed: false,
-  },
-  {
-    what: "Deposits",
-    how: "A share of the amount",
-    cap: "Up to 1%",
-    why: "Money entering the vault is public too. Many partners leave this at zero so adding money stays free.",
-    sealed: false,
-  },
+  { k: "Private payment", v: "A flat fee, up to $1.00", why: "The amount is hidden from everyone, Gloam included." },
+  { k: "Cash out", v: "A share, up to 1%", why: "The amount is public on chain, so a share is checkable." },
+  { k: "Deposit", v: "A share, up to 1%", why: "Public too. Many partners leave it at zero." },
+  { k: "Paid", v: "By your users, on top", why: "As one private payment to your Gloam address, shown before they confirm." },
 ];
 
-const STEPS = [
-  {
-    title: "Get a key",
-    body: EMBEDDED_WALLETS
-      ? "Sign in with your wallet or email, name your app, and make an API key. It is shown once; we keep only a fingerprint of it."
-      : "Sign in with your wallet, name your app, and make an API key. It is shown once; we keep only a fingerprint of it.",
-  },
-  {
-    title: "Set your fee",
-    body: "Pick a flat fee for private payments and a share of cash outs and deposits. Change it any time; new payments use the new setting.",
-  },
-  {
-    title: "Earn on every payment",
-    body: "Send your users' payments through the Gloam API with your key. Each one is counted to you, live, with the fee it carries.",
-  },
+const KEPT = [
+  { k: "Per payment", v: "The network, the kind, the transaction and the time." },
+  { k: "When public", v: "The token and amount of deposits and cash outs, as the chain shows them." },
+  { k: "Never", v: "Notes, secrets, balances, who received a private payment, or your key." },
 ];
 
-const CURL = `curl https://gloam.trade/api/v1/relay \\
-  -H "Authorization: Bearer $GLOAM_API_KEY" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "chainId": 46630,
-    "action": "transfer",
-    "proof": "0x…", "root": "0x…", "nullifier": "0x…",
-    "commitments": ["0x…", "0x…"]
-  }'`;
+function Column({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <h3 className="border-b border-foreground pb-3 text-[15px] text-foreground">{title}</h3>
+      {children}
+    </div>
+  );
+}
 
-const SDK = `import { GloamApiClient, buildPrivateSendIntent } from "@gloamtrade/sdk";
-
-const gloam = new GloamApiClient({ apiKey: process.env.GLOAM_API_KEY! });
-
-// Build the private payment as usual, then relay it with your key.
-const send = await buildPrivateSendIntent({ /* note, amounts, path, prover */ });
-const { hash, attribution } = await gloam.relay(send);
-
-// attribution.activity.feeUsd is the fee this payment carries for you.`;
-
-const RESPONSE = `{
-  "v": 1,
-  "ok": true,
-  "data": {
-    "hash": "0x9c1e…",
-    "network": "robinhood",
-    "action": "transfer",
-    "attribution": {
-      "recorded": true,
-      "kind": "private_payment",
-      "activity": { "feeUsd": 0.05, "feeBasis": "$0.05 per private payment" }
-    },
-    "charged": false
-  },
-  "requestId": "req_5e0c2a91d4b7f310"
-}`;
-
-const TABS: CodeTab[] = [
-  { id: "sdk", label: "SDK", file: "pay.ts", code: SDK },
-  { id: "curl", label: "curl", file: "relay.sh", code: CURL, lang: "bash" },
-  { id: "res", label: "Response", file: "200 OK", code: RESPONSE, lang: "json" },
-];
+function Pairs({ rows }: { rows: { k: string; v: string; why?: string }[] }) {
+  return (
+    <dl className="divide-y divide-line">
+      {rows.map((r) => (
+        <div key={r.k} className="py-4">
+          <dt className="text-[14px] text-foreground">{r.k}</dt>
+          <dd className="mt-1 text-[14px] leading-relaxed text-soft">{r.v}</dd>
+          {r.why && <dd className="mt-0.5 text-[13px] leading-relaxed text-mute">{r.why}</dd>}
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 export default function PartnersPage() {
   return (
@@ -202,214 +176,70 @@ export default function PartnersPage() {
       <Header />
 
       <main>
-        {/* hero */}
+        {/* hero: the promise, centred, then the key over its seal */}
         <section className="mx-auto max-w-[1400px] px-4 pt-3 sm:px-7 sm:pt-6">
-          {/* The promise runs the full width in two lines; the how and the
-              statement it earns sit under it, side by side. */}
-          <div className="gl-panel flex min-h-[560px] flex-col justify-end gap-10 px-5 pb-8 pt-24 sm:px-12 sm:pb-12 lg:min-h-[640px] lg:gap-14">
+          <div className="gl-panel gl-hero-stage px-5 pb-10 pt-12 text-center sm:px-12 sm:pb-12 sm:pt-16">
             <FlowField />
-            <div className="relative">
-              <p className="text-[15px] text-mute">Partner program</p>
-              <h1 className="t-display-xl mt-4">
-                <span className="sm:block">Add privacy to your app.</span>{" "}
-                <span className="text-soft sm:block">Earn on every payment.</span>
+            <div className="relative z-[2] mx-auto max-w-[1100px]">
+              <p className="inline-flex items-center gap-2 rounded-full border border-line bg-panel/70 px-3 py-1 text-[13px] text-soft backdrop-blur-sm">
+                <span aria-hidden className="livedot h-1.5 w-1.5 rounded-full bg-sealed" />
+                Partner program
+              </p>
+              <h1 className="t-display-hero mx-auto mt-6">
+                <span className="block">Add privacy to your app.</span>
+                <span className="gl-fade-text block">Earn on every payment.</span>
               </h1>
-            </div>
-            <div className="relative grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,1fr)_440px] lg:gap-14">
-              <div className="max-w-[520px]">
-                <p className="text-[16px] leading-relaxed text-soft sm:text-[17px]">
-                  Give your users private payments with one API key. You set your
-                  own fee, and every payment your app brings in is counted to you
-                  as it happens.
-                </p>
-                <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
-                  <Link href="/partners/dashboard" className="btn btn-ink btn-lg">
-                    {EMBEDDED_WALLETS ? "Connect wallet" : "Sign in with your wallet"}
-                  </Link>
-                  {EMBEDDED_WALLETS && (
-                    <Link href="/partners/dashboard?with=email" className="btn btn-ghost btn-lg">
-                      Sign in with email
-                    </Link>
-                  )}
-                  <Link href="/docs/partners" className="gl-arrowlink">
-                    Read the API docs <span aria-hidden>→</span>
-                  </Link>
-                </div>
-              </div>
-
-              <div className="gl-glass w-full p-2">
-                <Statement />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* partners already live */}
-        <LivePartnersSection />
-
-        {/* how it works */}
-        <section className="mx-auto max-w-[1240px] px-6 py-20 sm:py-28">
-          <div className="grid grid-cols-1 gap-12 lg:grid-cols-[1fr_2fr]">
-            <div>
-              <h2 className="t-display-l max-w-[12ch]">How it works</h2>
-              <p className="mt-5 max-w-[36ch] text-[15px] leading-relaxed text-mute">
-                Your users keep their own keys and their own money. Your app sends
-                their already-proven payments through the Gloam relay with your
-                key, and that is how a payment becomes yours.
+              <p className="mx-auto mt-6 max-w-[46ch] text-[16px] leading-relaxed text-soft sm:text-[17px]">
+                Give your users private payments with one API key. Every payment your app brings in counts to you.
               </p>
-            </div>
-            <div className="grid grid-cols-1 gap-10 sm:grid-cols-3">
-              {STEPS.map((s) => (
-                <div key={s.title} className="border-t border-foreground pt-5">
-                  <p className="text-[18px] leading-snug tracking-[-0.01em]">{s.title}</p>
-                  <p className="mt-3 text-[14px] leading-relaxed text-mute">{s.body}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* what you can charge */}
-        <section id="fees" className="mx-auto max-w-[1400px] scroll-mt-20 px-4 sm:px-7">
-          <div className="gl-panel bg-surface px-5 py-14 sm:px-12 sm:py-20">
-            <SealedField tone="soft" />
-            <div className="relative mx-auto max-w-[1120px]">
-              <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-                <div className="max-w-[640px]">
-                  <p className="text-[14px] text-mute">Your fee</p>
-                  <h2 className="t-display-l mt-4">What you can charge, and why</h2>
-                  <p className="mt-5 max-w-[54ch] text-[16px] leading-relaxed text-mute">
-                    Fees follow what the chain can see. Your user pays yours on top,
-                    in the token they moved, as one private payment to your Gloam
-                    address on that network.
-                  </p>
-                </div>
-              </div>
-
-              <div className="mt-12 overflow-hidden rounded-[18px] border border-line bg-panel">
-                {FEES.map((f) => (
-                  <div
-                    key={f.what}
-                    className="grid grid-cols-1 gap-3 border-b border-line px-5 py-5 last:border-0 sm:grid-cols-[1fr_1fr_1.6fr] sm:items-center sm:gap-6 sm:px-7"
-                  >
-                    <p className="flex items-center gap-2.5 text-[16px] text-foreground">
-                      <span
-                        aria-hidden
-                        className={`grid h-6 w-6 shrink-0 place-items-center rounded-full ${
-                          f.sealed ? "bg-sealed-soft text-sealed" : "bg-surface text-soft"
-                        }`}
-                      >
-                        {f.sealed ? <LockGlyph size={11} /> : <EdgeGlyph up={f.what === "Cash outs"} />}
-                      </span>
-                      {f.what}
-                    </p>
-                    <p className="text-[15px] text-foreground">
-                      {f.how}
-                      <span className="ml-2 text-[13px] text-mute">{f.cap}</span>
-                    </p>
-                    <p className="text-[14px] leading-relaxed text-mute">{f.why}</p>
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <div className="rounded-[18px] bg-panel p-6 sm:p-7">
-                  <p className="text-[16px] text-foreground">Paid privately, shown first</p>
-                  <p className="mt-2 text-[14px] leading-relaxed text-mute">
-                    Before a payment or cash out from your link, the Gloam app sends
-                    your fee as one private payment to your Gloam address, and shows
-                    it in the review step first: &quot;Partner fee to your app: amount&quot;.
-                    It arrives in your Gloam app like any payment to you.
-                  </p>
-                </div>
-                <div className="rounded-[18px] bg-panel p-6 sm:p-7">
-                  <p className="text-[16px] text-foreground">Enforced by the app, not the vault</p>
-                  <p className="mt-2 text-[14px] leading-relaxed text-mute">
-                    It is an interface fee, like a front end&apos;s. The Gloam app adds
-                    it on your links; with your API key, your app adds it. The vault
-                    contract does not enforce it. Amounts are hidden on chain, so the
-                    portal counts each fee once it lands, as reported.
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* code */}
-        <section className="mx-auto max-w-[1400px] px-4 py-14 sm:px-7 sm:py-20">
-          <div className="theme-dark gl-panel grid grid-cols-1 gap-12 border border-line bg-background px-5 py-14 text-foreground sm:px-12 sm:py-20 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16">
-            <SealedField tone="soft" />
-            <div className="relative">
-              <p className="text-[14px] text-mute">The API</p>
-              <h2 className="t-display-l mt-4 max-w-[14ch]">One call per payment</h2>
-              <p className="mt-5 max-w-[46ch] text-[16px] leading-relaxed text-mute">
-                Your users prove their payments in their own browser or agent.
-                You relay them with your key. The relay checks each proof before
-                sending, and it can only submit or refuse a payment, never
-                redirect it.
-              </p>
-              <ul className="mt-10 divide-y divide-line border-y border-line text-[15px]">
-                {[
-                  ["Relay a payment or cash out", "POST /api/v1/relay"],
-                  ["Count a deposit your app made", "POST /api/v1/deposits"],
-                  ["Check a proof", "POST /api/v1/proofs/verify"],
-                  ["Your volume and fees", "GET /api/v1/activity"],
-                ].map(([k, v]) => (
-                  <li key={k} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-4">
-                    <span>{k}</span>
-                    <span className="text-[13.5px] text-mute">{v}</span>
-                  </li>
-                ))}
-              </ul>
-              <Link
-                href="/docs/partners"
-                className="gl-arrowlink mt-8"
-              >
-                Full API reference <span aria-hidden>→</span>
-              </Link>
-            </div>
-            <div className="relative min-w-0">
-              <CodeTabs tabs={TABS} />
-            </div>
-          </div>
-        </section>
-
-        {/* what we keep */}
-        <section className="mx-auto max-w-[1240px] px-6 pb-20 sm:pb-28">
-          <div className="grid grid-cols-1 gap-12 lg:grid-cols-[1fr_2fr]">
-            <div>
-              <h2 className="t-display-l max-w-[12ch]">What we keep about your users</h2>
-              <div className="mt-8">
-                <Link href="/partners/dashboard" className="btn btn-ink">
-                  Open the portal
+              <div className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-3">
+                <Link href="/partners/dashboard" className="btn btn-ink btn-lg">
+                  Get an API key
+                </Link>
+                <Link href="/docs/partners" className="gl-arrowlink">
+                  Read the docs <span aria-hidden>→</span>
                 </Link>
               </div>
             </div>
-            <div className="grid grid-cols-1 gap-10 sm:grid-cols-2">
-              {[
-                {
-                  title: "Per payment",
-                  body: "The network, the kind (private payment, cash out or deposit), the transaction hash and the time. That is what your volume and fees are counted from.",
-                },
-                {
-                  title: "Amounts only when public",
-                  body: "Deposits and cash outs already show their token and amount on chain, so those are kept. A private payment's amount is never known to us.",
-                },
-                {
-                  title: "Never",
-                  body: "Notes, secrets, balances, or who received a private payment. Your API key itself is never stored, only a keyed fingerprint of it.",
-                },
-                {
-                  title: "Your account",
-                  body: "Your wallet address, app name, website, fee setting and the Gloam addresses your fees arrive at. Sign-in is a free signature; it moves no money.",
-                },
-              ].map((t) => (
-                <div key={t.title} className="border-t border-foreground pt-5">
-                  <p className="text-[18px] leading-snug tracking-[-0.01em]">{t.title}</p>
-                  <p className="mt-3 text-[14px] leading-relaxed text-mute">{t.body}</p>
-                </div>
-              ))}
+            <div className="relative mt-4 sm:mt-6">
+              <SealStage />
+            </div>
+          </div>
+        </section>
+
+        <LivePartnersSection />
+
+        {/* everything else, in one place */}
+        <section aria-labelledby="how" className="mx-auto max-w-[1180px] px-6 pt-24 sm:pt-28">
+          <h2 id="how" className="t-display-l max-w-[18ch]">
+            One key. <span className="text-mute">Every payment counted.</span>
+          </h2>
+          <div className="mt-10 grid grid-cols-1 gap-10 md:grid-cols-3 md:gap-8 lg:gap-12">
+            <Column title="How it works">
+              <Pairs rows={HOW} />
+            </Column>
+            <Column title="Your fee">
+              <Pairs rows={FEES} />
+            </Column>
+            <Column title="What we keep">
+              <Pairs rows={KEPT} />
+            </Column>
+          </div>
+        </section>
+
+        {/* the close */}
+        <section aria-labelledby="start" className="mx-auto max-w-[1180px] px-6 pb-24 pt-24 sm:pb-32 sm:pt-28">
+          <div className="flex flex-col items-start gap-8 border-t border-foreground pt-10 sm:flex-row sm:items-end sm:justify-between">
+            <h2 id="start" className="t-display-l max-w-[18ch]">
+              Start with a test key. <span className="text-mute">Go live when you are ready.</span>
+            </h2>
+            <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3">
+              <Link href="/partners/dashboard" className="btn btn-ink btn-lg">
+                Get an API key
+              </Link>
+              <Link href="/docs/partners" className="gl-arrowlink">
+                API reference <span aria-hidden>→</span>
+              </Link>
             </div>
           </div>
         </section>

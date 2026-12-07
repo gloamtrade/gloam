@@ -14,6 +14,8 @@
  *     plus, with GLOAM_RELAY_GAS_STATION=on, Borro's gas station factory's make
  *     and a wallet's own station's pump (lib/relay/gasStation): a request never
  *     names a target
+ *   - a spend's last send is kept on record, and the spend is not sent again while
+ *     that one may still land, however old its lock (assertEarlierSendSettled)
  *   - one request per spend at a time: a send or cash out takes a lock on its
  *     nullifier, shared across instances (lib/relay/inflight, Redis only: when
  *     Redis is set but not answering, or a production build has none, the
@@ -27,7 +29,8 @@
  *     proof, a spent note or a stale root costs the relay nothing
  *   - no cash out to the vault itself, the memo board, a token contract, a
  *     swap router or the zero address (lib/cashOutTarget), which would strand
- *     the money
+ *     the money, nor to a swap's escrow the relay was asked to send a swap to
+ *     (assertNotSwapEscrow): a swap's unshield is only ever sent as its swap
  *   - memos only for commitments the pool has actually inserted, and no larger
  *     than a real sealed ticket needs (RELAY_MEMO_MAX_BYTES)
  *   - sanctions screening of every public recipient (a cash out's `to`) before
@@ -44,8 +47,9 @@
  *   - a refund or an exit goes only for an escrow the vault paid: the unshield's
  *     receipt must show it, for that note and that amount
  *   - an hourly spend cap per chain across every kind of send, with a part kept for
- *     cash outs, refunds and exits, the last of it for refunds and exits alone, and
- *     a share of it for each sender (lib/relay/spendCap)
+ *     cash outs, refunds and exits, the last of it for refunds and exits alone, a
+ *     share of it for each sender, and a smaller share for each sender's sends that
+ *     revert; scheduled cash outs hold as one sender (lib/relay/spendCap)
  *   - per-sender and per-network rate limits, shared across instances (the
  *     network cap counts only transactions actually sent: a send refused after
  *     its slot was taken gives the slot back), and a few relayed payment
@@ -69,6 +73,8 @@ import {
   ContractFunctionRevertedError,
   HttpRequestError,
   TimeoutError,
+  TransactionNotFoundError,
+  TransactionReceiptNotFoundError,
   createPublicClient,
   createWalletClient,
   encodeFunctionData,
@@ -91,12 +97,38 @@ import { SCREEN_BLOCKED_MESSAGE } from "@/lib/screening";
 import { screenAddresses } from "@/lib/screeningServer";
 import { TIP403_RECEIVE_UNCHECKED_MESSAGE } from "@/lib/tip403";
 import { cashOutTargetProblem } from "@/lib/cashOutTarget";
-import { LockStoreDown, RECEIPT_WATCH_MS, forgetNonce, inSendLanes, inflightKey, relayStoreDown, releaseIfReverted, takeInflight, type InflightLock } from "@/lib/relay/inflight";
+import { LockStoreDown, RECEIPT_WATCH_MS, forgetNonce, inSendLanes, inflightKey, inflightTtlSec, isSwapEscrow, markSwapEscrow, readSent, recordSent, relayStoreDown, releaseIfReverted, takeInflight, type InflightLock, type SentRecord } from "@/lib/relay/inflight";
 import { jobKeyReady } from "@/lib/relay/jobSeal";
 import { datedOff } from "@/lib/relay/scheduled";
-import { WrongChainRpcError, serverTransport } from "@/lib/serverRpc";
-import { SWAP_SEND_MARGIN_SECONDS, encodeRoute, escrowAddress, isKnownRoute, isSwapAsset, receiptPaysEscrow, swapExpired, swapRouterFor, vaultSwapAbi, vaultSwapRouter, vaultSwapV3Abi, type EscrowKey, type PoolKey } from "@/lib/vaultSwap";
+import { WrongChainRpcError, assertServerRpc, hasServerRpc, serverTransport } from "@/lib/serverRpc";
+import { SWAP_SEND_MARGIN_SECONDS, encodeRoute, escrowAddress, isKnownRoute, isSwapAsset, receiptPaysEscrow, refundAmountFor, swapExpired, swapRouterFor, vaultFeeOf, vaultSwapAbi, vaultSwapRouter, vaultSwapV3Abi, type EscrowKey, type PoolKey } from "@/lib/vaultSwap";
 import { knownTokens } from "@/lib/tokens";
+import { NAMES_REGISTRAR_ADDRESS, NAME_CLAIM_CHAIN_ID, claimArgs, claimEscrowKey, nameClaimRefundAmount, nameEscrowAddress, namesRegistrarAbi } from "@/lib/nameClaim";
+import { GLOAM_TOKEN } from "@/lib/buybacks";
+import {
+  MONTRA_CHAIN_ID,
+  MONTRA_FACTORY,
+  MONTRA_HOLDERS,
+  MONTRA_LAUNCHER_ADDRESS,
+  MONTRA_REGISTRY,
+  buyFromJson,
+  isMontraVaultAsset,
+  launchFromJson,
+  montraBuyHash,
+  montraBuyJsonOf,
+  montraEscrowAddress,
+  montraEscrowKey,
+  montraLaunchHash,
+  montraLaunchJsonOf,
+  montraLaunchProblem,
+  montraLauncherAbi,
+  montraRefundAmount,
+  type MontraBuy,
+  type MontraEscrowKey,
+  type MontraLaunchParams,
+  type MontraRefund,
+  type MontraSpend,
+} from "@/lib/montra";
 import { GAS_HIGH_CODE, formatGwei, gasHighMessage, maxFeeCapWei, maxGasPriceWei as maxGasPriceWeiFor, readGas } from "@/lib/relay/gasCeiling";
 import { ETH_USD_FEED, FEED_MAX_AGE_SEC, ethUsdFeedAbi, hasSwapFloor, smallestSwapUsd, swapFloorMessage } from "@/lib/relay/swapFloor";
 import {
@@ -108,8 +140,11 @@ import {
   MEMO_SPEND_SHARE_PCT,
   NEW_SEND_SHARE_PCT,
   PAYROLL_SENDS,
+  REVERT_SENDS,
+  SCHEDULED_SENDER,
   hourlySpendWei,
   ipSendsLimit,
+  revertSharePct,
   senderSharePct,
 } from "@/lib/relay/spendCap";
 import { GAS_STATION_CHAIN_ID, GAS_STATION_FACTORY, gasStationAbi, gasStationFactoryAbi, readStationState } from "@/lib/gasStation";
@@ -239,6 +274,24 @@ const REVERT_MESSAGES: Record<string, string> = {
   BadRoute: "This swap route is not allowed.",
   NativeRefused: "This swap route is not allowed.",
   FeeOnTransferNotSupported: "This token cannot be swapped into the vault.",
+  // the Montra launcher's and Montra's own (lib/montra)
+  BadRecipient: "That wallet can't take the tokens. Paste a fresh wallet address.",
+  BadFeeRoute: "Name who gets the creator fees.",
+  PermitNotAllowed: "A private launch takes no permit.",
+  WrongAsset: "This balance is in the wrong asset for this pool.",
+  LaunchFeeNeedsHype: "This launch needs a HYPE balance.",
+  MontraMoved: "Montra moved its contracts. Private launches and buys wait until Gloam checks the new ones.",
+  UnknownPool: "That isn't a Montra token.",
+  BadKeep: "Leave less HYPE for gas than the whole amount.",
+  ShortInput: "This balance doesn't cover it. Try a smaller amount.",
+  Expired: "This took too long to send. Try again.",
+  ConfigDisabled: "This fee tier isn't open right now. Pick another.",
+  InvalidConfigId: "This fee tier isn't open right now. Pick another.",
+  LaunchesPaused: "Montra has paused launches for now. Try again later.",
+  QuoteNotEnabled: "Montra isn't taking launches paired with this asset right now.",
+  EmptyString: "Give the token a name and a ticker.",
+  InvalidFeeRecipient: "Name who gets the creator fees.",
+  InvalidFeeRoute: "The creator fee shares must add up to 100%.",
 };
 
 /** The router's call, with the vault's errors it can bubble up, for plain-language reverts. */
@@ -248,6 +301,12 @@ const swapCallAbi = [
   { type: "error" as const, name: "OverDepositLimit", inputs: [] },
   { type: "error" as const, name: "FeeOnTransferNotSupported", inputs: [] },
 ] as const;
+
+/** The private name claim's call (lib/nameClaim), with the vault's errors. */
+const nameClaimCallAbi = [...namesRegistrarAbi, ...POOL_ERRORS, { type: "error" as const, name: "OverDepositLimit", inputs: [] }] as const;
+
+/** The Montra launcher's calls (lib/montra), with the vault's errors. */
+const montraCallAbi = [...montraLauncherAbi, ...POOL_ERRORS, { type: "error" as const, name: "OverDepositLimit", inputs: [] }] as const;
 
 /** v3's calls, with the same vault errors. */
 const swapV3CallAbi = [
@@ -299,12 +358,24 @@ export function relayerAccount(): PrivateKeyAccount | null {
   return relayerAccounts()[0] ?? null;
 }
 
+/** The networks the relay serves: live ones with a pool, and on BNB Chain only with GLOAM_RPC_URL_56 set (lib/serverRpc). */
 export function relayNetworks(): GloamNetwork[] {
-  return NETWORK_KEYS.map(getNetwork).filter(isNetworkWritable);
+  return NETWORK_KEYS.map(getNetwork).filter((n) => isNetworkWritable(n) && hasServerRpc(n));
 }
+
+export const SERVER_RPC_MISSING_MESSAGE = (label: string) => `${label} is not open on the relay yet. Send from your wallet, or try again later.`;
 
 export function networkForChain(chainId: unknown): GloamNetwork {
   const id = typeof chainId === "number" ? chainId : Number(chainId);
+  const live = NETWORK_KEYS.map(getNetwork).find((n) => n.chainId === id && isNetworkWritable(n) && n.pool);
+  if (live && !hasServerRpc(live)) {
+    // Fail closed: never the public RPC alone for sends and the tree there (logged once with what to set).
+    try {
+      assertServerRpc(live);
+    } catch {
+      throw new RelayError(SERVER_RPC_MISSING_MESSAGE(live.label), 503, "network");
+    }
+  }
   const net = relayNetworks().find((n) => n.chainId === id);
   if (!net || !net.pool) {
     throw new RelayError("This network is not supported by the relay.", 400, "network");
@@ -396,6 +467,7 @@ export const NOTE_WAIT_MESSAGE = "This balance can't try that again yet. Your mo
 export const SPEND_CAP_MESSAGE = "The relay has reached its limit for this hour on this network. Try again later or send from your wallet.";
 export const SENDER_SHARE_MESSAGE = "You've reached your share of the relay for this hour on this network. Try again later or send from your wallet.";
 export const BACK_SHARE_MESSAGE = "You've reached your share of the relay's refunds and exits for this hour on this network. Try again later.";
+export const REVERT_SHARE_MESSAGE = "Too many of your relayed sends failed on chain this hour on this network. Try again later or send from your wallet.";
 
 export const MEMO_BUSY_MESSAGE =
   "The relay can't post more payment messages on this network right now. Try again later, or send the heads-up from your wallet.";
@@ -575,7 +647,7 @@ export function asAmount(v: unknown): bigint {
 /**
  * Largest payment message the relay posts, in bytes. The memo board itself
  * takes up to 8192 (GloamPayMemo.MAX_MEMO), but a real message is always a
- * sealed ticket, and the largest one is 1739 bytes:
+ * sealed ticket, and the largest one is 3155 bytes (post-quantum):
  *
  *   note JSON   376 bytes with no note (pool and asset addresses, a 78-digit
  *               amount, the secret and the commitment), plus the chain
@@ -584,17 +656,19 @@ export function asAmount(v: unknown): bigint {
  *               JSON escapes them (a lone surrogate becomes \uXXXX; emoji are
  *               4), so 480. Total 877.
  *   gloam1.     7 + base64url(877) = 7 + 1170 = 1177
- *   sealed      2 + 91 (P-256 key) + 12 (IV) + 1177 + 16 (GCM tag) = 1298
- *   gloam2t.    8 + base64url(1298) = 8 + 1731 = 1739
+ *   sealed      to a gloamr2 address: 2 (marker) + 65 (P-256 key) + 1088
+ *               (ML-KEM-768 ciphertext) + 12 (IV) + 1177 + 16 (GCM tag) = 2360;
+ *               to a gloamr1 address: 2 + 91 (P-256 key) + 12 + 1177 + 16 = 1298
+ *   gloam2t.    8 + base64url(2360) = 8 + 3147 = 3155 (classic: 8 + 1731 = 1739)
  *
- * The app pads every ticket before sealing it (lib/receiveTag padSealed) to
- * 512, 1024 or at most 1177 bytes, so padding never takes one past 1739.
+ * Every ticket is padded before it is sealed (the SDK's sealToReceiveTag, the
+ * same steps as lib/receiveTag padSealed) to 512, 1024 or at most 1177 bytes,
+ * so padding never takes one past 3155.
  *
- * 2048 leaves 309 bytes over that worst case (over 550 for a note of real
- * characters), and a junk message costs the relay a quarter of what the board
- * would take.
+ * 3584 leaves 429 bytes over that worst case, and a junk message costs the
+ * relay under half of what the board would take.
  */
-export const RELAY_MEMO_MAX_BYTES = 2048;
+export const RELAY_MEMO_MAX_BYTES = 3584;
 
 export function asMemo(v: unknown): Hex {
   if (typeof v !== "string") throw new RelayError("Invalid payment message.");
@@ -607,6 +681,39 @@ export function asMemo(v: unknown): Hex {
 export function assertCashOutTarget(net: Pick<GloamNetwork, "chainId" | "pool" | "payMemo">, to: Address): void {
   const problem = cashOutTargetProblem(to, net);
   if (problem) throw new RelayError(problem, 400, "vault_recipient");
+}
+
+export const CASH_OUT_TO_ESCROW_MESSAGE = "This address is a private swap's escrow. The relay sends money there only as part of its swap. Pick another address.";
+
+/**
+ * Refuses a cash out (or an exit) to a swap's escrow (R1, 7 November 2026 router review).
+ * A swap's unshield proof names its escrow as `to`, so anyone holding the swap's proofs (a
+ * reverted swap leaves them on chain) could hand that proof to the relay as a plain cash
+ * out: the relay would pay to move the money to the escrow, and then again for the refund.
+ * Escrows are CREATE2 addresses with no code before or after their swap, so nothing on
+ * chain tells one from a fresh wallet: the relay keeps every escrow it is asked to send a
+ * swap to (relayVaultSwap) and checks against that. A cash out to a wallet or an allowed
+ * contract is untouched. Nothing is sent when the store can't say (relay_off).
+ */
+export async function assertNotSwapEscrow(net: Pick<GloamNetwork, "chainId">, to: Address): Promise<void> {
+  let escrow: boolean;
+  try {
+    escrow = await isSwapEscrow(net.chainId, to);
+  } catch (e) {
+    if (e instanceof LockStoreDown) throw relayOff();
+    throw e;
+  }
+  if (escrow) throw new RelayError(CASH_OUT_TO_ESCROW_MESSAGE, 400, "vault_recipient");
+}
+
+/** Keeps a swap's escrow before anything about the swap is sent (assertNotSwapEscrow). */
+async function keepSwapEscrow(net: GloamNetwork, escrow: Address): Promise<void> {
+  try {
+    await markSwapEscrow(net.chainId, escrow);
+  } catch (e) {
+    if (e instanceof LockStoreDown) throw relayOff();
+    throw e;
+  }
 }
 
 // ---------------------------------------------------------------- submit
@@ -660,8 +767,17 @@ const SEND_GAS_MOST: Partial<Record<Call["kind"], bigint>> = {
   swap: 2_600_000n,
   swapV3: 2_600_000n,
   swapExit: 400_000n,
+  // a cash out, a registry write and a token pull: about 450k
+  nameClaim: 1_200_000n,
+  // a cash out, a token, its pool and seed, and the first buy: 1.0 to 1.2M on a fork
+  montraLaunch: 2_000_000n,
+  // a cash out and one swap: about 450k
+  montraBuy: 1_000_000n,
+  montraExit: 400_000n,
 };
-const GAS_MOST_FACTOR: Readonly<Record<number, bigint>> = { 4663: 4n, 46630: 4n };
+// Elysium (99901, testnet 99801) is an Arbitrum Orbit chain like Robinhood Chain: its
+// estimates carry a parent-chain (HyperEVM) cost too, so it gets the same room.
+const GAS_MOST_FACTOR: Readonly<Record<number, bigint>> = { 4663: 4n, 46630: 4n, 99901: 4n, 99801: 4n };
 export const GAS_TOO_MUCH_MESSAGE = "This costs more gas than the relay pays. Send from your wallet.";
 
 export function sendGasMost(chainId: number, kind: Call["kind"]): bigint | null {
@@ -690,17 +806,26 @@ export type Call =
   | { kind: "memo"; args: readonly [Hex, Hex]; budget: MemoBudget }
   | { kind: "swap"; router: Address; args: readonly [SwapSpend, SwapDeposit, SwapDeposit, Hex] }
   | { kind: "swapV3"; router: Address; args: readonly [SwapSpend, SwapDeposit, SwapDeposit, Hex, Address, bigint] }
-  | { kind: "swapExit"; router: Address; args: readonly [Address, Required<EscrowKey>, Address, Hex] };
+  | { kind: "swapExit"; router: Address; args: readonly [Address, Required<EscrowKey>, Address, Hex] }
+  | { kind: "nameClaim"; registrar: Address; args: ReturnType<typeof claimArgs> }
+  | { kind: "montraLaunch"; launcher: Address; args: readonly [MontraSpend, MontraLaunchParams, Address, MontraRefund, Address, bigint] }
+  | { kind: "montraBuy"; launcher: Address; args: readonly [MontraSpend, MontraBuy, MontraRefund, Address, bigint] }
+  | { kind: "montraExit"; launcher: Address; args: readonly [Address, MontraEscrowKey, Address, Hex] };
 
 /** Public addresses a call pays out to: a cash out's and a swap exit's. */
 function publicRecipients(call: Call): Address[] {
-  if (call.kind === "swapExit") return [call.args[2]];
+  if (call.kind === "swapExit" || call.kind === "montraExit") return [call.args[2]];
+  // a private launch or buy pays its fresh address (the tokens, and the rest of the note)
+  if (call.kind === "montraLaunch") return [call.args[2]];
+  if (call.kind === "montraBuy") return [call.args[1].to];
   return call.kind === "unshield" ? [call.args[4]] : [];
 }
 
 /** The asset a public payout moves. */
 function payoutAsset(call: Call): Address | null {
   if (call.kind === "unshield") return call.args[3];
+  if (call.kind === "montraLaunch" || call.kind === "montraBuy") return call.args[0].asset;
+  if (call.kind === "montraExit") return call.args[0];
   return call.kind === "swapExit" ? call.args[0] : null;
 }
 
@@ -717,7 +842,14 @@ export async function screenCall(call: Call, net?: GloamNetwork): Promise<void> 
   if (recipients.length === 0) return;
   const asset = payoutAsset(call);
   // an exit is paid by the swap's escrow itself (SwapEscrow2), a cash out by the vault
-  const sender = call.kind === "swapExit" ? escrowAddress(call.router, call.args[0], call.args[1]) : net?.pool ?? undefined;
+  const sender =
+    call.kind === "swapExit"
+      ? escrowAddress(call.router, call.args[0], call.args[1])
+      : call.kind === "montraExit"
+        ? montraEscrowAddress(call.launcher, call.args[0], call.args[1])
+        : call.kind === "montraLaunch" || call.kind === "montraBuy"
+          ? call.launcher
+          : net?.pool ?? undefined;
   const context = net && asset !== null ? { chainId: net.chainId, asset, flow: "cashout" as const, sender } : undefined;
   const { allowed, message } = await screenAddresses(recipients, context);
   if (!allowed) {
@@ -799,6 +931,11 @@ type SubmitOpts = {
   /** How the send ended, once a receipt shows it. */
   onEnd?: (status: SendEnd["status"]) => Promise<void>;
   /**
+   * A transaction went out (with its hash) or may have (without): the relay account and
+   * nonce it carried. Awaited before the reply, and nothing it throws reaches the caller.
+   */
+  onSent?: (sent: SentRecord) => Promise<void>;
+  /**
    * Called once, when the checks, the dry run and the holds have passed and the
    * transaction is about to go out, with the call it carries (its target and
    * calldata). Never waited on, and nothing it does or throws can stop or slow the
@@ -810,7 +947,11 @@ type SubmitOpts = {
 };
 
 /** Hooks a caller may hang on a send. */
-export type SendHooks = Pick<SubmitOpts, "beforeBroadcast">;
+/**
+ * `onEnd`: how the send ended, once its receipt shows it (after the reply). Nothing it
+ * throws reaches the send (the partner relay takes back a count whose send reverted).
+ */
+export type SendHooks = Pick<SubmitOpts, "beforeBroadcast" | "onEnd">;
 
 /** The call a spend sends, as calldata, for the before-broadcast hook. */
 function callTx(net: GloamNetwork, call: Call): { to: Address; data: Hex } | null {
@@ -823,6 +964,12 @@ function callTx(net: GloamNetwork, call: Call): { to: Address; data: Hex } | nul
       return { to: call.router, data: encodeFunctionData({ abi: swapCallAbi, functionName: "swap", args: call.args }) };
     case "swapV3":
       return { to: call.router, data: encodeFunctionData({ abi: swapV3CallAbi, functionName: "swap", args: call.args }) };
+    case "nameClaim":
+      return { to: call.registrar, data: encodeFunctionData({ abi: nameClaimCallAbi, functionName: "claim", args: call.args }) };
+    case "montraLaunch":
+      return { to: call.launcher, data: encodeFunctionData({ abi: montraCallAbi, functionName: "launch", args: call.args }) };
+    case "montraBuy":
+      return { to: call.launcher, data: encodeFunctionData({ abi: montraCallAbi, functionName: "buy", args: call.args }) };
     default:
       return null;
   }
@@ -927,12 +1074,14 @@ async function holdSpend(
   const margin = L1_FEE_MARGIN_PCT[net.chainId] ?? 0n;
   const amount = gwei((gasLimit * price * (100n + margin)) / 100n);
   const keeps = (end: SendEnd) => gwei(end.gasUsed * (end.priceWei || price) + end.extraWei);
+  // a revert share keeps only what a revert burned (or a send nobody saw land)
+  const keepsReverted = (end: SendEnd) => (end.status === "reverted" ? keeps(end) : 0);
   const holds: Hold[] = [];
   // limits in the units holds are counted in (gwei, rounded up per send)
-  const hold = async (owner: string, bucket: string, limit: number, refused: () => RelayError) => {
+  const hold = async (owner: string, bucket: string, limit: number, refused: () => RelayError, keepsAfter: Hold["keeps"] = keeps) => {
     let held: Hold | null;
     try {
-      held = await takeHold(owner, bucket, amount, limit, keeps);
+      held = await takeHold(owner, bucket, amount, limit, keepsAfter);
     } catch (e) {
       // the shared store failed part way: what was already held goes back (if the store answers)
       await dropHolds(holds);
@@ -967,6 +1116,16 @@ async function holdSpend(
       for (const sender of opts.senders) {
         await hold(sender, `relay-spend-sender-${net.chainId}`, limit, () => new RelayError(SENDER_SHARE_MESSAGE, 429, "spend_cap"));
       }
+    }
+  }
+  // what reverts, per sender (lib/relay/spendCap): every kind of send, refunds and exits too
+  // where no swap floor gives them budgets of their own
+  const revertPct = opts.tier === "back" && hasSwapFloor(net.chainId) ? null : revertSharePct(net.chainId);
+  if (revertPct !== null && opts.senders.length) {
+    const share = gwei((cap * BigInt(revertPct)) / 100n);
+    const limit = Math.min(Math.max(share, gwei(REVERT_SENDS * dryRunGas * now)), Math.max(gwei((cap * MAX_SENDER_SHARE_PCT) / 100n), share));
+    for (const sender of opts.senders) {
+      await hold(sender, `relay-spend-revert-${net.chainId}`, limit, () => new RelayError(REVERT_SHARE_MESSAGE, 429, "spend_cap"), keepsReverted);
     }
   }
   const part = opts.tier === "back" ? 100n : opts.tier === "cashout" ? CASH_OUT_SHARE_PCT : NEW_SEND_SHARE_PCT;
@@ -1004,6 +1163,14 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
         return pub.estimateContractGas({ address: call.router, abi: swapV3CallAbi, functionName: "swap", args: call.args, account });
       case "swapExit":
         return pub.estimateContractGas({ address: call.router, abi: swapV3CallAbi, functionName: "exit", args: call.args, account });
+      case "nameClaim":
+        return pub.estimateContractGas({ address: call.registrar, abi: nameClaimCallAbi, functionName: "claim", args: call.args, account });
+      case "montraLaunch":
+        return pub.estimateContractGas({ address: call.launcher, abi: montraCallAbi, functionName: "launch", args: call.args, account });
+      case "montraBuy":
+        return pub.estimateContractGas({ address: call.launcher, abi: montraCallAbi, functionName: "buy", args: call.args, account });
+      case "montraExit":
+        return pub.estimateContractGas({ address: call.launcher, abi: montraCallAbi, functionName: "exit", args: call.args, account });
     }
   };
   let fees: FeeCap | undefined;
@@ -1026,6 +1193,14 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
         return wallet.writeContract({ address: call.router, abi: swapV3CallAbi, functionName: "swap", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
       case "swapExit":
         return wallet.writeContract({ address: call.router, abi: swapV3CallAbi, functionName: "exit", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
+      case "nameClaim":
+        return wallet.writeContract({ address: call.registrar, abi: nameClaimCallAbi, functionName: "claim", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
+      case "montraLaunch":
+        return wallet.writeContract({ address: call.launcher, abi: montraCallAbi, functionName: "launch", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
+      case "montraBuy":
+        return wallet.writeContract({ address: call.launcher, abi: montraCallAbi, functionName: "buy", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
+      case "montraExit":
+        return wallet.writeContract({ address: call.launcher, abi: montraCallAbi, functionName: "exit", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
     }
   };
 
@@ -1069,13 +1244,24 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
       chainNonce: () => pub.getTransactionCount({ address: a.address, blockTag: "pending" }),
     }));
     let usedLane: string | null = null;
+    // the account and nonce the send carried, for the spend's record (R4)
+    let carried: { from: Address; nonce: number } | null = null;
+    const noteSent = async (hash?: Hex) => {
+      if (!carried || !opts.onSent) return;
+      await opts.onSent({ ...carried, ...(hash ? { hash } : {}) }).catch((e: unknown) => {
+        console.warn("gloam_relay_sent_record_failed", JSON.stringify({ chainId: net.chainId, reason: e instanceof Error ? e.name : "error" }));
+      });
+    };
     for (let attempt = 0; attempt < 2; attempt++) {
+      carried = null;
       try {
         const out = await inSendLanes(lanes, (i, nonce) => {
           usedLane = lanes[i]!.id;
+          carried = { from: accounts[i]!.address, nonce };
           return send(padGas(gas), nonce, accounts[i]!);
         });
         if (!out) throw new RelayError(RELAY_BUSY_MESSAGE, 503, "busy");
+        await noteSent(out.value);
         followSend(net, out.value, holds, { ...opts, until: opts.watchUntil ?? started + RECEIPT_WATCH_WITHIN_MS });
         return out.value;
       } catch (e) {
@@ -1087,6 +1273,7 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
         const failure = sendFailure(e);
         if (failure.code === "maybe_sent") {
           mayBeOut = true;
+          await noteSent();
           opts.onMaybeSent?.();
           throw failure;
         }
@@ -1097,6 +1284,7 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
           continue;
         }
         mayBeOut = failure.code === "rpc";
+        if (mayBeOut) await noteSent();
         throw failure;
       }
     }
@@ -1174,19 +1362,29 @@ function afterReply(task: () => Promise<void>): void {
  */
 async function submitSpend(
   net: GloamNetwork,
-  call: Extract<Call, { kind: "transfer" | "unshield" | "swap" | "swapV3" | "swapExit" }>,
+  call: Extract<Call, { kind: "transfer" | "unshield" | "swap" | "swapV3" | "swapExit" | "nameClaim" | "montraLaunch" | "montraBuy" | "montraExit" }>,
   opts: Pick<SubmitOpts, "afterDryRun" | "returning" | "onEnd" | "sender" | "screened" | "watchUntil" | "beforeBroadcast"> & {
     precheck?: () => Promise<void>;
     /** What the lock is on, the nullifier unless said. */
     lockOn?: Hex;
   } = {}
 ): Promise<Hex> {
-  const { precheck, lockOn, afterDryRun, returning, onEnd, sender, screened, watchUntil, beforeBroadcast } = opts;
+  const { precheck, lockOn, afterDryRun, returning, sender, screened, watchUntil, beforeBroadcast } = opts;
   const isSwap = call.kind === "swap" || call.kind === "swapV3";
-  const nullifier = call.kind === "swapExit" ? call.args[1].nullifier : isSwap ? call.args[0].nullifier : call.args[2];
+  // A send or cash out whose note keeps reverting on chain waits, alone, on every network,
+  // so one proof can't be relayed into reverts at the relay's cost (sweep 30 November).
+  const plainSpend = call.kind === "transfer" || call.kind === "unshield";
+  const nullifier =
+    call.kind === "swapExit" || call.kind === "montraExit"
+      ? call.args[1].nullifier
+      : isSwap || call.kind === "nameClaim" || call.kind === "montraLaunch" || call.kind === "montraBuy"
+        ? call.args[0].nullifier
+        : call.args[2];
+  const key = inflightKey(net.chainId, lockOn ?? nullifier);
   let lock: Awaited<ReturnType<typeof takeInflight>>;
   try {
-    lock = await takeInflight(inflightKey(net.chainId, lockOn ?? nullifier));
+    // longer where a send can sit unmined (Ethereum): lib/relay/inflight inflightTtlSec
+    lock = await takeInflight(key, inflightTtlSec(net.chainId));
   } catch (e) {
     // never on memory in production: without Redis this spend is not sent at all
     if (e instanceof LockStoreDown) throw relayOff();
@@ -1195,6 +1393,9 @@ async function submitSpend(
   if (!lock) throw new RelayError(IN_FLIGHT_MESSAGE, 409, "in_flight");
   let keep = false;
   try {
+    // an earlier send of this spend that may still land is never sent again, however old the lock
+    await assertEarlierSendSettled(net, key);
+    if (plainSpend) await assertSpendMayRetry(nullifier);
     if (precheck) await precheck();
     else if (call.kind === "transfer" || call.kind === "unshield") await precheckSpend(net, call.args[1], nullifier);
     const hash = await submit(net, call, {
@@ -1203,17 +1404,78 @@ async function submitSpend(
       },
       afterDryRun,
       returning,
-      onEnd,
+      onEnd: plainSpend
+        ? async (status) => {
+            await spendEnded(nullifier, status).catch(() => {});
+            await opts.onEnd?.(status);
+          }
+        : opts.onEnd,
       sender,
       screened,
       watchUntil,
       lock,
       beforeBroadcast,
+      onSent: (sent) => recordSent(key, sent),
     });
     keep = true;
     return hash;
   } finally {
     if (!keep) await lock.release();
+  }
+}
+
+/**
+ * Refuses a spend while its last send may still land (R4, 7 November 2026 router review).
+ * On Ethereum a send offers at most 1.5 times the gas ceiling, so it can sit unmined past
+ * its lock; a copy sent then would land second and revert at the relay's expense. The
+ * spend's last send is on record (recordSent), so before another goes out:
+ *
+ *   - a receipt for it, either way: settled. One that landed spent the note, and the spent
+ *     check after this refuses the copy; one that reverted left it free to move
+ *   - the node still has it, unmined: in flight, refused
+ *   - the node doesn't have it, or its hash was never known (a send that may have gone
+ *     out): its account's mined nonce has passed it, so it was dropped or replaced for
+ *     good, and settled; something waits at its nonce in the node's pool, refused; nothing
+ *     is at that nonce at all, so the node dropped it or never took it, and settled
+ *
+ * Anything that can't be read refuses the spend: nothing is sent.
+ */
+async function assertEarlierSendSettled(net: GloamNetwork, key: string): Promise<void> {
+  let sent: SentRecord | null;
+  try {
+    sent = await readSent(key);
+  } catch (e) {
+    if (e instanceof LockStoreDown) throw relayOff();
+    throw e;
+  }
+  if (!sent) return;
+  const pub = relayPublicClient(net);
+  const notFound = (e: unknown, kind: new (...args: never[]) => Error) =>
+    e instanceof kind || (e instanceof BaseError && e.walk((x) => x instanceof kind) !== null);
+  try {
+    if (sent.hash) {
+      const hash = sent.hash as Hex;
+      const receipt = await pub.getTransactionReceipt({ hash }).catch((e: unknown) => {
+        if (notFound(e, TransactionReceiptNotFoundError)) return null;
+        throw e;
+      });
+      if (receipt) return;
+      const pending = await pub.getTransaction({ hash }).catch((e: unknown) => {
+        if (notFound(e, TransactionNotFoundError)) return null;
+        throw e;
+      });
+      if (pending) throw new RelayError(IN_FLIGHT_MESSAGE, 409, "in_flight");
+    }
+    const from = sent.from as Address;
+    const [mined, pooled] = await Promise.all([
+      pub.getTransactionCount({ address: from, blockTag: "latest" }),
+      pub.getTransactionCount({ address: from, blockTag: "pending" }),
+    ]);
+    if (mined > sent.nonce) return;
+    if (pooled > sent.nonce) throw new RelayError(IN_FLIGHT_MESSAGE, 409, "in_flight");
+  } catch (e) {
+    if (e instanceof RelayError) throw e;
+    throw new RelayError("Could not check an earlier send of this payment. Try again shortly.", 503, "check_failed");
   }
 }
 
@@ -1229,7 +1491,11 @@ export async function relayTransfer(net: GloamNetwork, body: Record<string, unkn
   if (!Array.isArray(commitments) || commitments.length !== 2) throw new RelayError("Invalid commitments.");
   const c0 = asBytes32(commitments[0], "commitment");
   const c1 = asBytes32(commitments[1], "commitment");
-  return submitSpend(net, { kind: "transfer", args: [proof, root, nullifier, [c0, c1]] }, { sender: () => sender, beforeBroadcast: hooks.beforeBroadcast });
+  return submitSpend(
+    net,
+    { kind: "transfer", args: [proof, root, nullifier, [c0, c1]] },
+    { sender: () => sender, beforeBroadcast: hooks.beforeBroadcast, onEnd: hooks.onEnd }
+  );
 }
 
 type UnshieldCall = Extract<Call, { kind: "unshield" }>;
@@ -1243,6 +1509,8 @@ async function unshieldCall(net: GloamNetwork, body: Record<string, unknown>): P
   const to = asAddress(body.to, "recipient");
   const amount = asAmount(body.amount);
   assertCashOutTarget(net, to);
+  // a swap's own unshield, sent alone, is the swap's business, never a cash out's
+  await assertNotSwapEscrow(net, to);
   // The recipient and amount are public inputs of the unshield proof, so the
   // relay cannot change where the money goes.
   const call = { kind: "unshield", args: [proof, root, nullifier, asset, to, amount] } as const;
@@ -1252,7 +1520,7 @@ async function unshieldCall(net: GloamNetwork, body: Record<string, unknown>): P
 
 /** As relayTransfer. The recipient is screened once, before anything else. */
 export async function relayUnshield(net: GloamNetwork, body: Record<string, unknown>, sender?: Sender, hooks: SendHooks = {}) {
-  return submitSpend(net, await unshieldCall(net, body), { sender: () => sender, screened: true, beforeBroadcast: hooks.beforeBroadcast });
+  return submitSpend(net, await unshieldCall(net, body), { sender: () => sender, screened: true, beforeBroadcast: hooks.beforeBroadcast, onEnd: hooks.onEnd });
 }
 
 /**
@@ -1279,10 +1547,12 @@ export async function checkUnshieldForLater(net: GloamNetwork, body: Record<stri
 
 /**
  * Sends a scheduled cash out now, through the same checks and lock as any relayed one.
- * `watchUntil` ends the receipt watch inside the run's own time.
+ * `watchUntil` ends the receipt watch inside the run's own time. A job keeps no IP, so
+ * every scheduled cash out holds as one sender (SCHEDULED_SENDER) against the sender share
+ * and the revert share: jobs whose sends revert can't burn more of the cap than one IP.
  */
 export async function sendUnshieldNow(net: GloamNetwork, body: Record<string, unknown>, opts: { watchUntil?: number } = {}): Promise<Hex> {
-  return submitSpend(net, await unshieldCall(net, body), { screened: true, watchUntil: opts.watchUntil });
+  return submitSpend(net, await unshieldCall(net, body), { screened: true, watchUntil: opts.watchUntil, sender: () => SCHEDULED_SENDER });
 }
 
 /**
@@ -1407,6 +1677,7 @@ export async function relayVaultSwap(net: GloamNetwork, body: Record<string, unk
   });
   // a refund locks on its escrow, a swap on its nullifier
   const left = await pub.readContract({ address: net.pool!, abi: relayPoolAbi, functionName: "spent", args: [spend.nullifier] });
+  await assertRefundRule(net, config.version, spend.amount, refund.amount, left);
   const unshieldTx = body.unshieldTx == null ? null : asBytes32(body.unshieldTx, "unshield transaction");
   let refunding = false;
   const precheck = async () => {
@@ -1427,6 +1698,7 @@ export async function relayVaultSwap(net: GloamNetwork, body: Record<string, unk
       }
       await assertNoteMayRetry(net, spend.nullifier);
       await assertSwapWorthSending(net, spend, route.length);
+      await assertRefundRoom(pub, net, spend.asset, spend.amount, refund.amount, SWAP_REFUND_ROOM_MESSAGE);
       return;
     }
     // spent: only worth a send if this swap's money is waiting at its escrow (the refund)
@@ -1446,12 +1718,348 @@ export async function relayVaultSwap(net: GloamNetwork, body: Record<string, unk
       returning: () => refunding,
       // a refund holds against its sender's refund budget, never its send share
       sender: () => sender,
-      afterDryRun: (gasLimit) => (refunding ? holdWaiting(net, spend.asset, refund.amount, gasLimit) : holdSwap(net, gasLimit)),
-      onEnd: (status) => noteEnded(net, refunding ? `refund|${escrow}` : spend.nullifier, status),
+      // once its proofs passed the dry run, and before they go out where anyone can read them:
+      // from then on a plain cash out to this escrow is refused
+      afterDryRun: async (gasLimit) => {
+        await keepSwapEscrow(net, escrow);
+        return refunding ? holdWaiting(net, spend.asset, refund.amount, gasLimit) : holdSwap(net, gasLimit);
+      },
+      onEnd: async (status) => {
+        // each on its own: one that throws never stops the other
+        await Promise.all([
+          noteEnded(net, refunding ? `refund|${escrow}` : spend.nullifier, status).catch(() => {}),
+          hooks.onEnd?.(status).catch(() => {}),
+        ]);
+      },
       // a refund is never a link's swap: no binding for it
       beforeBroadcast: (tx) => (refunding ? undefined : hooks.beforeBroadcast?.(tx)),
     }
   );
+}
+
+/**
+ * A private name claim (lib/nameClaim, contracts/src/GloamNamesRegistrar.sol): one GLOAM
+ * note in the Robinhood Chain vault pays the names registry, so no public wallet pays for
+ * the name. Sent the way a swap is: the note's lock, its dry run, a gas hold, and its
+ * escrow kept so a plain cash out to it is refused once the proofs are out. When the note
+ * was already spent to this claim's escrow (its unshield sent on its own), the same call
+ * puts the money back as the claim's refund note.
+ */
+export async function relayNameClaim(net: GloamNetwork, body: Record<string, unknown>, sender?: Sender, hooks: SendHooks = {}) {
+  const registrar = NAMES_REGISTRAR_ADDRESS;
+  if (!registrar || net.chainId !== NAME_CLAIM_CHAIN_ID || !net.pool) {
+    throw new RelayError("Private name claims are not live on this network.", 400, "no_name_claim");
+  }
+  if (body.registrar != null && asAddress(body.registrar, "registrar").toLowerCase() !== registrar.toLowerCase()) {
+    throw new RelayError("That is not the Gloam names registrar.", 400, "name_registrar");
+  }
+  const s = (body.spend ?? {}) as Record<string, unknown>;
+  const spend = { proof: asProof(s.proof), root: asBytes32(s.root, "root"), nullifier: asBytes32(s.nullifier, "nullifier"), amount: asAmount(s.amount) };
+  const c = (body.claim ?? {}) as Record<string, unknown>;
+  if (typeof c.name !== "string" || !/^[a-z0-9_]{3,20}$/.test(c.name)) throw new RelayError("Invalid name.");
+  const claim = {
+    name: c.name,
+    keyX: asBytes32(c.keyX, "key"),
+    keyY: asBytes32(c.keyY, "key"),
+    holder: asAddress(c.holder, "holder"),
+    years: asAmount(c.years),
+  };
+  if (claim.years < 1n || claim.years > 10n) throw new RelayError("Invalid years.");
+  const r = (body.refund ?? {}) as Record<string, unknown>;
+  const refund = { proof: asProof(r.proof), commitment: asBytes32(r.commitment, "refund commitment"), amount: asAmount(r.amount) };
+  // the refund note follows the app's rule: the note less the vault's highest possible fee
+  if (refund.amount === 0n || refund.amount > nameClaimRefundAmount(spend.amount)) throw new RelayError("Invalid refund note.");
+
+  const pub = relayPublicClient(net);
+  const escrow = nameEscrowAddress(registrar, claimEscrowKey(spend, claim, refund));
+  // a refund locks on its escrow, a claim on its nullifier
+  const left = await pub.readContract({ address: net.pool, abi: relayPoolAbi, functionName: "spent", args: [spend.nullifier] });
+  let refunding = false;
+  const precheck = async () => {
+    const [spent, known] = await Promise.all([
+      pub.readContract({ address: net.pool!, abi: relayPoolAbi, functionName: "spent", args: [spend.nullifier] }),
+      pub.readContract({ address: net.pool!, abi: relayPoolAbi, functionName: "isKnownRoot", args: [spend.root] }),
+    ]);
+    if (!spent) {
+      if (!known) throw new RelayError(REVERT_MESSAGES.UnknownRoot, 409, "UnknownRoot");
+      await assertNoteMayRetry(net, spend.nullifier);
+      await assertRefundRoom(pub, net, GLOAM_TOKEN, spend.amount, refund.amount, NAME_REFUND_ROOM_MESSAGE);
+      return;
+    }
+    // spent: only worth a send if this claim's money is waiting at its escrow (the refund)
+    if ((await heldAt(pub, GLOAM_TOKEN, escrow)) < refund.amount) throw new RelayError(REVERT_MESSAGES.AlreadySpent, 409, "AlreadySpent");
+    await assertNoteMayRetry(net, `refund|${escrow}`);
+    refunding = true;
+  };
+  return submitSpend(
+    net,
+    { kind: "nameClaim", registrar, args: claimArgs(spend, claim, refund) },
+    {
+      precheck,
+      lockOn: left ? escrow : undefined,
+      returning: () => refunding,
+      sender: () => sender,
+      // once its proofs passed the dry run, and before they go out: a plain cash out to this escrow is refused
+      afterDryRun: async (gasLimit) => {
+        await keepSwapEscrow(net, escrow);
+        return refunding ? holdWaiting(net, GLOAM_TOKEN, refund.amount, gasLimit) : holdSwap(net, gasLimit);
+      },
+      onEnd: async (status) => {
+        await Promise.all([
+          noteEnded(net, refunding ? `refund|${escrow}` : spend.nullifier, status).catch(() => {}),
+          hooks.onEnd?.(status).catch(() => {}),
+        ]);
+      },
+      beforeBroadcast: (tx) => (refunding ? undefined : hooks.beforeBroadcast?.(tx)),
+    }
+  );
+}
+
+/** A whole number that may be zero (a launch's first buy, a buy's gas), as a decimal string. */
+function asUint(v: unknown, field: string): bigint {
+  if (typeof v !== "string" || !/^\d{1,78}$/.test(v)) throw new RelayError(`Invalid ${field}.`);
+  return BigInt(v);
+}
+
+export const MONTRA_REFUND_ROOM_MESSAGE =
+  "The vault is not taking that much of this asset back right now, so this could not be refunded if it had to be. Try a smaller amount.";
+
+/**
+ * A private launch or buy on Montra (lib/montra, contracts/src/GloamMontraLauncher.sol):
+ * one note in the Elysium vault pays Montra through the shared launcher, so no wallet of
+ * the person's launches or buys. Sent the way a name claim is: the note's lock, its dry
+ * run, a gas hold, and its escrow kept so a plain cash out to it is refused once the
+ * proofs are out. When the note was already spent to this escrow (its unshield sent on
+ * its own), the same call puts the money back as the refund note.
+ */
+export async function relayMontra(net: GloamNetwork, body: Record<string, unknown>, sender?: Sender, hooks: SendHooks = {}) {
+  const launcher = MONTRA_LAUNCHER_ADDRESS;
+  if (!launcher || net.chainId !== MONTRA_CHAIN_ID || !net.pool) {
+    throw new RelayError("Private launches on Montra are not live on this network.", 400, "no_montra");
+  }
+  if (body.launcher != null && asAddress(body.launcher, "launcher").toLowerCase() !== launcher.toLowerCase()) {
+    throw new RelayError("That is not the Gloam Montra launcher.", 400, "montra_launcher");
+  }
+  const s = (body.spend ?? {}) as Record<string, unknown>;
+  const spend: MontraSpend = {
+    proof: asProof(s.proof),
+    root: asBytes32(s.root, "root"),
+    nullifier: asBytes32(s.nullifier, "nullifier"),
+    asset: asAddress(s.asset, "asset"),
+    amount: asAmount(s.amount),
+  };
+  if (!isMontraVaultAsset(spend.asset)) throw new RelayError("Montra doesn't pair launches with this asset.", 400, "montra_asset");
+  const r = (body.refund ?? {}) as Record<string, unknown>;
+  const refund: MontraRefund = { proof: asProof(r.proof), commitment: asBytes32(r.commitment, "refund commitment"), amount: asAmount(r.amount) };
+  // the refund note follows the app's rule: the note less the vault's highest possible fee
+  if (refund.amount > montraRefundAmount(spend.amount)) throw new RelayError("Invalid refund note.");
+  const exitKey = asAddress(body.exitKey, "exit key");
+  const deadline = asAmount(body.deadline);
+
+  let call: Extract<Call, { kind: "montraLaunch" | "montraBuy" }>;
+  let actionHash: Hex;
+  if (body.action === "montraLaunch") {
+    const json = montraLaunchJsonOf(body.launch);
+    if (!json) throw new RelayError("Invalid launch.");
+    const { p, to } = launchFromJson(json);
+    const problem = montraLaunchProblem(p, to);
+    if (problem) throw new RelayError(problem);
+    actionHash = montraLaunchHash(p, to);
+    call = { kind: "montraLaunch", launcher, args: [spend, p, to, refund, exitKey, deadline] };
+  } else {
+    const json = montraBuyJsonOf(body.buy);
+    if (!json) throw new RelayError("Invalid buy.");
+    const b = buyFromJson(json);
+    if (BigInt(b.to) <= 1n) throw new RelayError("Paste the fresh wallet's address.");
+    actionHash = montraBuyHash(b);
+    call = { kind: "montraBuy", launcher, args: [spend, b, refund, exitKey, deadline] };
+  }
+
+  const pub = relayPublicClient(net);
+  const escrow = montraEscrowAddress(launcher, spend.asset, montraEscrowKey(spend, actionHash, refund, exitKey, deadline));
+  // a refund locks on its escrow, a launch or a buy on its nullifier
+  const left = await pub.readContract({ address: net.pool, abi: relayPoolAbi, functionName: "spent", args: [spend.nullifier] });
+  let refunding = false;
+  const precheck = async () => {
+    const [spent, known] = await Promise.all([
+      pub.readContract({ address: net.pool!, abi: relayPoolAbi, functionName: "spent", args: [spend.nullifier] }),
+      pub.readContract({ address: net.pool!, abi: relayPoolAbi, functionName: "isKnownRoot", args: [spend.root] }),
+    ]);
+    if (!spent) {
+      if (!known) throw new RelayError(REVERT_MESSAGES.UnknownRoot, 409, "UnknownRoot");
+      // one that can no longer land before its deadline is not sent
+      if (BigInt(Math.floor(Date.now() / 1000) + SWAP_SEND_MARGIN_SECONDS) > deadline) throw new RelayError(REVERT_MESSAGES.Expired, 409, "Expired");
+      await assertNoteMayRetry(net, spend.nullifier);
+      await assertRefundRoom(pub, net, spend.asset, spend.amount, refund.amount, MONTRA_REFUND_ROOM_MESSAGE);
+      return;
+    }
+    // spent: only worth a send if its money is waiting at its escrow (the refund)
+    if ((await heldAt(pub, spend.asset, escrow)) < refund.amount) throw new RelayError(REVERT_MESSAGES.AlreadySpent, 409, "AlreadySpent");
+    await assertNoteMayRetry(net, `refund|${escrow}`);
+    refunding = true;
+  };
+  return submitSpend(net, call, {
+    precheck,
+    lockOn: left ? escrow : undefined,
+    returning: () => refunding,
+    sender: () => sender,
+    // once its proofs passed the dry run, and before they go out: a plain cash out to this escrow is refused
+    afterDryRun: async (gasLimit) => {
+      await keepSwapEscrow(net, escrow);
+      return refunding ? holdWaiting(net, spend.asset, refund.amount, gasLimit) : holdSwap(net, gasLimit);
+    },
+    onEnd: async (status) => {
+      await Promise.all([
+        noteEnded(net, refunding ? `refund|${escrow}` : spend.nullifier, status).catch(() => {}),
+        hooks.onEnd?.(status).catch(() => {}),
+      ]);
+    },
+    beforeBroadcast: (tx) => (refunding ? undefined : hooks.beforeBroadcast?.(tx)),
+  });
+}
+
+/**
+ * Sends a private launch's or buy's waiting money to the address its exit key signed for,
+ * when its refund can't land (GloamMontraLauncher.exit). It pays a public address, so it
+ * takes the checks and screening of any cash out; the signature names the address, so the
+ * relay can't change it. Refused unless money waits at the escrow.
+ */
+export async function relayMontraExit(net: GloamNetwork, body: Record<string, unknown>, sender?: Sender) {
+  const launcher = MONTRA_LAUNCHER_ADDRESS;
+  if (!launcher || net.chainId !== MONTRA_CHAIN_ID || !net.pool) {
+    throw new RelayError("Private launches on Montra are not live on this network.", 400, "no_montra");
+  }
+  if (body.launcher != null && asAddress(body.launcher, "launcher").toLowerCase() !== launcher.toLowerCase()) {
+    throw new RelayError("That is not the Gloam Montra launcher.", 400, "montra_launcher");
+  }
+  const asset = asAddress(body.asset, "asset");
+  if (!isMontraVaultAsset(asset)) throw new RelayError("Montra doesn't pair launches with this asset.", 400, "montra_asset");
+  const to = asAddress(body.to, "recipient");
+  assertCashOutTarget(net, to);
+  await assertNotSwapEscrow(net, to);
+  if ([launcher, MONTRA_FACTORY, MONTRA_REGISTRY, MONTRA_HOLDERS].some((a) => a.toLowerCase() === to.toLowerCase())) {
+    throw new RelayError("An exit can't go to that address. Pick a wallet address.", 400, "vault_recipient");
+  }
+  if (typeof body.signature !== "string" || !/^0x[0-9a-fA-F]{130}$/.test(body.signature)) throw new RelayError("Invalid exit signature.");
+  const k = (body.key ?? {}) as Record<string, unknown>;
+  const key: MontraEscrowKey = {
+    nullifier: asBytes32(k.nullifier, "nullifier"),
+    amount: asAmount(k.amount),
+    actionHash: asBytes32(k.actionHash, "action"),
+    refundCommitment: asBytes32(k.refundCommitment, "commitment"),
+    refundAmount: asUint(k.refundAmount, "refund"),
+    exitKey: asAddress(k.exitKey, "exit key"),
+    deadline: asUint(k.deadline, "deadline"),
+  };
+  const pub = relayPublicClient(net);
+  const escrow = montraEscrowAddress(launcher, asset, key);
+  let waiting = 0n;
+  const precheck = async () => {
+    const spent = await pub.readContract({ address: net.pool!, abi: relayPoolAbi, functionName: "spent", args: [key.nullifier] });
+    waiting = spent ? await heldAt(pub, asset, escrow) : 0n;
+    if (waiting === 0n) throw new RelayError("Nothing is waiting at this escrow.", 409, "nothing_waiting");
+    await assertNoteMayRetry(net, `exit|${escrow}`);
+  };
+  return submitSpend(net, { kind: "montraExit", launcher, args: [asset, key, to, body.signature as Hex] }, {
+    precheck,
+    lockOn: escrow,
+    returning: () => true,
+    sender: () => sender,
+    afterDryRun: (gasLimit) => holdWaiting(net, asset, waiting, gasLimit),
+    onEnd: (status) => noteEnded(net, `exit|${escrow}`, status),
+  });
+}
+
+/**
+ * The refund note must follow the rule the app and the SDK make it by (refundAmountFor), not
+ * only stay under the note (R2, 7 November 2026 router review). Through v1 and v2
+ * (GloamVaultSwapV4, V4b, GloamVaultSwapTempo: no exit) that is the note less 1%, the vault's
+ * highest possible fee. Through v3 (GloamVaultSwapV4c, GloamVaultSwapTempo2) it is the note
+ * less the vault's fee now and 0.1%. A v3 refund being finished (the note already spent) may
+ * also be anything up to what reached its escrow, the note less the fee now: the router's
+ * own limit, so a note made just before a fee change still comes back.
+ */
+async function assertRefundRule(net: GloamNetwork, version: 1 | 2 | 3, amount: bigint, refundAmount: bigint, refunding: boolean): Promise<void> {
+  let most: bigint;
+  if (version !== 3) {
+    most = refundAmountFor(amount);
+  } else {
+    const feeBps = await vaultFeeBpsNow(net);
+    most = refunding ? amount - vaultFeeOf(amount, feeBps) : refundAmountFor(amount, feeBps);
+  }
+  if (refundAmount > most) throw new RelayError("Invalid refund note.");
+}
+
+export const SWAP_REFUND_ROOM_MESSAGE = "The vault's limit for this asset is too low right now for this swap's refund note to fit. Swap a smaller amount.";
+export const NAME_REFUND_ROOM_MESSAGE = "The vault is not taking that much GLOAM back right now, so this claim could not be refunded if it had to be. Try again later.";
+
+const depositRoomAbi = [
+  { type: "function", name: "depositLimitsOn", stateMutability: "view", inputs: [], outputs: [{ type: "bool" }] },
+  {
+    type: "function",
+    name: "depositLimit",
+    stateMutability: "view",
+    inputs: [{ name: "asset", type: "address" }],
+    outputs: [
+      { name: "perDeposit", type: "uint128" },
+      { name: "total", type: "uint128" },
+    ],
+  },
+  { type: "function", name: "deposited", stateMutability: "view", inputs: [{ name: "asset", type: "address" }], outputs: [{ type: "uint256" }] },
+] as const;
+
+/**
+ * A swap's or a name claim's refund note is a deposit, so it needs room under the
+ * vault's limit for the asset. That limit can come down at any time
+ * (ShieldPoolCore.lowerDepositLimit: instant, lower only; a raise waits on the
+ * timelock), and a refund that doesn't fit waits at its escrow until there is room.
+ * So a new one is sent only while its refund note would fit as the vault stands now,
+ * counted after the note itself has left: lib/vaultSwap refundFits, the app's own
+ * rule, held here for every caller (the SDK, the API, a partner). It says nothing
+ * of a limit lowered after the send; the exit (v3) is the way out for that. A
+ * refund being finished is left to the dry run, whose OverDepositLimit the app
+ * reads as "held" and tries again (lib/claimSweep). Limits off: nothing to check.
+ * A read that fails sends nothing.
+ */
+async function assertRefundRoom(
+  pub: Pick<PublicClient, "readContract">,
+  net: GloamNetwork,
+  asset: Address,
+  amountIn: bigint,
+  refundAmount: bigint,
+  message: string
+): Promise<void> {
+  let room: { perDeposit: bigint; total: bigint; deposited: bigint };
+  try {
+    const on = await pub.readContract({ address: net.pool!, abi: depositRoomAbi, functionName: "depositLimitsOn" });
+    if (!on) return;
+    const [limit, deposited] = await Promise.all([
+      pub.readContract({ address: net.pool!, abi: depositRoomAbi, functionName: "depositLimit", args: [asset] }),
+      pub.readContract({ address: net.pool!, abi: depositRoomAbi, functionName: "deposited", args: [asset] }),
+    ]);
+    room = { perDeposit: limit[0], total: limit[1], deposited };
+  } catch {
+    throw new RelayError("Could not read the vault's deposit limits. Try again shortly.", 503, "check_failed");
+  }
+  if (refundAmount > room.perDeposit || room.deposited - amountIn + refundAmount > room.total) {
+    // the quote's and the SDK's own word for it (lib/swapQuote refund_wont_fit)
+    throw new RelayError(message, 409, "refund_wont_fit");
+  }
+}
+
+/** The vault's cash-out fee, kept a minute per chain. A fee that can't be read refuses the swap: nothing is sent. */
+const feeReads = new Map<number, { at: number; bps: number }>();
+async function vaultFeeBpsNow(net: GloamNetwork): Promise<number> {
+  const hit = feeReads.get(net.chainId);
+  if (hit && Date.now() - hit.at < FLOOR_TTL_MS) return hit.bps;
+  let bps: number;
+  try {
+    bps = Number(await relayPublicClient(net).readContract({ address: net.pool!, abi: withdrawFeeAbi, functionName: "withdrawFeeBps" }));
+  } catch {
+    throw new RelayError("Could not read the vault's fee. Try again shortly.", 503, "check_failed");
+  }
+  feeReads.set(net.chainId, { at: Date.now(), bps });
+  return bps;
 }
 
 /** The floor's inputs, read together and kept a minute, so a status poll and a swap share one read. */
@@ -1459,9 +2067,10 @@ type FloorRead = { at: number; gasPriceWei: bigint; ethUsd: number; feeBps: numb
 const FLOOR_TTL_MS = 60_000;
 const floorReads = new Map<number, FloorRead>();
 
-/** Test hook: forget the kept reads. */
+/** Test hook: forget the kept reads (the floor's and the vault's fee). */
 export function resetSwapFloorReads(): void {
   floorReads.clear();
+  feeReads.clear();
 }
 
 const withdrawFeeAbi = [{ type: "function", name: "withdrawFeeBps", stateMutability: "view", inputs: [], outputs: [{ type: "uint16" }] }] as const;
@@ -1512,6 +2121,20 @@ async function assertNoteMayRetry(net: GloamNetwork, key: string): Promise<void>
 
 async function noteEnded(net: GloamNetwork, key: string, status: SendEnd["status"]): Promise<void> {
   if (status === "reverted" && hasSwapFloor(net.chainId)) await relayCount(key, "relay-note-reverts", NOTE_REVERTS_HOURLY, Date.now(), 3600);
+}
+
+/**
+ * A relayed send or cash out, on every network: a note whose sends reverted on chain
+ * NOTE_REVERTS_HOURLY times this hour waits, on its own. A revert leaves the note unspent,
+ * so without this one proof (a cash out to a contract that reverts only on chain) could be
+ * sent again and again, burning the relay's gas and the hour's cap for everyone.
+ */
+async function assertSpendMayRetry(nullifier: Hex): Promise<void> {
+  if ((await sharedCount(nullifier, "relay-note-reverts")) >= NOTE_REVERTS_HOURLY) throw new RelayError(NOTE_WAIT_MESSAGE, 429, "note_wait");
+}
+
+async function spendEnded(nullifier: Hex, status: SendEnd["status"]): Promise<void> {
+  if (status === "reverted") await relayCount(nullifier, "relay-note-reverts", NOTE_REVERTS_HOURLY, Date.now(), 3600);
 }
 
 async function sharedCount(owner: string, bucket: string): Promise<number> {
@@ -1612,6 +2235,7 @@ export async function relayVaultSwapExit(net: GloamNetwork, body: Record<string,
   if (!isSwapAsset(net.chainId, asset, config.address)) throw new RelayError("This asset cannot be swapped here.", 400, "swap_asset");
   const to = asAddress(body.to, "recipient");
   assertCashOutTarget(net, to);
+  await assertNotSwapEscrow(net, to);
   if (typeof body.signature !== "string" || !/^0x[0-9a-fA-F]{130}$/.test(body.signature)) throw new RelayError("Invalid exit signature.");
   const k = (body.key ?? {}) as Record<string, unknown>;
   const key: Required<EscrowKey> = {
@@ -1821,19 +2445,20 @@ export type RelayNetworkStatus = {
 
 /** Relay balance reads kept briefly, so a public status poll is not an RPC call each time. */
 const BALANCE_TTL_MS = 30_000;
-const RELAY_RESERVE_GAS = 2n * 2_400_000n;
+/** Gas for a couple more private transfers: under this at today's price, an account is empty (also read by lib/status). */
+export const RELAY_RESERVE_GAS = 2n * 2_400_000n;
 const balances = new Map<string, { at: number; empty: boolean }>();
 
 /** Tempo has no native coin: fees are paid in the account's chosen stablecoin, else PathUSD. */
-const TEMPO_FEE_MANAGER = "0xfeec000000000000000000000000000000000000" as Address;
-const TEMPO_PATH_USD = "0x20c0000000000000000000000000000000000000" as Address;
+export const TEMPO_FEE_MANAGER = "0xfeec000000000000000000000000000000000000" as Address;
+export const TEMPO_PATH_USD = "0x20c0000000000000000000000000000000000000" as Address;
 /** 0.50 in a 6-decimal USD fee token: enough for a couple more private transfers. */
-const TEMPO_FEE_RESERVE = 500_000n;
-const tempoFeeAbi = [
+export const TEMPO_FEE_RESERVE = 500_000n;
+export const tempoFeeAbi = [
   { name: "userTokens", type: "function", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "address" }] },
   { name: "balanceOf", type: "function", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "uint256" }] },
 ] as const;
-function isTempoChain(chainId: number): boolean {
+export function isTempoChain(chainId: number): boolean {
   return chainId === 42431 || chainId === 4217;
 }
 

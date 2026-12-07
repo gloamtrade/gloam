@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
-import { AuthorLine, PostCard, PostMeta } from "@/components/blog/PostCard";
+import { CoverMorph, PostMeta, PostRow } from "@/components/blog/PostCard";
 import { PostCover } from "@/components/blog/PostCover";
+import { PostFilter } from "@/components/blog/PostFilter";
 import { POSTS, postHref } from "@/lib/posts";
 import { liveMainnetNames } from "@/lib/mainnet";
 
@@ -22,27 +23,33 @@ export const metadata: Metadata = {
 /** The long reads on the site that explain Gloam itself. */
 const EXPLAINED: { href: string; label: string; line: string }[] = [
   { href: "/mainnet", label: "Mainnet launch", line: `Gloam live on ${liveMainnetNames()} mainnet` },
-  { href: "/token", label: "The $GLOAM token", line: "What it does, how fees buy it back, and what comes next" },
+  { href: "/token", label: "The $GLOAM token", line: "What it does, how buybacks work, and what comes next" },
   { href: "/docs/compare", label: "How Gloam compares", line: "Against Zama, Arcium, Tempo Zones, Helius Privacy and Railgun" },
   { href: "/whitepaper", label: "Whitepaper", line: "Thesis, architecture, cryptography and roadmap" },
   { href: "/docs/privacy-model", label: "What stays private", line: "What an explorer still shows, and what stays hidden" },
   { href: "/docs/threat-model", label: "Threat model", line: "Who can do what, including us, and the gaps we know about" },
 ];
 
+/**
+ * /research: one reading column. The newest post large at the top, then every
+ * other post as a row, with a filter by kind, then the site's long reads.
+ */
 export default function ResearchPage() {
   const [latest, ...rest] = POSTS;
 
   return (
-    <>
+    <div className="post-ground flex min-h-screen flex-col">
       <Header />
-      <main className="mx-auto max-w-[1400px] px-4 sm:px-7">
-        <header className="max-w-[760px] px-2 pt-12 sm:pt-20">
-          <h1 className="t-display-xl">Research</h1>
-          <p className="mt-5 max-w-[54ch] text-[18px] leading-relaxed text-soft sm:text-[19px]">
-            Why money on public chains needs privacy, the ways to get it, and what we ship. Written by{" "}
+      <main className="mx-auto w-full max-w-[848px] flex-1 px-6">
+        <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3 pt-12 sm:pt-20">
+          <h1 className="text-[36px] leading-[1.15] tracking-[-0.025em] text-foreground sm:text-[44px]">Research</h1>
+          <p className="max-w-[40ch] pb-1.5 text-[14.5px] leading-relaxed text-mute sm:text-right">
+            Private money, and what we ship. Written by{" "}
             <a
               href="https://x.com/dukedotsol"
-              className="text-foreground underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-foreground"
+              target="_blank"
+              rel="noreferrer"
+              className="text-soft underline decoration-line-strong underline-offset-4 transition-colors hover:text-foreground hover:decoration-foreground"
             >
               Duke
             </a>
@@ -51,50 +58,41 @@ export default function ResearchPage() {
         </header>
 
         {latest && (
-          <section aria-label="Latest post" className="mt-12 sm:mt-16">
-            <Link
-              href={postHref(latest)}
-              className="post-card group grid items-center gap-x-12 gap-y-7 rounded-[26px] outline-offset-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]"
-            >
-              <PostCover id={latest.cover} size="feature" />
-              <PostCover id={latest.cover} size="thumb" className="post-feature-small" />
-              <div className="px-2 lg:px-0 lg:pr-6">
-                <PostMeta post={latest} />
-                <h2 className="t-display-m mt-3 group-hover:underline group-hover:decoration-line-strong group-hover:decoration-1 group-hover:underline-offset-[6px]">
-                  {latest.title}
-                </h2>
-                <p className="mt-4 max-w-[46ch] text-[17px] leading-relaxed text-soft">{latest.summary}</p>
-                <div className="mt-7">
-                  <AuthorLine small />
-                </div>
-              </div>
+          <section aria-label="Latest post" className="mt-10 sm:mt-14">
+            <Link href={postHref(latest)} className="post-row group block rounded-[26px] outline-offset-4">
+              <CoverMorph slug={latest.slug}>
+                <PostCover id={latest.cover} size="feature" />
+                <PostCover id={latest.cover} size="thumb" className="post-feature-small" />
+              </CoverMorph>
+              <h2 className="mt-7 text-balance text-[28px] leading-[1.2] tracking-[-0.02em] text-foreground decoration-line-strong decoration-1 underline-offset-[6px] group-hover:underline sm:text-[34px]">
+                {latest.title}
+              </h2>
+              <p className="mt-3 max-w-[62ch] text-[16.5px] leading-relaxed text-soft">{latest.summary}</p>
+              <PostMeta post={latest} kind className="mt-4" />
             </Link>
           </section>
         )}
 
         {rest.length > 0 && (
-          <section aria-labelledby="more-posts" className="mt-20 sm:mt-28">
-            <h2 id="more-posts" className="t-title px-2 text-foreground">
-              More posts
-            </h2>
-            <ul className="mt-6 grid grid-cols-1 gap-x-6 gap-y-14 sm:grid-cols-2 lg:grid-cols-3">
+          <section aria-labelledby="recent-posts" className="mt-14 border-t border-line pt-12 sm:mt-16 sm:pt-14">
+            <PostFilter title="Recent posts">
               {rest.map((p) => (
-                <li key={p.slug}>
-                  <PostCard post={p} />
+                <li key={p.slug} data-kind={p.kind}>
+                  <PostRow post={p} />
                 </li>
               ))}
-            </ul>
+            </PostFilter>
           </section>
         )}
 
-        <section aria-labelledby="explained" className="mt-24 px-2 sm:mt-32">
-          <h2 id="explained" className="t-display-m">
+        <section aria-labelledby="explained" className="mt-20 border-t border-line pt-12 sm:mt-24 sm:pt-14">
+          <h2 id="explained" className="text-[24px] tracking-[-0.015em] text-foreground">
             Gloam, explained
           </h2>
-          <p className="mt-3 max-w-[60ch] text-pretty text-[16px] leading-relaxed text-mute">
+          <p className="mt-2 max-w-[60ch] text-pretty text-[15px] leading-relaxed text-mute">
             The longer pages that say what Gloam is, what it hides and what it does not.
           </p>
-          <ul className="mt-10 grid grid-cols-1 gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="mt-6 grid grid-cols-1 gap-x-10 sm:grid-cols-2">
             {EXPLAINED.map((d) => (
               <li key={d.href} className="border-t border-line">
                 <Link href={d.href} className="group flex items-start justify-between gap-4 py-5">
@@ -118,7 +116,9 @@ export default function ResearchPage() {
           </ul>
         </section>
       </main>
-      <Footer />
-    </>
+      <div className="mt-24">
+        <Footer />
+      </div>
+    </div>
   );
 }

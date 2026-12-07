@@ -8,7 +8,6 @@ import {
   BRIDGE_MAX_USD,
   BRIDGE_MIN_USD,
   RELAY_REFERRER,
-  SWAP_SOURCES,
   bridgeChain,
   bridgeFeeSetting,
   bridgeToken,
@@ -16,6 +15,7 @@ import {
   relayAppFees,
   swapSource,
   validRefundAddress,
+  walletBridgeTxs,
   type BridgeQuote,
 } from "@/lib/bridge";
 import { noteRelayQuote } from "@/lib/relayLedger";
@@ -26,9 +26,11 @@ export const dynamic = "force-dynamic";
 const RELAY_API = "https://api.relay.link";
 /** Quotes per IP per minute. Each one makes a fresh deposit address at Relay. */
 const RATE_LIMIT = 12;
-/** Swap prices per IP per minute: no deposit address, and the panel re-prices as the amount is typed. */
+/**
+ * Swap prices per IP per minute: no deposit address, and the panel re-prices as
+ * the amount is typed. Its own bucket: the MCP's private swap quotes count apart.
+ */
 const SWAP_RATE_LIMIT = 60;
-const SWAP_CHAIN_IDS = new Set(Object.values(SWAP_SOURCES).map((c) => c!.id));
 
 const ADDRESS_NAME: Record<string, string> = { svm: "Solana", tvm: "Tron", bvm: "Bitcoin" };
 
@@ -41,19 +43,30 @@ function fail(status: number, message: string, headers?: HeadersInit) {
  * The person sends `amount` of that token to the returned address and Relay
  * delivers the network's stablecoin to `recipient`. Gloam keeps nothing unless
  * BRIDGE_FEE_BPS is set; the quote says so either way (appFee).
+ *
+ * With `fromWallet: true` on an EVM chain, the connected wallet (`recipient`)
+ * pays instead: no deposit address, and the quote carries the transactions it
+ * signs (`evmTxs`: an approve and the deposit, or the deposit alone), checked by
+ * walletBridgeTxs. The money lands in the same wallet on the destination chain,
+ * and a refund goes back to it on the source chain.
  */
 export async function POST(req: Request) {
-  let body: Record<string, unknown>;
+  let parsed: unknown;
   try {
-    body = (await req.json()) as Record<string, unknown>;
+    parsed = await req.json();
   } catch {
     return fail(400, "Send the details as JSON.");
   }
+  // `null`, a number or an array is valid JSON but not the details
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return fail(400, "Send the details as JSON.");
+  const body = parsed as Record<string, unknown>;
 
-  const swapAsk = SWAP_CHAIN_IDS.has(Number(body.chainId));
+  // A swap price only when the chain asked is this network's own swap source (as resolved
+  // below); anything else is a deposit-address quote, under its own tighter bucket.
+  const swapAsk = typeof body.network === "string" && isNetworkKey(body.network) && swapSource(getNetwork(body.network))?.id === Number(body.chainId);
   const rate = await hitRateLimit(
     clientIp(req),
-    swapAsk ? "swap-quote" : "bridge-quote",
+    swapAsk ? "bridge-swap-quote" : "bridge-quote",
     swapAsk ? SWAP_RATE_LIMIT : RATE_LIMIT
   );
   if (!rate.allowed) return fail(429, "Too many tries. Wait a minute.", { "Retry-After": String(rate.retryAfterSec) });
@@ -85,6 +98,7 @@ export async function POST(req: Request) {
 
   // Refunds go back to the sender's own address on the source chain. On an
   // EVM chain that is the same address as the connected wallet.
+  const fromWallet = body.fromWallet === true && chain.kind === "evm" && !chain.swap;
   const refundTo = chain.kind === "evm" ? recipient : typeof body.refundTo === "string" ? body.refundTo.trim() : "";
   if (!validRefundAddress(chain.kind, refundTo)) {
     return fail(400, `Add your ${ADDRESS_NAME[chain.kind] ?? chain.name} address, so a failed transfer can be sent back to you.`);
@@ -100,8 +114,9 @@ export async function POST(req: Request) {
       method: "POST",
       headers: { "content-type": "application/json", ...(apiKey ? { "x-api-key": apiKey } : {}) },
       body: JSON.stringify({
-        // A swap is signed by the person's own wallet, so Relay builds it for that wallet.
-        user: chain.swap ? recipient : chain.kind === "evm" ? "0x000000000000000000000000000000000000dEaD" : refundTo,
+        // A swap, or a bridge paid from the wallet, is signed by the person's own
+        // wallet, so Relay builds it for that wallet.
+        user: chain.swap || fromWallet ? recipient : chain.kind === "evm" ? "0x000000000000000000000000000000000000dEaD" : refundTo,
         recipient,
         originChainId: chain.id,
         destinationChainId: dest.chainId,
@@ -109,7 +124,7 @@ export async function POST(req: Request) {
         destinationCurrency: dest.token.address,
         amount: amount.toString(),
         tradeType: "EXACT_INPUT",
-        useDepositAddress: !chain.swap,
+        useDepositAddress: !chain.swap && !fromWallet,
         refundTo,
         appFees: relayAppFees(feeSetting),
         // Relay refuses a referrer without a key; with one, it tags the request for /admin.
@@ -125,7 +140,7 @@ export async function POST(req: Request) {
   const data = (await res.json().catch(() => null)) as Record<string, any> | null;
   const step = data?.steps?.[0];
   const out = data?.details?.currencyOut;
-  if (!res.ok || (!chain.swap && !step?.depositAddress) || !step?.requestId || !out) {
+  if (!res.ok || (!chain.swap && !fromWallet && !step?.depositAddress) || !step?.requestId || !out) {
     const msg = typeof data?.message === "string" ? data.message : "";
     return fail(502, /amount|too (low|small)|insufficient/i.test(msg) ? "That amount is too small to bridge. Try a little more." : "The bridge couldn't make a route right now. Try again.");
   }
@@ -155,11 +170,23 @@ export async function POST(req: Request) {
     tx = { to: item.to, data: item.data, value: amount.toString(), chainId: chain.id };
   }
 
+  // A bridge from the wallet: only the plain approve and deposit on this chain,
+  // for exactly this amount, ever reach the wallet (lib/bridge walletBridgeTxs).
+  let evmTxs: BridgeQuote["evmTxs"];
+  if (fromWallet) {
+    const txs = walletBridgeTxs(data, chain, token, amount, recipient);
+    if (!txs || data?.steps?.some((s: any) => s?.requestId !== undefined && s.requestId !== step.requestId)) {
+      return fail(502, "The bridge couldn't make a route right now. Try again.");
+    }
+    evmTxs = txs;
+  }
+
   const feeUsd = ["relayer", "app"].reduce((sum, k) => sum + Number(data?.fees?.[k]?.amountUsd ?? 0), 0);
   const quote: BridgeQuote = {
     requestId: String(step.requestId),
-    depositAddress: chain.swap ? "" : String(step.depositAddress),
+    depositAddress: chain.swap || fromWallet ? "" : String(step.depositAddress),
     tx,
+    ...(evmTxs ? { evmTxs } : {}),
     send: {
       amount: amountText,
       symbol: token.symbol,
@@ -181,7 +208,8 @@ export async function POST(req: Request) {
     bitcoin: chain.kind === "bvm",
   };
   // For /admin's count (lib/relayLedger), with no wallet. A swap is left out: the
-  // panel re-prices it as the amount is typed, so most never run.
+  // panel re-prices it as the amount is typed, so most never run. A bridge from the
+  // wallet goes on by its request id alone (no deposit address to note).
   if (apiKey && !chain.swap) await noteRelayQuote(quote.requestId, quote.depositAddress);
   return NextResponse.json({ ok: true, data: quote }, { headers: { "Cache-Control": "no-store" } });
 }

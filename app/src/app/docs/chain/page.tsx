@@ -1,17 +1,24 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DocsLayout } from "@/components/DocsLayout";
-import { baseSepoliaPool, ethereumSepoliaPayMemo, ethereumSepoliaPool, mainnetPool, type MainnetChainId } from "@/lib/mainnet";
-import { BASE_MAINNET_TOKENS, BASE_SEPOLIA_TOKENS, ETHEREUM_MAINNET_TOKENS, ETHEREUM_SEPOLIA_TOKENS, RH_MAINNET_TOKENS, TEMPO_MAINNET_TOKENS } from "@/lib/tokens";
+import { baseSepoliaPool, ethereumSepoliaPayMemo, ethereumSepoliaPool, joinNames, liveMainnetCountWords, liveMainnetNames, mainnetPool, type MainnetChainId } from "@/lib/mainnet";
+import { BASE_MAINNET_TOKENS, BASE_SEPOLIA_TOKENS, BNB_MAINNET_TOKENS, ELYSIUM_MAINNET_TOKENS, ETHEREUM_MAINNET_TOKENS, ETHEREUM_SEPOLIA_TOKENS, RH_MAINNET_TOKENS, TEMPO_MAINNET_TOKENS } from "@/lib/tokens";
 import { DEFAULT_MAX_GAS_GWEI } from "@/lib/relay/gasCeiling";
 import { getNetwork } from "@/lib/networks";
 import { VAULT_SWAP_ROUTERS, swapMainnets, swapV3Live } from "@/lib/vaultSwap";
-import { GLOAM_OWNER, GLOAM_RELAYERS, GLOAM_TREASURY, MAINNET_POSEIDON_T3 } from "@/lib/contractDirectory";
+import { GLOAM_OWNER, GLOAM_OWNER_SAFE, GLOAM_RELAYERS, GLOAM_TREASURY, MAINNET_POSEIDON_T3 } from "@/lib/contractDirectory";
+import { ELYSIUM, ELYSIUM_FLAG, ELYSIUM_LIVE_SINCE, ELYSIUM_RPC_DISPLAY, ELYSIUM_TESTNET, ELYSIUM_TESTNET_FLAG } from "@/lib/elysium";
+import { BNB, BNB_LIVE_SINCE } from "@/lib/bnb";
+import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
+import { AppLink } from "@/components/AppLink";
+import { RINGS_PAYROLL_NOTE, RINGS_PRIVACY_NOTE, SOLANA_CLAIM_LINKS_ENABLED, SOLANA_NAME, SOLANA_RINGS_ENABLED, SOLANA_RINGS_NETWORK, ringsAssets } from "@/lib/solanaRings/config";
+import { STARKNET_ENABLED, starknetConfig } from "@/lib/starknetPrivacy/config";
+import { STARKNET_DOCS_NAME, STARKNET_DOCS_NOTE } from "../starknet/starknetDocs";
 
 export const metadata: Metadata = {
   title: "Networks",
   description:
-    "Gloam runs one private core on four mainnets, Robinhood Chain, Tempo, Base and Ethereum, each with a testnet. Chain IDs, RPCs, pools, assets, beta limits, and the integration details for each chain.",
+    `Gloam runs one private core on ${liveMainnetCountWords()}, ${liveMainnetNames()}, ${testnetPhrase()}. Chain IDs, RPCs, pools, assets, deposit limits, and the integration details for each chain.`,
 };
 
 /** A mainnet pool address, or a placeholder until it is filled in on deploy day. */
@@ -32,7 +39,6 @@ function BaseSepoliaPoolAddress() {
 }
 
 /** Base's pools are in once their addresses are filled in (lib/mainnet.ts). */
-const BASE_SEPOLIA_LIVE = baseSepoliaPool() !== null;
 const BASE_MAINNET_LIVE = mainnetPool(8453) !== null;
 /** Ethereum's pool is in once MAINNET_POOLS[1] is filled in (lib/mainnet.ts). */
 const ETHEREUM_LIVE = mainnetPool(1) !== null;
@@ -45,6 +51,23 @@ const ETHEREUM_SEPOLIA = ethereumSepoliaPool();
 const ETHEREUM_SEPOLIA_MEMO = ethereumSepoliaPayMemo();
 
 
+/** "Four mainnets", "Five mainnets": the count as the heading writes it. */
+const MAINNETS_HEADING = liveMainnetCountWords().replace(/^./, (c) => c.toUpperCase());
+/**
+ * "each with a testnet", or naming the mainnets that have none: Elysium (until
+ * its testnet is on) and BNB Chain (while it is on: Gloam has no testnet there).
+ */
+function testnetPhrase(): string {
+  const none = [...(ELYSIUM && !ELYSIUM_TESTNET ? ["Elysium"] : []), ...(BNB ? ["BNB Chain"] : [])];
+  return none.length ? `each but ${joinNames(none)} with a testnet` : "each with a testnet";
+}
+
+/** Elysium's vault sits at the address the other mainnets share, when its deployer nonce was 0 (DEPLOY-ELYSIUM.md). */
+const ELYSIUM_SAME_VAULT = ELYSIUM !== null && ELYSIUM.pool.toLowerCase() === "0x39e28cde55cab798874746ac52cb4b5cc99a0194";
+
+/** The v3 chains still waiting for their swap router, for the overview sentence. */
+const SWAPLESS = [...(swapV3Live(8453) ? [] : ["Base"]), ...(swapV3Live(1) ? [] : ["Ethereum"]), ...(ELYSIUM && !swapV3Live(99901) ? ["Elysium"] : [])];
+
 /** A mainnet swap router, or "Not deployed" where there is none. */
 function SwapRouterAddress({ chainId }: { chainId: MainnetChainId }) {
   const r = VAULT_SWAP_ROUTERS[chainId];
@@ -55,40 +78,65 @@ export default function DocsNetworksPage() {
   return (
     <DocsLayout
       title="Networks"
-      lede="One private core, four mainnets. Robinhood Chain, Tempo, Base and Ethereum, each with a testnet."
+      lede={`One private core, ${liveMainnetCountWords()}. ${liveMainnetNames()}, ${testnetPhrase()}.`}
       glance={[
-        { label: "Robinhood mainnet", value: "4663" },
+        { label: "Robinhood Chain mainnet", value: "4663" },
         { label: "Tempo mainnet", value: "4217" },
         { label: "Base mainnet", value: "8453" },
         { label: "Ethereum mainnet", value: "1" },
-        { label: "Testnets", value: "46630 · 42431 · 84532 · 11155111" },
-        { label: "Gas", value: "ETH; stablecoins on Tempo" },
+        ...(ELYSIUM ? [{ label: "Elysium mainnet", value: String(ELYSIUM.chainId) }] : []),
+        ...(BNB ? [{ label: "BNB Chain mainnet", value: String(BNB.chainId) }] : []),
+        // Solana has no chain id: it runs through Helius Privacy Rings, not the vault
+        ...(SOLANA_RINGS_ENABLED ? [{ label: SOLANA_NAME, value: "Privacy Rings" }] : []),
+        // Starknet runs through Starknet's own privacy pool, not the vault (lib/starknetPrivacy/config)
+        ...(STARKNET_ENABLED ? [{ label: STARKNET_DOCS_NAME, value: "Privacy pool" }] : []),
+        { label: "Testnets", value: ELYSIUM_TESTNET ? "46630 · 42431 · 84532 · 11155111 · 99801" : "46630 · 42431 · 84532 · 11155111" },
+        { label: "Gas", value: `ETH; stablecoins on Tempo${ELYSIUM ? "; HYPE on Elysium" : ""}${BNB ? "; BNB on BNB Chain" : ""}` },
       ]}
     >
-      <h2>Four mainnets, one shielded pool design</h2>
+      <h2>{MAINNETS_HEADING}, one shielded pool design</h2>
       <p>
         Gloam is not a chain. It is a shielded-pool contract plus verifiers,
         deployed to the chains where the money already moves. The same circuits,
         the same vault design, and the same SDK run on every network. What
         differs is the asset each chain leads with: USDG, $GLOAM, PONS and CASHCAT
         on Robinhood Chain, dollar stablecoins on Tempo, USDC, EURC, USDT and ETH on Base and
-        Ethereum, with USDG and PYUSD on Ethereum too. The app switches networks at runtime
+        Ethereum, with USDG and PYUSD on Ethereum too{ELYSIUM ? ", and USDC on Elysium" : ""}
+        {BNB ? ", and USDT, USDC, BNB and BDX on BNB Chain" : ""}. The app switches networks at runtime
         and points at the right pool for each.
       </p>
+      {SOLANA_RINGS_ENABLED && (
+        <p>
+          {SOLANA_NAME} is the exception: Gloam runs there through Helius Privacy
+          Rings, not this vault, and a payment hides less. See{" "}
+          <a href="#solana">{SOLANA_NAME}</a>.
+        </p>
+      )}
+      {STARKNET_ENABLED && (
+        <p>
+          {STARKNET_DOCS_NAME} {SOLANA_RINGS_ENABLED ? "is another" : "is the exception"}: Gloam runs there through
+          Starknet&apos;s own privacy pool, not this vault. See{" "}
+          <a href="#starknet">{STARKNET_DOCS_NAME}</a>.
+        </p>
+      )}
 
       <h2 id="mainnet">Mainnet</h2>
       <p>
         Gloam went live on Robinhood Chain and Tempo mainnet on 21 October 2026,
-        13:00 UTC, and on Base and Ethereum mainnet on 26 October 2026. The
-        vault has the same address on all four. This is beta software. The mainnet pools
+        13:00 UTC, and on Base and Ethereum mainnet on 26 October 2026
+        {ELYSIUM ? `, then on Elysium mainnet on ${ELYSIUM_LIVE_SINCE}` : ""}
+        {BNB ? `, and on BNB Chain mainnet on ${BNB_LIVE_SINCE}` : ""}. The
+        vault has the same address on{" "}
+        {(ELYSIUM && !ELYSIUM_SAME_VAULT) || BNB ? "the first four" : `all ${liveMainnetCountWords().split(" ")[0]}`}
+        {BNB && ELYSIUM && BNB.pool.toLowerCase() === ELYSIUM.pool.toLowerCase() ? "; Elysium and BNB Chain share another" : ""}. The mainnet pools
         (<code>ShieldPoolPayments</code>) take shield, private send, cash out
         and proofs, and have no swap code.{" "}
         <Link href="/docs/private-swaps">Private swaps</Link>{" "}
         run through a separate router on {swapMainnets()}, which uses
         only the vault&apos;s normal calls
-        {swapV3Live(8453) && swapV3Live(1)
+        {SWAPLESS.length === 0
           ? "."
-          : `; ${[...(swapV3Live(8453) ? [] : ["Base"]), ...(swapV3Live(1) ? [] : ["Ethereum"])].join(" and ")} ${swapV3Live(8453) || swapV3Live(1) ? "has" : "have"} no swap router yet.`}
+          : `; ${joinNames(SWAPLESS)} ${SWAPLESS.length === 1 ? "has" : "have"} no swap router yet.`}
       </p>
       <div className="overflow-x-auto">
         <table>
@@ -99,6 +147,8 @@ export default function DocsNetworksPage() {
               <th>Tempo</th>
               <th>Base</th>
               <th>Ethereum</th>
+              {ELYSIUM && <th>Elysium</th>}
+              {BNB && <th>BNB Chain</th>}
             </tr>
           </thead>
           <tbody>
@@ -116,6 +166,16 @@ export default function DocsNetworksPage() {
               <td>
                 <code>1</code>
               </td>
+              {ELYSIUM && (
+                <td>
+                  {<code>{ELYSIUM.chainId}</code>}
+                </td>
+              )}
+              {BNB && (
+                <td>
+                  <code>{BNB.chainId}</code>
+                </td>
+              )}
             </tr>
             <tr>
               <td>RPC</td>
@@ -131,6 +191,16 @@ export default function DocsNetworksPage() {
               <td>
                 <code>https://rpc.mevblocker.io</code>
               </td>
+              {ELYSIUM && (
+                <td>
+                  <code>{ELYSIUM_RPC_DISPLAY}</code>
+                </td>
+              )}
+              {BNB && (
+                <td>
+                  <code>{BNB.rpcUrls[0]}</code>
+                </td>
+              )}
             </tr>
             <tr>
               <td>Explorer</td>
@@ -154,6 +224,20 @@ export default function DocsNetworksPage() {
                   etherscan.io
                 </a>
               </td>
+              {ELYSIUM && (
+                <td>
+                  {<a href={ELYSIUM.explorerUrl} target="_blank" rel="noreferrer">
+                    {ELYSIUM.explorerUrl.replace(/^https:\/\//, "")}
+                  </a>}
+                </td>
+              )}
+              {BNB && (
+                <td>
+                  <a href={BNB.explorerUrl} target="_blank" rel="noreferrer">
+                    {BNB.explorerUrl.replace(/^https:\/\//, "")}
+                  </a>
+                </td>
+              )}
             </tr>
             <tr>
               <td>Pool</td>
@@ -169,6 +253,16 @@ export default function DocsNetworksPage() {
               <td>
                 <MainnetPoolAddress chainId={1} />
               </td>
+              {ELYSIUM && (
+                <td>
+                  {<code>{ELYSIUM.pool}</code>}
+                </td>
+              )}
+              {BNB && (
+                <td>
+                  <code>{BNB.pool}</code>
+                </td>
+              )}
             </tr>
             <tr>
               <td>Deploy block</td>
@@ -184,6 +278,16 @@ export default function DocsNetworksPage() {
               <td>
                 <MainnetDeployBlock chainId={1} />
               </td>
+              {ELYSIUM && (
+                <td>
+                  {<code>{ELYSIUM.deployBlock.toString()}</code>}
+                </td>
+              )}
+              {BNB && (
+                <td>
+                  <code>{BNB.deployBlock.toString()}</code>
+                </td>
+              )}
             </tr>
             <tr>
               <td>Swap router</td>
@@ -199,6 +303,8 @@ export default function DocsNetworksPage() {
               <td>
                 <SwapRouterAddress chainId={1} />
               </td>
+              {ELYSIUM && <td>{VAULT_SWAP_ROUTERS[99901] ? <code>{VAULT_SWAP_ROUTERS[99901]}</code> : "Not deployed"}</td>}
+              {BNB && <td>Not deployed</td>}
             </tr>
             <tr>
               <td>Swaps on</td>
@@ -206,6 +312,8 @@ export default function DocsNetworksPage() {
               <td>Tempo&apos;s stablecoin exchange (the four stablecoins)</td>
               <td>{swapV3Live(8453) ? "Uniswap v4 (USDC, USDT, EURC, ETH)" : "Not yet"}</td>
               <td>{swapV3Live(1) ? "Uniswap v4 (USDC, USDT, USDG, EURC, ETH)" : "Not yet"}</td>
+              {ELYSIUM && <td>{swapV3Live(99901) ? "Uniswap v4 (HYPE, USDC, KNTQ)" : "Not yet"}</td>}
+              {BNB && <td>Not yet</td>}
             </tr>
             <tr>
               <td>Gas</td>
@@ -213,12 +321,14 @@ export default function DocsNetworksPage() {
               <td>Paid in stablecoins</td>
               <td>ETH, also a pool asset</td>
               <td>ETH, also a pool asset; the relay waits while gas is above {DEFAULT_MAX_GAS_GWEI[1]} gwei</td>
+              {ELYSIUM && <td>HYPE, not a pool asset</td>}
+              {BNB && <td>BNB, also a pool asset; the relay waits while gas is above {DEFAULT_MAX_GAS_GWEI[56]} gwei</td>}
             </tr>
           </tbody>
         </table>
       </div>
 
-      <h3>Assets and beta limits</h3>
+      <h3>Assets and deposit limits</h3>
       <div className="overflow-x-auto">
         <table>
           <thead>
@@ -272,6 +382,34 @@ export default function DocsNetworksPage() {
                   <td>{t.decimals}</td>
                 </tr>
               ))}
+            {ELYSIUM_MAINNET_TOKENS.map((t) => (
+              <tr key={`elysium-${t.address}`}>
+                <td>{t.symbol}</td>
+                <td>Elysium</td>
+                <td>
+                  <code>{t.address}</code>
+                </td>
+                <td>{t.decimals}</td>
+              </tr>
+            ))}
+            {BNB_MAINNET_TOKENS.map((t) => (
+              <tr key={`bnb-${t.address}`}>
+                <td>{t.symbol}</td>
+                <td>BNB Chain</td>
+                <td>
+                  <code>{t.address}</code>
+                </td>
+                <td>{t.decimals}</td>
+              </tr>
+            ))}
+            {BNB && (
+              <tr key="bnb-native">
+                <td>BNB</td>
+                <td>BNB Chain</td>
+                <td>Native, no token address</td>
+                <td>18</td>
+              </tr>
+            )}
             {["Robinhood Chain", BASE_MAINNET_LIVE ? "Base" : null, ETHEREUM_LIVE ? "Ethereum" : null]
               .filter((c): c is string => c !== null)
               .map((c) => (
@@ -287,11 +425,16 @@ export default function DocsNetworksPage() {
       </div>
       <ul>
         <li>
-          <strong>Beta deposit limits.</strong> Each stablecoin: 50,000 per
+          <strong>Deposit limits.</strong> Each stablecoin: 50,000 per
           deposit and 2,500,000 in total. ETH on Base and Ethereum: 20 per
           deposit and 1,000 in total. $GLOAM: 2,500,000 per deposit and
           25,000,000 in total. PONS: 390,000 and 9,800,000. CASHCAT: 960,000 and
-          24,000,000. The app shows the room left before you sign.
+          24,000,000.{ELYSIUM ? " USDC on Elysium: 500 per deposit and 25,000 in total at launch." : ""}
+          {BNB
+            ? " On BNB Chain, USDT, USDC and BNB have no limit, and BDX is capped at 100,000 per deposit and 2,000,000 in total. USDT and USDC have 18 decimals there, not 6."
+            : ""}{" "}
+          The app
+          shows the room left before you sign.
         </li>
         <li>
           <strong>Never limited:</strong> private payments and cash outs.
@@ -303,8 +446,8 @@ export default function DocsNetworksPage() {
         </li>
         <li>
           <strong>Fees.</strong> Direct deposits and private payments are free. A
-          cash out costs 0.5%, kept by the pool. A private swap pays the same 0.5%
-          on the amount swapped, plus a price buffer (0.5% on Robinhood Chain,
+          cash out costs {CASH_OUT_FEE_PERCENT}, kept by the pool. A private swap pays the same {CASH_OUT_FEE_PERCENT}
+          on the amount swapped, plus a price buffer (0.5% on Robinhood Chain{swapV3Live(99901) ? " and Elysium" : ""},
           0.1% on Tempo{swapV3Live(8453) || swapV3Live(1) ? ", and on Base and Ethereum 0.1% between two dollar stablecoins and 0.5% otherwise" : ""})
           whose unused part goes to the swap treasury. Money{" "}
           <Link href="/docs/bridge#costs">bridged in from another chain</Link> pays
@@ -318,7 +461,7 @@ export default function DocsNetworksPage() {
           <strong>Proving keys</strong>, the final keys from the 13-contributor
           trusted setup (drand round 6561386, release{" "}
           <a
-            href="https://github.com/cryptoduke01/gloam/releases/tag/ceremony-final"
+            href="https://github.com/gloamtrade/gloam/releases/tag/ceremony-final"
             target="_blank"
             rel="noreferrer"
           >
@@ -331,12 +474,16 @@ export default function DocsNetworksPage() {
           <strong>PoseidonT3</strong> (every mainnet), <code>{MAINNET_POSEIDON_T3}</code>
         </li>
         <li>
-          <strong>Owner</strong>, <code>{GLOAM_OWNER}</code>. One wallet at
-          launch; a multisig is planned. It cannot withdraw pooled funds: there
-          is no admin withdraw. Each vault&apos;s ownership moves to the owner
-          guard, which forwards only limit and fee changes and the sweep of
-          coin sent by mistake; read{" "}
-          <code>owner()</code> on a vault to see which holds it.
+          <strong>Owner</strong>: the owner guard, which forwards only limit and
+          fee changes and the sweep of coin sent by mistake, so a vault it holds
+          can never get a new proof checker or a new owner. Since 12 November
+          2026 it holds the vault on Robinhood Chain, Tempo, Base and Ethereum,
+          run by the Gloam Owner Safe (2 of 3, <code>{GLOAM_OWNER_SAFE}</code>).
+          {BNB || ELYSIUM ? ` ${[BNB ? "BNB Chain" : null, ELYSIUM ? "Elysium" : null].filter(Boolean).join(" and ")} ${BNB && ELYSIUM ? "were" : "was"} born with ${BNB && ELYSIUM ? "their" : "its"} own guard${BNB && ELYSIUM ? "s" : ""}.` : ""}{" "}
+          Nobody can withdraw pooled funds: there is no admin withdraw. The launch owner
+          was the wallet <code>{GLOAM_OWNER}</code>, now one of the Safe&apos;s
+          three signers. Read <code>owner()</code> on a vault to see which holds
+          it.
         </li>
         <li>
           <strong>Treasury</strong>, <code>{GLOAM_TREASURY}</code>. Cash-out
@@ -378,7 +525,7 @@ export default function DocsNetworksPage() {
         </li>
         <li>
           <strong>Mainnet assets</strong>, USDG, $GLOAM, PONS and CASHCAT to add
-          privately, with beta limits of 390,000 PONS per deposit and 9,800,000 in
+          privately, with deposit limits of 390,000 PONS per deposit and 9,800,000 in
           total, and 960,000 CASHCAT per deposit and 24,000,000 in total, the limits
           live now. Stock tokens, WETH and the other swap tokens come in through a
           private swap.
@@ -522,15 +669,11 @@ export default function DocsNetworksPage() {
       <p>
         Base is an Ethereum L2 (OP Stack) where a lot of USDC already moves.
         Gloam on Base is the same vault as on the other mainnets:{" "}
-        <code>ShieldPoolPayments</code>, the ceremony&apos;s final keys, beta
-        deposit limits and the 0.5% cash-out fee. Base Sepolia, the testnet,
+        <code>ShieldPoolPayments</code>, the ceremony&apos;s final keys,
+        deposit limits and the {CASH_OUT_FEE_PERCENT} cash-out fee. Base Sepolia, the testnet,
         went live on 24 October 2026 and Base mainnet on 26 October 2026, on
         the same code.{" "}
-        {BASE_MAINNET_LIVE
-          ? "Both are live: Base mainnet is beta software, Base Sepolia is its testnet."
-          : BASE_SEPOLIA_LIVE
-            ? "Base Sepolia is live as a testnet. Base mainnet is not deployed yet, so the app does not offer it."
-            : "Neither is deployed yet, so the app does not offer Base. This section is what to expect."}
+        Both are live: Base mainnet, and Base Sepolia as its testnet.
       </p>
       <ul>
         <li>
@@ -544,16 +687,16 @@ export default function DocsNetworksPage() {
         </li>
         <li>
           <strong>Mainnet pool</strong>,{" "}
-          {BASE_MAINNET_LIVE ? <MainnetPoolAddress chainId={8453} /> : <>Not deployed yet</>}
+          <MainnetPoolAddress chainId={8453} />
         </li>
         <li>
           <strong>Mainnet payment-message board</strong>,{" "}
-          {BASE_MAINNET_MEMO ? <code>{BASE_MAINNET_MEMO.address}</code> : <>Not deployed yet</>}
+          <code>{BASE_MAINNET_MEMO!.address}</code>
         </li>
         <li>
           <strong>Mainnet assets</strong>,{" "}
           {BASE_MAINNET_TOKENS.filter((t) => t.kind === "stablecoin").map((t) => t.symbol).join(", ")}{" "}
-          (6 decimals each), ETH, and Beldex&apos;s BDX (9 decimals). USDC and EURC are Circle&apos;s; USDT is Tether bridged from
+          (6 decimals each) and ETH. USDC and EURC are Circle&apos;s; USDT is Tether bridged from
           Ethereum over Base&apos;s standard bridge.
         </li>
         <li>
@@ -582,16 +725,12 @@ export default function DocsNetworksPage() {
           not on Robinhood Chain mainnet)
         </li>
         <li>
-          <strong>Beta limits on Base mainnet</strong>, each stablecoin 50,000
+          <strong>Deposit limits on Base mainnet</strong>, each stablecoin 50,000
           per deposit and 2,500,000 in total; ETH 20 per deposit and 1,000 in total
         </li>
         <li>
-          <strong>Beta limits on Base Sepolia</strong>, each stablecoin 500 per
+          <strong>Deposit limits on Base Sepolia</strong>, each stablecoin 500 per
           deposit and 25,000 in total; ETH 0.2 per deposit and 10 in total
-        </li>
-        <li>
-          <strong>BDX on Base mainnet</strong>, 100,000 per deposit and 2,000,000 in total, set through
-          the vault&apos;s 3-day timelock. Add offers BDX once that limit is live on chain.
         </li>
       </ul>
 
@@ -633,12 +772,10 @@ export default function DocsNetworksPage() {
       <h2 id="ethereum">Ethereum</h2>
       <p>
         Gloam on Ethereum mainnet is the same vault as on the other mainnets:{" "}
-        <code>ShieldPoolPayments</code>, the ceremony&apos;s final keys, beta
-        deposit limits and the 0.5% cash-out fee. Its testnet is
+        <code>ShieldPoolPayments</code>, the ceremony&apos;s final keys,
+        deposit limits and the {CASH_OUT_FEE_PERCENT} cash-out fee. Its testnet is
         Ethereum Sepolia, below, on the same contract and keys.{" "}
-        {ETHEREUM_LIVE
-          ? "Ethereum mainnet is live as beta software."
-          : "It is not deployed yet, so the app does not offer it. This section is what to expect."}
+        Ethereum mainnet is live.
       </p>
       <ul>
         <li>
@@ -648,24 +785,20 @@ export default function DocsNetworksPage() {
           <strong>Explorer</strong>, <code>https://etherscan.io</code>
         </li>
         <li>
-          <strong>Pool</strong>, {ETHEREUM_LIVE ? <MainnetPoolAddress chainId={1} /> : <>Not deployed yet</>}
+          <strong>Pool</strong>, <MainnetPoolAddress chainId={1} />
         </li>
         <li>
           <strong>Payment-message board</strong>,{" "}
-          {ETHEREUM_MAINNET_MEMO ? <code>{ETHEREUM_MAINNET_MEMO.address}</code> : <>Not deployed yet</>}
+          <code>{ETHEREUM_MAINNET_MEMO!.address}</code>
         </li>
         <li>
           <strong>Assets</strong>, {ETHEREUM_MAINNET_TOKENS.filter((t) => t.kind === "stablecoin").map((t) => t.symbol).join(", ")} (6
-          decimals each), ETH, and Beldex&apos;s BDX (9 decimals). USDC and EURC are Circle&apos;s, USDT is
+          decimals each) and ETH. USDC and EURC are Circle&apos;s, USDT is
           Tether&apos;s, USDG and PYUSD are issued by Paxos.
         </li>
         <li>
-          <strong>Beta limits</strong>, each stablecoin 50,000 per deposit and
+          <strong>Deposit limits</strong>, each stablecoin 50,000 per deposit and
           2,500,000 in total; ETH 20 per deposit and 1,000 in total
-        </li>
-        <li>
-          <strong>BDX</strong>, 100,000 per deposit and 2,000,000 in total, set through the
-          vault&apos;s 3-day timelock. Add offers BDX once that limit is live on chain.
         </li>
       </ul>
 
@@ -715,12 +848,10 @@ export default function DocsNetworksPage() {
       <p>
         Ethereum Sepolia is Ethereum&apos;s testnet. Gloam runs it like Base
         Sepolia: the mainnet vault (<code>ShieldPoolPayments</code>, the
-        ceremony&apos;s final keys, beta deposit limits and the 0.25% cash-out
+        ceremony&apos;s final keys, deposit limits and the 0.25% cash-out
         fee), deployed from the same address and nonce as the other chains,
         so the vault sits at the same address.{" "}
-        {ETHEREUM_SEPOLIA
-          ? "It is live in the app under Testnet."
-          : "It is not deployed yet, so the app does not offer it. This section is what to expect."}
+        It is live in the app under Testnet.
       </p>
       <ul>
         <li>
@@ -734,17 +865,11 @@ export default function DocsNetworksPage() {
         </li>
         <li>
           <strong>Pool</strong>,{" "}
-          {ETHEREUM_SEPOLIA ? (
-            <>
-              <code>{ETHEREUM_SEPOLIA.pool}</code>, deploy block <code>{ETHEREUM_SEPOLIA.deployBlock.toString()}</code>
-            </>
-          ) : (
-            <>Not deployed yet</>
-          )}
+          <code>{ETHEREUM_SEPOLIA!.pool}</code>, deploy block <code>{ETHEREUM_SEPOLIA!.deployBlock.toString()}</code>
         </li>
         <li>
           <strong>Payment-message board</strong>,{" "}
-          {ETHEREUM_SEPOLIA_MEMO ? <code>{ETHEREUM_SEPOLIA_MEMO.pool}</code> : <>Not deployed yet</>}
+          <code>{ETHEREUM_SEPOLIA_MEMO!.pool}</code>
         </li>
         <li>
           <strong>Assets</strong>, Circle&apos;s test USDC and EURC, Paxos&apos;s
@@ -753,7 +878,7 @@ export default function DocsNetworksPage() {
           Faucets are in the <Link href="/docs/testnet#ethereum">testnet guide</Link>.
         </li>
         <li>
-          <strong>Beta limits</strong>, each stablecoin 500 per deposit and
+          <strong>Deposit limits</strong>, each stablecoin 500 per deposit and
           25,000 in total; ETH 0.2 per deposit and 10 in total
         </li>
       </ul>
@@ -785,6 +910,232 @@ export default function DocsNetworksPage() {
         </li>
       </ul>
 
+      {ELYSIUM_FLAG && (
+        <>
+          <h2 id="elysium">Elysium</h2>
+          {ELYSIUM ? (
+            <>
+              <p>
+                Elysium is Kinetiq&apos;s Hyperliquid L2, an Arbitrum Orbit chain
+                that settles to HyperEVM, with HYPE as its gas coin. Gloam on
+                Elysium mainnet is the same vault as on the other mainnets:{" "}
+                <code>ShieldPoolPayments</code>, the ceremony&apos;s final keys,
+                deposit limits and the {CASH_OUT_FEE_PERCENT} cash-out fee. One thing is new: its
+                owner is a <code>VaultOwnerGuard</code> from the deploy itself, so
+                its proof checkers can never be replaced and its ownership can
+                never move.{ELYSIUM_TESTNET ? " Its testnet is below." : " There is no Gloam testnet on Elysium yet."}
+              </p>
+              <ul>
+                <li>
+                  <strong>Chain ID</strong>, {ELYSIUM.chainId}
+                </li>
+                <li>
+                  <strong>RPC</strong>, <code>{ELYSIUM_RPC_DISPLAY}</code>
+                </li>
+                <li>
+                  <strong>Explorer</strong>, <code>{ELYSIUM.explorerUrl}</code>
+                </li>
+                <li>
+                  <strong>Pool</strong>, <code>{ELYSIUM.pool}</code>, from block{" "}
+                  <code>{ELYSIUM.deployBlock.toString()}</code>
+                </li>
+                <li>
+                  <strong>Payment-message board</strong>,{" "}
+                  {ELYSIUM.payMemo ? <code>{ELYSIUM.payMemo.address}</code> : <>Not deployed yet</>}
+                </li>
+                <li>
+                  <strong>Assets</strong>, USDC ({ELYSIUM.usdcDecimals} decimals). HYPE, the gas
+                  coin, and KNTQ (18 decimals each) join once their deposit limits, queued
+                  through the timelock, take effect: Add offers each from then.
+                </li>
+                <li>
+                  <strong>Deposit limits</strong>, 500 USDC per deposit and 25,000 in total at
+                  launch, raised only through the vault&apos;s 3-day timelock. Queued: 12 HYPE
+                  per deposit and 600 in total, 1,400 KNTQ per deposit and 70,000 in total
+                </li>
+                <li>
+                  <strong>Bring money over</strong> into Elysium USDC from other chains through
+                  Relay, or swap HYPE into USDC on Elysium.{" "}
+                  {swapV3Live(99901) ? "Private swaps between HYPE, USDC and KNTQ run on Uniswap v4 there." : "Private swaps are not on Elysium yet."}
+                </li>
+              </ul>
+            </>
+          ) : (
+            <p>
+              Coming. Elysium is Kinetiq&apos;s Hyperliquid L2, with HYPE as its gas
+              coin. Gloam plans to support Elysium mainnet from the day it
+              launches, on the same vault and keys as the other mainnets, with
+              USDC first. It is not live yet, so the app does not offer it. Its
+              chain ID, RPC, pool and assets go here once the vault is deployed.
+            </p>
+          )}
+        </>
+      )}
+
+      {ELYSIUM_TESTNET_FLAG && (
+        <>
+          <h2 id="elysium-testnet">Elysium testnet</h2>
+          <p>
+            {ELYSIUM_TESTNET
+              ? "Elysium's testnet runs like Base Sepolia: the mainnet vault, owned by a VaultOwnerGuard from its deploy, on the ceremony's final keys, with test USDC only and gas in test HYPE."
+              : "Coming: Elysium's testnet, run like Base Sepolia on the mainnet vault and keys, with test USDC. Its pool goes here once it is deployed."}
+          </p>
+          <ul>
+            <li>
+              <strong>Chain ID</strong>, 99801
+            </li>
+            <li>
+              <strong>RPC</strong>, <code>{ELYSIUM_TESTNET?.rpcUrl ?? "https://testnet-rpc.elysium.kinetiq.xyz"}</code>
+            </li>
+            <li>
+              <strong>Explorer</strong>, <code>https://elysium.kinetiq.xyz/testnet-explorer</code>
+            </li>
+            <li>
+              <strong>Test USDC</strong>, <code>0x7D29d8047B905000459c0E80c34a26CeedcB47b2</code> (6 decimals)
+            </li>
+            {ELYSIUM_TESTNET && (
+              <li>
+                <strong>Pool</strong>, <code>{ELYSIUM_TESTNET.pool}</code>, from block{" "}
+                <code>{ELYSIUM_TESTNET.deployBlock.toString()}</code>
+              </li>
+            )}
+            <li>
+              <strong>Blocks</strong>, about every 100 ms. The public RPCs cap a log read at 10,000 logs, not at a
+              block range.
+            </li>
+          </ul>
+        </>
+      )}
+
+      {BNB && (
+        <>
+          <h2 id="bnb">BNB Chain</h2>
+          <p>
+            BNB Chain is BNB Smart Chain mainnet, an EVM chain with BNB as its gas
+            coin and a block about every 0.45 seconds. Gloam there is the same
+            vault as on the other mainnets: <code>ShieldPoolPayments</code>, the
+            ceremony&apos;s final keys, deposit limits and the {CASH_OUT_FEE_PERCENT} cash-out
+            fee. Like Elysium, its owner is a <code>VaultOwnerGuard</code> from the
+            deploy itself, so its proof checkers can never be replaced and its
+            ownership can never move. The guard is run by the Gloam Owner Safe, 2
+            of 3. There is no Gloam testnet on BNB Chain.
+          </p>
+          <ul>
+            <li>
+              <strong>Chain ID</strong>, {BNB.chainId}
+            </li>
+            <li>
+              <strong>RPC</strong>, <code>{BNB.rpcUrls[0]}</code>
+            </li>
+            <li>
+              <strong>Explorer</strong>, <code>{BNB.explorerUrl}</code>
+            </li>
+            <li>
+              <strong>Pool</strong>, <code>{BNB.pool}</code>, from block <code>{BNB.deployBlock.toString()}</code>
+            </li>
+            <li>
+              <strong>Payment-message board</strong>, {BNB.payMemo ? <code>{BNB.payMemo.address}</code> : <>Not deployed yet</>}
+            </li>
+            <li>
+              <strong>Assets</strong>, USDT and USDC ({BNB.usdt.decimals} decimals each, not 6),
+              BNB, the gas coin, and BDX ({BNB.bdx.decimals} decimals), Beldex&apos;s own BEP-20 on
+              BNB Chain, <code>{BNB.bdx.address}</code>. Beldex&apos;s BDX exists only on BNB Chain.
+            </li>
+            <li>
+              <strong>Deposit limits</strong>, none on USDT, USDC and BNB, and 100,000 BDX per
+              deposit and 2,000,000 in total. Raising one waits the vault&apos;s 3-day timelock.
+            </li>
+            <li>
+              <strong>Reads.</strong> BNB Chain&apos;s public RPCs keep about a day of logs and
+              answer an empty list for older blocks. Rebuilding the vault tree needs every log
+              since the deploy block, so use an RPC that keeps them all. Gloam&apos;s app reads
+              older blocks through its own server, and the SDK&apos;s{" "}
+              <code>gloamReadTransport(network)</code> refuses an empty answer the chain does not
+              back, so a missing history fails loudly instead of showing no payments.
+            </li>
+            <li>
+              <strong>Not on BNB Chain yet.</strong> Private swaps and bringing money over into
+              the vault there. Payments, payroll, payment requests, claim links and proofs work as
+              on the other chains.
+            </li>
+          </ul>
+        </>
+      )}
+
+      {SOLANA_RINGS_ENABLED && (
+        <>
+          <h2 id="solana">{SOLANA_NAME}</h2>
+          <p>
+            Gloam has no vault of its own here. It runs through Helius Privacy
+            Rings, on the open Default Ring, with Gloam&apos;s account layer on
+            top: your private account is its own key, opened by a signature
+            from your main wallet, so the main wallet stays out of your
+            payments. {RINGS_PRIVACY_NOTE}
+          </p>
+          <ul>
+            <li>
+              <strong>Network</strong>, Solana {SOLANA_RINGS_NETWORK === "devnet" ? "devnet" : "mainnet"}
+            </li>
+            <li>
+              <strong>Assets</strong>, {joinNames(ringsAssets().map((a) => a.symbol))}
+            </li>
+            {ringsAssets()
+              .filter((a) => a.mint)
+              .map((a) => (
+                <li key={a.id}>
+                  <strong>{a.symbol} mint</strong>, <code>{a.mint}</code>
+                  {a.note ? <>. {a.note}</> : null}
+                </li>
+              ))}
+            <li>
+              <strong>What shows</strong>, adding money shows your wallet, the
+              token and the amount. A private payment shows the two private
+              accounts it moves between, not the token or the amount. A cash
+              out shows the address it goes to, the token and the amount.
+            </li>
+            <li>
+              <strong>Payroll.</strong> {RINGS_PAYROLL_NOTE}
+              {SOLANA_CLAIM_LINKS_ENABLED && " A person with no address gets a claim link."}
+            </li>
+            {SOLANA_CLAIM_LINKS_ENABLED && (
+              <li>
+                <strong>Claim links</strong>, a link anyone can claim into their
+                own private balance. Each one is a one-time private account whose
+                key rides in the link: making it pays that account privately, and
+                claiming it moves the money on. Both show on Solana like any
+                private payment: your private account, the one-time account and
+                the account that claims it, not the token or the amount. Until
+                someone claims it, you can take it back under Sent links.
+              </li>
+            )}
+            <li>
+              <strong>Payment requests</strong>, a link that fills in Pay with
+              your private address, the token and the amount. Nothing about it
+              goes on chain, and the note stays with the payer.
+            </li>
+            <li>
+              <strong>Fees</strong>, Gloam&apos;s relay pays the Solana network
+              fees, so a private account never needs SOL of its own.
+            </li>
+            <li>
+              <strong>Who makes the proof</strong>, Helius&apos;s prover, in an
+              attested enclave that sees the payment&apos;s details.
+              Gloam&apos;s server only passes on requests encrypted to that
+              enclave. On the other networks, proofs are made on your device.
+            </li>
+            <li>
+              <strong>Not on Solana</strong>, proof of funds or payment,
+              {SOLANA_CLAIM_LINKS_ENABLED ? " and private swaps." : " private swaps and claim links."}
+            </li>
+            <li>
+              <strong>In the app</strong>, <AppLink href="/app/solana">/app/solana</AppLink>
+            </li>
+          </ul>
+        </>
+      )}
+
+      {STARKNET_ENABLED && <StarknetSection />}
+
       <h2>Switching networks in the app</h2>
       <p>
         The network selector in the app header lists every Gloam network and
@@ -797,9 +1148,9 @@ export default function DocsNetworksPage() {
 
       <h2>Honest status</h2>
       <p>
-        Mainnet on all four chains is beta software. It uses
+        Mainnet is live on all {liveMainnetCountWords().split(" ")[0]} chains. It uses
         the final keys from the multi-party ceremony that closed on 17 October
-        with 13 contributors, and beta deposit limits cap what the pools take.
+        with 13 contributors, and deposit limits cap what the pools take.
         The code was reviewed internally before launch; that review finished on
         20 October with no Critical or High findings open. Kann Audits then
         reviewed the vault contracts (<Link href="/security">report, 1 November 2026</Link>) and found no Critical, High
@@ -811,5 +1162,65 @@ export default function DocsNetworksPage() {
         and what is still ahead.
       </p>
     </DocsLayout>
+  );
+}
+
+/** Gloam on Starknet: its pool, asset and what shows, only while Starknet is on (lib/starknetPrivacy/config). */
+function StarknetSection() {
+  const cfg = starknetConfig();
+  const token = cfg.tokens[0] ?? null;
+  return (
+    <>
+      <h2 id="starknet">{STARKNET_DOCS_NAME}</h2>
+      <p>
+        Gloam has no vault of its own here. It runs on Starknet&apos;s
+        privacy pool (STRK20), with Gloam&apos;s account layer on top: your
+        private account is its own Starknet account, opened from your Gloam
+        key, and Gloam&apos;s relay deploys it and sends its transactions.{" "}
+        {STARKNET_DOCS_NOTE}
+      </p>
+      <ul>
+        <li>
+          <strong>Network</strong>, {STARKNET_DOCS_NAME} (chain id <code>{cfg.chainId}</code>)
+        </li>
+        {cfg.pool && (
+          <li>
+            <strong>Pool</strong>, <code>{cfg.pool}</code>
+          </li>
+        )}
+        {token && (
+          <li>
+            <strong>{token.symbol}</strong>, <code>{token.address}</code>
+          </li>
+        )}
+        <li>
+          <strong>What shows</strong>, the first payment to someone shows their
+          private account. Later payments over that channel show neither side
+          nor the amount. Adding money shows the account and the amount, and a
+          cash out shows where it went and how much.
+        </li>
+        <li>
+          <strong>Fees</strong>, Gloam&apos;s relay pays Starknet&apos;s fees. On
+          mainnet each add, payment and cash out pays Gloam&apos;s relay fee of
+          0.25 USDC inside its proof.
+        </li>
+        <li>
+          <strong>Payment requests</strong>, a link that fills in Pay with your
+          private account and the amount. Nothing about it goes on chain, and
+          the note stays with the payer.
+        </li>
+        <li>
+          <strong>Who makes the proof</strong>, Starkscan&apos;s prover, which
+          sees the transaction it proves. The pool&apos;s auditor key can read
+          an account&apos;s private activity.
+        </li>
+        <li>
+          <strong>Not on Starknet</strong>, proof of funds or payment, and private swaps.
+        </li>
+        <li>
+          <strong>More</strong>, <Link href="/docs/starknet">{STARKNET_DOCS_NAME} in full</Link>
+        </li>
+      </ul>
+    </>
   );
 }

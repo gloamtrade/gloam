@@ -14,6 +14,11 @@ import {
 } from "react";
 import { FLAT_DOCS_NAV, DOCS_NAV, findDocHeading, slugify } from "./DocsNav";
 import { CloseIcon, HashIcon, Kbd, PageIcon, SearchIcon, useIsMac } from "./docsUi";
+import { liveMainnetCountWords, liveMainnetNames } from "@/lib/mainnet";
+import { ELYSIUM_FLAG, ELYSIUM_TESTNET_FLAG } from "@/lib/elysium";
+import { BNB_ENABLED } from "@/lib/bnb";
+import { SOLANA_NAME, SOLANA_RINGS_ENABLED } from "@/lib/solanaRings/config";
+import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
 
 /* ------------------------------------------------------------------ */
 /* Static index: the nav list plus a hand-written description, a few   */
@@ -29,7 +34,7 @@ const PAGE_META: Record<string, PageMeta> = {
     headings: ["What is Gloam?", "Try it (2 minutes)", "What works today", "What does not work yet", "Read next"],
   },
   "/docs/quickstart": {
-    description: "From an empty project to a private balance on mainnet or the free testnet in about ten minutes.",
+    description: "From an empty project to a private balance on mainnet or testnet in about ten minutes.",
     keywords: ["install", "create gloam app", "first app", "hello world", "start building", "npm", "mainnet", "approve", "usdg", "circuit artifacts", "final keys"],
     headings: [
       "Fastest start",
@@ -44,7 +49,7 @@ const PAGE_META: Record<string, PageMeta> = {
     ],
   },
   "/docs/testnet": {
-    description: "Practice for free with test funds: wallet setup, faucet, adding funds privately, paying and cashing out.",
+    description: "Test it with test funds first: wallet setup, faucet, adding funds privately, paying and cashing out.",
     keywords: ["testnet", "practice", "faucet", "test funds", "wallet", "metamask", "usdg", "pathusd", "troubleshooting", "demo", "46630", "base sepolia", "84532", "circle faucet", "eurc", "ethereum sepolia", "sepolia", "11155111", "paxos faucet", "pyusd"],
     headings: [
       "Demo video",
@@ -169,7 +174,7 @@ const PAGE_META: Record<string, PageMeta> = {
   },
   "/docs/integrate": {
     description: "Add private payments to an agent kit or MCP add-on with a preview-then-execute tool pack, or let x402 marketplace sellers take private payments next to standard ones.",
-    keywords: ["agent kit", "kit", "tool pack", "tools", "mcp add-on", "marketplace", "x402", "x402 marketplace", "seller", "middleware", "gloam-private", "exact", "payment-required", "x-payment", "preview", "execute", "approval", "claim link", "cash out", "proof of funds", "partner", "dashboard", "integrate", "integration", "usdg", "robinhood"],
+    keywords: ["agent kit", "kit", "tool pack", "tools", "mcp add-on", "marketplace", "x402", "x402 marketplace", "seller", "middleware", "gloam-private", "gloam-cashout", "splitter", "public payee", "verifyGloamCashout", "exact", "payment-required", "x-payment", "preview", "execute", "approval", "claim link", "cash out", "proof of funds", "partner", "dashboard", "integrate", "integration", "usdg", "robinhood"],
     headings: [
       "Pick a path",
       "The tool pack",
@@ -244,7 +249,7 @@ const PAGE_META: Record<string, PageMeta> = {
   },
   "/docs/private-swaps": {
     description: "Swap straight from your private balance on mainnet. Who swapped stays private; the amounts are public.",
-    keywords: ["swap", "swaps", "private swap", "trade", "exchange", "dex", "uniswap", "usdg", "gloam", "pathusd", "usdc.e", "usdt0", "ousd", "refund", "buffer", "router", "escrow", "max"],
+    keywords: ["swap", "swaps", "private swap", "trade", "exchange", "dex", "uniswap", "usdg", "gloam", "pathusd", "usdc.e", "usdt0", "ousd", "refund", "buffer", "router", "escrow", "max", "sealed trade", "sealed swap", "retired"],
     headings: [
       "How a swap works",
       "What you can swap",
@@ -286,6 +291,8 @@ const PAGE_META: Record<string, PageMeta> = {
       "What an explorer actually shows",
       "What stays hidden",
       "What the public still sees",
+      ...(SOLANA_RINGS_ENABLED ? [`On ${SOLANA_NAME}`] : []),
+      ...(STARKNET_ENABLED ? ["On Starknet"] : []),
       "The anonymity set is the whole game",
       "What we will not promise",
       "Private from the public, not from an operator",
@@ -308,33 +315,30 @@ const PAGE_META: Record<string, PageMeta> = {
       "Where Gloam is behind",
     ],
   },
-  "/docs/sealed-trade": {
-    description: "The first private trade design, the sealed swap, is retired and stays off. Private swaps replaced it on mainnet.",
-    keywords: ["sealed", "sealed swap", "sealedswap", "private trade", "retired", "stocks", "stock tokens", "switched off", "h1"],
-    headings: [
-      "What replaced it",
-      "Why it was retired",
-      "Stock tokens today",
-      "How the sealed trade worked",
-      "Vault trade adapter (testnet)",
-      "What we will not do",
-      "Repo pointers",
-    ],
-  },
   "/docs/chain": {
-    description: "Robinhood Chain, Tempo, Base and Ethereum mainnet, and their testnets: chain IDs, RPCs, pools, assets and beta limits.",
-    keywords: ["robinhood", "tempo", "base", "base sepolia", "chain id", "rpc", "network", "mainnet", "testnet", "4663", "4217", "8453", "46630", "42431", "84532", "1", "ethereum", "explorer", "pool address", "beta limits", "deposit limit", "usdg", "usdc.e", "usdt0", "usdc", "eurc", "usdt", "pyusd", "gas", "gloam token", "relayer", "fees", "swap router", "treasury", "ethereum sepolia", "sepolia", "11155111"],
+    description: `${liveMainnetNames()} mainnet, and their testnets: chain IDs, RPCs, pools, assets and deposit limits.`,
+    keywords: ["robinhood", "tempo", "base", "base sepolia", "chain id", "rpc", "network", "mainnet", "testnet", "4663", "4217", "8453", "46630", "42431", "84532", "1", "ethereum", "explorer", "pool address", "deposit limits", "deposit limit", "usdg", "usdc.e", "usdt0", "usdc", "eurc", "usdt", "pyusd", "gas", "gloam token", "relayer", "fees", "swap router", "treasury", "ethereum sepolia", "sepolia", "11155111", ...(ELYSIUM_FLAG || ELYSIUM_TESTNET_FLAG ? ["elysium", "hype", "hyperliquid", "99801"] : []), ...(BNB_ENABLED ? ["bnb", "bnb chain", "bsc", "56", "bdx", "beldex"] : []), ...(SOLANA_RINGS_ENABLED ? ["solana", "sol", "privacy rings", "helius"] : []), ...(STARKNET_ENABLED ? ["starknet", "strk20", "strk", "privacy pool"] : [])],
     headings: [
-      "Four mainnets, one shielded pool design",
+      `${liveMainnetCountWords().replace(/^./, (c) => c.toUpperCase())}, one shielded pool design`,
       "Mainnet",
       "Robinhood Chain",
       "Tempo",
       "Base",
       "Ethereum",
       "Ethereum Sepolia",
+      ...(ELYSIUM_FLAG ? ["Elysium"] : []),
+      ...(ELYSIUM_TESTNET_FLAG ? ["Elysium testnet"] : []),
+      ...(BNB_ENABLED ? ["BNB Chain"] : []),
+      ...(SOLANA_RINGS_ENABLED ? [SOLANA_NAME] : []),
+      ...(STARKNET_ENABLED ? ["Starknet"] : []),
       "Switching networks in the app",
       "Honest status",
     ],
+  },
+  "/docs/starknet": {
+    description: "Gloam on Starknet's privacy pool: your private account, what is public and hidden, the auditor key, fees, limits, the SDK and MCP tools.",
+    keywords: ["starknet", "strk20", "strk", "privacy pool", "auditor", "auditor key", "viewing key", "starkscan", "prover", "channel", "first payment", "usdc", "claim link", "payroll", "relay fee", "voyager"],
+    headings: ["What it is", "Your private account", "What is public and what is hidden", "What it costs", "Limits for now", "Payroll and claim links", "Not on Starknet", "SDK", "MCP tools", "Try it"],
   },
   "/docs/data": {
     description: "Where prices in the app come from, and what sets the price you get.",
@@ -350,7 +354,7 @@ const PAGE_META: Record<string, PageMeta> = {
   },
   "/docs/production": {
     description: "What mainnet cleared before launch, and what is still ahead.",
-    keywords: ["mainnet", "launch", "ceremony", "keys", "security", "audit", "kann", "review", "multisig", "beta limits", "timelock", "checklist"],
+    keywords: ["mainnet", "launch", "ceremony", "keys", "security", "audit", "kann", "review", "multisig", "deposit limits", "timelock", "checklist"],
     headings: [
       "Why this page exists",
       "Ceremony checklist (keys)",

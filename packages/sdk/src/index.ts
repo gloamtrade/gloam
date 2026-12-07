@@ -1,12 +1,13 @@
 /**
- * @gloamtrade/sdk — Gloam's private path as a reusable package.
+ * @gloamtrade/sdk: Gloam's private path as a reusable package.
  *
  * Shielded balances, private transfers, and private payments that any app or
- * agent can plug into. It runs on the chains Gloam deploys to, Robinhood Chain
- * and Tempo, on mainnet (the ceremony's final keys) and on testnet (dev keys),
- * and Base: Base Sepolia, its testnet, runs the mainnet pool and keys, and
- * Base mainnet appears once its
- * pool is filled in. Each is a separate
+ * agent can plug into. It runs on the chains Gloam deploys to: Robinhood Chain,
+ * Tempo, Base, Ethereum and Elysium on mainnet (the ceremony's final keys), and
+ * their testnets (dev keys on the Robinhood Chain and Tempo testnets; Base
+ * Sepolia and Ethereum Sepolia run the mainnet pool and keys; Elysium's testnet
+ * appears once its pool is filled in; BNB Chain mainnet appears once its
+ * pool is filled in, src/bnb.ts). Each is a separate
  * deployment of the same shielded-pool design: pick a network
  * (mainnetNetwork("tempo"), gloamNetworks(), or GLOAM_NETWORKS for the
  * testnets), pass its `chainId` and `poolAddress`, and prove with
@@ -30,6 +31,8 @@
  *             hides who swapped, not the tokens or the amounts
  *   fee       the vault's cash-out fee, read live
  *   x402      private agent payments over HTTP 402 (settle-then-prove)
+ *   x402Cashout scheme gloam-cashout: a private payer cashes out to a public
+ *             payee (a gateway's splitter), and the gateway's verifier
  *   receive   receive tags: seal a payment so only its payee can open it
  *   sweep     payee side: move a received payment to a fresh note (final)
  *   requests  payment request links (pay my Gloam address, with a private note)
@@ -38,11 +41,21 @@
  *   commerce  pay privately and put a receipt leaf in a merkle root you publish;
  *             the calls an agent signs, for a signing allowlist
  *   constants pool + verifier addresses, chain ids, networks (mainnet and
- *             testnet), assets + launch beta limits, cash-out fee and recipient
+ *             testnet), assets + launch deposit limits, cash-out fee and recipient
  *             check, circuit files
- *   limits    the vault's beta deposit limits, read live
+ *   limits    the vault's deposit limits, read live
  *   mainnet   MAINNET_POOLS, BASE_SEPOLIA_POOL and ETHEREUM_SEPOLIA_POOL, the
  *             one place those pool addresses live
+ *   solanaInfo Solana: its assets, what a private payment hides there (the
+ *             asset and the amount; the two private accounts are visible), and
+ *             the account derivation. The Solana client is the subpath
+ *             @gloamtrade/sdk/solana (src/solana.ts), with @heliuslabs/spr
+ *   starknetInfo Starknet: its pool and asset, what a payment hides there (over
+ *             an open channel both sides and the amount; the first payment
+ *             shows the payee's private account), the account derivation and
+ *             the claim link format. The Starknet client is the subpath
+ *             @gloamtrade/sdk/starknet (src/starknet.ts). Not open yet: Gloam's
+ *             Starknet routes refuse until it opens
  *
  * Environment split: the crypto/math core is pure and runs anywhere. Proving
  * (snarkjs + artifacts) and storage (notes, keys) are injected, so the same core
@@ -51,13 +64,15 @@
  * sealedSwap) is retired: its on-chain path reverts on every live pool.
  */
 
-export const SDK_VERSION = "0.5.1";
+export const SDK_VERSION = "0.12.0";
 
 export * from "./intents.js";
 export * from "./rates.js";
 export * from "./privacy.js";
 export * from "./constants.js";
 export * from "./mainnet.js";
+export * from "./elysium.js";
+export * from "./bnb.js";
 export * from "./poseidon.js";
 export * from "./note.js";
 export * from "./merkle.js";
@@ -72,12 +87,16 @@ export * from "./swap.js";
 export * from "./swapIntent.js";
 export * from "./sync.js";
 export * from "./x402.js";
+export * from "./x402Cashout.js";
 export * from "./receiveTag.js";
 export * from "./sweep.js";
 export * from "./requests.js";
+export * from "./shortLink.js";
 export * from "./incoming.js";
 export { PAYMENT_NOTE_MAX, cleanPaymentNote } from "./paymentNote.js";
 export * from "./relay.js";
 export * from "./rpc.js";
 export * from "./api.js";
 export * from "./commerce.js";
+export * from "./solanaInfo.js";
+export * from "./starknetInfo.js";

@@ -57,12 +57,12 @@ import {
   type SwapOutcome,
   type SwapQuote,
   type SwapRelayCall,
-  type syncTree,
 } from "@gloamtrade/sdk";
 import { KNOWN_ASSETS, type Spend } from "./policy.js";
 import { authorizeSpend, settleSpend } from "./spendGuard.js";
 import { deadCheckDue, heldMessage, isHeld, noteView, type NoteStore, type StoredNote } from "./noteStore.js";
 import { describeNetwork, networkByChainId, networkByKey, type McpNetwork, type NetworkKey } from "./networks.js";
+import { poolTreeParams, type PoolTree } from "./poolTree.js";
 
 type Env = Record<string, string | undefined>;
 type ToolAnswer = { content: { type: "text"; text: string }[] };
@@ -81,7 +81,8 @@ export interface SwapToolContext {
   shieldProver: (net: McpNetwork) => Promise<Prover>;
   unshieldProver: (net: McpNetwork) => Promise<Prover>;
   transferProver: (net: McpNetwork) => Promise<Prover>;
-  syncTree: typeof syncTree;
+  /** The pool's tree, for membership paths (kept per chain and pool by the server). */
+  syncTree: PoolTree;
   /** A private send through the relay (the split before a swap). */
   relay: (intent: GloamIntent, opts: RelayOptions) => Promise<Hex>;
   /** A swap, a refund or an exit through the relay. */
@@ -634,7 +635,7 @@ export function registerSwapTools(server: McpServer, ctx: SwapToolContext): void
       // Prove: everything the relay will check, then the three proofs. Nothing is sent here.
       let built: Awaited<ReturnType<typeof buildSwapIntent>>;
       try {
-        const synced = await ctx.syncTree(client, { pool: net.pool, fromBlock: net.deployBlock });
+        const synced = await ctx.syncTree(client, poolTreeParams(net));
         const commitment = fieldToHex(await noteCommitmentPoseidon(hexToField(input.secret), amountIn, inRef.address)) as Hex;
         const path = await synced.pathForCommitment(commitment);
         if (!path) throw new Error(`Note ${input.handle} is not in the vault's tree yet. Wait for it to confirm.`);
@@ -907,7 +908,7 @@ const POOL_READS = [
   { type: "function", name: "isSpent", stateMutability: "view", inputs: [{ type: "bytes32" }], outputs: [{ type: "bool" }] },
 ] as const;
 
-type SelfSendResult = { ok: true; note: StoredNote; hash: Hex } | { ok: false; maybeSent: boolean; result: Record<string, unknown> };
+export type SelfSendResult = { ok: true; note: StoredNote; hash: Hex } | { ok: false; maybeSent: boolean; result: Record<string, unknown> };
 
 /**
  * A private send through the relay from `note` to this server's own notes, waited for: a note of
@@ -916,14 +917,14 @@ type SelfSendResult = { ok: true; note: StoredNote; hash: Hex } | { ok: false; m
  * send, the way a payment's are. A held note that isn't moved stays held: every way back to
  * unspent keeps its moveFirst.
  */
-async function sendToSelf(
+export async function sendToSelf(
   ctx: SwapToolContext,
   store: NoteStore,
   net: McpNetwork,
   note: StoredNote,
   amount: bigint,
   url: string,
-  opts: { what: string; label: string; move?: boolean }
+  opts: { what: string; label: string; move?: boolean; exact?: Partial<StoredNote> }
 ): Promise<SelfSendResult> {
   const { tryStore, errMsg } = ctx;
   const { what, move = false } = opts;
@@ -943,7 +944,7 @@ async function sendToSelf(
   try {
     const value = BigInt(note.amountWei);
     const commitment = fieldToHex(await noteCommitmentPoseidon(hexToField(note.secret), value, note.asset)) as Hex;
-    const synced = await ctx.syncTree(client, { pool: net.pool, fromBlock: net.deployBlock });
+    const synced = await ctx.syncTree(client, poolTreeParams(net));
     const path = await synced.pathForCommitment(commitment);
     if (!path) {
       release();
@@ -959,8 +960,9 @@ async function sendToSelf(
       chainId: net.chainId,
       poolAddress: net.pool,
     });
-    const keep = (n: { secret: Hex; commitment: Hex; nullifier: Hex; amountWei: string }, label: string) =>
+    const keep = (n: { secret: Hex; commitment: Hex; nullifier: Hex; amountWei: string }, label: string, extra: Partial<StoredNote> = {}) =>
       store.add({
+        ...extra,
         network: net.key,
         chainId: net.chainId,
         pool: net.pool,
@@ -977,7 +979,7 @@ async function sendToSelf(
         createdTx: null,
         label,
       });
-    exact = keep(intent.paymentNote, opts.label);
+    exact = keep(intent.paymentNote, opts.label, opts.exact);
     if (BigInt(intent.changeNote.amountWei) > 0n) change = keep(intent.changeNote, `change from setting aside a swap`);
     sending = true;
     hash = await ctx.relay(intent, { url });

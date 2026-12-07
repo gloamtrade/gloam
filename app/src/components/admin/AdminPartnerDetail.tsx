@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { HowItWorks } from "@/components/ui/HowItWorks";
+import { Select } from "@/components/ui/Select";
 import { PartnerBreakdown, type BreakdownStats } from "@/components/partners/PartnerBreakdown";
 import type { BackfillResult } from "@/lib/partnerBackfill";
+import { fmtAmount } from "./format";
 
 /**
  * Admin > Partners, one partner: their figures for one tier by source, kind, day
@@ -100,9 +102,9 @@ async function call<T>(url: string, init?: { method: string; body: unknown }): P
 
 function Box({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <section className="rounded-xl border border-line p-4 sm:p-5">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-[15px] text-foreground">{title}</h3>
+    <section className="min-w-0 rounded-[18px] border border-line bg-panel p-4 shadow-card sm:p-6">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[15px] font-medium text-foreground">{title}</h3>
         {action}
       </div>
       {children}
@@ -233,12 +235,19 @@ function Codes({ id, codes, onChanged }: { id: string; codes: CodeView[]; onChan
       {codes.length === 0 ? (
         <p className="mt-3 text-[13.5px] text-mute">No codes yet.</p>
       ) : (
-        <ul className="mt-3 divide-y divide-line rounded-xl border border-line">
+        <ul className="mt-4 space-y-2">
           {codes.map((c) => (
-            <li key={c.code} className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2.5 text-[13px] ${c.state === "live" ? "" : "opacity-60"}`}>
+            <li
+              key={c.code}
+              data-live={c.state === "live"}
+              className={`gl-key-row flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3.5 text-[13px] ${c.state === "live" ? "" : "opacity-60"}`}
+            >
               <span className="min-w-0 flex-1">
-                <span className="tnum block select-all text-foreground [overflow-wrap:anywhere]">{c.code}</span>
-                <span className="block text-mute">
+                <span className="tnum block select-all text-[17px] font-light leading-tight tracking-[-0.01em] text-foreground [overflow-wrap:anywhere]">
+                  <span className="text-mute">p=</span>
+                  {c.code}
+                </span>
+                <span className="mt-1 block text-mute">
                   {c.label || "No label"} · {c.state === "live" ? "Live" : c.state === "revoked" ? "Revoked" : "Expired"} ·{" "}
                   {c.createdBy === "admin" ? "by Gloam" : "by partner"} · expires {when(c.expiresAt)}
                 </span>
@@ -248,7 +257,7 @@ function Codes({ id, codes, onChanged }: { id: string; codes: CodeView[]; onChan
                   type="button"
                   disabled={busy !== null}
                   onClick={() => void run(c.code, { action: "revokeCode", code: c.code })}
-                  className="rounded-full border border-line px-3 py-1 text-[12.5px] text-danger hover:border-line-strong disabled:opacity-50"
+                  className="rounded-full border border-line bg-panel px-3 py-1 text-[12.5px] text-danger hover:border-line-strong disabled:opacity-50"
                 >
                   {busy === c.code ? "Revoking" : "Revoke"}
                 </button>
@@ -393,20 +402,26 @@ function Addresses({
         aria-label="Addresses to add"
       />
       <div className="mt-2 flex flex-wrap items-center gap-2 text-[12.5px] text-mute">
-        <label className="inline-flex items-center gap-1.5">
+        <span className="inline-flex items-center gap-1.5">
           Lines with no chain are on
-          <select className="gl-input h-9 w-auto py-0 text-[13px]" value={chain} onChange={(e) => setChain(e.target.value)}>
-            {chains.map((c) => (
-              <option key={c.chainId} value={c.chainId}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <select className="gl-input h-9 w-auto py-0 text-[13px]" value={mode} onChange={(e) => setMode(e.target.value as "add" | "replace")} aria-label="Add or replace">
-          <option value="add">Add to the list</option>
-          <option value="replace">Replace the list</option>
-        </select>
+          <Select
+            label="Chain for lines with no chain"
+            className="h-9 w-auto min-w-[150px] text-[13px]"
+            value={chain}
+            onChange={setChain}
+            options={chains.map((c) => ({ value: String(c.chainId), label: c.name }))}
+          />
+        </span>
+        <Select
+          label="Add or replace"
+          className="h-9 w-auto min-w-[160px] text-[13px]"
+          value={mode}
+          onChange={(v) => setMode(v)}
+          options={[
+            { value: "add" as const, label: "Add to the list" },
+            { value: "replace" as const, label: "Replace the list" },
+          ]}
+        />
         <label className="btn btn-ghost btn-sm cursor-pointer">
           Upload CSV
           <input type="file" accept=".csv,.txt,text/csv,text/plain" className="sr-only" onChange={(e) => void onFile(e, setText)} />
@@ -547,7 +562,7 @@ export function AdminBackfill({ onDone }: { onDone: () => void }) {
                       <td className="px-3 py-2">{a.counted}</td>
                       <td className="px-3 py-2">
                         {Object.entries(a.byToken)
-                          .map(([sym, v]) => `${Number(v).toLocaleString("en-US", { maximumFractionDigits: 6 })} ${sym}`)
+                          .map(([sym, v]) => `${fmtAmount(String(v))} ${sym}`)
                           .join(", ") || "None"}
                       </td>
                     </tr>

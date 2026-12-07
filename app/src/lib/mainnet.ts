@@ -1,5 +1,8 @@
+import { ELYSIUM, ELYSIUM_LIVE_SINCE } from "./elysium";
+import { BNB, BNB_LIVE_SINCE } from "./bnb";
+
 /**
- * Mainnet: the pools, the launch time, and whether mainnet is live.
+ * Mainnet: the pools and the launch time.
  *
  * MAINNET_POOLS is FILLED IN ON DEPLOY DAY: paste each pool address and the
  * block its deploy transaction landed in (the deploy script prints both). Until
@@ -7,7 +10,7 @@
  * relay, the MCP server, Glim and proofs all act as if it does not exist.
  *
  * BASE_SEPOLIA_POOL is the same for Base Sepolia, Base's testnet: it
- * runs the mainnet pool (ShieldPoolPayments, final keys, beta limits) with test
+ * runs the mainnet pool (ShieldPoolPayments, final keys, deposit limits) with test
  * funds, so it is filled in the same way after its deploy (DEPLOY-BASE.md) and
  * hidden until then.
  *
@@ -15,7 +18,12 @@
  * with its payment-message board next to it (DEPLOY-ETHEREUM-SEPOLIA.md).
  *
  * The block number can be written plain (12345678) or as a bigint (12345678n).
+ *
+ * Elysium mainnet is not in MAINNET_POOLS: its chain id was not public when it
+ * was added, so its values (pool included) live in lib/elysium.ts, behind
+ * NEXT_PUBLIC_ELYSIUM_ENABLED. It joins MAINNET_CHAINS below once it is on.
  */
+
 export const MAINNET_POOLS: Record<MainnetChainId, MainnetPoolInput> = {
   // Robinhood Chain mainnet (4663)
   4663: { pool: "0x39e28cde55cab798874746ac52cb4b5cc99a0194", deployBlock: 94_194_599 },
@@ -85,23 +93,27 @@ function checkedPool({ pool, deployBlock }: MainnetPoolInput, name: string): Mai
 /**
  * Every mainnet Gloam knows, in the order it names them, with or without a pool,
  * and the day its vault went live (written the way the copy writes dates).
+ * Elysium is last, and only while it is on (lib/elysium.ts).
  */
-export const MAINNET_CHAINS: readonly { chainId: MainnetChainId; name: string; liveSince: string }[] = [
+export const MAINNET_CHAINS: readonly { chainId: number; name: string; liveSince: string }[] = [
   { chainId: 4663, name: "Robinhood Chain", liveSince: "21 October 2026" },
   { chainId: 4217, name: "Tempo", liveSince: "21 October 2026" },
   { chainId: 8453, name: "Base", liveSince: "26 October 2026" },
   { chainId: 1, name: "Ethereum", liveSince: "26 October 2026" },
+  ...(ELYSIUM ? [{ chainId: ELYSIUM.chainId, name: "Elysium", liveSince: ELYSIUM_LIVE_SINCE }] : []),
+  // BNB Chain, only while NEXT_PUBLIC_BNB_ENABLED is on and its pool is in (lib/bnb.ts).
+  ...(BNB ? [{ chainId: BNB.chainId, name: "BNB Chain", liveSince: BNB_LIVE_SINCE }] : []),
 ];
 
-/** At least one mainnet pool is filled in. */
-export const MAINNET_CONFIGURED = MAINNET_CHAINS.some((c) => mainnetPool(c.chainId) !== null);
+/** A MAINNET_CHAINS entry's pool: MAINNET_POOLS, or Elysium's from lib/elysium.ts. */
+export function mainnetChainPool(chainId: number): MainnetPool | null {
+  return chainPool(chainId);
+}
 
-/**
- * Mainnet is live once the launch time has passed and at least one pool is in.
- * Before that every page, banner and Glim answer counts down exactly as before.
- */
-export function isMainnetLive(now: number = Date.now()): boolean {
-  return MAINNET_CONFIGURED && now >= MAINNET_LAUNCH_MS;
+function chainPool(chainId: number): MainnetPool | null {
+  if (ELYSIUM && chainId === ELYSIUM.chainId) return { pool: ELYSIUM.pool, deployBlock: ELYSIUM.deployBlock };
+  if (BNB && chainId === BNB.chainId) return { pool: BNB.pool, deployBlock: BNB.deployBlock };
+  return chainId in MAINNET_POOLS ? mainnetPool(chainId as MainnetChainId) : null;
 }
 
 /**
@@ -111,7 +123,7 @@ export function isMainnetLive(now: number = Date.now()): boolean {
  * asks then).
  */
 export function liveMainnetNames(): string {
-  const names = MAINNET_CHAINS.filter((c) => mainnetPool(c.chainId)).map((c) => c.name);
+  const names = MAINNET_CHAINS.filter((c) => chainPool(c.chainId)).map((c) => c.name);
   if (!names.length) return "Robinhood Chain and Tempo";
   return joinNames(names);
 }
@@ -125,7 +137,7 @@ const COUNT_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven"
 
 /** How many mainnets have a pool in: 4. Two, as announced, when none is in (only a test asks then). */
 export function liveMainnetCount(): number {
-  return MAINNET_CHAINS.filter((c) => mainnetPool(c.chainId)).length || 2;
+  return MAINNET_CHAINS.filter((c) => chainPool(c.chainId)).length || 2;
 }
 
 /** The same count as a word for copy: "four mainnets", "one mainnet". */
@@ -141,7 +153,7 @@ export function liveMainnetCountWords(): string {
 export function liveMainnetsByDay(): { names: string; since: string }[] {
   const days: { names: string[]; since: string }[] = [];
   for (const c of MAINNET_CHAINS) {
-    if (!mainnetPool(c.chainId)) continue;
+    if (!chainPool(c.chainId)) continue;
     const day = days.find((d) => d.since === c.liveSince);
     if (day) day.names.push(c.name);
     else days.push({ names: [c.name], since: c.liveSince });
@@ -150,47 +162,23 @@ export function liveMainnetsByDay(): { names: string; since: string }[] {
 }
 
 /**
- * Launch time, shared by the countdown page, the site banner, the homepage
- * link and Glim. Wednesday 21 October 2026, 13:00 UTC (14:00 WAT).
+ * The live mainnets by the day each went live, as words: "Robinhood Chain and
+ * Tempo since 21 October 2026, Base and Ethereum since 26 October 2026", with
+ * Elysium after them while it is on.
+ */
+export function liveMainnetsSinceText(): string {
+  return liveMainnetsByDay()
+    .map((d) => `${d.names} since ${d.since}`)
+    .join(", ");
+}
+
+/**
+ * Launch time: Wednesday 21 October 2026, 13:00 UTC (14:00 WAT), when Robinhood
+ * Chain and Tempo went live. Stats count mainnet from it, and /mainnet and Glim
+ * write it as MAINNET_LAUNCH_LABEL.
  */
 export const MAINNET_LAUNCH_ISO = "2026-10-21T13:00:00Z";
 export const MAINNET_LAUNCH_MS = Date.parse(MAINNET_LAUNCH_ISO);
 
 /** How the launch time is written everywhere: in UTC. */
 export const MAINNET_LAUNCH_LABEL = "Wednesday 21 October, 13:00 UTC";
-export const MAINNET_LAUNCH_SHORT = "Wed 21 Oct, 13:00 UTC";
-
-export const MAINNET_PAGE = "/mainnet";
-
-export type Remaining = { days: number; hours: number; minutes: number; seconds: number; done: boolean };
-
-export function remainingUntil(now: number, target = MAINNET_LAUNCH_MS): Remaining {
-  const left = Math.max(0, Math.floor((target - now) / 1000));
-  return {
-    days: Math.floor(left / 86_400),
-    hours: Math.floor((left % 86_400) / 3_600),
-    minutes: Math.floor((left % 3_600) / 60),
-    seconds: left % 60,
-    done: left === 0,
-  };
-}
-
-/** "1d 12h 5m", "3h 20m", "4m 10s": short enough for a banner. */
-export function compactRemaining(r: Remaining): string {
-  if (r.days > 0) return `${r.days}d ${r.hours}h ${r.minutes}m`;
-  if (r.hours > 0) return `${r.hours}h ${r.minutes}m`;
-  return `${r.minutes}m ${r.seconds}s`;
-}
-
-/** A Google Calendar link for the launch (one hour, in UTC). */
-export function calendarUrl(): string {
-  const stamp = (ms: number) => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, "");
-  const q = new URLSearchParams({
-    action: "TEMPLATE",
-    text: "Gloam mainnet goes live",
-    dates: `${stamp(MAINNET_LAUNCH_MS)}/${stamp(MAINNET_LAUNCH_MS + 3_600_000)}`,
-    details: "Private payments go live on Robinhood Chain and Tempo mainnet. https://gloam.trade/mainnet",
-    location: "https://gloam.trade/mainnet",
-  });
-  return `https://calendar.google.com/calendar/render?${q.toString()}`;
-}

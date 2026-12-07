@@ -3,10 +3,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Address } from "viem";
 import { publicClientFor } from "@/lib/rhClient";
-import { useDemoLive } from "@/lib/demo";
+import { DEMO_ADDRESS, useDemoLive } from "@/lib/demo";
 import { readDemo } from "@/lib/demoFlag";
-import { unlockNoteVault, syncFromDisk, NOTES_KEY } from "@/lib/noteVault";
-import { reconcileClaims, reconcileUnfunded, reopenGhostEthNotes } from "@/lib/claimSweep";
+import { unlockNoteVault, syncFromDisk, onNotesSaved, notesKey } from "@/lib/noteVault";
+import {
+  isUnsecuredClaim,
+  markSpentNote,
+  reconcileClaims,
+  reconcileUnfunded,
+  reopenGhostEthNotes,
+  secureClaimsInBackground,
+} from "@/lib/claimSweep";
 import { reconcileCashOuts } from "@/lib/cashOutLater";
 import { markSpentNotes } from "@/lib/spentCheck";
 import {
@@ -17,6 +24,7 @@ import {
   ghostEthNotes,
   heldSwapRefunds,
   loadLocalNotes,
+  loadWalletNotes,
   markNoteRecovered,
   mergeNotes,
   proofLoose,
@@ -28,14 +36,24 @@ import {
   type LocalNote,
 } from "@/lib/shield";
 import { useNetwork } from "@/components/app/NetworkProvider";
-import type { GloamNetwork } from "@/lib/networks";
+import { useShownAccount } from "@/components/app/AccountScope";
+import { shownNetworks, type GloamNetwork } from "@/lib/networks";
+import { receiveOnOtherNetworks, receiveWaitingPayments } from "@/lib/autoReceive";
 
-/** How often the page syncs while a note a reverted swap left behind waits to move. */
+/**
+ * How often the page syncs while a note a reverted swap left behind waits to
+ * move, or a claimed payment waits to be secured (each try is paced in
+ * lib/claimSweep, so most of these only read).
+ */
 const MOVE_SYNC_MS = 60_000;
 
 /**
  * Local notes + chain history. Balance only counts notes with a local secret
  * that are not spent on-chain.
+ *
+ * `address` is the wallet connected now. With none, it shows nothing: no
+ * notes, no totals (lib/shield notesForWallet). Everything it returns is for
+ * that wallet, from the render the wallet signs out or changes in.
  *
  * Reads over the shown network's own RPC, not the wallet's.
  */
@@ -44,6 +62,14 @@ export function useLocalShieldNotes(address?: string | null) {
   // Recording demo: the pretend wallet's notes are read on every render, so a
   // network switch or a change made in another view shows straight away.
   const demo = useDemoLive();
+  // Whose notes a view shows. In the recording demo every note is the pretend
+  // wallet's (lib/demo/store, never this browser's own) and that wallet is always
+  // connected, so a view that reads wagmi's own account (VaultTradePanel) still
+  // lists them, as before.
+  const wallet = demo ? address || DEMO_ADDRESS : address;
+  // The account whose store is bound to this page (lib/accountScope): the store reads
+  // nothing before the bind, so everything below reads again once it lands.
+  const shownAccount = useShownAccount();
   const [local, setLocal] = useState<LocalNote[]>([]);
   const [chain, setChain] = useState<LocalNote[]>([]);
   const [ready, setReady] = useState(false);
@@ -63,18 +89,19 @@ export function useLocalShieldNotes(address?: string | null) {
   // the new network, so the address alone never triggers it.
   const refreshLocal = useCallback(() => {
     purgeSenderPaymentNotes();
-    setLocal(loadLocalNotes(address, network));
+    setLocal(loadWalletNotes(wallet, network));
     setReady(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [address, network.key]);
+  }, [wallet, network.key, shownAccount]);
 
-  // every note asked at once (lib/spentCheck), not one read after another
+  // every note asked at once (lib/spentCheck), not one read after another; a claimed
+  // payment found spent before it was secured is said on the page (lib/claimSweep markSpentNote)
   const reconcileSpent = useCallback(
     async (notes: LocalNote[], net: GloamNetwork) => {
       if (!net.pool) return;
-      const any = await markSpentNotes(publicClientFor(net), notes, net).catch(() => false);
+      const any = await markSpentNotes(publicClientFor(net), notes, net, markSpentNote).catch(() => false);
       if (any && shownKey.current === net.key) {
-        setLocal(loadLocalNotes(address, net));
+        setLocal(loadWalletNotes(address, net));
       }
     },
     [address]
@@ -102,10 +129,20 @@ export function useLocalShieldNotes(address?: string | null) {
       const rowsP = fetchChainShieldNotes(publicClient, address as Address, net);
       // Claimed payments that reached the vault since, then secured claims and
       // cash-out splits whose move landed (or never can) since last time.
-      if ((await reconcileUnfunded().catch(() => false)) && still()) setLocal(loadLocalNotes(address, net));
-      if ((await reconcileClaims().catch(() => false)) && still()) setLocal(loadLocalNotes(address, net));
+      if ((await reconcileUnfunded().catch(() => false)) && still()) setLocal(loadWalletNotes(address, net));
+      if ((await reconcileClaims().catch(() => false)) && still()) setLocal(loadWalletNotes(address, net));
+      // Payments to this account's Gloam address land in the balance on their own (lib/autoReceive):
+      // this network first, then the others, so a payment on another network is there when you switch.
+      const landed = await receiveWaitingPayments(net, address as Address, { client: publicClient }).catch(() => []);
+      if (landed.length && still()) setLocal(loadWalletNotes(address, net));
+      // Claimed payments the payer can still take back: secured through the relay with no one
+      // asking, once any move already sent has been settled above (never sent twice). Not waited on.
+      void secureClaimsInBackground().catch(() => undefined);
+      void receiveOnOtherNetworks(net, address as Address, shownNetworks())
+        .then((more) => (more.length ? secureClaimsInBackground() : undefined))
+        .catch(() => undefined);
       // once per vault: ETH notes an older sync wrongly marked spent, reopened while the vault still holds them
-      if ((await reopenGhostEthNotes().catch(() => false)) && still()) setLocal(loadLocalNotes(address, net));
+      if ((await reopenGhostEthNotes().catch(() => false)) && still()) setLocal(loadWalletNotes(address, net));
       // Spent checks only ask about notes with a secret, which chain rows never
       // have, so they run on this browser's notes without waiting for the walk.
       const spentP = reconcileSpent(loadLocalNotes(address, net), net);
@@ -115,7 +152,7 @@ export function useLocalShieldNotes(address?: string | null) {
       setChain(rows);
       // Scheduled cash outs, after spent notes are retired: one that came back
       // unsent (and is unspent on its chain) makes its note spendable again.
-      if ((await reconcileCashOuts().catch(() => false)) && still()) setLocal(loadLocalNotes(address, net));
+      if ((await reconcileCashOuts().catch(() => false)) && still()) setLocal(loadWalletNotes(address, net));
       // Cash outs sent later from a partner's link: report the ones that have gone out (never waited on).
       void import("@/lib/partnerLinkClient").then((m) => m.processPartnerQueue()).catch(() => undefined);
       // Ghost-note cleanup for old notes with no nullifier (isSpent can't
@@ -132,7 +169,7 @@ export function useLocalShieldNotes(address?: string | null) {
         if (ethInPool === BigInt(0)) {
           const ghosts = ghostEthNotes(loadLocalNotes(address, net), net);
           for (const n of ghosts) markNoteRecovered(n.id);
-          if (ghosts.length && still()) setLocal(loadLocalNotes(address, net));
+          if (ghosts.length && still()) setLocal(loadWalletNotes(address, net));
         }
       } catch {
         /* ignore */
@@ -142,7 +179,7 @@ export function useLocalShieldNotes(address?: string | null) {
       if (still()) setSyncing(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [address, reconcileSpent, network.key, settled]);
+  }, [address, reconcileSpent, network.key, settled, shownAccount]);
 
   const refresh = useCallback(() => {
     refreshLocal();
@@ -171,9 +208,14 @@ export function useLocalShieldNotes(address?: string | null) {
     void Promise.resolve().then(() => syncChain());
   }, [syncChain]);
 
+  // Notes saved in this tab by something other than this hook (a restore from the
+  // backup, a pull of what another device saved): show them at once. Another tab's
+  // save arrives as a storage event below.
+  useEffect(() => onNotesSaved(refreshLocal), [refreshLocal]);
+
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key === NOTES_KEY) void syncFromDisk().then(refreshLocal);
+      if (e.key !== null && e.key === notesKey()) void syncFromDisk().then(refreshLocal);
     };
     const onFocus = () => {
       const now = Date.now();
@@ -184,19 +226,34 @@ export function useLocalShieldNotes(address?: string | null) {
       lastFocusSync.current = now;
       refresh();
     };
+    // A phone browser coming back to the tab often fires no focus event, only this one.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") onFocus();
+    };
+    // The connection is back: a claim waiting to be secured is tried at once, not at its next turn.
+    const onOnline = () => {
+      void secureClaimsInBackground(undefined, { now: true }).catch(() => undefined);
+      lastFocusSync.current = Date.now();
+      refresh();
+    };
     window.addEventListener("storage", onStorage);
     window.addEventListener("focus", onFocus);
+    window.addEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [refresh, refreshLocal]);
 
-  const demoLocal = demo ? loadLocalNotes(address, network) : null;
-  // Only this network's notes, whatever the state still holds from before a switch.
+  const demoLocal = demo ? loadWalletNotes(wallet, network) : null;
+  // Only this network's notes and this wallet's, whatever the state still holds
+  // from before a switch, a sign out or another account: none while signed out.
   const shown = useMemo(
-    () => visibleNotes(demoLocal ?? local, chain, network, settled),
-    [demoLocal, local, chain, network, settled]
+    () => visibleNotes(demoLocal ?? local, chain, network, settled, wallet),
+    [demoLocal, local, chain, network, settled, wallet]
   );
   const merged = useMemo(() => mergeNotes(shown.local, shown.chain), [shown]);
   const open = useMemo(
@@ -210,8 +267,12 @@ export function useLocalShieldNotes(address?: string | null) {
   const confirmed = useMemo(() => confirmedNotes(merged), [merged]);
   // A note a reverted swap left behind moves right away, and the sync tries again if that
   // try fails (lib/claimSweep moveRevertedNotes): keep syncing while one waits, as nothing else
-  // would if this page is just left open. A top-up's note with its proof still out waits the same way.
-  const moveWaiting = useMemo(() => open.some((n) => n.swapProofAt) || merged.some(proofLoose), [open, merged]);
+  // would if this page is just left open. A top-up's note with its proof still out waits the same
+  // way, and so does a claimed payment not secured yet (lib/claimSweep secureClaimsInBackground).
+  const moveWaiting = useMemo(
+    () => open.some((n) => n.swapProofAt || isUnsecuredClaim(n)) || merged.some(proofLoose),
+    [open, merged]
+  );
   useEffect(() => {
     if (!moveWaiting) return;
     const t = setInterval(refresh, MOVE_SYNC_MS);

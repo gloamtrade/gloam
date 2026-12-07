@@ -25,9 +25,11 @@ import { encodeFunctionData, keccak256, toBytes, type Address, type Hex } from "
 import {
   fieldToHex,
   hexToField,
+  isOwnReceiveTag,
   noteNullifierPoseidon,
   openGloamPaymentNote,
   settleGloamPayment,
+  createTreeSync,
   sweepChainFromClient,
   sweepChainProblem,
   verifyPaymentNoteBinding,
@@ -41,6 +43,7 @@ import {
   type Prover,
   type ReceiveKey,
   type SweepChain,
+  type SweepChainParams,
 } from "@gloamtrade/sdk";
 import {
   allowedModes,
@@ -164,10 +167,22 @@ export function transfersInReceipt(receipt: MinimalReceipt, pool: Address): Tran
 
 type SdkPublicClient = Parameters<typeof sweepChainFromClient>[0];
 
-/** A GloamChargeChain over a viem PublicClient (the pool's tree is rebuilt for each sweep path). */
-export function gloamChargeChainFromClient(client: SdkPublicClient, params: { pool: Address; fromBlock?: bigint }): GloamChargeChain {
+/**
+ * A GloamChargeChain over a viem PublicClient. It keeps the pool's tree for the
+ * life of the server (the SDK's createTreeSync), so a sweep reads only the
+ * blocks since the last one. Make it once and share it between requests. For
+ * a fast cold start pass `seed: gloamLeafSeed(network)` (and a `store` to keep
+ * the leaf list across restarts), and call `warm()` at startup.
+ */
+export function gloamChargeChainFromClient(client: SdkPublicClient, params: SweepChainParams): GloamChargeChain & { warm(): Promise<void> } {
+  const tree = params.tree ?? createTreeSync(client, params);
+  const sweep = sweepChainFromClient(client, { ...params, tree });
   return {
-    ...sweepChainFromClient(client, params),
+    ...sweep,
+    /** Sync the tree (and read the RPC's chain id) now, at startup, so the first payment does not wait for them. */
+    warm: async () => {
+      await Promise.all([tree.sync(), sweep.chainId?.()]);
+    },
     transferWouldLand: transferCheckFromCall((a) => client.call(a)),
     async getReceipt(hash) {
       try {
@@ -182,6 +197,12 @@ export function gloamChargeChainFromClient(client: SdkPublicClient, params: { po
 }
 
 // ── replay store ─────────────────────────────────────────────────────────────
+
+/**
+ * How long a sent sweep whose note reads as spent, with neither its own output nor its own receipt seen yet, is
+ * treated as still landing (a lagging node) before the spend is taken as someone else's.
+ */
+export const SWEEP_LAND_GRACE_MS = 10 * 60_000;
 
 export interface GloamReplayRecord {
   /** settling: a request is working on it. sent: the sweep went out, outcome unknown. settled: final, served once. */
@@ -309,6 +330,8 @@ export interface ValidatedGloamCharge {
   landed: boolean;
   /** A record left by an earlier attempt with this payment (a sweep whose outcome was unknown). */
   pending: GloamReplayRecord | null;
+  /** When the chain was read for this validation (ms, the config's clock). */
+  checkedAt?: number;
 }
 
 /**
@@ -323,7 +346,9 @@ export async function validateGloamCharge(args: {
 }): Promise<ValidatedGloamCharge> {
   const { challenge, config } = args;
   const now = config.now?.() ?? Date.now();
-  if (isExpired(challenge, now)) throw new GloamChargeError("payment-expired", "This challenge has expired.");
+  // An expired challenge is refused below, once it is known whether this payment's own sweep is already under way
+  // for it: a sweep that confirms after the challenge ran out is still served (30 November sweep).
+  const expired = isExpired(challenge, now);
 
   const request = parseGloamChargeRequest(challenge.request);
   const md = request.methodDetails;
@@ -334,7 +359,8 @@ export async function validateGloamCharge(args: {
   // The vault and native ETH share their addresses across chains: only the reader's own chain id tells.
   const chain = chainFor(config, md.chainId);
   await requireChain(chain, md.chainId);
-  if (request.recipient.trim() !== config.receiveKey.tag.trim()) {
+  // its own tag, or the gloamr1 form of the same P-256 key a payer may still hold
+  if (!isOwnReceiveTag(request.recipient, config.receiveKey)) {
     throw fail("This charge pays a different receive tag than this server's.");
   }
 
@@ -360,6 +386,13 @@ export async function validateGloamCharge(args: {
     throw fail(`The payment note carries ${note.amountWei} base units; the charge is ${request.amount}.`);
   }
   if (!(await verifyPaymentNoteBinding(note))) throw fail("The payment note's amount does not bind to its commitment.");
+  if (expired) {
+    // Served past expiry only when this payment's own sweep is already under way for this very challenge.
+    const nul = fieldToHex(await noteNullifierPoseidon(hexToField(note.secret), hexToField(note.commitment)));
+    const [own, hold] = await Promise.all([replayStoreOf(config).get(nul), replayStoreOf(config).get(challengeKey(challenge.id))]);
+    const underWay = Boolean(own && (own.state === "sent" || own.state === "settling") && hold?.paymentNullifier === nul);
+    if (!underWay) throw new GloamChargeError("payment-expired", "This challenge has expired.");
+  }
   const expected = await challengeBinding({
     secret: note.secret,
     realm: challenge.realm,
@@ -375,6 +408,24 @@ export async function validateGloamCharge(args: {
   if (holder?.state === "settled" && holder.paymentNullifier !== paymentNullifier) {
     throw new GloamChargeError("invalid-challenge", "This challenge was already paid and used. Request the resource again for a fresh one.");
   }
+
+  // The reads below are independent: in pull mode they go out together, and are looked at in this order.
+  const t = payload.type === "hash" ? null : payload.transfer;
+  const early = <T>(p: Promise<T>) => p.then((v) => ({ v }), (e: unknown) => ({ e }));
+  const open = <T>(r: { v: T } | { e: unknown }): T => {
+    if ("e" in r) throw r.e;
+    return r.v;
+  };
+  const reads = t
+    ? {
+        seen: early(chain.isCommitmentSeen(note.commitment)),
+        sourceSpent: pending ? null : early(chain.isSpent(t.nullifier)),
+        wouldLand:
+          !pending && chain.transferWouldLand && t.proof && t.root
+            ? chain.transferWouldLand(md.pool, { proof: t.proof, root: t.root, nullifier: t.nullifier, newCommitments: t.newCommitments }).catch(() => null)
+            : null,
+      }
+    : null;
 
   // Spent with no record of ours: the payer (who also knows the secret) moved it, or another server took it.
   if (!pending && (await chain.isSpent(paymentNullifier))) {
@@ -392,21 +443,20 @@ export async function validateGloamCharge(args: {
     transfer = event;
     landed = true;
   } else {
-    const t = payload.transfer;
-    if (lc(t.newCommitments[0]) !== lc(note.commitment)) throw fail("The payment note is not the payment output of the presented transfer.");
-    transfer = t;
-    landed = await chain.isCommitmentSeen(note.commitment);
-    if (!landed && !pending && (await chain.isSpent(t.nullifier))) {
+    const pt = payload.transfer;
+    if (lc(pt.newCommitments[0]) !== lc(note.commitment)) throw fail("The payment note is not the payment output of the presented transfer.");
+    transfer = pt;
+    landed = open(await reads!.seen);
+    if (!landed && reads!.sourceSpent && open(await reads!.sourceSpent)) {
       throw fail("The note that funds this transfer was already spent elsewhere, so the transfer cannot land.");
     }
     // The pool's own checks run first, sending nothing: a transfer it would refuse is never submitted.
-    if (!landed && !pending && chain.transferWouldLand && t.proof && t.root) {
-      const would = await chain.transferWouldLand(md.pool, { proof: t.proof, root: t.root, nullifier: t.nullifier, newCommitments: t.newCommitments }).catch(() => null);
-      if (would === false) throw fail("The pool would not take the presented transfer (its proof, root or note does not hold), so nothing was sent.");
+    if (!landed && reads!.wouldLand && (await reads!.wouldLand) === false) {
+      throw fail("The pool would not take the presented transfer (its proof, root or note does not hold), so nothing was sent.");
     }
   }
 
-  return { challengeId: challenge.id, realm: challenge.realm, request, payload, mode, note, paymentNullifier, transfer, landed, pending };
+  return { challengeId: challenge.id, realm: challenge.realm, request, payload, mode, note, paymentNullifier, transfer, landed, pending, checkedAt: now };
 }
 
 // ── settle ───────────────────────────────────────────────────────────────────
@@ -520,6 +570,14 @@ export async function settleGloamCharge(args: {
       return receipt;
     }
     if (spent) {
+      // One lagging node can show the spend before the sweep's own output (30 November sweep): the sweep's own
+      // receipt decides, and with none yet the record is kept and the payer retries, for a while.
+      // Only the fresh note seen settles it (a sweep's own receipt can succeed while the transfer inside it
+      // reverted, GHSA-p2wm): a receipt that reverted ends the wait at once, anything else waits out the grace.
+      const own = existing.sweepHash ? await chain.getReceipt(existing.sweepHash).catch(() => null) : null;
+      if (!(own && own.status !== "success") && clock() - existing.at < SWEEP_LAND_GRACE_MS) {
+        throw fail("A sweep of this payment was sent and has not confirmed yet. Retry shortly with the same credential.", true);
+      }
       await replay.delete(key);
       await releaseChallenge();
       throw fail("The payment note was spent by someone else before this server's sweep landed. Do not grant access.");
@@ -544,7 +602,9 @@ export async function settleGloamCharge(args: {
   try {
     // Pull: the payer's transfer has to land before the payment note can be swept.
     let paymentHash: Hex | null = v.payload.type === "hash" ? v.payload.hash : null;
-    if (v.mode === "pull" && !(await chain.isCommitmentSeen(v.note.commitment))) {
+    // Read again unless this request's own validation just read it (a transfer that lands in between is caught below).
+    const justChecked = args.validated !== undefined && v.checkedAt !== undefined && clock() - v.checkedAt < 5_000;
+    if (v.mode === "pull" && !v.landed && (justChecked || !(await chain.isCommitmentSeen(v.note.commitment)))) {
       let ok = false;
       try {
         paymentHash = await config.submit(payerTransferIntent(md.chainId, md.pool, v.transfer));
@@ -579,6 +639,9 @@ export async function settleGloamCharge(args: {
       prove: config.prove,
       chain,
       submit: config.submit,
+      // the x402 binding is for X-PAYMENT: this credential's own binding, keyed by the same note
+      // secret over this challenge (challengeBinding), was checked in validateGloamCharge
+      allowUnbound: true,
       beforeSubmit: async (fresh, intent) => {
         // The note first: a failure here means nothing went out, and a sent record would block every retry.
         await config.beforeSubmit(fresh, intent);

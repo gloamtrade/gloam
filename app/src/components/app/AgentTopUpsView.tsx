@@ -8,6 +8,9 @@
  * cash out, and only where the money came from stays private.
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ELYSIUM_ENABLED } from "@/lib/elysium";
+import { BNB_ENABLED } from "@/lib/bnb";
+import { joinNames } from "@/lib/mainnet";
 import { CASH_OUT_FEE_BPS } from "@gloamtrade/sdk";
 import { isAddress, type Address } from "viem";
 import { useReadContract } from "wagmi";
@@ -73,6 +76,8 @@ import { CashOutLinkNote } from "./PrivateCashOut";
 import { RelayGasNotice } from "./RelayGasNotice";
 import { TokenLogo } from "./TokenLogo";
 import { WalletMenu } from "./WalletMenu";
+import { amountChars } from "@/lib/amountText";
+import { signInTo } from "@/lib/embeddedWallet";
 
 /** The older testnet pools carry no cash-out fee; every other network must report its fee first. */
 const NO_FEE_CHAINS = new Set<number>([46630, 42431]);
@@ -232,8 +237,10 @@ export function AgentTopUpsView() {
     : amount !== null && token
       ? topUpAmountProblem(amount, assetDecimals(token.address))
       : null;
+  // Not while a series is being set up: it spends the balance it came from, so mid-run there is
+  // none left that covers it, and "nothing to set aside" would show under the progress.
   const shortOf =
-    totals && token && covering.length === 0 && !amountProblem
+    !busy && totals && token && covering.length === 0 && !amountProblem
       ? largest > 0n
         ? `A series comes out of one balance, and your largest is ${formatAssetLabel(largest, token.address)}.`
         : `Nothing to set aside in ${token.symbol} yet. Add some privately first.`
@@ -464,9 +471,9 @@ export function AgentTopUpsView() {
   if (datedOff(network.chainId)) {
     return (
       <div className="gl-card max-w-[640px] p-5 sm:p-7">
-        <h2 className="t-title">Agent top-ups</h2>
+        <h2 className="gl-action-title t-title">Agent top-ups</h2>
         <p className="mt-2 text-[14px] leading-relaxed text-soft">{DATED_OFF_MESSAGE}</p>
-        <p className="mt-2 text-[14px] leading-relaxed text-mute">They work on Robinhood Chain, Tempo and Base.</p>
+        <p className="mt-2 text-[14px] leading-relaxed text-mute">They work on {joinNames(["Robinhood Chain", "Tempo", "Base", ...(ELYSIUM_ENABLED ? ["Elysium"] : []), ...(BNB_ENABLED ? ["BNB Chain"] : [])])}.</p>
         <button type="button" className="btn btn-ghost mt-5" onClick={() => setNetworkKey("base-mainnet")}>
           Switch to Base
         </button>
@@ -477,7 +484,7 @@ export function AgentTopUpsView() {
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="gl-card min-w-0 p-5 sm:p-7">
-        <h2 className="t-title">Agent top-ups</h2>
+        <h2 className="gl-action-title t-title">Agent top-ups</h2>
         <p className="mt-1.5 max-w-[52ch] text-[14px] leading-relaxed text-mute">
           Refill an agent&apos;s wallet from your private balance on a schedule, even with Gloam closed.
         </p>
@@ -520,7 +527,7 @@ export function AgentTopUpsView() {
                 placeholder="0"
                 disabled={busy}
                 value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
+                onChange={(e) => setAmountInput(amountChars(e.target.value))}
                 className="tnum min-w-0 flex-1 bg-transparent text-[34px] font-light leading-[1.15] tracking-[-0.02em] text-foreground outline-none! placeholder:text-faint"
               />
               {token && (
@@ -673,7 +680,14 @@ export function AgentTopUpsView() {
           ) : isConnected ? (
             <>
               <button type="button" className="btn btn-ink btn-lg w-full" disabled={!ready || busy} onClick={() => void onSetUp()}>
-                {totals && token ? `Set aside ${formatAssetLabel(totals.total, token.address)}` : "Set up top-ups"}
+                {/* greyed out for a missing field: say which, as Pay and Solana's screens do */}
+                {!agentClean
+                  ? "Enter the agent's wallet"
+                  : totals && token
+                    ? `Set aside ${formatAssetLabel(totals.total, token.address)}`
+                    : amount === null
+                      ? "Enter an amount"
+                      : "Set up top-ups"}
               </button>
               <p className="text-center text-[12.5px] leading-relaxed text-mute">
                 {`Takes about ${topUpMinutes(count)} minutes with this tab open. Then you can close Gloam, and cancel any top-up before it goes.`}
@@ -681,7 +695,7 @@ export function AgentTopUpsView() {
             </>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] bg-surface px-4 py-3">
-              <p className="text-[14px] text-mute">Connect a wallet to set up top-ups.</p>
+              <p className="text-[14px] text-mute">{signInTo("set up top-ups")}</p>
               <WalletMenu />
             </div>
           )}
@@ -791,7 +805,7 @@ function Upcoming({
         <h3 id="topups-upcoming" className="text-[15px] font-medium text-foreground">
           Upcoming
         </h3>
-        {setAside && <p className="tnum min-w-0 truncate text-right text-[13px] text-mute">{setAside} set aside</p>}
+        {setAside && <p className="tnum min-w-0 break-words text-right text-[13px] text-mute">{setAside} set aside</p>}
       </div>
       {oneAgent && <p className="mt-0.5 text-[12.5px] text-mute">{`To ${shortAddress(oneAgent)}`}</p>}
       {rows.length === 0 ? (

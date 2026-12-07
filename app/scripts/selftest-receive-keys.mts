@@ -193,4 +193,149 @@ await test("a padded sealed ticket opens to the same payment in the app and in t
   assert.equal(sdk.decodeNotePackage(raw).commitment, pack.commitment, "and so does the SDK's");
 });
 
+// ---------------------------------------------------------------- post-quantum (gloamr2)
+
+const PQ = "NEXT_PUBLIC_PQ_ADDRESSES";
+const pqOn = () => (process.env[PQ] = "1");
+const pqOff = () => delete process.env[PQ];
+
+await test("post-quantum on: a key upgrades in place, and its gloamr1 address keeps opening", async () => {
+  const sdk = await import("@gloamtrade/sdk");
+  pqOff();
+  clearReceiveSlots();
+  const before = await rt.getOrCreateReceiveIdentity();
+  assert.ok(before.tag.startsWith("gloamr1."), "off: a classic address");
+  const toOld = await rt.encryptTicketForTag("gloam1.to-the-old-address", before.tag);
+  pqOn();
+  const events = countEvents(rt.RECEIVE_IDENTITY_EVENT);
+  const after = await rt.getOrCreateReceiveIdentity();
+  assert.ok(after.tag.startsWith("gloamr2.") && rt.isPostQuantumAddress(after.tag), "on: the address is post-quantum");
+  assert.equal(rt.classicAddress(after.tag), before.tag, "the same P-256 key: its gloamr1 form is the old address");
+  assert.equal(after.createdAt, before.createdAt, "the same key, upgraded, not a new one");
+  assert.equal(events(), 1, "recovery hears about the upgrade, so the backup carries the ML-KEM half");
+  assert.equal((await rt.getOrCreateReceiveIdentity()).tag, after.tag, "sticky: one ML-KEM half, not one per call");
+  assert.equal(events(), 1);
+  assert.equal(await rt.decryptTicketWithLocalTag(toOld), "gloam1.to-the-old-address", "payments to the old address still open");
+  const toNew = await rt.encryptTicketForTag("gloam1.to-the-new-address", after.tag);
+  assert.ok(sdk.isPostQuantumTicket(toNew), "a payment to it is sealed post-quantum");
+  assert.equal(await rt.decryptTicketWithLocalTag(toNew), "gloam1.to-the-new-address");
+  const { current } = await rt.exportReceiveKeys();
+  assert.ok(current?.mlkemSeed, "the ML-KEM half is stored with the key");
+  assert.ok(vault.isSealedValue(localStorage.getItem(ID_KEY)), "and sealed at rest with it");
+  assert.equal(await sdk.openSealedTicket(toNew, { tag: after.tag, privateJwk: current!.privateJwk as never, mlkemSeed: current!.mlkemSeed }), "gloam1.to-the-new-address", "the SDK opens it with the same key");
+  await assert.rejects(sdk.openSealedTicket(toNew, current!.privateJwk as never), /no ML-KEM half/, "the P-256 half alone cannot");
+  assertNoPlainKeys();
+});
+
+await test("post-quantum on: a new key is post-quantum from the start, and rotation keeps both kinds opening", async () => {
+  pqOn();
+  clearReceiveSlots();
+  const a = await rt.getOrCreateReceiveIdentity();
+  assert.ok(a.tag.startsWith("gloamr2."));
+  const toA = await rt.encryptTicketForTag("gloam1.a", a.tag);
+  const toAClassic = await rt.encryptTicketForTag("gloam1.a-classic", rt.classicAddress(a.tag)!);
+  const b = await rt.rotateReceiveIdentity();
+  assert.ok(b.tag.startsWith("gloamr2.") && b.tag !== a.tag);
+  assert.equal(await rt.decryptTicketWithLocalTag(toA), "gloam1.a");
+  assert.equal(await rt.decryptTicketWithLocalTag(toAClassic), "gloam1.a-classic");
+  assert.equal(await rt.decryptTicketWithLocalTag(await rt.encryptTicketForTag("gloam1.b", b.tag)), "gloam1.b");
+});
+
+await test("post-quantum: a restore from the backup opens post-quantum payments", async () => {
+  pqOn();
+  clearReceiveSlots();
+  const id = await rt.getOrCreateReceiveIdentity();
+  const ticket = await rt.encryptTicketForTag("gloam1.restore-pq", id.tag);
+  const backup = JSON.parse(JSON.stringify(await rt.exportReceiveKeys()));
+  clearReceiveSlots();
+  await rt.getOrCreateReceiveIdentity();
+  await rt.importReceiveKeys(backup);
+  assert.equal((await rt.getOrCreateReceiveIdentity()).tag, id.tag, "the backup's post-quantum address is current again");
+  assert.equal(await rt.decryptTicketWithLocalTag(ticket), "gloam1.restore-pq");
+});
+
+await test("post-quantum: two devices that upgraded apart open both addresses once they swap backups", async () => {
+  // One key on two devices, from a backup made before the upgrade.
+  pqOff();
+  clearReceiveSlots();
+  const classic = await rt.getOrCreateReceiveIdentity();
+  const preUpgrade = JSON.parse(JSON.stringify(await rt.exportReceiveKeys()));
+  // Device A upgrades first.
+  pqOn();
+  const a = await rt.getOrCreateReceiveIdentity();
+  const toA = await rt.encryptTicketForTag("gloam1.paid-on-a", a.tag);
+  const backupA = JSON.parse(JSON.stringify(await rt.exportReceiveKeys()));
+  // Device B restored the old backup and upgraded before it saw A's.
+  clearReceiveSlots();
+  pqOff();
+  await rt.getOrCreateReceiveIdentity();
+  await rt.importReceiveKeys(preUpgrade);
+  assert.equal((await rt.getOrCreateReceiveIdentity()).tag, classic.tag);
+  pqOn();
+  const b = await rt.getOrCreateReceiveIdentity();
+  assert.ok(b.tag.startsWith("gloamr2.") && b.tag !== a.tag, "B drew its own ML-KEM half");
+  assert.equal(rt.classicAddress(b.tag), rt.classicAddress(a.tag), "on the same P-256 key");
+  await assert.rejects(rt.decryptTicketWithLocalTag(toA), /encrypted for someone else/, "B cannot open A's yet");
+  // B takes in A's backup (recovery's absorb): B keeps its address and gains A's ML-KEM half.
+  await rt.importReceiveKeys({ current: null, previous: [backupA.current, ...backupA.previous] });
+  assert.equal((await rt.getOrCreateReceiveIdentity()).tag, b.tag, "B keeps its address");
+  assert.equal(await rt.decryptTicketWithLocalTag(toA), "gloam1.paid-on-a", "and opens what was paid to A's");
+  const backupB = await rt.exportReceiveKeys();
+  const heldB = new Set(rt.receiveKeyIds([backupB.current, ...backupB.previous], true));
+  assert.ok(rt.receiveKeyIds([backupA.current, ...backupA.previous]).every((k) => heldB.has(k)), "B's backup holds every key A's did");
+  assert.ok(rt.receiveKeyIds([preUpgrade.current]).every((k) => heldB.has(k)), "and the key from before the upgrade");
+  const onShared = [backupB.current, ...backupB.previous].filter((k) => k?.publicSpkiB64 === backupA.current.publicSpkiB64);
+  assert.equal(onShared.length, 2, "two ML-KEM halves on the shared P-256 key, and no P-256-only copy of it");
+  assert.ok(onShared.every((k) => k?.mlkemSeed));
+});
+
+await test("post-quantum: a device that reads the backup before it upgrades takes the same ML-KEM half", async () => {
+  pqOff();
+  clearReceiveSlots();
+  await rt.getOrCreateReceiveIdentity();
+  const preUpgrade = JSON.parse(JSON.stringify(await rt.exportReceiveKeys()));
+  pqOn();
+  const a = await rt.getOrCreateReceiveIdentity();
+  const backupA = JSON.parse(JSON.stringify(await rt.exportReceiveKeys()));
+  for (const how of ["restore", "absorb"] as const) {
+    clearReceiveSlots();
+    pqOff();
+    await rt.getOrCreateReceiveIdentity();
+    await rt.importReceiveKeys(preUpgrade);
+    await rt.importReceiveKeys(how === "restore" ? backupA : { current: null, previous: [backupA.current] });
+    pqOn();
+    assert.equal((await rt.getOrCreateReceiveIdentity()).tag, a.tag, `${how}: one post-quantum address for both devices`);
+    const left = (await rt.exportReceiveKeys()).previous.filter((k) => k.publicSpkiB64 === backupA.current.publicSpkiB64);
+    assert.equal(left.length, 0, `${how}: no second copy of the shared key left among the earlier ones`);
+  }
+});
+
+await test("post-quantum off again: the address shows as gloamr1, and post-quantum payments still open", async () => {
+  pqOn();
+  clearReceiveSlots();
+  const on = await rt.getOrCreateReceiveIdentity();
+  const ticket = await rt.encryptTicketForTag("gloam1.still-opens", on.tag);
+  pqOff();
+  const off = await rt.getOrCreateReceiveIdentity();
+  assert.equal(off.tag, rt.classicAddress(on.tag));
+  assert.equal(await rt.decryptTicketWithLocalTag(ticket), "gloam1.still-opens");
+  // A payment to somebody else's post-quantum address is not opened by mistake.
+  const sdk = await import("@gloamtrade/sdk");
+  const stranger = await sdk.generateReceiveKey();
+  await assert.rejects(rt.decryptTicketWithLocalTag(await rt.encryptTicketForTag("x", stranger.tag)), /encrypted for someone else/);
+  pqOff();
+});
+
+await test("addresses: both kinds are whole addresses, a cut or bent one is not", async () => {
+  const sdk = await import("@gloamtrade/sdk");
+  const k = await sdk.generateReceiveKey();
+  assert.ok(rt.isValidReceiveTag(k.tag) && rt.isReceiveTag(k.tag));
+  assert.ok(rt.isValidReceiveTag(rt.classicAddress(k.tag)!));
+  assert.ok(!rt.isValidReceiveTag(k.tag.slice(0, -4)), "cut");
+  assert.ok(rt.isReceiveTag("gloamr2.") && !rt.isValidReceiveTag("gloamr2."), "the prefix alone starts like one, and is not one");
+  const point = rt.receiveTagPoint(k.tag)!;
+  assert.equal(rt.receiveTagFromPoint(point.x, point.y), rt.classicAddress(k.tag), "a name's point gives the gloamr1 form");
+  await assert.rejects(rt.encryptTicketForTag("x", k.tag.slice(0, -4)), /Not a whole Gloam address/);
+});
+
 console.log(`\n${passed} receive-key checks passed`);

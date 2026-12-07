@@ -43,6 +43,13 @@ if (CONFIGURED) {
 const nets = await import("../src/lib/networks");
 const dir = await import("../src/lib/contractDirectory");
 const { VAULT_SWAP_ROUTERS, swapV3Live } = await import("../src/lib/vaultSwap");
+/** Elysium mainnet is listed, after Ethereum, while NEXT_PUBLIC_ELYSIUM_ENABLED is on (as production builds it). */
+const { ELYSIUM_FLAG } = await import("../src/lib/elysium");
+const ELYSIUM_ROW = ELYSIUM_FLAG ? 1 : 0;
+/** BNB Chain mainnet is listed last among the mainnets while NEXT_PUBLIC_BNB_ENABLED is on (off by default). */
+const { BNB_FLAG } = await import("../src/lib/bnb");
+const BNB_ROW = BNB_FLAG ? 1 : 0;
+const { SHOW_TESTNETS } = await import("../src/lib/showTestnets");
 
 let checks = 0;
 function check(name: string, fn: () => void) {
@@ -86,7 +93,8 @@ const RH_TESTNET_READ: import("../src/lib/contractDirectory").VaultRead = {
   sendVerifier: null,
 };
 
-const entries = dir.contractDirectory();
+// Every network, the testnets too: /verify lists them only while NEXT_PUBLIC_SHOW_TESTNETS is on (checked below).
+const entries = dir.contractDirectory(true);
 const byKey = Object.fromEntries(entries.map((e) => [e.key, e]));
 
 // ---------------------------------------------------------------- both runs
@@ -94,11 +102,11 @@ const byKey = Object.fromEntries(entries.map((e) => [e.key, e]));
 check("every network is listed once, mainnets first in Gloam's order", () => {
   assert.deepEqual(
     entries.map((e) => e.key),
-    ["robinhood-mainnet", "tempo-mainnet", "base-mainnet", "ethereum-mainnet", "robinhood", "tempo", "base", "ethereum"]
+    ["robinhood-mainnet", "tempo-mainnet", "base-mainnet", "ethereum-mainnet", ...(ELYSIUM_ROW ? ["elysium-mainnet"] : []), ...(BNB_ROW ? ["bnb-mainnet"] : []), "robinhood", "tempo", "base", "ethereum"]
   );
   assert.deepEqual(
     entries.map((e) => e.kind),
-    ["mainnet", "mainnet", "mainnet", "mainnet", "testnet", "testnet", "testnet", "testnet"]
+    [...Array<string>(4 + ELYSIUM_ROW + BNB_ROW).fill("mainnet"), "testnet", "testnet", "testnet", "testnet"]
   );
   assert.deepEqual(
     entries.map((e) => e.name),
@@ -107,11 +115,27 @@ check("every network is listed once, mainnets first in Gloam's order", () => {
       "Tempo",
       "Base",
       "Ethereum",
+      ...(ELYSIUM_ROW ? ["Elysium"] : []),
+      ...(BNB_ROW ? ["BNB Chain"] : []),
       "Robinhood Chain testnet",
       "Tempo Moderato testnet",
       "Base Sepolia testnet",
       "Ethereum Sepolia",
     ]
+  );
+});
+
+check("with the testnets hidden (lib/showTestnets) /verify lists the mainnets alone; the default follows the flag", () => {
+  const hidden = dir.contractDirectory(false);
+  assert.deepEqual(
+    hidden.map((e) => e.key),
+    entries.filter((e) => e.kind === "mainnet").map((e) => e.key)
+  );
+  assert.ok(hidden.every((e) => e.kind === "mainnet" && !e.network.testnet));
+  assert.ok(!dir.directoryCsv(hidden).split("\r\n").slice(1).some((l) => l.includes(",testnet,")), "no testnet row in the CSV");
+  assert.deepEqual(
+    dir.contractDirectory().map((e) => e.key),
+    dir.contractDirectory(SHOW_TESTNETS).map((e) => e.key)
   );
 });
 
@@ -158,11 +182,34 @@ check("owner, treasury and deployer on the mainnet-pool vaults only; the relayer
   for (const e of entries.filter((x) => x.live)) {
     const roles = e.rows.map((r) => r.role);
     const payments = e.network.paymentsPool;
+    // Every mainnet-pool vault lists who owns it: the owner guard and the guard's controller.
     assert.equal(roles.includes("owner"), payments, `${e.key} owner`);
     assert.equal(roles.includes("fee_recipient"), payments, `${e.key} treasury`);
     assert.equal(roles.includes("deployer"), payments, `${e.key} deployer`);
     assert.ok(roles.includes("relayer"), `${e.key} relayer`);
   }
+});
+
+check("the Sepolia testnets list the owner wallet, never the mainnet guard or Safe", () => {
+  let seen = 0;
+  for (const key of ["base", "ethereum"] as const) {
+    const e = byKey[key];
+    if (!e?.live || !e.network.paymentsPool) continue;
+    seen++;
+    const owners = e.rows.filter((r) => r.role === "owner");
+    assert.deepEqual(owners.map((r) => r.name), ["Owner"], `${key} owner rows`);
+    assert.ok(same(owners[0]!.address, dir.GLOAM_OWNER), `${key} owner is the owner wallet`);
+    assert.ok(!e.rows.some((r) => dir.GLOAM_OWNER_GUARD && same(r.address, dir.GLOAM_OWNER_GUARD)), `${key} names no guard`);
+    assert.ok(!e.rows.some((r) => same(r.address, dir.GLOAM_OWNER_SAFE)), `${key} names no Safe`);
+    // Its owner check counts the owner wallet only: the guard holding a testnet vault would be news.
+    const n = e.network;
+    const held = dir.vaultChecks(n, { ...RH_READ, owner: dir.GLOAM_OWNER_GUARD!, feeRecipient: dir.GLOAM_TREASURY });
+    assert.equal(held.find((c) => c.label === "Owner as listed")!.ok, false, `${key} guard is not its listed owner`);
+  }
+  assert.ok(seen > 0, "a Sepolia testnet with a payments vault was checked");
+  // A testnet never takes a mainnet's born-guarded addresses (keyed by network, not by chain).
+  assert.equal(dir.BORN_GUARDED.elysium, undefined);
+  assert.ok(dir.BORN_GUARDED["bnb-mainnet"] && dir.BORN_GUARDED["elysium-mainnet"]);
 });
 
 check("the accounts match the deployment records", () => {
@@ -326,7 +373,8 @@ if (!CONFIGURED) {
       assert.equal(vault.deployBlock, pool.deployBlock);
       assert.deepEqual(
         e.rows.filter((r) => r.role !== "payment_messages" && r.role !== "swap_router").map((r) => r.role),
-        ["vault", "owner", "fee_recipient", "relayer", "deployer"]
+        // the owner wallet, then the owner guard once it is set (dir.GLOAM_OWNER_GUARD)
+        ["vault", "owner", ...(dir.GLOAM_OWNER_GUARD ? ["owner"] : []), "fee_recipient", "relayer", "deployer"]
       );
       const csv = dir.directoryCsv(dir.contractDirectory());
       assert.ok(csv.includes(`,${id},mainnet,vault,Vault,ShieldPoolPayments,${vault.address},${pool.deployBlock},${explorer}/address/${vault.address},app`), key);

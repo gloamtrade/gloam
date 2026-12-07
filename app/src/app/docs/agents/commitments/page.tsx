@@ -9,14 +9,14 @@ export const metadata: Metadata = {
   alternates: { canonical: "/docs/agents/commitments" },
 };
 
-const REPO = "https://github.com/cryptoduke01/gloam/tree/main";
+const REPO = "https://github.com/gloamtrade/gloam/tree/main";
 const EXAMPLE = `${REPO}/examples/san-verano`;
 
 const CHECKS: { id: string; confirms: string; needs: string }[] = [
   { id: "leaf", confirms: "The leaf recomputes from the record.", needs: "Nothing" },
   { id: "fields", confirms: "The asset and amounts written in the record match the proof.", needs: "Nothing" },
   { id: "context", confirms: "The label, expiry, chain and vault are the ones sealed into the proof.", needs: "Nothing" },
-  { id: "vault", confirms: "The record names Gloam's vault on that chain.", needs: "Nothing" },
+  { id: "vault", confirms: "The record names Gloam's vault on that chain, and the chain is a mainnet. A testnet record fails here unless you pass allowTestnet.", needs: "Nothing" },
   { id: "snark", confirms: "The zero-knowledge proof verifies against the receipt checking key.", needs: "verifySnark" },
   { id: "chain", confirms: "The client reads the record's chain.", needs: "client" },
   { id: "root", confirms: "The vault has had the proof's root. The vault keeps every root it ever had.", needs: "client" },
@@ -114,7 +114,7 @@ export default function DocsCommitmentsPage() {
 const net = mainnetNetwork("robinhood")!;
 
 const pay = await buildPrivatePaymentWithReceipt({
-  payTo: supplierTag,                      // the payee's gloamr1.… address
+  payTo: supplierTag,                      // the payee's gloamr2.… address
   chainId: net.chainId,
   asset: usdg.address,
   amountWei: parseUnits("25", 6),
@@ -190,35 +190,52 @@ record.leaf   // the bytes32 to put in tonight's root
         all eight ran and passed. Check the leaf against your root with your own
         merkle proof, as for any record.
       </p>
-      <table>
-        <thead>
-          <tr>
-            <th>Check</th>
-            <th>What it confirms</th>
-            <th>Needs</th>
-          </tr>
-        </thead>
-        <tbody>
-          {CHECKS.map((c) => (
-            <tr key={c.id}>
-              <td>
-                <code>{c.id}</code>
-              </td>
-              <td>{c.confirms}</td>
-              <td>{c.needs}</td>
+      <p>
+        A record from a Gloam testnet is never <code>ok</code> by default. Test value
+        is free, and Base Sepolia and Ethereum Sepolia share the mainnet vault address,
+        so a testnet receipt can look like a real one. The result names the record&apos;s{" "}
+        <code>network</code> and says whether it is a <code>testnet</code>; pass{" "}
+        <code>allowTestnet: true</code> only while you test. Build your chain client from
+        the chains you accept, not from the record&apos;s chain id.
+      </p>
+      <div className="overflow-x-auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Check</th>
+              <th>What it confirms</th>
+              <th>Needs</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {CHECKS.map((c) => (
+              <tr key={c.id}>
+                <td>
+                  <code>{c.id}</code>
+                </td>
+                <td>{c.confirms}</td>
+                <td>{c.needs}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <pre>
         <code>{`import { checkPaymentReceipt, verifyGroth16 } from "@gloamtrade/sdk";
 import receiptVkey from "./receipt_vkey.json";   // gloam.trade/circuits/final/receipt_vkey.json on mainnet
+
+// The chains you accept, mainnets only. Never build the client from record.chainId alone.
+const ACCEPT = { 8453: baseClient, 4663: robinhoodClient };
+const client = ACCEPT[record.chainId];
+if (!client) throw new Error("We don't take payments on that chain.");
 
 const result = await checkPaymentReceipt(record, {
   leaf: leafFromYourRoot,
   verifySnark: (signals, proof) => verifyGroth16(receiptVkey, signals, proof),
   client,                                          // a viem PublicClient on the record's chain
-});`}</code>
+});
+// result.ok is false for a testnet record unless you pass allowTestnet: true.
+// result.network and result.testnet say which chain it came from.`}</code>
       </pre>
       <p>
         A record is also a Gloam proof of payment:{" "}
@@ -238,30 +255,32 @@ const result = await checkPaymentReceipt(record, {
         signature, the selector and the rules to enforce. Native value is 0 on
         every one.
       </p>
-      <table>
-        <thead>
-          <tr>
-            <th>Call</th>
-            <th>Selector</th>
-            <th>On</th>
-            <th>What it does</th>
-          </tr>
-        </thead>
-        <tbody>
-          {CALLS.map((c) => (
-            <tr key={c.selector}>
-              <td>
-                <code>{c.call}</code>
-              </td>
-              <td>
-                <code>{c.selector}</code>
-              </td>
-              <td>{c.on}</td>
-              <td>{c.does}</td>
+      <div className="overflow-x-auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Call</th>
+              <th>Selector</th>
+              <th>On</th>
+              <th>What it does</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {CALLS.map((c) => (
+              <tr key={c.selector}>
+                <td>
+                  <code>{c.call}</code>
+                </td>
+                <td>
+                  <code>{c.selector}</code>
+                </td>
+                <td>{c.on}</td>
+                <td>{c.does}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <p>
         A payment needs only <code>transfer</code> and <code>postMemo</code>, and{" "}
         <code>postMemo</code> is optional: an economy that already passes
@@ -313,11 +332,11 @@ const result = await checkPaymentReceipt(record, {
           verifier contract, which does not exist yet.
         </li>
         <li>
-          <strong>Beta.</strong> Mainnet runs on the final keys of the
-          13-contributor trusted setup, with beta deposit limits. It had an
+          <strong>Mainnet.</strong> Mainnet runs on the final keys of the
+          13-contributor trusted setup, with deposit limits. It had an
           internal review on 20 October 2026, and Kann Audits reviewed the vault
           contracts (<Link href="/security">report, 1 November 2026</Link>) and found no Critical, High or Medium issues.
-          The circuits and the SDK were not part of that review. Start small.
+          The circuits and the SDK were not part of that review.
         </li>
       </ul>
 

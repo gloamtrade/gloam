@@ -2,14 +2,14 @@
 
 **Private stablecoin payments for apps and agents on Robinhood Chain, Tempo, Base and Ethereum, as a package.**
 
-Add shielded balances, private payments, and selective disclosure to any app or agent on Robinhood Chain, Tempo, Base or Ethereum. Live on all four mainnets (beta), on the trusted setup's final keys. Real zero-knowledge proofs, no proving stack to build from scratch.
+Add shielded balances, private payments, and selective disclosure to any app or agent on Robinhood Chain, Tempo, Base, Ethereum, Elysium or BNB Chain. Live on all six mainnets, on the trusted setup's final keys (Elysium from 0.7.0, BNB Chain from 0.8.0). Real zero-knowledge proofs, no proving stack to build from scratch.
 
 [![npm version](https://img.shields.io/npm/v/@gloamtrade/sdk?color=0B0C0E&label=npm)](https://www.npmjs.com/package/@gloamtrade/sdk)
-[![license](https://img.shields.io/npm/l/@gloamtrade/sdk?color=0B0C0E)](https://github.com/cryptoduke01/gloam/blob/main/LICENSE)
+[![license](https://img.shields.io/npm/l/@gloamtrade/sdk?color=0B0C0E)](https://github.com/gloamtrade/gloam/blob/main/packages/sdk/LICENSE)
 [![types](https://img.shields.io/npm/types/@gloamtrade/sdk?color=0B0C0E)](https://www.npmjs.com/package/@gloamtrade/sdk)
 [![Networks](https://img.shields.io/badge/mainnet-Robinhood%20Chain%204663%20%C2%B7%20Tempo%204217%20%C2%B7%20Base%208453%20%C2%B7%20Ethereum%201-2E7D53)](https://gloam.trade/docs/chain)
 
-![The Gloam SDK](https://raw.githubusercontent.com/cryptoduke01/gloam/main/app/public/media/readme-hero.jpg)
+![The Gloam SDK](https://raw.githubusercontent.com/gloamtrade/gloam/main/app/public/media/readme-hero.jpg)
 
 ---
 
@@ -19,6 +19,8 @@ Add shielded balances, private payments, and selective disclosure to any app or 
 - [What you can build](#what-you-can-build)
 - [Install](#install)
 - [Networks: mainnet and testnet](#networks-mainnet-and-testnet)
+- [Solana](#solana)
+- [Starknet (not open yet)](#starknet-not-open-yet)
 - [Quickstart: shield your first note](#quickstart-shield-your-first-note)
 - [How it works](#how-it-works)
 - [The intent model](#the-intent-model)
@@ -49,7 +51,7 @@ The Gloam vault app is the reference implementation, not a special case. The sam
 
 ## What you can build
 
-- **Shielded balances.** Deposit stablecoins (USDG on Robinhood Chain; USDC.e, pathUSD, USDT0 or OUSD on Tempo) or $GLOAM into a private balance only the holder can see or spend.
+- **Shielded balances.** Deposit stablecoins (USDG on Robinhood Chain; USDC.e, pathUSD, USDT0 or OUSD on Tempo; USDC, EURC or USDT on Base; USDC, USDT, USDG, PYUSD or EURC on Ethereum; USDC on Elysium), ETH, or $GLOAM into a private balance only the holder can see or spend.
 - **Private payments.** Send inside the vault to a receive tag, with on-chain encrypted discovery through the payment-message board on every network, mainnet included. No public transfer, no visible amount.
 - **Cash out.** Unshield back to a public balance with a browser- or node-generated Groth16 proof.
 - **Selective disclosure.** Let a holder prove one balance to a chosen party, an auditor or a counterparty, revealing nothing else. Provable, not a dark pool.
@@ -75,14 +77,16 @@ That scaffolds a Next.js app already wired to the SDK. See [create-gloam-app](ht
 
 ## Networks: mainnet and testnet
 
-Gloam runs on four chains, each with a mainnet and a testnet. They are separate pools of the same design, not a bridge. Robinhood Chain and Tempo mainnet are live since 21 October 2026, Base and Ethereum mainnet since 26 October 2026 (from 0.4.1).
+Gloam runs on six chains, each with a mainnet and, all but Elysium and BNB Chain, a testnet. They are separate pools of the same design, not a bridge. Robinhood Chain and Tempo mainnet are live since 21 October 2026, Base and Ethereum mainnet since 26 October 2026 (from 0.4.1), Elysium mainnet since 9 November 2026 (from 0.7.0, [Elysium](#elysium)).
 
-| Network | Key | Chain id | Pool | Assets (beta limit per deposit / total) | Keys |
+| Network | Key | Chain id | Pool | Assets (deposit limit per deposit / total) | Keys |
 | --- | --- | --- | --- | --- | --- |
-| Robinhood Chain | `robinhood-mainnet` | `4663` | `0x39e28cde55cab798874746ac52cb4b5cc99a0194` (block `94194599`) | USDG (50,000 / 2,500,000), $GLOAM (2,500,000 / 25,000,000), PONS (390,000 / 9,800,000), CASHCAT (960,000 / 24,000,000); once its timelocked limit lands: ETH (11 / 110), AI (400,000 / 4,000,000), ORBIO (1,000,000 / 10,000,000), GRIFT (no limit) | Final |
+| Robinhood Chain | `robinhood-mainnet` | `4663` | `0x39e28cde55cab798874746ac52cb4b5cc99a0194` (block `94194599`) | USDG (50,000 / 2,500,000), $GLOAM (2,500,000 / 25,000,000), PONS (390,000 / 9,800,000), CASHCAT (960,000 / 24,000,000), ETH (11 / 110), AI (400,000 / 4,000,000), ORBIO (1,000,000 / 10,000,000); GRIFT (no limit) once its timelocked change lands | Final |
 | Tempo | `tempo-mainnet` | `4217` | `0x39e28cde55cab798874746ac52cb4b5cc99a0194` (block `45172561`) | USDC.e, pathUSD, USDT0, OUSD (50,000 / 2,500,000 each) | Final |
-| Base | `base-mainnet` | `8453` | `0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194` (block `53109632`) | USDC, EURC, USDT (50,000 / 2,500,000 each), ETH (20 / 1,000), BDX (no limit once its timelocked change lands) | Final |
-| Ethereum | `ethereum-mainnet` | `1` | `0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194` (block `26276183`) | USDC, USDT, USDG, PYUSD, EURC (50,000 / 2,500,000 each), ETH (20 / 1,000), BDX (no limit once its timelocked change lands) | Final |
+| Base | `base-mainnet` | `8453` | `0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194` (block `53109632`) | USDC, EURC, USDT (50,000 / 2,500,000 each), ETH (20 / 1,000) | Final |
+| Ethereum | `ethereum-mainnet` | `1` | `0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194` (block `26276183`) | USDC, USDT, USDG, PYUSD, EURC (50,000 / 2,500,000 each), ETH (20 / 1,000) | Final |
+| Elysium | `elysium-mainnet` | `99901` | `0x89d3042390204f57b8b4F8949D3c2203E4002164` (block `3248495`) | USDC (500 / 25,000) | Final |
+| BNB Chain (from 0.8.0) | `bnb-mainnet` | `56` | `0x89d3042390204f57b8b4F8949D3c2203E4002164` (block `134431196`) | USDT, USDC, BNB (no limit), BDX `0x9d10…c633`, Beldex's own BEP-20 (100,000 / 2,000,000, from 0.8.1); USDT and USDC have 18 decimals here | Final |
 | Robinhood Chain testnet | `robinhood` | `46630` | `0x72406D9597807A46f730d8b4fDBC5aC45Dc1d740` | Test ETH, test USDG, stock tokens | Dev |
 | Tempo testnet (Moderato) | `tempo` | `42431` | `0x841DC046Ea3CC842BA3A855731472c6Eb0F2d5eb` | PathUSD and other test stablecoins | Dev |
 
@@ -100,8 +104,8 @@ Each `GloamNetwork` carries `chainId`, `pool`, `deployBlock`, a viem `chain`, `r
 What is different on mainnet:
 
 - **Final keys.** The mainnet verifiers hold the final keys of the 13-contributor trusted setup (drand round 6561386, release `ceremony-final`). The testnets keep the single-party dev keys. A proof made with one set never verifies against the other, so prove with `circuitArtifactUrls(circuit, chainId)`, which picks the right set for the chain.
-- **Payments only.** The mainnet pools (`ShieldPoolPayments`) take deposits, private payments and cash outs, and have no swap code. Private swaps go through a separate router, on the mainnets listed in the [docs](https://gloam.trade/docs/private-swaps); from 0.5.0 this SDK builds them too ([Private swaps](#private-swaps)). On Robinhood Chain mainnet, stock tokens go in and out of the private balance through those swaps; this SDK does not list them as deposit assets. Robinhood Chain mainnet takes no native ETH deposit until its timelocked limit lands (below).
-- **Beta deposit limits.** 50,000 per deposit and 2,500,000 in total for each stablecoin, 20 and 1,000 for ETH on Base and Ethereum, 2,500,000 and 25,000,000 for $GLOAM. On Robinhood Chain, ETH (11 per deposit, 110 in total), AI (400,000 and 4,000,000) and ORBIO (1,000,000 and 10,000,000) opened on 3 November 2026. From 0.4.2 the SDK reads the limits live from the vault (`readDepositLimit`, `assertDepositWithinLiveLimit`); the `depositLimit` on each asset holds the limit read on chain on 2 November 2026. Pass `client` (a viem public client on that chain) to `buildShieldBoundIntent` and it refuses an amount over the vault's live per-deposit limit, or over the room left under its total, before it proves. If the vault can't be read, nothing is refused: the vault enforces its own limits. An unlisted asset is refused either way. Cash outs and private payments are never limited.
+- **Payments only.** The mainnet pools (`ShieldPoolPayments`) take deposits, private payments and cash outs, and have no swap code. Private swaps go through a separate router, on the mainnets listed in the [docs](https://gloam.trade/docs/private-swaps); from 0.5.0 this SDK builds them too ([Private swaps](#private-swaps)). On Robinhood Chain mainnet, stock tokens go in and out of the private balance through those swaps; this SDK does not list them as deposit assets.
+- **Deposit limits.** 50,000 per deposit and 2,500,000 in total for each stablecoin, 20 and 1,000 for ETH on Base and Ethereum, 2,500,000 and 25,000,000 for $GLOAM, 500 and 25,000 for USDC on Elysium. On Robinhood Chain, ETH (11 per deposit, 110 in total), AI (400,000 and 4,000,000) and ORBIO (1,000,000 and 10,000,000) opened on 3 November 2026. From 0.4.2 the SDK reads the limits live from the vault (`readDepositLimit`, `assertDepositWithinLiveLimit`); the `depositLimit` on each asset holds the limit read on chain on 2 November 2026. Pass `client` (a viem public client on that chain) to `buildShieldBoundIntent` and it refuses an amount over the vault's live per-deposit limit, or over the room left under its total, before it proves. If the vault can't be read, nothing is refused: the vault enforces its own limits. An unlisted asset is refused either way. Cash outs and private payments are never limited.
 - **Fees.** Deposits and private payments are free. A cash out costs 0.5% (0.25% until 3 November 2026): the pool keeps `cashOutFee(amount, bps)` and sends the rest. The owner can change the fee through the vault's timelock, so from 0.5.0 `readCashOutFeeBps(client, pool)` reads it live; the swap planner always does, and `buildUnshieldIntent` does when you pass `client`.
 - **Pools come with the SDK version.** Mainnet pool addresses live in `MAINNET_POOLS`. If your SDK version has no pool for a mainnet, `mainnetNetwork()` returns `null` and the builders refuse that chain id rather than guess. Update the SDK, or pass `poolAddress` yourself.
 
@@ -111,20 +115,20 @@ The builders still default to Robinhood Chain testnet when you pass no `chainId`
 
 Base is the third chain. Base mainnet is live since 26 October 2026: from 0.4.1, `mainnetNetwork("base")` returns its vault (`0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194`, deploy block `53109632`). Base Sepolia, the testnet, is in 0.3.0: `testnetNetwork("base")` returns its vault (`0x39e28cde55cab798874746ac52cb4b5cc99a0194`, deploy block `49802958`) and its payment-message board, and it runs the mainnet pool and final keys.
 
-| Network | Key | Chain id | Assets (beta limit per deposit / total) | Keys |
+| Network | Key | Chain id | Assets (deposit limit per deposit / total) | Keys |
 | --- | --- | --- | --- | --- |
-| Base | `base-mainnet` | `8453` | USDC, EURC, USDT (50,000 / 2,500,000 each), ETH (20 / 1,000), BDX (no limit once its timelocked change lands) | Final |
+| Base | `base-mainnet` | `8453` | USDC, EURC, USDT (50,000 / 2,500,000 each), ETH (20 / 1,000) | Final |
 | Base testnet (Sepolia) | `base` | `84532` | Test USDC and EURC from Circle's faucet (500 / 25,000 each), test ETH (0.2 / 10) | Final |
 
-Base Sepolia is a testnet, but it runs the mainnet pool (`ShieldPoolPayments`) on the final keys, with the same listed assets as Base mainnet, its own beta limits and a 0.25% cash-out fee (Base mainnet's is 0.5%), so a test there runs the same code as Base mainnet. Both Base pools take native ETH, and both have a payment-message board (`payMemoBoardFor(8453)`, `payMemoBoardFor(84532)`). The bridge (through Relay) brings USDC into Base mainnet since 26 October 2026; private swaps on Base come later.
+Base Sepolia is a testnet, but it runs the mainnet pool (`ShieldPoolPayments`) on the final keys, with the same listed assets as Base mainnet, its own deposit limits and a 0.25% cash-out fee (Base mainnet's is 0.5%), so a test there runs the same code as Base mainnet. Both Base pools take native ETH, and both have a payment-message board (`payMemoBoardFor(8453)`, `payMemoBoardFor(84532)`). The bridge (through Relay) brings USDC into Base mainnet since 26 October 2026; private swaps on Base come later.
 
 ### Ethereum
 
 Ethereum mainnet is the fourth chain, live since 26 October 2026: from 0.4.1, `mainnetNetwork("ethereum")` returns its vault (`0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194`, deploy block `26276183`) and its payment-message board (`payMemoBoardFor(1)`). Its testnet is Ethereum Sepolia (below), `testnetNetwork("ethereum")`.
 
-| Network | Key | Chain id | Assets (beta limit per deposit / total) | Keys |
+| Network | Key | Chain id | Assets (deposit limit per deposit / total) | Keys |
 | --- | --- | --- | --- | --- |
-| Ethereum | `ethereum-mainnet` | `1` | USDC, USDT, USDG, PYUSD, EURC (50,000 / 2,500,000 each), ETH (20 / 1,000), BDX (no limit once its timelocked change lands) | Final |
+| Ethereum | `ethereum-mainnet` | `1` | USDC, USDT, USDG, PYUSD, EURC (50,000 / 2,500,000 each), ETH (20 / 1,000) | Final |
 
 - **USDT approvals.** Tether's `approve()` refuses to change one non-zero allowance into another. Before a USDT deposit, ask `approvalSteps(chainId, token, allowance, amount)`: it returns the exact `approve(pool, value)` calls to send in order (`[0, amount]` when a stale allowance is in the way, `[]` when the allowance already covers it).
 - **EURC is a euro stablecoin.** Never count it as a dollar.
@@ -133,13 +137,148 @@ Ethereum mainnet is the fourth chain, live since 26 October 2026: from 0.4.1, `m
 - The bridge (through Relay) brings USDC into Ethereum, as into Base. Private swaps there follow the next router: see the [docs](https://gloam.trade/docs/private-swaps).
 ### Ethereum Sepolia
 
-| Network | Key | Chain id | Assets (beta limit per deposit / total) | Keys |
+| Network | Key | Chain id | Assets (deposit limit per deposit / total) | Keys |
 | --- | --- | --- | --- | --- |
 | Ethereum Sepolia | `ethereum` | `11155111` | Test USDC and EURC (Circle), test USDG and PYUSD (Paxos), 500 / 25,000 each; ETH (0.2 / 10) | Final |
 
 - **RPC.** `ETHEREUM_SEPOLIA_CHAIN` reads through publicnode, which is at the chain head but keeps only about the last 10,000 blocks of logs, receipts and state. Older reads go to Tenderly's public gateway (`ETHEREUM_SEPOLIA_HISTORY_RPC`, the network's `historyRpc`), which keeps everything but can trail the head by a minute or two. `gloamReadTransport(network)` splits reads that way for you: build the public client you sync the tree and wait for receipts with on it.
 
 0.4.0 knows Ethereum Sepolia, a testnet on the mainnet pool and final keys like Base Sepolia, live since 25 October 2026: `testnetNetwork("ethereum")` returns its vault (`0x465EbfcdE1e384C7B1e8388E1aFEA95438c7A0ef`, deploy block `11992914`) and its payment-message board. Its proofs always use the final keys (`ceremonyForChainId(11155111)`).
+
+### Elysium
+
+Elysium mainnet is live since 9 November 2026. Elysium is Kinetiq's Hyperliquid L2, an Arbitrum Orbit chain with HYPE as its gas coin. The SDK knows it as `elysium-mainnet` (chain id `99901`), with its values in one file, `src/elysium.ts` (`ELYSIUM_MAINNET`, `elysiumMainnetConfig()`). They are in from 0.7.0; 0.6.0 and older return `null` for `mainnetNetwork("elysium")` and refuse its chain id.
+
+- The vault is `ShieldPoolPayments` on the final keys, at its own address (`0x89d3042390204f57b8b4F8949D3c2203E4002164`, deploy block `3248495`), owned from its deploy by a `VaultOwnerGuard`. USDC only (500 per deposit, 25,000 in total), the 0.5% cash-out fee. Gas is paid in HYPE; HYPE itself is not listed as a deposit. Its payment-message board is `0xB99DB19CdEAF3779013a75F2Cb7a13d0eecd075a` (block `6033047`, from 0.7.1, `payMemoBoardFor(99901)`), deployed by Cloak from `GloamPayMemo` unchanged, with the same runtime code as the other boards and no owner.
+- Elysium testnet (`99801`, key `elysium`, `testnetNetwork("elysium")`, test USDC, final keys) stays `null` until its pool is in `ELYSIUM_TESTNET`.
+- Not on Elysium yet: private swaps (`planVaultSwap` refuses with "Private swaps are not on Elysium yet").
+- Short links: Elysium mainnet's USDC is id 45 in `SHORT_LINK_WHERE`; id 46 stays reserved for its testnet until that pool is in.
+- Keys: `src/elysium.ts` ships in the npm package, so `elysiumMainnetConfig()` and `elysiumTestnetConfig()` refuse an RPC URL with an API key in it; `redactRpcUrl(url)` hides a key for display. Keyed RPCs for Elysium go in your own env.
+
+## Solana
+
+From 0.9.0 the SDK runs Gloam on Solana, through Helius Solana Privacy Rings (the permissionless Default Ring), at the subpath `@gloamtrade/sdk/solana`. It works in Node and in browsers.
+
+**What it hides, plainly:** the asset and the amount of a private payment. The two private accounts a payment moves between are visible, adding money shows the wallet it came from, and a cash out shows its destination, asset and amount. Proofs are made by Helius's prover, in an attested enclave that sees a payment's details while it proves. Solana does not hide who paid whom.
+
+```bash
+npm i @gloamtrade/sdk @heliuslabs/spr@0.9.0-alpha @solana/kit
+```
+
+```ts
+import {
+  openSolanaAccount, solanaKeypairWallet, registerSolanaAccount, solanaBalances,
+  addToSolanaPrivate, paySolanaPrivately, cashOutSolana, solanaTxStatus,
+} from "@gloamtrade/sdk/solana";
+
+// The main wallet: a keypair (a Solana CLI keypair file's array, base58, or bytes),
+// or any wallet with address, signMessage(bytes) and signTransaction(wireBytes).
+const wallet = await solanaKeypairWallet(process.env.AGENT_SOLANA_KEY!);
+
+// One message signature opens the private account. The same wallet opens the same
+// account here and in the Gloam app, on any device; nothing is stored.
+const account = await openSolanaAccount({ wallet, index: 0 });
+account.address;                                   // the private address others pay
+
+await registerSolanaAccount(account);              // once, so it can be paid; the relay pays the rent
+await solanaBalances(account);                      // { sol, usdc, usdt, zec } in base units
+
+await addToSolanaPrivate(account, { asset: "USDC", amount: 5_000_000n });      // the main wallet pays the fee
+const paid = await paySolanaPrivately(account, { to: "<gloam private address>", asset: "USDC", amount: 1_000_000n });
+await cashOutSolana(account, { to: wallet.address, asset: "USDC", amount: 1_000_000n });
+
+// A send returns "landed", or "pending" after timeoutMs (default 120 s), never waiting forever.
+if (paid.state === "pending") await waitForSolanaTx({ signature: paid.signature, blockhash: paid.blockhash, signedTx: paid.signedTx });
+// -> landed | failed (nothing moved) | dropped (its blockhash expired unseen: safe to send again) | pending
+
+paid.fee; // { baseLamports, priorityLamports, totalLamports, paidBy: "relay" }
+```
+
+| Call | What it does | Public on chain |
+| --- | --- | --- |
+| `openSolanaAccount({ wallet, index?, baseUrl?, store? })` | Open private account `index` from one message signature (`solanaAccountMessage`, HKDF-SHA256, the app's derivation) | Nothing |
+| `registerSolanaAccount(account)` | Publish the account in the Rings registry so it can be paid. Gloam's relay pays the rent (about 0.0016 SOL) | The private account |
+| `solanaBalances(account)` | Sync from the Rings indexer and decrypt here: `{ sol, usdc, usdt, zec }` | Nothing |
+| `addToSolanaPrivate(account, { asset, amount })` | Deposit from the main wallet, which pays Solana's fee | The main wallet, the asset and the amount |
+| `paySolanaPrivately(account, { to, asset, amount })` | Pay another registered Gloam private account. The relay pays the fee | Both private accounts. Hidden: the asset and the amount |
+| `cashOutSolana(account, { to, asset, amount })` | Cash out to any Solana address. The relay pays the fee | The private account, the destination, the asset and the amount |
+| `solanaTxStatus` / `waitForSolanaTx` | Where a send stands, with a deadline. Pass `signedTx` and the wait rebroadcasts it | |
+| `solanaTxFee(wire)`, `solanaPriorityFeeFor(price, units)` | A transaction's fee in lamports; the priority fee the relay sets | |
+| `solanaRelayStatus()`, `isSolanaAccountRegistered()`, `buildSolanaRegistration()`, `closeSolanaAccount()` | The relay's state, registration, the signed registration (for checks), wiping keys | |
+
+- **Assets:** SOL, USDC, USDT and ZEC on mainnet (`SOLANA_ASSETS`), amounts in base units (9 decimals for SOL, 6 for the stablecoins, 8 for ZEC).
+- **ZEC** is Zcash bridged to Solana by NEAR's Omni Bridge (mint `A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS`, `SOLANA_ZEC_MINT`), a public SPL token there. Once it is private on Gloam, the token and the amount stay hidden like any Solana asset. The bridge itself and adding from a wallet are public.
+- **Endpoints:** every call goes to Gloam's endpoints at `https://www.gloam.trade/api/solana/*` (a Solana RPC and the Rings indexer and prover behind Gloam's Helius key, and Gloam's relay). `baseUrl` points elsewhere. They answer servers and gloam.trade's own pages; a page on another site gets a refusal, so in a browser app put your own server in between and pass its `baseUrl`.
+- **Fees:** the relay pays the fees of registering, paying and cashing out (and a new token account's rent on a cash out), so the private account never holds SOL. Adding money is the one transaction the main wallet pays for.
+- **Landing:** while a send is unconfirmed, the same signed transaction goes out again every 2 seconds until it is confirmed or its blockhash expires (Helius's advice: an RPC can take a send that never reaches a leader). It is the same transaction with the same signature, so it lands once at most and pays its fee once. The priority fee follows Helius's recommended price plus 20% (`solanaRelayStatus().priorityMicroLamports`), never under 10,000 lamports (`SOLANA_RELAYED_PRIORITY_FEE`) and never over the relay's cap of 50,000 (`SOLANA_RELAY_MAX_PRIORITY_FEE`); an add pays the same price per compute unit from the main wallet. A send is called dropped only once its blockhash has expired and it is still unseen on three reads after that, and then a registration, payment or cash out is built and sent once more by itself (`resent: true`; `resendOnDrop: false` turns that off). If the second try is dropped too, `SolanaTxError` says so.
+- **Partners:** pass your Gloam API key as `apiKey` to `openSolanaAccount` (a `gloam_live_` key; keep it on your server) and what your app does counts to your partner account. A payment or cash out through the relay counts once it lands, read from the chain (`attribution: "on_landing"`); an add is reported to `/api/v1/deposits` once it lands (`attribution: "counted"`). A malformed key throws when the account opens, and the relay refuses a bad one before sending anything. Without a key, `attribution` is null.
+- **What each send cost:** every send returns `fee`: `{ baseLamports, priorityLamports, totalLamports, paidBy }`, read from the transaction itself. `paidBy` is `"relay"` for registering, paying and cashing out (Gloam pays) and `"wallet"` for an add. `solanaTxFee(wire)` reads the same from any serialized transaction.
+- **Never sent twice:** a relay refusal is a `SolanaRelayError`; `maybeSent: false` means nothing went out, `maybeSent: true` means check `solanaTxStatus` (or the balance) before sending again. A send that failed or was dropped throws `SolanaTxError` and frees its funds.
+- **Balance snapshot:** pass `store` (`load()` / `save(text)`) to keep the account's sealed snapshot between runs, so a sync starts where the last one stopped. It is sealed with the account's viewing key.
+- **No dependencies at the root:** `@gloamtrade/sdk` itself exports only the facts (`solanaNetworkInfo()`, `SOLANA_PRIVACY_NOTE`, `SOLANA_PRIVACY`, `SOLANA_ASSETS`, `isSolanaAddress`, the derivation). `@heliuslabs/spr` and `@solana/kit` are optional peer dependencies, needed only for `@gloamtrade/sdk/solana`.
+
+Runnable: [`examples/solana-agent.mjs`](https://github.com/gloamtrade/gloam/tree/main/packages/sdk/examples/solana-agent.mjs).
+
+## Starknet (not open yet)
+
+From 0.10.0 the SDK has Gloam on Starknet, at the subpath `@gloamtrade/sdk/starknet`. It runs on Starknet's own privacy pool (STRK20, from `starkware-libs/starknet-privacy`), not the Gloam vault, through Gloam's routes. **Starknet is not open on Gloam yet:** until it opens, Gloam's Starknet routes refuse and every call that touches them throws `StarknetOffError`. The facts, the account derivation and claim links work offline today.
+
+**What it hides, plainly:** a payment over a channel that is already open hides who paid, who was paid and how much. The first payment to someone opens a channel to them, which shows their private account (never who paid or how much). Adding money shows the account and the amount. A cash out shows where it went and how much, never which private account it came from. The pool has a mandatory auditor key: registering stores the account's viewing key encrypted to it, so its holder can read that account's private activity for authorized inspection; it cannot spend. Proofs come from Starkscan's prover, which runs each transaction to prove it, so it sees it. On mainnet Starknet's discovery service finds an account's notes with its viewing key; the request is sealed to it (OHTTP) and passes through Gloam.
+
+```bash
+npm i @gloamtrade/sdk starknet@10.5.0
+# StarkWare publishes the privacy SDK on GitHub Packages only. Gloam vendors the build it runs:
+npm i https://github.com/gloamtrade/gloam/raw/main/app/vendor/starknet-privacy/starknet-privacy-sdk-0.14.4-rc.2-gloam.1.tgz
+```
+
+```ts
+import { privateKeyToAccount } from "viem/accounts";
+import {
+  openStarknetAccount, starknetViemWallet, registerStarknetAccount, starknetBalances,
+  addToStarknetPrivate, payStarknetPrivately, payStarknetMany, cashOutStarknet,
+  makeStarknetClaimLink, claimStarknetLink, StarknetOffError, StarknetBusyError,
+} from "@gloamtrade/sdk/starknet";
+
+// An EVM wallet signs one fixed message (twice, to be sure it signs the same way).
+// The same wallet opens the same account here and in the Gloam app. Nothing is sent.
+const account = await openStarknetAccount({ wallet: starknetViemWallet(privateKeyToAccount(process.env.AGENT_KEY!)) });
+account.address;                                   // the private account others pay
+
+await registerStarknetAccount(account);            // once: the relay deploys it, one proof opens it (free, capped)
+await starknetBalances(account);                    // { usdc: { private, public } } in base units
+
+// Money arrives at account.address from any wallet or exchange that sends USDC on Starknet.
+await addToStarknetPrivate(account, { amount: 5_000_000n });                    // shows the account and the amount
+const paid = await payStarknetPrivately(account, { to: "0x<their private account>", amount: 1_000_000n });
+paid.firstPayment;                                 // true: this payment showed their private account
+await payStarknetMany(account, { payments: [{ to: a, amount: 1_000_000n }, { to: b, amount: 2_000_000n }] }); // one proof, one fee
+await cashOutStarknet(account, { to: "0x<any Starknet address>", amount: 1_000_000n }); // shows the destination and the amount
+
+// A claim link: kept first (it is the only copy of its key), then paid. The claimer gets exactly `amount`.
+const link = await makeStarknetClaimLink(account, { amount: 1_000_000n, keep: async (l) => save(l.url) });
+await claimStarknetLink({ link: link.url, to: "0x<the claimer's private account>" });
+```
+
+| Call | What it does | Public on chain |
+| --- | --- | --- |
+| `openStarknetAccount({ wallet \| seed, index?, network?, baseUrl? })` | Open private account `index` from a wallet's signature of `starknetAccountMessage(index)` or a 32-byte seed (`starknetSeedFromGloamRoot`), the app's derivation | Nothing |
+| `registerStarknetAccount(account)` | The relay deploys the account, then one proof registers its viewing key and opens its own channel. Free, with a daily cap | The account |
+| `starknetBalances(account)` | The private balance (notes found and read here) and what sits at the account's address | Nothing |
+| `addToStarknetPrivate(account, { amount, approved?, maxFee? })` | Approve the pool (signed here, sent by the relay), then one proof deposits it and pays Gloam's fee | The account and the amount |
+| `payStarknetPrivately(account, { to, amount, maxFee? })` | Pay another Gloam private account on Starknet | A first payment: the payee's account. Later ones: nothing |
+| `payStarknetMany(account, { payments, maxFee? })` | Up to 28 people in one proof and one fee, checked on the pool first so a proof the relay would refuse for its size is never made (`StarknetTooManyError` says how many fit) | The accounts it pays a first time, together |
+| `cashOutStarknet(account, { to, amount, maxFee? })` | Cash out to any Starknet address | The destination and the amount |
+| `makeStarknetClaimLink(account, { amount, keep })`, `claimStarknetLink({ link, to })`, `readStarknetLink(link)` | A claim link (`/c#sn=`), the same format as the app's: claimed once, taken back by claiming it into your own account | Paying it shows the link's one-time account; claiming it shows the claimer's |
+| `starknetPayeeState(account, to)` | `"closed"` (no account: can't be paid), `"first"` (the payment shows them) or `"ready"` | |
+| `starknetRelayStatus()`, `starknetTxStatus(hash)`, `isStarknetAccountOpen()`, `signStarknetOutsideCall()`, `closeStarknetAccount()` | The relay's state and fee, a transaction's state, the account's, a SNIP-9 call only the relay may send, dropping keys | |
+
+- **Typed errors**, each thrown before anything is proven or sent: `StarknetOffError` (Starknet not open on that server, or the relay sends no moves yet), `StarknetBusyError` (`code` `"quota"` when Gloam's proofs for the day are used, `"limited"` or `"rate_limited"` for this caller, `"relay_day_used"`, `"paused"` and the like: try later), `StarknetFeeChangedError` (the relay's fee changed since the account last read it, or is above `maxFee`; call again to pay the new one), `StarknetInsufficientError` (`have` and `need`). All are `StarknetError`s; `maybeSent: true` means check the balance or `starknetTxStatus` before trying again.
+- **Fees:** Gloam's relay pays Starknet's fees, so the account never holds STRK. On mainnet each add, payment and cash out pays Gloam's relay fee (0.25 USDC) inside its proof; read it live with `starknetRelayStatus()` and cap it with `maxFee`. A claim link costs its amount and three fees (its payment, the link's open, its claim), so the claimer gets the amount whole.
+- **Proofs:** from Starkscan's prover through Gloam's server, a few a day for now. A proof is pinned 10 blocks behind the head, so each move waits for Starknet to make them (about 20 seconds on mainnet).
+- **Assets:** USDC on mainnet (`STARKNET_ASSETS`, 6 decimals). On mainnet the SDK proves only into Starknet's canonical pool (`STARKNET_MAINNET_POOL`), whatever a server names.
+- **Endpoints:** `https://www.gloam.trade/api/starknet/{rpc,prove,relay,discovery}`, or `baseUrl`. They answer servers and gloam.trade's own pages.
+- **No dependencies at the root:** `@gloamtrade/sdk` exports the facts (`starknetNetworkInfo()`, `STARKNET_PRIVACY_NOTE`, `STARKNET_PRIVACY`, `STARKNET_ASSETS`), the seed derivation and the claim link format. `starknet` and `@starkware-libs/starknet-privacy-sdk` are optional peer dependencies, needed only for `@gloamtrade/sdk/starknet`.
+- **Bringing money in** from another network (Circle's CCTP) is coming to the app; `addToStarknetPrivate(account, { amount, approved: true })` and `signStarknetOutsideCall` are what it builds on.
 
 ## Quickstart: shield your first note
 
@@ -164,7 +303,7 @@ const account = privateKeyToAccount(process.env.PRIVATE_KEY as `0x${string}`);
 const wallet = createWalletClient({ account, chain: net.chain, transport: http(net.rpcUrl) });
 // Reads at the chain head, and old logs from a full-history RPC where the network names one (net.historyRpc).
 const publicClient = createPublicClient({ chain: net.chain, transport: gloamReadTransport(net) });
-const amount = parseUnits("25", 6);           // 25 USDC.e, within the vault's beta limit (read live below)
+const amount = parseUnits("25", 6);           // 25 USDC.e, within the vault's deposit limit (read live below)
 
 // 1. Mint the note and generate the shield proof with the mainnet (final) keys.
 const intent = await buildShieldBoundIntent({
@@ -173,7 +312,7 @@ const intent = await buildShieldBoundIntent({
   asset: TEMPO_USDCE,
   amountWei: amount,
   prover: artifactProver(circuitArtifactUrls("shield", net.chainId)),
-  client: publicClient, // checks the vault's live beta limits before proving
+  client: publicClient, // checks the vault's live deposit limits before proving
 });
 
 // 2. Let the pool pull the token, then sign the resolved shieldBound(asset, amount, commitment, proof) call.
@@ -323,7 +462,7 @@ Private payments are free and have no limit. Every network, mainnet included, ha
 
 From 0.5.0 the SDK quotes, builds and finishes private swaps, with the same planning as the Gloam app (routers, pools, routes, buffers and quote stops; a parity test holds the two together). A swap takes one note out of the vault through a one-time escrow, trades it on a public DEX, and puts the new note back in, in one transaction the Gloam relay sends. **It hides who swapped. The tokens and the amounts are public**, like any trade on that DEX.
 
-Where it runs: Robinhood Chain (router v2) and Tempo today. Base and Ethereum get the next router (GloamVaultSwapV4c); until its address is switched on for a chain, `quoteSwap` and `buildSwapIntent` refuse that chain with `no_swap`. `swapChainIds()` lists the chains where a swap can be made now.
+Where it runs: Robinhood Chain (router v2) and Tempo today. Base and Ethereum get the next router (GloamVaultSwapV4c); until its address is switched on for a chain, `quoteSwap` and `buildSwapIntent` refuse that chain with `no_swap`. `swapChainIds()` lists the chains where a swap can be made now. Private swaps are not on Elysium yet.
 
 ```ts
 import {
@@ -395,8 +534,9 @@ Agents pay for tools and data over HTTP 402. The pattern that won Colosseum (MCP
 
 Two rules keep the money safe:
 
-- **The payment note is sealed to the payee.** `payTo` must be the payee's receive tag (`gloamr1.…`). `buildGloamPayment` encrypts the payment note to it, so the agent, a proxy or a log that sees the `X-PAYMENT` header cannot open it. A `payTo` that is not a receive tag is refused.
+- **The payment note is sealed to the payee.** `payTo` must be the payee's receive tag (`gloamr2.…` or `gloamr1.…`). `buildGloamPayment` encrypts the payment note to it, so the agent, a proxy or a log that sees the `X-PAYMENT` header cannot open it. A `payTo` that is not a receive tag is refused.
 - **The payee sweeps before it serves.** The payer created the payment note, so it knows the secret too and could spend it back after being served. `settleGloamPayment` opens the note, verifies it, and moves it into a fresh note only the payee knows. Grant access only when it returns `grantAccess: true`. A `verifyGloamPayment` on its own always says `final: false`.
+- **The payment is bound to its payee (from 0.7.0).** `buildGloamPayment` adds `payload.binding`, an HMAC keyed by the payment note's secret over the chain, pool, receive tag and note. A sealed ticket can also be public (a payment made with the app or `buildPrivatePaymentWithReceipt` posts it on the payment board), and anyone could copy it into an X-PAYMENT header; it has no binding, so `settleGloamPayment` refuses it. A payer older than the binding sends none: pass `allowUnbound: true` to take such payments anyway. `checkGloamPaymentBinding` runs the check on its own.
 
 ```ts
 import {
@@ -412,7 +552,7 @@ import {
   artifactProver,
 } from "@gloamtrade/sdk";
 
-// Server, once: a receive key. Share the tag; keep privateJwk secret, server-side.
+// Server, once: a receive key. Share the tag; keep the whole key (privateJwk, mlkemSeed) secret, server-side.
 const seller = await generateReceiveKey();
 
 // Server: price a resource. This is the 402 challenge.
@@ -461,13 +601,47 @@ The sealed ticket is the same format the Gloam app uses for paying a receive tag
 
 **Upgrading from 0.0.5.** `payTo` must now be a receive tag, in `buildGloamPaymentRequirements` and `buildGloamPayment` (pass `legacyUnsealed: true` to pay an old server anyway; the note then travels in plain text, readable by anyone who sees the header). A sealed payment must be opened before `verifyGloamPayment` can read it (`openGloamPaymentNote`, then pass `note`); `settleGloamPayment` does all of this and the sweep.
 
-**This is not a Tempo Zone.** A Zone is operator-visible: the zone operator sees every transaction inside it. Gloam is private from the public and from any operator; only the payer and the payee learn the amount. Compliance visibility is opt-in per payment via `buildComplianceDisclosure`, an issuer-scoped disclosure that reuses the shield-circuit proof rather than handing an operator a blanket view. See [`TEMPO_EXPANSION.md`](https://github.com/cryptoduke01/gloam/blob/main/TEMPO_EXPANSION.md).
+### Private payer, public payee (gloam-cashout)
+
+New in 0.6.0. Some x402 gateways pay out to a public address (a creator's splitter) in USDG on Robinhood Chain. Scheme `gloam-cashout` lets the paying agent stay private there: it cashes out of its private balance straight to the gateway's `payTo`. The chain shows USDG leaving the Gloam vault to `payTo`. It does not show the agent's wallet (the relay sends it) or which deposit funded it.
+
+- **The 402** lists `{ scheme: "gloam-cashout", network: "eip155:4663", asset: USDG, payTo, amount: G, quoteId }` in `accepts`. G is gross: `ceil(price * 10000 / (10000 - bps)) + tag`, with `bps` the vault's live `withdrawFeeBps()` and a tag of 1 to 9999. The vault keeps `floor(G * bps / 10000)`; `payTo` gets the rest, at least the price.
+- **The agent** cashes out exactly G to `payTo` and retries with `X-PAYMENT` = base64 JSON `{ scheme, txHash, quoteId }`. `maxAmount` is required.
+- **The gateway** runs `verifyGloamCashout` and keeps its own store of used tx hashes.
+- **G must be unique among your open quotes to a `payTo`.** The chain shows a cash out of G to `payTo`, not the `quoteId`, so a payment matches every open quote with the same `payTo` and G, and the first to present it is served. A unique tag is not enough: at 50 bps, price 10000 with tag 7 and price 5000 with tag 5032 both give G = 10058, and a fee change can collide the same way. Pick tags with `reserveCashoutGross`, which claims `cashoutGrossKey(payTo, G)` in your store and skips any G already held. Hold that key until the quote is served, or for its window plus a few minutes: a payment can land late, or in the window's last second, and a key freed right at `issuedAt + windowSec` lets the next quote take that G and claim it. Every gateway instance must use the same store (Redis or a database): two instances with their own in-memory map can hand out the same G, and `openQuoteIds` can't catch it because each instance sees one holder. Pass `openQuoteIds` to `verifyGloamCashout` so a G held by more than one quote is refused (`ambiguous_quote`). Without it the check behaves as it did in 0.6.0.
+
+```ts
+import { findGloamCashoutRequirement, payGloamCashout, reserveCashoutGross, cashoutGrossKey, buildGloamCashoutRequirement, verifyGloamCashout } from "@gloamtrade/sdk";
+
+// Agent: a note of exactly G (split a larger one first, or use GloamAgent.payX402Cashout, which does).
+const req = findGloamCashoutRequirement(res.headers, await res.text());
+const paid = await payGloamCashout({ requirement: req!, maxAmount: 1_010_000n, note: { secretHex, amountWei: G, path }, prove: unshieldProver, client });
+await fetch(url, { headers: { "X-PAYMENT": paid.header } });
+
+// Gateway: quote with a G that no other open quote to this splitter holds.
+const open = new Map<string, string>(); // cashoutGrossKey(payTo, G) -> quoteId; one process only: with more than one instance, a shared store (Redis SET key quoteId NX)
+const q = await reserveCashoutGross({ payTo: splitter, price, reserve: (key) => !open.has(key) && !!open.set(key, quoteId) }); // reads withdrawFeeBps live
+const entry = buildGloamCashoutRequirement({ payTo: splitter, gross: q.gross, quoteId });
+
+// Paid retry: find the quote by the header's quoteId, then check it against the ids open at its key.
+const holder = open.get(cashoutGrossKey(splitter, q.gross));
+const v = await verifyGloamCashout({
+  txHash,
+  quote: { payTo: splitter, gross: q.gross, price, issuedAt, windowSec: 300, quoteId },
+  openQuoteIds: holder ? [holder] : [],
+});
+if (v.ok && markUsed(txHash)) { open.delete(q.key); serve(); } // the txHash store is yours; free an expired quote's key a few minutes after its window
+```
+
+With both `gloam-private` and `gloam-cashout` offered, `chooseGloamX402Scheme` keeps `gloam-private` unless the caller prefers `gloam-cashout`; with only `gloam-cashout` (alone or next to `exact`), it picks `gloam-cashout`. `gloamCashoutProblem` refuses a wrong network, asset or vault, a `payTo` a cash out cannot reach, a zero or fractional amount, a missing `quoteId`, a missing or exceeded `maxAmount`, and an expired quote.
+
+**This is not a Tempo Zone.** A Zone is operator-visible: the zone operator sees every transaction inside it. Gloam is private from the public and from any operator; only the payer and the payee learn the amount. Compliance visibility is opt-in per payment via `buildComplianceDisclosure`, an issuer-scoped disclosure that reuses the shield-circuit proof rather than handing an operator a blanket view. See [`TEMPO_EXPANSION.md`](https://github.com/gloamtrade/gloam/blob/main/TEMPO_EXPANSION.md).
 
 ## Take payments and read their notes
 
 New in 0.2.0. A service can ask to be paid privately, with a note on each payment (an invoice number, an agent ID), and credit each payment by its note. Only your key reads the note, and nothing on chain ties the payer to it.
 
-1. **Hold a receive key.** `generateReceiveKey()` gives you a Gloam address (`gloamr1.…`) to share and a private key to keep on your server.
+1. **Hold a receive key.** `generateReceiveKey()` gives you a Gloam address (`gloamr2.…`, post-quantum) to share and a private key to keep on your server.
 2. **Make a request link** with `buildPaymentRequestLink`: the same link the Gloam app makes, with your address, the network, the token, an optional amount and a note of up to 80 characters. A longer note is refused, not cut.
 3. **The payer pays it** from their private balance in Gloam. The note travels inside the payment, sealed to your address.
 4. **Find it.** Where the network has a payment-message board, `scanIncomingPayments` returns every payment sealed to your key, with its amount, token and note. It only returns payments that are in the vault and not yet spent, read at one block, and it splits any block range the node refuses. Resume from `scannedTo + 1`.
@@ -481,7 +655,7 @@ import {
 } from "@gloamtrade/sdk";
 
 const net = mainnetNetwork("robinhood")!;
-const key = await generateReceiveKey();       // keep key.privateJwk secret
+const key = await generateReceiveKey();       // keep the whole key secret, mlkemSeed included
 const usdg = findRequestAsset(net, "USDG")!;  // the token you credit
 
 const link = buildPaymentRequestLink({
@@ -507,7 +681,7 @@ for (const p of payments) {
 }
 ```
 
-**Every network has a board,** every mainnet included (since October 2026), so `scanIncomingPayments` finds payments to your key on its own. A payer can also hand you the sealed code (`gloam2t.…`) their app shows after paying; check it with `openIncomingPayment`, which says whether it is ready, has not landed yet, or was already spent. The full runnable version is [`examples/receive-and-credit.ts`](https://github.com/cryptoduke01/gloam/tree/main/packages/sdk/examples/receive-and-credit.ts).
+**Every network has a board,** every mainnet included (since October 2026), so `scanIncomingPayments` finds payments to your key on its own. A payer can also hand you the sealed code (`gloam2t.…`) their app shows after paying; check it with `openIncomingPayment`, which says whether it is ready, has not landed yet, or was already spent. The full runnable version is [`examples/receive-and-credit.ts`](https://github.com/gloamtrade/gloam/tree/main/packages/sdk/examples/receive-and-credit.ts).
 
 ## Commerce with commitments
 
@@ -546,9 +720,11 @@ const record = await buildPaymentReceipt({
 
 const result = await checkPaymentReceipt(record, {
   verifySnark: (signals, proof) => verifyGroth16(receiptVkey, signals, proof),
-  client,
-}); // result.ok, result.checks
+  client, // a client on a chain YOU accept: pick it from your own list, never from record.chainId alone
+}); // result.ok, result.network, result.testnet, result.checks
 ```
+
+Testnet records are never `ok` by default. Test value is free, and Base Sepolia and Ethereum Sepolia share the mainnet vault address and keys, so a testnet receipt can look like a real payment. The `vault` check fails for a testnet chain unless you pass `allowTestnet: true` (for your own tests only); `result.network` and `result.testnet` name the record's chain either way.
 
 The leaf, so a Solidity contract or any other language can recompute it:
 
@@ -567,21 +743,21 @@ Everything exports from one barrel. The crypto and math core is pure and runs an
 ### Networks, keys and fees (new in 0.1.0)
 
 ```ts
-mainnetNetwork("robinhood" | "tempo" | "base" | "ethereum"): GloamNetwork | null  // null until this SDK version has the pool
-testnetNetwork("robinhood" | "tempo" | "base" | "ethereum"): GloamNetwork | null  // "base" (0.3.0) is Base Sepolia, "ethereum" (0.4.0) Ethereum Sepolia
+mainnetNetwork("robinhood" | "tempo" | "base" | "ethereum" | "elysium"): GloamNetwork | null  // null until this SDK version has the pool ("elysium": from 0.7.0)
+testnetNetwork("robinhood" | "tempo" | "base" | "ethereum" | "elysium"): GloamNetwork | null  // "base" (0.3.0) is Base Sepolia, "ethereum" (0.4.0) Ethereum Sepolia, "elysium" Elysium testnet (null until its pool is in)
 gloamNetworks(): GloamNetwork[]                             // mainnets with a pool first, then testnets
-getGloamNetwork(key): GloamNetwork | null                   // "robinhood-mainnet" | "tempo-mainnet" | "base-mainnet" | "ethereum-mainnet" | "robinhood" | "tempo" | "base"
+getGloamNetwork(key): GloamNetwork | null                   // "robinhood-mainnet" | "tempo-mainnet" | "base-mainnet" | "ethereum-mainnet" | "elysium-mainnet" | "robinhood" | "tempo" | "base" | "ethereum" | "elysium"
 networkForChainId(chainId): GloamNetwork | undefined        // now finds mainnets too
 GLOAM_NETWORKS / GLOAM_TESTNETS                             // the two testnets, unchanged
 poolForChainId(chainId): Address                            // throws rather than guess
 isMainnetChainId(chainId), networkName(chainId)
-isPaymentsPoolChainId(chainId)                              // ShieldPoolPayments: every mainnet, Base Sepolia and Ethereum Sepolia
-ceremonyForChainId(chainId): "dev" | "production"           // production (final keys) on 4663, 4217, 8453, 1, 84532 and 11155111
+isPaymentsPoolChainId(chainId)                              // ShieldPoolPayments: every mainnet, Base Sepolia, Ethereum Sepolia and Elysium testnet
+ceremonyForChainId(chainId): "dev" | "production"           // production (final keys) on 4663, 4217, 8453, 1, 99901, 84532, 11155111 and 99801
 circuitArtifactUrls(circuit, chainId, base?)                // { wasm, zkey } for "shield" | "transfer" | "unshield"
 circuitArtifactFiles(circuit, ceremony), CIRCUIT_SHA256     // relative paths and SHA-256 to check a download
 GLOAM_ARTIFACTS_URL                                         // https://www.gloam.trade/circuits
 assertDepositAllowed(chainId, asset, amount)                // listed asset, no native on mainnet (amounts: read live, below)
-readDepositLimit(client, pool, asset)                       // the vault's live beta limit: { on, perDeposit, total, deposited, room, unlimited } (0.4.2)
+readDepositLimit(client, pool, asset)                       // the vault's live deposit limit: { on, perDeposit, total, deposited, room, unlimited } (0.4.2)
 isNoLimit(value), NO_LIMIT_THRESHOLD                        // a perDeposit or total of 2^127 or more (the owner sets uint128 max) is no limit
 assertDepositWithinLiveLimit(client, chainId, asset, amount, pool?)  // refuses over the live limit; refuses nothing if the vault can't be read
 CASH_OUT_FEE_BPS, cashOutFee(amount, bps?)                  // 50 bps on mainnet, rounded down like the pool
@@ -592,7 +768,7 @@ BASE_SEPOLIA_POOL, baseSepoliaPool()                        // the Base Sepolia 
 ETHEREUM_SEPOLIA_POOL, ethereumSepoliaPool(), ethereumSepoliaPayMemo()  // Ethereum Sepolia's pool and board (0.4.0), null until in
 RH_MAINNET_CHAIN, TEMPO_MAINNET_CHAIN, RH_TESTNET_CHAIN, TEMPO_TESTNET_CHAIN  // viem chains
 BASE_MAINNET_CHAIN, BASE_SEPOLIA_CHAIN                      // viem's Base chains, on RPCs that serve eth_getLogs
-RH_MAINNET_ASSETS, TEMPO_MAINNET_ASSETS                     // assets with beta deposit limits
+RH_MAINNET_ASSETS, TEMPO_MAINNET_ASSETS                     // assets with deposit limits
 BASE_MAINNET_ASSETS, BASE_SEPOLIA_ASSETS                    // Base: USDC, EURC, USDT (mainnet only), ETH
 RH_MAINNET_USDG, GLOAM_TOKEN, TEMPO_USDCE, TEMPO_USDT0, TEMPO_PATHUSD, TEMPO_OUSD
 RH_MAINNET_GRIFT, RH_MAINNET_PONS, RH_MAINNET_CASHCAT, RH_MAINNET_AI, RH_MAINNET_ORBIO  // 18 decimals each (the last four from 0.4.5)
@@ -658,10 +834,34 @@ proveGroth16(input, wasm, zkey)                              // one-shot form
 ### Tree sync
 
 ```ts
-syncTree(client, { pool, fromBlock?, chunkSize? }): Promise<SyncedTree>
+syncTree(client, { pool, fromBlock?, chunkSize?, concurrency? }): Promise<SyncedTree>
 assertTreeMatchesChain(client, pool, synced): Promise<boolean>
 // SyncedTree.pathForCommitment(commitment) feeds straight into the spend builders.
+
+// keep the tree instead of rebuilding it (from 0.7.0)
+createTreeSync(client, { pool, fromBlock?, chunkSize?, concurrency?, store?, seed?, overlap?, verifyRoot?, reuseMs? }): TreeSync
+  .sync(): Promise<SyncedTree>                                // reads only the blocks since the last sync
+  .pathForCommitment(commitment, { atBlock? }?)               // sync, then the path (atBlock: skip the head read)
+  .knownPath(commitment)                                      // the kept tree's path, one root check, no log reads
+  .follow(intervalMs): () => void                             // keep syncing in the background (servers)
+gloamLeafSeed(network, { url?, fetch?, timeoutMs? }?): TreeSeed  // gloam.trade's public leaf list for a cold start
+parseTreeSnapshot(json, pool): TreeSnapshot | null             // what a TreeStore keeps (JSON)
 ```
+
+`syncTree` walks the pool's logs from `fromBlock` every time. On a public RPC that caps `eth_getLogs` (Tempo: 100,000 blocks) that is about a minute for a pool a few months old. A server or agent that spends more than once should keep a `createTreeSync`:
+
+```ts
+const tree = createTreeSync(publicClient, {
+  pool: net.pool,
+  fromBlock: net.deployBlock,
+  chunkSize: 99_000n,
+  seed: gloamLeafSeed("tempo-mainnet"),  // a cold start in one request instead of a walk over the pool's history
+  store: myFileStore,                    // { load(), save(snapshot) }: a restart reads only the blocks since
+});
+const path = await tree.pathForCommitment(note.commitment);
+```
+
+Nothing from the seed is trusted, nor a stored copy the pool has not confirmed. After each sync that reads new blocks, the rebuilt root has to be the pool's root at the last block read (`currentRoot()` at that block, one call). Where the node can't answer for that block (its state is pruned, or it is behind), the root has to be one the pool knows instead (`isKnownRoot`, one call). A seeded or stored list that does not match is dropped for a walk of the chain. Gloam pools keep every root they have had, so a store saves the root the pool confirmed with its copy, and `knownPath` answers from that copy on the next run with no chain reads at all (the seed's list, or a copy whose items do not build that root, takes one `isKnownRoot` call). The seed request names only the network and is the same for everyone.
 
 ### x402 payments
 
@@ -676,6 +876,18 @@ buildComplianceDisclosure(p): Promise<GloamComplianceDisclosure>  // optional is
 encodeRequirements / decodeRequirements                      // 402 body transport
 encodePaymentHeader / decodePaymentHeader                    // X-PAYMENT transport
 GLOAM_VS_ZONE, GLOAM_X402_SCHEME, GLOAM_NOT_FINAL            // posture, scheme id, the not-final notice
+
+// scheme gloam-cashout (new in 0.6.0): a private payer, a public payee
+findGloamCashoutRequirement(headers, body) / parseGloamCashoutRequirement(entry)
+chooseGloamX402Scheme({ gloamPrivate, gloamCashout }, prefer?)
+gloamCashoutProblem(req, { maxAmount }) / assertGloamCashoutPayable  // refusals before paying
+buildGloamCashoutIntent(p) / payGloamCashout(p)              // agent: unshield exactly G to payTo, header back
+encodeGloamCashoutHeader / decodeGloamCashoutHeader          // X-PAYMENT: base64 JSON { scheme, txHash, quoteId }
+cashoutGross(price, tag, bps) / quoteGross(price, tag, opts?) // gateway: G, at the live fee
+reserveCashoutGross({ payTo, price, reserve, bps? })         // gateway: a tag whose G no open quote to payTo holds
+cashoutGrossKey(payTo, gross)                                // gateway: the store key, one open quote per key
+buildGloamCashoutRequirement(p)                              // gateway: the accepts entry
+verifyGloamCashout({ txHash, quote, openQuoteIds?, rpcUrl?, client? }) // gateway: one open quote at G, receipt, logs, window (not replay)
 ```
 
 `buildGloamPayment` does not broadcast: the agent signs and broadcasts the returned `intent.exec` itself, staying self-custodial, then sets `payload.txHash`. `verifyGloamPayment` confirms the payment note binds the required amount and asset, is the payment output of the transfer, and settles through the right pool. It never makes a payment final: its result carries `final: false` and a plain `finality` notice. `settleGloamPayment` runs it, checks the binding, and sweeps.
@@ -683,12 +895,15 @@ GLOAM_VS_ZONE, GLOAM_X402_SCHEME, GLOAM_NOT_FINAL            // posture, scheme 
 ### Receive tags and sweeps
 
 ```ts
-generateReceiveKey(): Promise<ReceiveKey>                    // { tag: "gloamr1.…", privateJwk }
-isReceiveTag(s) / assertReceiveTag(s)                        // strict: gloamr1. + a P-256 public key
+generateReceiveKey(opts?): Promise<ReceiveKey>              // { tag: "gloamr2.…", privateJwk, mlkemSeed }; { postQuantum: false } for gloamr1
+upgradeReceiveKey(key): ReceiveKey                           // add the ML-KEM half; the old gloamr1 tag still opens
+classicReceiveTag(tag): string | null                        // the gloamr1 form of the same P-256 key
+isOwnReceiveTag(payTo, key): boolean                         // the key's tag, or its old gloamr1 form
+isReceiveTag(s) / isPostQuantumReceiveTag(s) / assertReceiveTag(s)  // strict: P-256 on the curve, ML-KEM key FIPS 203 checked
 sealToReceiveTag(text, tag) / openSealedTicket(sealed, key)  // gloam2t.… tickets, app-compatible
 encodeNotePackage / decodeNotePackage                        // gloam1.… note packages, app-compatible
 sweepReceivedNote(p): Promise<SweepResult>                   // move a received note into a fresh one
-sweepChainFromClient(publicClient, { pool, fromBlock })      // the chain reads a sweep needs
+sweepChainFromClient(publicClient, { pool, fromBlock, ...treeSyncParams, tree?, pollingInterval? }) // the chain reads a sweep needs; keeps the tree
 relaySubmitter(opts?)                                        // submit sweeps through the Gloam relay
 POOL_TRANSFER_ABI, POOL_STATE_ABI, transferCallArgs(intent)  // sign a transfer with your own wallet
 ```
@@ -717,7 +932,7 @@ cleanPaymentNote(s), PAYMENT_NOTE_MAX                         // the app's note 
 buildPrivatePaymentWithReceipt(p): Promise<PrivatePaymentWithReceipt>  // private send to a tag + the receipt plan
 buildPaymentReceipt({ plan, path, txHash, prove }): Promise<PaymentReceiptRecord>
 paymentReceiptLeaf(fields): Hex / verifyPaymentReceiptLeaf(leaf, fields): boolean
-checkPaymentReceipt(record, { leaf?, verifySnark?, client?, now? }): Promise<ReceiptCheckResult>
+checkPaymentReceipt(record, { leaf?, verifySnark?, client?, now?, allowTestnet? }): Promise<ReceiptCheckResult>  // { ok, expired, network, testnet, checks }; a testnet record fails unless allowTestnet
 verifyGroth16(vkey, publicSignals, proof): Promise<boolean>    // off-chain proof check
 paymentProofText(record)                                       // gloampay1:… for /verify
 agentSigningAllowlist({ chainId?, assets? }): AgentSigningEntry[]
@@ -736,7 +951,7 @@ RH_TESTNET_CHAIN_ID, TEMPO_TESTNET_CHAIN_ID, RH_MAINNET_CHAIN_ID, TEMPO_MAINNET_
 
 The full surface, with every parameter interface, is documented at [gloam.trade/docs/sdk/reference](https://gloam.trade/docs/sdk/reference).
 
-![The Gloam docs](https://raw.githubusercontent.com/cryptoduke01/gloam/main/app/public/media/readme-docs.jpg)
+![The Gloam docs](https://raw.githubusercontent.com/gloamtrade/gloam/main/app/public/media/readme-docs.jpg)
 
 ## Framework integration
 
@@ -759,7 +974,7 @@ const nextConfig = {
 export default nextConfig;
 ```
 
-**Vite / tsx / node.** Works out of the box with a bundler or a TypeScript-aware runner. `snarkjs` and `circomlibjs` have no bundled types, so if your `tsconfig` is strict, add ambient shims (`declare module "snarkjs"` and `declare module "circomlibjs"`); the [web example](https://github.com/cryptoduke01/gloam/tree/main/examples/web-shield) includes a copy you can drop in.
+**Vite / tsx / node.** Works out of the box with a bundler or a TypeScript-aware runner. `snarkjs` and `circomlibjs` have no bundled types, so if your `tsconfig` is strict, add ambient shims (`declare module "snarkjs"` and `declare module "circomlibjs"`); the [web example](https://github.com/gloamtrade/gloam/tree/main/examples/web-shield) includes a copy you can drop in.
 
 ## Examples
 
@@ -767,14 +982,15 @@ Runnable references, one for each shape a builder starts from:
 
 | Example | Runtime | What it shows |
 | --- | --- | --- |
-| [agent-shield](https://github.com/cryptoduke01/gloam/tree/main/examples/agent-shield) | Node | The smallest agent: mint a note, prove, deposit privately. |
-| [pay-bot](https://github.com/cryptoduke01/gloam/tree/main/examples/pay-bot) | Node | A private payment end to end: shield, sync, send. |
-| [pay-x402](https://github.com/cryptoduke01/gloam/tree/main/examples/pay-x402) | Node | A private agent payment over x402: price, pay sealed to the payee, sweep, serve. |
-| [web-shield](https://github.com/cryptoduke01/gloam/tree/main/examples/web-shield) | Browser | Shield in the browser, read the balance back from chain. |
-| [receive-and-credit](https://github.com/cryptoduke01/gloam/tree/main/packages/sdk/examples/receive-and-credit.ts) | Node | Take payments by request link, read each payment's note, secure it, credit the account it names. |
-| [san-verano](https://github.com/cryptoduke01/gloam/tree/main/examples/san-verano) | Node | Commerce with commitments: pay a supplier privately, sweep, prove, put the receipt leaf in a nightly root; a dry run by default. |
+| [agent-shield](https://github.com/gloamtrade/gloam/tree/main/examples/agent-shield) | Node | The smallest agent: mint a note, prove, deposit privately. |
+| [pay-bot](https://github.com/gloamtrade/gloam/tree/main/examples/pay-bot) | Node | A private payment end to end: shield, sync, send. |
+| [pay-x402](https://github.com/gloamtrade/gloam/tree/main/examples/pay-x402) | Node | A private agent payment over x402: price, pay sealed to the payee, sweep, serve. |
+| [web-shield](https://github.com/gloamtrade/gloam/tree/main/examples/web-shield) | Browser | Shield in the browser, read the balance back from chain. |
+| [receive-and-credit](https://github.com/gloamtrade/gloam/tree/main/packages/sdk/examples/receive-and-credit.ts) | Node | Take payments by request link, read each payment's note, secure it, credit the account it names. |
+| [san-verano](https://github.com/gloamtrade/gloam/tree/main/examples/san-verano) | Node | Commerce with commitments: pay a supplier privately, sweep, prove, put the receipt leaf in a nightly root; a dry run by default. |
+| [solana-agent](https://github.com/gloamtrade/gloam/tree/main/packages/sdk/examples/solana-agent.mjs) | Node | An agent on Solana: open the private account its key owns, register it, read the balance, pay privately with `--pay`. |
 
-![Add money privately in the browser](https://raw.githubusercontent.com/cryptoduke01/gloam/main/app/public/media/readme-browser.jpg)
+![Add money privately in the browser](https://raw.githubusercontent.com/gloamtrade/gloam/main/app/public/media/readme-browser.jpg)
 
 ## Pinned public inputs
 
@@ -783,12 +999,12 @@ Runnable references, one for each shape a builder starts from:
 ```ts
 PUBLIC_INPUTS.unshield   // [root, nullifier, asset, amount, to]
 PUBLIC_INPUTS.transfer   // [root, nullifier, newCommitment0, newCommitment1]
-PUBLIC_INPUTS.sealedSwap // [root, nullifier, newCOut, newCChange, assetIn, assetOut, amountOutMin, rateIn, rateOut]
+PUBLIC_INPUTS.sealedSwap // [root, nullifier, newCommitmentOut, newCommitmentChange, assetIn, assetOut, amountOutMin, rateIn, rateOut]
 ```
 
 ## Guardrails and honesty
 
-- **Mainnet is beta.** Robinhood Chain (`4663`), Tempo (`4217`), Base (`8453`) and Ethereum (`1`) run on the final keys of the 13-contributor trusted setup, with beta deposit limits. The contracts and circuits had an internal pre-mainnet review on 20 October 2026 with no Critical or High findings open. Kann Audits then reviewed the vault contracts (report, 1 November 2026: [gloam.trade/security](https://gloam.trade/security)) and found no Critical, High or Medium issues. The circuits and this SDK were not part of that review. Start small.
+- **Mainnet.** Robinhood Chain (`4663`), Tempo (`4217`), Base (`8453`), Ethereum (`1`) and Elysium (`99901`) run on the final keys of the 13-contributor trusted setup, with deposit limits. The contracts and circuits had an internal pre-mainnet review on 20 October 2026 with no Critical or High findings open. Kann Audits then reviewed the vault contracts (report, 1 November 2026: [gloam.trade/security](https://gloam.trade/security)) and found no Critical, High or Medium issues. The circuits and this SDK were not part of that review.
 - **A new pool has a small crowd.** Privacy depends on how many notes you hide among. On a brand new mainnet pool that crowd is thin at first, so do not treat a quick deposit and cash out of the same amount as unlinkable.
 - **Testnet runs on dev keys.** Robinhood Chain testnet (`46630`) and Tempo Moderato (`42431`) keep running with the single-party dev keys. Base Sepolia (`84532`) and Ethereum Sepolia (`11155111`) are testnets too, but on the final keys.
 - **Real privacy only.** No mock successes. If a path cannot be private, the SDK returns a plan rather than a fake result.
@@ -802,7 +1018,7 @@ PUBLIC_INPUTS.sealedSwap // [root, nullifier, newCOut, newCChange, assetIn, asse
 - Quickstart: [gloam.trade/docs/quickstart](https://gloam.trade/docs/quickstart)
 - API reference: [gloam.trade/docs/sdk/reference](https://gloam.trade/docs/sdk/reference)
 - App: [gloam.trade](https://gloam.trade)
-- Source: [github.com/cryptoduke01/gloam](https://github.com/cryptoduke01/gloam)
+- Source: [github.com/gloamtrade/gloam](https://github.com/gloamtrade/gloam)
 - X: [@gloamtrade](https://x.com/gloamtrade)
 - Email: [hello@gloam.trade](mailto:hello@gloam.trade)
 

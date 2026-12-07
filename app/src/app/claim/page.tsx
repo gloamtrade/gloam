@@ -3,48 +3,72 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { SealedField } from "@/components/ui/SealedField";
-import { SealDots } from "@/components/ui/SealDots";
 import { ClaimSafetyLine } from "@/components/app/ClaimSafetyLine";
-import { appClaimPath, codeFromHash } from "@/lib/claimLink";
+import { appClaimPath, codeFromHash, shortCodeFromHash } from "@/lib/claimLink";
 import { countLinkOpened, isClaimLink } from "@/lib/funnel";
-import { NETWORK_KEYS, getNetwork, isNetworkKey, type NetworkKey } from "@/lib/networks";
+import { NETWORK_KEYS, getNetwork, isNetworkKey, setShownNetworkKey, type NetworkKey } from "@/lib/networks";
+import { liveMainnetNames } from "@/lib/mainnet";
 import { decodeNotePackage, isEncryptedPackage, paymentCodeIn } from "@/lib/notePackage";
 import { inWalletBrowser } from "@/lib/passkey";
-import { relayFor } from "@/lib/relay/client";
+import { relayFor, relayPreferred } from "@/lib/relay/client";
 import { WALLETCONNECT_ENABLED } from "@/lib/walletConnect";
-import { formatAssetLabel } from "@/lib/shield";
+import { claimNativeSymbol, claimNeedsWalletApp, claimSignInLine, emailClaimOn } from "@/lib/claimHelp";
+import { assetLabel, formatAssetAmount } from "@/lib/shield";
+import { TokenLogo } from "@/components/app/TokenLogo";
+import { chainLogoSrc } from "@/lib/chainLogo";
+import { SHORT_CLAIM_PREFIX, readShortClaim } from "@gloamtrade/sdk";
+import { claimBodyFromHash, claimBodyIn, decodeClaim, type SolanaClaim } from "@/lib/solanaRings/claimLink";
+import { SolanaClaimLanding } from "@/components/app/SolanaClaimLanding";
 
 /**
- * Where a claim link lands (gloam.trade/claim?net=...#claim=<code>). Phone
+ * Where a claim link lands (gloam.trade/c#<code>, or the older
+ * gloam.trade/claim?net=...#claim=<code>; /c renders this page). Phone
  * first: what was sent, one button into the app to claim it, and what to
  * expect. The code stays in the fragment, so it never reaches a server; this
- * page only reads it in the browser.
+ * page only reads it in the browser. A Solana claim link (gloam.trade/c#sol=...)
+ * opens its own card (SolanaClaimLanding); the EVM links read as they always did.
  */
 
 type View =
   | { kind: "loading" }
   | { kind: "missing" }
-  | { kind: "ready"; code: string; net: NetworkKey; amount: string | null; locked: boolean; note?: string };
+  | { kind: "ready"; code: string; net: NetworkKey; amount: string | null; symbol: string | null; locked: boolean; note?: string }
+  | { kind: "solana"; body: string; claim: SolanaClaim };
 
-/** A claim view for a code, with its amount and note when the code is not locked. */
-async function readyView(code: string, linkNet: NetworkKey): Promise<View> {
+/**
+ * A claim view for a code, with its amount and note when the code is not locked.
+ * "damaged": an unlocked code that doesn't open (cut short on the way), so the
+ * page asks for the whole message instead of offering a claim that will fail.
+ */
+async function readyView(code: string, linkNet: NetworkKey): Promise<View | "damaged"> {
   let amount: string | null = null;
+  let symbol: string | null = null;
   let note: string | undefined;
   let net = linkNet;
   const locked = isEncryptedPackage(code);
   if (!locked) {
     try {
-      const pack = await decodeNotePackage(code);
-      amount = formatAssetLabel(pack.amountWei, pack.asset);
-      note = pack.note;
+      // A short link's fields read without the commitment, so this page never
+      // loads Poseidon; the claim screen works it out.
+      const pack = code.startsWith(SHORT_CLAIM_PREFIX)
+        ? readShortClaim(code.slice(SHORT_CLAIM_PREFIX.length))
+        : await decodeNotePackage(code);
       // A code that names its chain is on that network, whatever ?net= says (a chat app can cut it off).
       const own = pack.chainId === undefined ? undefined : NETWORK_KEYS.find((k) => getNetwork(k).chainId === pack.chainId);
       if (own) net = own;
+      // Amounts and symbols are read from the link's own network's tokens: this
+      // page has no network picker, so it would otherwise read the browser's
+      // saved one (an Elysium USDC link showed "<0.0001 0xb47c…0B65"). The
+      // chain's own coin is named by the link's chain too (HYPE on Elysium).
+      setShownNetworkKey(net);
+      amount = formatAssetAmount(pack.amountWei, pack.asset);
+      symbol = claimNativeSymbol(pack.asset, getNetwork(net).chainId) ?? assetLabel(pack.asset);
+      note = pack.note;
     } catch {
-      amount = null;
+      return "damaged";
     }
   }
-  return { kind: "ready", code, net, amount, locked, note };
+  return { kind: "ready", code, net, amount, symbol, locked, note };
 }
 
 /** The network a link or pasted message names (?net=...), or null. */
@@ -61,8 +85,9 @@ export default function ClaimPage() {
   const [linkNet, setLinkNet] = useState<NetworkKey | null>(null);
   const [pasted, setPasted] = useState("");
   const [pasteError, setPasteError] = useState<string | null>(null);
-  // Whether the Gloam relay is up on the link's network: then it pays the
-  // network fee and claiming is free. Unknown (null) until it answers.
+  // Whether claiming is free: the Gloam relay is up on the link's network and
+  // this browser hasn't turned it off, so the relay pays the network fee (as Pay >
+  // Receive reads it). Unknown (null) until the relay answers.
   const [relayUp, setRelayUp] = useState<boolean | null>(null);
   const readyNet = view.kind === "ready" ? view.net : null;
   // Counts the payments this page has started reading; only the newest one is
@@ -73,7 +98,7 @@ export default function ClaimPage() {
     if (!readyNet) return;
     let live = true;
     void relayFor(getNetwork(readyNet).chainId).then((r) => {
-      if (live) setRelayUp(Boolean(r?.enabled));
+      if (live) setRelayUp(Boolean(r?.enabled) && relayPreferred());
     });
     return () => {
       live = false;
@@ -88,7 +113,20 @@ export default function ClaimPage() {
     const readLink = async () => {
       const n = ++reads.current;
       const current = () => !cancelled && n === reads.current;
-      const code = codeFromHash(window.location.hash);
+      // A Solana claim link: read here, nothing loaded for it.
+      const sol = claimBodyFromHash(window.location.hash);
+      if (sol) {
+        const read = decodeClaim(sol);
+        if (current()) {
+          setWalletBrowser(inWalletBrowser());
+          setLinkNet(null);
+          setView(read.ok ? { kind: "solana", body: read.body, claim: read.claim } : { kind: "missing" });
+        }
+        return;
+      }
+      const code =
+        codeFromHash(window.location.hash) ??
+        (/^\/c\/?$/.test(window.location.pathname) ? shortCodeFromHash(window.location.hash) : null);
       const q = new URLSearchParams(window.location.search).get("net");
       const known = isNetworkKey(q) ? q : null;
       const net: NetworkKey = known ?? "tempo";
@@ -106,7 +144,7 @@ export default function ClaimPage() {
       if (current()) {
         setWalletBrowser(wb);
         setLinkNet(known);
-        setView(ready);
+        setView(ready === "damaged" ? { kind: "missing" } : ready);
       }
     };
     const onHash = () => {
@@ -125,6 +163,20 @@ export default function ClaimPage() {
 
   /** A message pasted on the missing-payment screen: the whole link, or the rest of a link a chat app cut. */
   async function openPasted() {
+    const sol = claimBodyIn(pasted);
+    if (sol && !paymentCodeIn(pasted).startsWith("gloam")) {
+      const read = decodeClaim(sol);
+      if (read.ok) {
+        setPasteError(null);
+        ++reads.current;
+        setView({ kind: "solana", body: read.body, claim: read.claim });
+        return;
+      }
+      if (/sol=/.test(pasted)) {
+        setPasteError("That payment link is cut off or damaged. Paste the whole message the link came in, or ask the sender to send it again.");
+        return;
+      }
+    }
     const code = paymentCodeIn(pasted);
     if (!isClaimLink(code)) {
       setPasteError("That doesn't look like a Gloam payment. Paste the whole message the link came in.");
@@ -136,7 +188,12 @@ export default function ClaimPage() {
     countLinkOpened(code, net);
     setLinkNet(netIn(pasted) ?? linkNet);
     const ready = await readyView(code, net);
-    if (n === reads.current) setView(ready);
+    if (n !== reads.current) return;
+    if (ready === "damaged") {
+      setPasteError("That payment code is cut off or damaged. Paste the whole message the link came in, or ask the sender to send it again.");
+      return;
+    }
+    setView(ready);
   }
 
   async function copyLink() {
@@ -154,6 +211,20 @@ export default function ClaimPage() {
   const shownNet = view.kind === "ready" ? view.net : linkNet;
   const net = shownNet ? getNetwork(shownNet) : null;
   const realNet = net && !net.testnet ? net : null;
+  // How the next screen lets this person in: email first where Gloam wallets run
+  // and the relay makes claiming free, a wallet beside it (lib/claimHelp). Said
+  // once the relay has answered, so the line never changes under the reader.
+  const signIn =
+    view.kind === "ready" && relayUp !== null
+      ? {
+          email: emailClaimOn(view.net),
+          relayUp,
+          networkKey: view.net,
+          networkLabel: getNetwork(view.net).label,
+          walletBrowser,
+          walletConnect: WALLETCONNECT_ENABLED,
+        }
+      : null;
 
   return (
     <div className="relative flex min-h-[100svh] flex-col bg-surface text-foreground">
@@ -165,7 +236,11 @@ export default function ClaimPage() {
           </svg>
           Gloam
         </Link>
-        {net && <span className="text-[12.5px] text-mute">{realNet ? "Mainnet" : "Testnet"}</span>}
+        {view.kind === "solana" ? (
+          <span className="text-[12.5px] text-mute">{view.claim.network === "devnet" ? "Devnet" : "Mainnet"}</span>
+        ) : (
+          net && <span className="text-[12.5px] text-mute">{realNet ? "Mainnet" : "Testnet"}</span>
+        )}
       </header>
 
       <main className="mx-auto flex w-full max-w-[560px] flex-1 flex-col px-5 pb-10 pt-8">
@@ -221,6 +296,8 @@ export default function ClaimPage() {
           </div>
         )}
 
+        {view.kind === "solana" && <SolanaClaimLanding body={view.body} claim={view.claim} />}
+
         {view.kind === "ready" && (
           <>
             <div className="relative overflow-hidden rounded-[24px] bg-panel p-7 shadow-card">
@@ -239,9 +316,16 @@ export default function ClaimPage() {
                   </>
                 ) : view.amount ? (
                   <>
-                    <h1 className="tnum mt-4 text-[44px] font-light leading-none tracking-[-0.025em]">{view.amount}</h1>
-                    <p className="mt-3 text-[15px] leading-relaxed text-soft">
-                      sent to you privately on {getNetwork(view.net).label}. Only you will see it once it&apos;s claimed.
+                    <div className="mt-4 flex items-center gap-3">
+                      {view.symbol && <TokenLogo id={view.symbol.toLowerCase()} symbol={view.symbol} size={44} />}
+                      <h1 className="tnum text-[44px] font-light leading-none tracking-[-0.025em]">
+                        {view.amount} {view.symbol}
+                      </h1>
+                    </div>
+                    <p className="mt-4 inline-flex items-center gap-2 rounded-full bg-surface py-1.5 pl-1.5 pr-3.5 text-[14px] text-soft">
+                      {/* eslint-disable-next-line @next/next/no-img-element -- small local logo */}
+                      <img src={chainLogoSrc(getNetwork(view.net).chainId)} alt="" width={22} height={22} className="h-[22px] w-[22px] rounded-full object-cover" />
+                      On {getNetwork(view.net).label}
                     </p>
                   </>
                 ) : (
@@ -260,19 +344,11 @@ export default function ClaimPage() {
                   Claim it
                 </a>
                 {relayUp !== null && <ClaimSafetyLine free={relayUp} centered className="mt-4" />}
-                <p className="mt-3 text-center text-[13px] text-mute">
-                  {view.net === "tempo"
-                    ? "No wallet needed: sign in with a passkey on the next screen."
-                    : walletBrowser
-                      ? "Connect your wallet on the next screen, then tap Claim."
-                      : WALLETCONNECT_ENABLED
-                        ? "Connect a wallet app such as MetaMask on the next screen, then tap Claim."
-                        : `You'll need a wallet app such as MetaMask or Rabby to claim on ${getNetwork(view.net).label}.`}
-                </p>
+                {signIn && <p className="mt-3 text-center text-[13px] text-mute">{claimSignInLine(signIn)}</p>}
               </div>
             </div>
 
-            {view.net !== "tempo" && !walletBrowser && !WALLETCONNECT_ENABLED && (
+            {signIn && claimNeedsWalletApp(signIn) && (
               <div className="mt-3 rounded-[20px] bg-panel p-5 text-[14px] leading-relaxed text-soft shadow-card">
                 <p className="text-foreground">On a phone?</p>
                 <p className="mt-1">Open this link inside your wallet app&apos;s browser, then tap Claim it.</p>
@@ -284,35 +360,28 @@ export default function ClaimPage() {
 
             <ol className="mt-8 grid gap-4 px-1">
               {[
-                ["Sign in or connect a wallet", realNet ? "It takes a few seconds." : "It takes a few seconds and costs nothing on testnet."],
-                ["Tap Claim", "The money moves into your private balance on this device."],
-                ["It stays private", "The explorer never shows how much you hold or who paid you."],
-              ].map(([t, s], i) => (
-                <li key={t} className="grid grid-cols-[28px_minmax(0,1fr)] gap-3">
+                "Sign in or connect a wallet",
+                "Tap Claim",
+                "Only you see your balance",
+              ].map((t, i) => (
+                <li key={t} className="grid grid-cols-[28px_minmax(0,1fr)] items-center gap-3">
                   <span className="tnum grid h-7 w-7 place-items-center rounded-full bg-sealed-soft text-[13px] font-medium text-sealed">{i + 1}</span>
-                  <span>
-                    <span className="block text-[15px] text-foreground">{t}</span>
-                    <span className="block text-[13.5px] leading-relaxed text-mute">{s}</span>
-                  </span>
+                  <span className="text-[15px] text-foreground">{t}</span>
                 </li>
               ))}
             </ol>
 
-            <div className="mt-8 flex items-start gap-3 rounded-[20px] border border-line px-5 py-4 text-[13.5px] leading-relaxed text-soft">
-              <span className="mt-1 shrink-0 text-sealed" aria-hidden>
-                <SealDots n={3} />
-              </span>
-              <span>Every new person in the vault makes every payment in it harder to trace. Claiming this makes it more private for everyone, you included.</span>
-            </div>
           </>
         )}
 
         <p className="mt-auto pt-10 text-center text-[12.5px] leading-relaxed text-mute">
-          {realNet
-            ? `This link is on ${realNet.label} mainnet.`
-            : net
-              ? "This link is on a testnet."
-              : "Gloam runs on Robinhood Chain, Tempo, Base and Ethereum."}{" "}
+          {view.kind === "solana"
+            ? `This link is on Solana ${view.claim.network}.`
+            : realNet
+              ? `This link is on ${realNet.label} mainnet.`
+              : net
+                ? "This link is on a testnet."
+                : `Gloam runs on ${liveMainnetNames()}.`}{" "}
           <Link href="/docs/private-pay" className="underline underline-offset-4">
             How private payments work
           </Link>

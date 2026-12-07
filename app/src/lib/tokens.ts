@@ -1,3 +1,6 @@
+import { ELYSIUM, ELYSIUM_TESTNET, isElysiumChainId, isElysiumFamilyChainId, isElysiumTestnetChainId } from "./elysium";
+import { BNB, isBnbChainId } from "./bnb";
+
 /**
  * Robinhood Chain testnet stock tokens (from public explorer / faucet).
  * Balances are real onchain. USD marks use live equity prices.
@@ -13,6 +16,8 @@ export type OnchainToken = {
   kind: "stock" | "stablecoin" | "token";
   /** CoinGecko's id, for a live USD price where the markets feed has none. */
   coingecko?: string;
+  /** No CoinGecko listing yet: priced by DEX Screener alone, from its deepest pool (lib/tokenMarksServer). */
+  dexOnly?: true;
   /** A stablecoin pegged to another currency (EURC: the euro), so never counted as $1. */
   peg?: "EUR";
   /**
@@ -117,18 +122,13 @@ const CASHCAT: OnchainToken = { id: "cashcat", symbol: "CASHCAT", name: "Cash Ca
 
 /**
  * Robinhood Chain mainnet (4663): exactly what the mainnet pool lists. USDG and
- * $GLOAM, PONS, CASHCAT, AI and ORBIO (AI and ORBIO open since 2026-11-03), and
- * San Verano's $GRIFT once its limit lands. Native ETH is listed too
+ * $GLOAM, PONS, CASHCAT, AI and ORBIO (AI and ORBIO open since 2026-11-03). Native ETH is listed too
  * (supportsNativeShield) and opened with AI and ORBIO (isNativeAddable). The app reads every limit from the pool
  * (see ShieldView); the values are in RH_MAINNET_ASSETS (packages/sdk).
  */
 export const RH_MAINNET_TOKENS: OnchainToken[] = [
   { id: "usdg", symbol: "USDG", name: "Global Dollar", address: "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168", decimals: 6, yahoo: "", kind: "stablecoin" },
   { id: "gloam", symbol: "GLOAM", name: "Gloam", address: "0xDcD885F5c60b3aD49F6D58718696417314e8724d", decimals: 18, yahoo: "", kind: "token", coingecko: "gloam" },
-  // San Verano's $GRIFT: a plain OpenZeppelin ERC-20 (Pons v2 launcher, Sourcify exact match), no
-  // transfer fee or rebasing. Its limit goes through the timelock (NoDepositLimits), so Add offers it
-  // only once that lands (opensWithLimit).
-  { id: "grift", symbol: "GRIFT", name: "grift.world", address: "0x9f4BA41F91a59A34e17eE8C9EB3A51363B11aBD5", decimals: 18, yahoo: "", kind: "token", coingecko: "grift-world", opensWithLimit: true },
   PONS,
   CASHCAT,
   // Artificial Inu: a clone of Doppler's DopplerERC20V1, no mint, no transfer fee, no rebasing. Its
@@ -179,7 +179,7 @@ export const RH_MAINNET_SWAP_TOKENS: OnchainToken[] = [
 
 /**
  * Tempo mainnet (4217): the four TIP-20 stablecoins the mainnet pool lists, 6
- * decimals each. Beta limits: 50,000 per deposit / 2,500,000 in total for each.
+ * decimals each. Deposit limits: 50,000 per deposit / 2,500,000 in total for each.
  */
 export const TEMPO_MAINNET_TOKENS: OnchainToken[] = [
   { id: "usdce", symbol: "USDC.e", name: "Bridged USDC", address: "0x20c000000000000000000000b9537d11c60e8b50", decimals: 6, yahoo: "", kind: "stablecoin" },
@@ -189,13 +189,13 @@ export const TEMPO_MAINNET_TOKENS: OnchainToken[] = [
 ];
 
 /**
- * Beldex's BDX on Base and Ethereum: one LayerZero OFT at the same address on
- * both, 9 decimals, checked on chain 2026-10-29 (Sourcify exact match,
- * contracts/MyOFT.sol:BELDEX). A plain OpenZeppelin ERC-20: no transfer fee, no
- * rebasing. Beldex's owner (a Safe) can mint, and pause, which stops only mint
- * and burn, never transfers. Its limit (100,000 per deposit / 2,000,000 in
- * total) goes through the vault timelock (contracts/script/QueueBDX.s.sol), so
- * Add offers it only once that lands (opensWithLimit).
+ * BDX's token record (BELDEX, 9 decimals, opensWithLimit). Its address here is the
+ * LayerZero OFT 0x6ad1…2181, named BELDEX/BDX, at the same address on Base,
+ * Ethereum and BNB Chain (owner 0x5be3…9D30). Beldex says it is not theirs:
+ * Beldex's BDX exists only on BNB Chain, as its own BEP-20 (lib/bnb). The OFT was
+ * closed (0, 0) in the Base, Ethereum and BNB Chain vaults on 20 Nov 2026, with
+ * nothing deposited, and is no longer listed anywhere. BNB Chain's entry below
+ * reuses this record with Beldex's address.
  */
 const BDX: OnchainToken = {
   id: "bdx",
@@ -213,20 +213,19 @@ const BDX: OnchainToken = {
  * Base mainnet (8453): the stablecoins the mainnet pool lists, 6 decimals each,
  * checked on chain 2026-10-24. USDC and EURC are Circle's own (Circle can
  * blacklist an address); USDT is Tether bridged from Ethereum over Base's
- * standard bridge. Native ETH is listed too (supportsNativeShield). Beta limits:
- * 50,000 per deposit / 2,500,000 in total for each stablecoin, 20 / 1,000 ETH. Then BDX,
- * taken once its limit lands.
+ * standard bridge. Native ETH is listed too (supportsNativeShield). Deposit limits:
+ * 50,000 per deposit / 2,500,000 in total for each stablecoin, 20 / 1,000 ETH. No BDX:
+ * the LayerZero OFT once listed here is not Beldex's and was closed on 20 Nov 2026.
  */
 export const BASE_MAINNET_TOKENS: OnchainToken[] = [
   { id: "usdc", symbol: "USDC", name: "USD Coin", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", decimals: 6, yahoo: "", kind: "stablecoin" },
   { id: "eurc", symbol: "EURC", name: "Euro Coin", address: "0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42", decimals: 6, yahoo: "", kind: "stablecoin", coingecko: "euro-coin", peg: "EUR" },
   { id: "usdt", symbol: "USDT", name: "Tether USD", address: "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2", decimals: 6, yahoo: "", kind: "stablecoin" },
-  BDX,
 ];
 
 /**
  * Base Sepolia (84532): Circle's test USDC and EURC (faucet.circle.com), 6
- * decimals, checked on chain 2026-10-24. Beta limits: 500 per deposit / 25,000 in
+ * decimals, checked on chain 2026-10-24. Deposit limits: 500 per deposit / 25,000 in
  * total for each, 0.2 / 10 ETH. There is no USDT on Base Sepolia to list.
  */
 export const BASE_SEPOLIA_TOKENS: OnchainToken[] = [
@@ -240,9 +239,9 @@ export const BASE_SEPOLIA_TOKENS: OnchainToken[] = [
  * Circle's, USDT is Tether's, USDG and PYUSD are Paxos's (PYUSD for PayPal); every
  * issuer can freeze an address. USDT's approve() and transfer() return nothing,
  * and approve() refuses to change one non-zero allowance into another. Native ETH
- * is listed too (supportsNativeShield). Beta limits: 50,000 per deposit / 2,500,000 in
- * total for each stablecoin, 20 / 1,000 ETH. Then BDX (9 decimals), taken once its
- * limit lands.
+ * is listed too (supportsNativeShield). Deposit limits: 50,000 per deposit / 2,500,000 in
+ * total for each stablecoin, 20 / 1,000 ETH. No BDX: the LayerZero OFT once listed
+ * here is not Beldex's and was closed on 20 Nov 2026.
  */
 export const ETHEREUM_MAINNET_TOKENS: OnchainToken[] = [
   { id: "usdc", symbol: "USDC", name: "USD Coin", address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", decimals: 6, yahoo: "", kind: "stablecoin" },
@@ -250,7 +249,6 @@ export const ETHEREUM_MAINNET_TOKENS: OnchainToken[] = [
   { id: "usdg", symbol: "USDG", name: "Global Dollar", address: "0xe343167631d89B6Ffc58B88d6b7fB0228795491D", decimals: 6, yahoo: "", kind: "stablecoin" },
   { id: "pyusd", symbol: "PYUSD", name: "PayPal USD", address: "0x6c3ea9036406852006290770BEdFcAbA0e23A0e8", decimals: 6, yahoo: "", kind: "stablecoin" },
   { id: "eurc", symbol: "EURC", name: "Euro Coin", address: "0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c", decimals: 6, yahoo: "", kind: "stablecoin", coingecko: "euro-coin", peg: "EUR" },
-  BDX,
 ];
 
 /**
@@ -301,8 +299,78 @@ export const ETHEREUM_SEPOLIA_TOKENS: OnchainToken[] = [
 /** Native ETH, as a private swap lists it: the vault's address(0), on the chains that hold it. */
 export const NATIVE_ETH_TOKEN: OnchainToken = { id: "eth", symbol: "ETH", name: "Ether", address: "0x0000000000000000000000000000000000000000", decimals: 18, yahoo: "", kind: "token", coingecko: "ethereum" };
 
+/** Native HYPE, Elysium's gas coin: the vault's address(0) there, like ETH elsewhere. */
+export const NATIVE_HYPE_TOKEN: OnchainToken = { id: "hype", symbol: "HYPE", name: "Hyperliquid", address: "0x0000000000000000000000000000000000000000", decimals: 18, yahoo: "", kind: "token", coingecko: "hyperliquid" };
+
+/** Native BNB, BNB Chain's gas coin: the vault's address(0) there, like ETH elsewhere. */
+export const NATIVE_BNB_TOKEN: OnchainToken = { id: "bnb", symbol: "BNB", name: "BNB", address: "0x0000000000000000000000000000000000000000", decimals: 18, yahoo: "", kind: "token", coingecko: "binancecoin" };
+
+/**
+ * The chain's native coin as the app names, draws and prices it: HYPE on
+ * Elysium, BNB on BNB Chain, ETH everywhere else that holds one (Tempo holds
+ * none: supportsNativeShield). Its id is the TokenLogo id and the market feed's.
+ */
+export function nativeTokenFor(chainId: number): OnchainToken {
+  if (isElysiumFamilyChainId(chainId)) return NATIVE_HYPE_TOKEN;
+  // 56 whether BNB Chain is on or not: a wallet on BNB Chain holds BNB, never ETH.
+  if (chainId === 56) return NATIVE_BNB_TOKEN;
+  return NATIVE_ETH_TOKEN;
+}
+
+/**
+ * BNB Chain mainnet, behind NEXT_PUBLIC_BNB_ENABLED (lib/bnb.ts). USDT and USDC
+ * have 18 decimals there (not 6), read on chain on 18 Nov 2026 and kept in
+ * packages/sdk/src/bnb.ts. Both are listed with no deposit limit, like the
+ * stablecoins on Base; BNB, the gas coin, is the vault's native asset
+ * (supportsNativeShield), with no limit either; BDX (Beldex's own BEP-20 on BNB
+ * Chain, 0x9d10…c633, not the OFT used on Base and Ethereum; 9 decimals)
+ * is capped at 100,000 per deposit and 2,000,000 in total, all set in the deploy
+ * itself (DEPLOY-BNB.md). Add reads each live limit as everywhere else.
+ */
+export const BNB_MAINNET_TOKENS: OnchainToken[] = BNB
+  ? [
+      { id: "usdt", symbol: "USDT", name: "Tether USD", address: BNB.usdt.address, decimals: BNB.usdt.decimals, yahoo: "", kind: "stablecoin" },
+      { id: "usdc", symbol: "USDC", name: "USD Coin", address: BNB.usdc.address, decimals: BNB.usdc.decimals, yahoo: "", kind: "stablecoin" },
+      { ...BDX, address: BNB.bdx.address, decimals: BNB.bdx.decimals },
+    ]
+  : [];
+
+/**
+ * Elysium mainnet, behind NEXT_PUBLIC_ELYSIUM_ENABLED (lib/elysium.ts): USDC from
+ * launch (500 per deposit, 25,000 in total; address and decimals from lib/elysium.ts),
+ * and KNTQ, Kinetiq's token as bridged through Elysium's canonical gateway
+ * (l1Address 0x0000…c2d6 on HyperEVM), open once its queued limit lands
+ * (1,400 per deposit, 70,000 in total; queued 9 Nov 2026, executable 12 Nov
+ * 15:06 UTC). HYPE, the gas coin, is the vault's native asset (supportsNativeShield),
+ * opened the same way (12 per deposit, 600 in total; executable 12 Nov 14:19 UTC).
+ *
+ * CLOAK (Cloak, "the primal privacy protocol on Elysium"), launched 1 Dec 2026: an
+ * 18-decimal token whose Uniswap v4 hook taxes pool trades 2% and streams HYPE to
+ * holders; plain transfers are not taxed. Opens once its queued limit lands
+ * (10,000,000 per deposit, 100,000,000 in total, a tenth of the supply). No
+ * CoinGecko listing yet, so DEX Screener prices it.
+ */
+export const ELYSIUM_MAINNET_TOKENS: OnchainToken[] = ELYSIUM
+  ? [
+      { id: "usdc", symbol: "USDC", name: "USD Coin", address: ELYSIUM.usdc, decimals: ELYSIUM.usdcDecimals, yahoo: "", kind: "stablecoin" },
+      { id: "kntq", symbol: "KNTQ", name: "Kinetiq", address: "0xe45a355d9e9cAd2aD85F2d03E3eE3102A036acF0", decimals: 18, yahoo: "", kind: "token", coingecko: "kinetiq", opensWithLimit: true },
+      { id: "cloak", symbol: "CLOAK", name: "Cloak", address: "0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877", decimals: 18, yahoo: "", kind: "token", dexOnly: true, opensWithLimit: true },
+    ]
+  : [];
+
+/**
+ * Elysium testnet (99801): Kinetiq's test USDC only, behind
+ * NEXT_PUBLIC_ELYSIUM_TESTNET_ENABLED (lib/elysium.ts). HYPE is not listed.
+ */
+export const ELYSIUM_TESTNET_TOKENS: OnchainToken[] = ELYSIUM_TESTNET
+  ? [{ id: "usdc", symbol: "USDC", name: "USD Coin", address: ELYSIUM_TESTNET.usdc, decimals: ELYSIUM_TESTNET.usdcDecimals, yahoo: "", kind: "stablecoin" }]
+  : [];
+
 /** ERC-20 tokens shieldable on a given chain (stablecoins first). */
 export function shieldTokensFor(chainId: number): OnchainToken[] {
+  if (isElysiumChainId(chainId)) return ELYSIUM_MAINNET_TOKENS;
+  if (isBnbChainId(chainId)) return BNB_MAINNET_TOKENS;
+  if (isElysiumTestnetChainId(chainId)) return ELYSIUM_TESTNET_TOKENS;
   if (chainId === 11155111) return ETHEREUM_SEPOLIA_TOKENS;
   if (chainId === 4663) return RH_MAINNET_TOKENS;
   if (chainId === 4217) return TEMPO_MAINNET_TOKENS;
@@ -338,7 +406,7 @@ export function walletDisplayTokensFor(chainId: number): OnchainToken[] {
 }
 
 /**
- * The opensWithLimit tokens on a chain (BDX on Base and Ethereum): the ones whose
+ * The opensWithLimit tokens on a chain (BDX on BNB Chain): the ones whose
  * live deposit limit decides whether Add offers them.
  */
 export function limitGatedTokensFor(chainId: number): OnchainToken[] {
@@ -350,10 +418,13 @@ const NATIVE_ADDRESS = "0x0000000000000000000000000000000000000000";
 
 /**
  * Chains whose vault lists the native coin ahead of its deposit limit, as
- * opensWithLimit does for a token. On Robinhood Chain mainnet ETH's limit is 0
- * until it lands through the timelock (QueueRobinhoodAssets).
+ * opensWithLimit does for a token: Add offers it only once the pool's live
+ * depositLimit(address(0)) is open. On Robinhood Chain mainnet ETH's limit was 0
+ * until it landed through the timelock (QueueRobinhoodAssets); on Elysium
+ * mainnet HYPE's is 0 until its queued change runs (12 Nov 2026), and from then
+ * Add offers it with no deploy.
  */
-const NATIVE_OPENS_WITH_LIMIT: ReadonlySet<number> = new Set([4663]);
+const NATIVE_OPENS_WITH_LIMIT: ReadonlySet<number> = new Set([4663, ...(ELYSIUM ? [ELYSIUM.chainId] : [])]);
 
 /** Everything whose live limit decides what Add offers: limitGatedTokensFor, plus the native coin where it opens the same way. */
 export function limitGatedAssetsFor(chainId: number): Pick<OnchainToken, "address">[] {
@@ -430,6 +501,9 @@ export function knownTokens(chainId?: number): OnchainToken[] {
     ...BASE_MAINNET_TOKENS,
     ...BASE_SEPOLIA_TOKENS,
     ...ETHEREUM_MAINNET_TOKENS,
+    // BNB Chain's, while it is on: its USDT and USDC addresses are its own (18 decimals),
+    // so a lookup by address finds the right decimals whichever network is open.
+    ...BNB_MAINNET_TOKENS,
   ];
   return chainId === undefined ? all : [...shieldTokensFor(chainId), ...all];
 }
@@ -437,10 +511,12 @@ export function knownTokens(chainId?: number): OnchainToken[] {
 /**
  * Whether the vault on a chain lists its native coin, so holds and reports it.
  * Tempo (testnet 42431, mainnet 4217) has no native coin and blocks native
- * msg.value. Robinhood Chain, Base and Ethereum list ETH. Add offers it only when
- * isNativeAddable says so.
+ * msg.value. Robinhood Chain, Base and Ethereum list ETH, Elysium mainnet HYPE.
+ * Add offers it only when isNativeAddable says so.
  */
 export function supportsNativeShield(chainId: number): boolean {
+  // Elysium testnet's vault does not list HYPE; mainnet's does, from its live limit.
+  if (isElysiumTestnetChainId(chainId)) return false;
   return chainId !== 42431 && chainId !== 4217;
 }
 

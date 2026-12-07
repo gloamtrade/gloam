@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { IntentLink } from "@/components/IntentLink";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useSignMessage } from "wagmi";
 import { useAppAccount } from "@/lib/demo";
 import { WALLET_BROWSER_NOTE, inWalletBrowser, passkeySupport } from "@/lib/passkey";
@@ -15,6 +15,7 @@ import {
   passkeySecret,
   recoveryServerState,
   recoveryState,
+  recoveryTurnedOffHere,
   restoreOlderBackup,
   restoreWithWallet,
   startRecoverySync,
@@ -27,8 +28,11 @@ import {
   type RecoveryWallet,
 } from "@/lib/recovery";
 import { isTempoWallet } from "@/lib/tempoWallet";
-import { EMBEDDED_CONNECTOR_ID } from "@/lib/embeddedWallet";
+import { EMBEDDED_CONNECTOR_ID, signInTo } from "@/lib/embeddedWallet";
 import { TURNKEY_CAN_OPEN_TEXT } from "@/lib/embeddedRecovery";
+import { useAutoRestore } from "@/hooks/useAutoRestore";
+import { backupRoute, backupSkippedAt, backupStepNeeded, keepStorage, skipBackupStep, type BackupRoute } from "@/lib/backupGate";
+import { useWalletState } from "@/hooks/useWalletState";
 
 type Busy = "on-wallet" | "on-passkey" | "restore-wallet" | "restore-passkey" | "restore-older" | "save" | "off" | "update" | "older" | null;
 /** "wait": nothing went wrong and nothing is finished yet, so it is not shown as done. */
@@ -116,7 +120,8 @@ function useRecovery() {
   const [passkeyOk, setPasskeyOk] = useState(false);
   const [walletBrowser, setWalletBrowser] = useState(false);
   const [busy, setBusy] = useState<Busy>(null);
-  const [message, setMessage] = useState<Message>(null);
+  // "Restored 3 balances": gone on sign out or a switch of account.
+  const [message, setMessage] = useWalletState<Message>(address, null);
   /** A wallet restore found nothing, so the older backup step is on offer. */
   const [offerOlder, setOfferOlder] = useState(false);
 
@@ -156,14 +161,16 @@ function useRecovery() {
     }
   }
 
-  const turnOn = (source: RecoverySource) =>
-    run(source === "wallet" ? "on-wallet" : "on-passkey", async () =>
+  const turnOn = (source: RecoverySource) => {
+    keepStorage();
+    return run(source === "wallet" ? "on-wallet" : "on-passkey", async () =>
       turnedOn(
         source === "wallet"
           ? await turnOnWithWallet(wallet())
           : await connectRecovery(await keysFromSecret("passkey", await passkeySecret("create")), address),
       ),
     );
+  };
 
   const restore = (source: RecoverySource) =>
     run(source === "wallet" ? "restore-wallet" : "restore-passkey", async () => {
@@ -194,6 +201,7 @@ function useRecovery() {
 
   const save = () =>
     run("save", async () => {
+      keepStorage();
       await backupNow();
       return "Backed up.";
     });
@@ -277,7 +285,7 @@ export function RecoverySettingsCard() {
       </header>
       <div className="mt-2 divide-y divide-line pb-1 max-sm:px-5 max-sm:pb-4 sm:px-6 sm:pb-5">
         {!r.active ? (
-          <Choice label="Recovery" hint="Connect a wallet to set up recovery.">
+          <Choice label="Off" hint={signInTo("set up recovery")}>
             {null}
           </Choice>
         ) : state.on ? (
@@ -445,6 +453,10 @@ export function RecoverySettingsCard() {
 
 const NUDGE_KEY = "gloam.recovery.nudge.v1";
 const NUDGE_SNOOZE_MS = 7 * 86_400_000;
+/** When the nudge may show again, set by a snooze (newer than NUDGE_KEY, which held when it was snoozed). */
+const NUDGE_UNTIL_KEY = "gloam.recovery.nudge.until.v1";
+/** A browser holding a private balance with recovery off is reminded sooner: two days, not a week. */
+const HOLDING_SNOOZE_MS = 2 * 86_400_000;
 
 const nudgeListeners = new Set<() => void>();
 
@@ -458,6 +470,8 @@ function subscribeNudge(fn: () => void): () => void {
 /** "hidden" while snoozed (or before the browser can say), else "shown". */
 function nudgeSnapshot(): "hidden" | "shown" {
   try {
+    const until = Number(localStorage.getItem(NUDGE_UNTIL_KEY) ?? 0);
+    if (until > 0) return Date.now() < until ? "hidden" : "shown";
     return Date.now() - Number(localStorage.getItem(NUDGE_KEY) ?? 0) < NUDGE_SNOOZE_MS ? "hidden" : "shown";
   } catch {
     return "shown";
@@ -466,9 +480,11 @@ function nudgeSnapshot(): "hidden" | "shown" {
 
 const nudgeServerSnapshot = () => "hidden" as const;
 
-function snoozeNudge() {
+function snoozeNudge(ms: number = NUDGE_SNOOZE_MS) {
   try {
-    localStorage.setItem(NUDGE_KEY, String(Date.now()));
+    const now = Date.now();
+    localStorage.setItem(NUDGE_KEY, String(now));
+    localStorage.setItem(NUDGE_UNTIL_KEY, String(now + ms));
   } catch {
     /* private mode */
   }
@@ -476,22 +492,47 @@ function snoozeNudge() {
 }
 
 /**
- * Portfolio: asks people with a private balance to turn recovery on, offers a
- * restore to people whose wallet made deposits this browser can't see, and
+ * Portfolio: asks people with a private balance to turn recovery on, and
  * stays up (no snooze) while recovery is on with no backup to show for it. A
  * browser on the older key is asked to update, whatever it holds, and once its
  * backups have stopped that stays up too.
+ *
+ * A wallet whose deposits this browser can't see gets its balance back by itself
+ * (lib/autoRestore): nothing shows here while that runs, or after it worked. Only
+ * when it can't (a closed signature request, no backup under this sign-in, a
+ * wallet that can't make the key, a failure) does a card say why and offer the
+ * one step left. A failure stays up.
  */
 export function RecoveryNudge({ hasBalance, hasDeposits }: { hasBalance: boolean; hasDeposits: boolean }) {
   const r = useRecovery();
   const hidden = useSyncExternalStore(subscribeNudge, nudgeSnapshot, nudgeServerSnapshot) === "hidden";
 
   const restoreMode = !hasBalance && hasDeposits;
+  const auto = useAutoRestore(restoreMode);
   const older = r.state.olderKey && !r.state.moving;
+  const failed = auto.status.kind === "failed";
+  const fallback = r.active && !r.state.on && !older && (restoreMode || failed) ? auto.fallback(r.passkeyOk) : null;
   const noBackup = r.state.on && !r.state.savedAt && !r.state.paused && !older;
-  const stayUp = noBackup || (older && r.state.paused);
+  const stayUp = noBackup || (older && r.state.paused) || (Boolean(fallback) && failed);
   const done = Boolean(r.message) && r.message?.tone !== "error" && !noBackup;
-  if (!r.active || !r.state.ready || (r.state.on && !done && !noBackup && !older) || (hidden && !stayUp) || (!hasBalance && !hasDeposits && !older && !done)) return null;
+  if (!r.active || !r.state.ready || (r.state.on && !done && !noBackup && !older) || (hidden && !stayUp) || (!hasBalance && !hasDeposits && !older && !done && !fallback)) return null;
+  // Restoring by itself, or nothing left to offer: the balance says how it's going.
+  if (restoreMode && !fallback && !done && !older) return null;
+  if (fallback && !done) {
+    return (
+      <RestoreFallback
+        r={r}
+        text={fallback.text}
+        action={fallback.action}
+        failed={failed}
+        onWallet={auto.retry}
+        walletLabel={auto.kind === "embedded" || failed ? "Try again" : "Restore with your wallet"}
+        // Before November 2026 a wallet's backup used the older key, which takes one more signature to find.
+        offerOlder={auto.status.kind === "none" && r.walletOk && auto.kind === "browser"}
+        onSnooze={stayUp ? null : () => snoozeNudge()}
+      />
+    );
+  }
 
   // A Gloam wallet's signature is Turnkey's to make: the nudge offers its passkey, and leaves
   // the wallet option to Settings, where what it means is said.
@@ -505,16 +546,11 @@ export function RecoveryNudge({ hasBalance, hasDeposits }: { hasBalance: boolean
         ? "passkey"
         : null;
   const busy = Boolean(r.busy);
-  const action = restoreMode ? r.restore : r.turnOn;
-  const label = noBackup
-    ? "Try now"
-    : restoreMode
-    ? source === "wallet"
-      ? "Restore with your wallet"
-      : "Restore with a passkey"
-    : source === "wallet"
-      ? "Turn on with your wallet"
-      : "Turn on with a passkey";
+  const label = noBackup ? "Try now" : source === "wallet" ? "Turn on with your wallet" : "Turn on with a passkey";
+  // Holding a private balance with no backup: hidden for two days at most, never a week.
+  const snoozeMs = hasBalance && !r.state.on ? HOLDING_SNOOZE_MS : NUDGE_SNOOZE_MS;
+  const snooze = () => snoozeNudge(snoozeMs);
+  const hideLabel = snoozeMs === HOLDING_SNOOZE_MS ? "Hide for two days" : "Hide for a week";
 
   return (
     <section aria-labelledby="recovery-nudge-title" className="gl-card flex gap-4 max-sm:items-start max-sm:p-5 sm:items-center sm:py-4 sm:pl-6 sm:pr-4">
@@ -536,9 +572,7 @@ export function RecoveryNudge({ hasBalance, hasDeposits }: { hasBalance: boolean
                 ? "Recovery is on"
                 : noBackup
                   ? "No backup yet"
-                  : restoreMode
-                    ? "Restore your private balance"
-                    : "Don't lose your private balance"}
+                  : "Don't lose your private balance"}
           </h2>
           {done ? (
             <p className={`mt-0.5 max-w-[62ch] text-[13px] leading-relaxed ${r.message?.tone === "wait" ? "text-warn" : "text-sealed"}`} role="status">
@@ -550,9 +584,7 @@ export function RecoveryNudge({ hasBalance, hasDeposits }: { hasBalance: boolean
                 ? `${olderKeyText(r.state)} ${r.walletOk ? SIGN_THREE_TIMES : "Connect the wallet you turned recovery on with to update."}`
                 : noBackup
                   ? `${NO_BACKUP_YET} This browser keeps trying on its own.`
-                  : restoreMode
-                    ? "This wallet made deposits this browser can't see. Sign in to bring them back from your backup."
-                    : "Turn on recovery and you can get it back on any device by signing in."}
+                  : "Turn on recovery and you can get it back on any device by signing in."}
               {noBackup && r.state.error && r.message?.tone !== "error" && <span className="mt-1 block text-danger">{r.state.error}</span>}
               {r.message?.tone === "error" && <span className="mt-1 block text-danger">{r.message.text}</span>}
             </p>
@@ -571,7 +603,7 @@ export function RecoveryNudge({ hasBalance, hasDeposits }: { hasBalance: boolean
                 {busy || r.state.busy ? "Backing up…" : label}
               </button>
             ) : source ? (
-              <button type="button" onClick={() => action(source)} disabled={busy} className="btn btn-ink btn-sm">
+              <button type="button" onClick={() => r.turnOn(source)} disabled={busy} className="btn btn-ink btn-sm">
                 {busy && r.busy !== "restore-older" ? (source === "wallet" ? "Check your wallet…" : "Check your passkey…") : label}
               </button>
             ) : null}
@@ -580,16 +612,92 @@ export function RecoveryNudge({ hasBalance, hasDeposits }: { hasBalance: boolean
                 {r.busy === "restore-older" ? "Check your wallet…" : "I have an older backup"}
               </button>
             )}
-            <Link href={!noBackup && !older && restoreMode ? "/app/settings#backup" : "/app/settings#recovery"} className="btn btn-ghost btn-sm">
-              {noBackup || older ? "See recovery" : restoreMode ? "Use a backup file" : "Other ways"}
-            </Link>
+            <IntentLink href="/app/settings#recovery" className="btn btn-ghost btn-sm">
+              {noBackup || older ? "See recovery" : "Other ways"}
+            </IntentLink>
           </div>
         )}
       </div>
       {!stayUp && (
         <button
           type="button"
-          onClick={snoozeNudge}
+          onClick={snooze}
+          aria-label={hideLabel}
+          title={hideLabel}
+          className="-mr-1.5 grid h-9 w-9 shrink-0 place-items-center rounded-full text-mute transition-colors hover:bg-surface hover:text-foreground max-sm:-mt-1.5"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+          </svg>
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** The one card left when the balance couldn't come back by itself: why, and the step that's left. */
+function RestoreFallback({
+  r,
+  text,
+  action,
+  failed,
+  onWallet,
+  walletLabel,
+  offerOlder,
+  onSnooze,
+}: {
+  r: ReturnType<typeof useRecovery>;
+  text: string;
+  action: "wallet" | "passkey" | null;
+  failed: boolean;
+  onWallet: () => void;
+  walletLabel: string;
+  offerOlder: boolean;
+  onSnooze: (() => void) | null;
+}) {
+  const busy = Boolean(r.busy);
+  return (
+    <section aria-labelledby="restore-fallback-title" className="gl-card flex gap-4 max-sm:items-start max-sm:p-5 sm:items-center sm:py-4 sm:pl-6 sm:pr-4">
+      <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-sealed-soft text-sealed">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+          <path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </span>
+      <div className="flex min-w-0 flex-1 max-sm:flex-col max-sm:gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+        <div className="min-w-0">
+          <h2 id="restore-fallback-title" className="text-[15px] text-foreground">
+            {failed ? "Your private balance didn't load" : "Bring your private balance here"}
+          </h2>
+          <p className="mt-0.5 max-w-[62ch] text-[13px] leading-relaxed text-mute">
+            {text}
+            {r.message?.tone === "error" && <span className="mt-1 block text-danger" role="alert">{r.message.text}</span>}
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:self-start">
+          {action === "wallet" && (
+            <button type="button" onClick={onWallet} disabled={busy} className="btn btn-ink btn-sm">
+              {walletLabel}
+            </button>
+          )}
+          {action === "passkey" && (
+            <button type="button" onClick={() => r.restore("passkey")} disabled={busy} className="btn btn-ink btn-sm">
+              {r.busy === "restore-passkey" ? "Check your passkey…" : "Restore with a passkey"}
+            </button>
+          )}
+          {offerOlder && (
+            <button type="button" onClick={r.restoreOlder} disabled={busy} className="btn btn-ghost btn-sm">
+              {r.busy === "restore-older" ? "Check your wallet…" : "I have an older backup"}
+            </button>
+          )}
+          <IntentLink href="/app/settings#backup" className="btn btn-ghost btn-sm">
+            Use a backup file
+          </IntentLink>
+        </div>
+      </div>
+      {onSnooze && (
+        <button
+          type="button"
+          onClick={onSnooze}
           aria-label="Hide for a week"
           title="Hide for a week"
           className="-mr-1.5 grid h-9 w-9 shrink-0 place-items-center rounded-full text-mute transition-colors hover:bg-surface hover:text-foreground max-sm:-mt-1.5"
@@ -599,6 +707,84 @@ export function RecoveryNudge({ hasBalance, hasDeposits }: { hasBalance: boolean
           </svg>
         </button>
       )}
+    </section>
+  );
+}
+
+/**
+ * Whether a deposit or a claim should ask for a backup first (lib/backupGate).
+ * `needed` reads the saved settings and the clock, so call it in the click
+ * handler, never while rendering.
+ */
+export function useBackupGate() {
+  const r = useRecovery();
+  const { address, demo } = useAppAccount();
+  const route = backupRoute({ walletOk: r.walletOk, passkeyOk: r.passkeyOk });
+  return {
+    route,
+    needed: () => {
+      const s = recoveryState();
+      return backupStepNeeded({
+        demo: Boolean(demo),
+        active: r.active,
+        ready: s.ready,
+        on: s.on,
+        turnedOff: recoveryTurnedOffHere(),
+        embedded: r.embedded,
+        route,
+        skippedAt: address ? backupSkippedAt(address) : null,
+        now: Date.now(),
+      });
+    },
+    skip: () => {
+      if (address) skipBackupStep(address, Date.now());
+    },
+  };
+}
+
+/**
+ * The backup step itself: one button that turns recovery on, then hands back to
+ * the flow (`onDone`), and "Skip for now" (`onSkip`). Nothing is saved or sent
+ * before it, so leaving it loses nothing.
+ */
+export function BackupStep({ route, onDone, onSkip }: { route: BackupRoute; onDone: () => void; onSkip: () => void }) {
+  const r = useRecovery();
+  // the flow's latest handler, so the deposit or claim goes on with what the form holds now
+  const done = useRef(onDone);
+  useEffect(() => {
+    done.current = onDone;
+  });
+  const busy = r.busy === "on-wallet" || r.busy === "on-passkey";
+
+  async function backUp() {
+    await r.turnOn(route);
+    if (recoveryState().on) done.current();
+  }
+
+  return (
+    <section aria-labelledby="backup-step-title" className="rounded-[16px] bg-surface p-4 sm:p-5">
+      <h3 id="backup-step-title" className="text-[15px] text-foreground">
+        Back up your private balance
+      </h3>
+      <p className="mt-1 max-w-[56ch] text-[13.5px] leading-relaxed text-mute">
+        It lives in this browser. Back it up once and it comes back on any device{route === "wallet" ? " you sign in on with this wallet" : " with this passkey"}.
+      </p>
+      <p className="mt-1 text-[12.5px] leading-relaxed text-faint">
+        {route === "wallet" ? "Your wallet asks you to sign twice. It's free and sends nothing." : "Your device asks for a passkey. It's free and sends nothing."}
+      </p>
+      {r.message?.tone === "error" && (
+        <p role="alert" className="mt-2 text-[13px] leading-relaxed text-danger">
+          {r.message.text}
+        </p>
+      )}
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <button type="button" onClick={() => void backUp()} disabled={busy} className="btn btn-ink btn-lg min-w-0 flex-1">
+          {busy ? (route === "wallet" ? "Check your wallet…" : "Check your passkey…") : route === "wallet" ? "Back up with your wallet" : "Back up with a passkey"}
+        </button>
+        <button type="button" onClick={onSkip} disabled={busy} className="btn btn-ghost btn-lg">
+          Skip for now
+        </button>
+      </div>
     </section>
   );
 }

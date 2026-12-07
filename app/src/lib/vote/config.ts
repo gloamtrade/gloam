@@ -122,9 +122,9 @@ export const VOTES: VoteConfig[] = [
     end: FIRST_END,
   },
   {
-    // DRAFT: not published. Publish only after MigrateFun's Robinhood Chain terms are confirmed
-    // (their fee, where the new pool lives, a permanent liquidity lock, what happens to unclaimed
-    // tokens, support for holders on fomo and in the Gloam vault) and Orynth has been told.
+    // Taken down 5 Nov 2026 before announcing, while the team settles the plan; reopen with new
+    // start/end. A yes is not a migration by itself: it goes ahead only on terms that keep
+    // supply fixed and lock the new liquidity forever, with holders on fomo and in the vault covered.
     id: "gloam-migration",
     published: false,
     question: "Should $GLOAM move to a new pool?",
@@ -133,11 +133,12 @@ export const VOTES: VoteConfig[] = [
     options: ["Stay on Orynth", "Migrate to a new pool"],
     details: [
       "Nothing changes: same token, same contract, same locked pool.",
-      "Swap old $GLOAM for new, one for one, in a set window. Fixed supply, liquidity locked forever. Miss the window and you can lose out.",
+      "Swap old $GLOAM for new, one for one, in a set window. Only on terms that keep supply fixed and lock the liquidity forever.",
     ],
-    snapshotBlock: 0,
+    snapshotBlock: 106_824_482,
     weighting: "close",
-    start: "2026-11-09T16:00:00Z",
-    end: "2026-11-12T23:00:00Z",
+    start: "2026-11-05T19:00:00Z",
+    // Sunday 8 November, 11pm UTC (midnight in Lagos)
+    end: "2026-11-08T23:00:00Z",
   },
 ];

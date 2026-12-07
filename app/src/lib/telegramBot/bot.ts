@@ -5,10 +5,11 @@
  * It talks in the Gloam group (TELEGRAM_GROUP_ID) and, in private, only with
  * the team: the owner (TELEGRAM_OWNER_IDS, else TELEGRAM_OWNER_HANDLES) and the
  * admins (TELEGRAM_ADMIN_IDS or TELEGRAM_ADMIN_HANDLES). Anyone else's private
- * message gets no reply and costs no model call. With the team it chats: it
- * answers in its own voice from the product facts and the group's live
- * numbers, drafts posts and replies, and remembers the last few exchanges for
- * a few hours. The owner also gets /report. A private chat is chat only: it
+ * message gets no reply and costs no model call (the one exception is the
+ * treasure hunt's exact passphrase, lib/hunt, off unless HUNT_ENABLED is set).
+ * With the team it chats: it answers in its own voice from the product facts
+ * and the group's live numbers, drafts posts and replies, and remembers the
+ * last few exchanges for a few hours. The owner also gets /report. A private chat is chat only: it
  * never posts in the group or acts on anything from there. It never starts a
  * DM; the scheduled report goes only to a chat an owner opened. Every other
  * chat is ignored. In the group:
@@ -60,6 +61,7 @@ import {
   MAX_IMAGE_BYTES,
   SHORT_CAPTION_WORDS,
   TOPIC,
+  asksHowToBuy,
   asksTokenAddress,
   chainFix,
   chainMismatch,
@@ -104,6 +106,7 @@ import {
   spaceOut,
   tagsSomeone,
   teamMemoryText,
+  buyGuide,
   tokenCard,
   tokenPointer,
   topicName,
@@ -188,7 +191,9 @@ import {
   type TgUser,
 } from "./telegram";
 import { hitRateLimit } from "@/lib/mcpRemote/rateLimit";
-import { isMainnetLive } from "@/lib/mainnet";
+import { blocktronicsEnabled } from "@/lib/blocktronics";
+import { TOKEN_CHECK_USAGE, answerTokenCheck, tokenCheckAsk, tokenCheckOff, type TokenCheckAsk } from "./tokenCheck";
+import { HUNT_INPUT_MAX, countHuntStep, glimHuntReply, huntEnabled, huntSubject } from "@/lib/hunt";
 
 /** t.me/gloamhq. TELEGRAM_GROUP_ID overrides it. */
 const GLOAM_GROUP_ID = -1004464028206;
@@ -209,7 +214,6 @@ const PHRASE_MAX_CHARS = 120;
 export type BotConfig = {
   groupId: number;
   persona: string;
-  testingOpen: boolean;
   /** Admin handles, lower case, without "@". */
   admins: string[];
   /** TELEGRAM_ADMIN_IDS, and ids given with a handle ("yomi_ops:600"): admins by numeric id, which survives a handle change. */
@@ -261,7 +265,6 @@ export function botConfig(): BotConfig {
   return {
     groupId: Number.isSafeInteger(group) && group !== 0 ? group : GLOAM_GROUP_ID,
     persona: personaName(),
-    testingOpen: /^(1|true|yes|on)$/i.test(process.env.GLOAM_TESTING_OPEN?.trim() ?? ""),
     admins: admins.handles,
     adminIds: [...ids(process.env.TELEGRAM_ADMIN_IDS), ...admins.ids],
     pinnedAdmins: admins.pinned,
@@ -317,12 +320,10 @@ function isTrusted(u: TgUser, c: BotConfig): boolean {
 // ---------------------------------------------------------------- copy
 
 function groupGuide(c: BotConfig): string {
-  const testing = c.testingOpen
-    ? "Testers, your guide is pinned in the Testers topic."
-    : "Testing directions land in the Testers topic soon.";
   return (
     `Hi, I'm ${c.persona}, Gloam's community helper bot. Tag me or reply to me with a question, or just ask in Help.\n\n` +
-    `Ideas and bugs go in Feedback, or type /bug and what happened. /ca gives the $GLOAM contract, and replying /spam to a message reports it. ${testing}\n\n` +
+    `Ideas and bugs go in Feedback, or type /bug and what happened. /ca gives the $GLOAM contract, and replying /spam to a message reports it. Testing directions land in the Testers topic soon.\n\n` +
+    (blocktronicsEnabled() ? `For a token's Blocktronics read, type token check and its contract address.\n\n` : "") +
     `Docs live at gloam.trade/docs, news at @gloamtrade, and anything private goes to hello@gloam.trade. Admins never ask for your keys or funds.`
   );
 }
@@ -338,6 +339,7 @@ function ownerHelp(c: BotConfig): string {
     `/report - the last 24 hours in the group: members, activity, what ${c.persona} did, bug reports and what people asked\n` +
     `/help - this list\n` +
     `/ca - the $GLOAM contract and token page (same in the group)\n` +
+    `/check <token address> - Blocktronics' read of a token: grade, holders, launch bundles (same in the group)\n` +
     `/answer <message link> - I answer that group message in the group, as a reply (or say "go answer this" with the link)\n` +
     `/webhook - turn on edited messages, so a question added in an edit gets an answer\n` +
     `/modlog - my last 20 moderation actions: who, what for, which rule, and what I did\n` +
@@ -404,28 +406,16 @@ function cantAnswer(c: BotConfig, name: string, topic: number, kind: Fallback): 
 }
 
 function codeTip(name: string): string {
-  // once mainnet is live a code in the group may be a mainnet one
-  if (isMainnetLive()) {
-    return (
-      `Quick heads-up, ${name}: testnet codes are fine here, but a mainnet payment code or claim link works like cash, ` +
-      `so whoever sees it can claim it. Send those privately, or pay the person's Gloam address instead so the payment is sealed to them.`
-    );
-  }
+  // a code in the group may be a mainnet one
   return (
-    `Quick heads-up, ${name}: fine here on testnet. On mainnet a plain payment code or claim link works like cash, ` +
+    `Quick heads-up, ${name}: testnet codes are fine here, but a mainnet payment code or claim link works like cash, ` +
     `so whoever sees it can claim it. Send those privately, or pay the person's Gloam address instead so the payment is sealed to them.`
   );
 }
 
 function phraseTip(name: string): string {
-  if (isMainnetLive()) {
-    return (
-      `Quick heads-up, ${name}: on testnet this is fine, but on mainnet share the phrase for a locked code privately, ` +
-      `never next to the code, because the code plus its phrase lets anyone claim it.`
-    );
-  }
   return (
-    `Quick heads-up, ${name}: fine here on testnet. On mainnet, share the phrase for a locked code privately, ` +
+    `Quick heads-up, ${name}: on testnet this is fine, but on mainnet share the phrase for a locked code privately, ` +
     `never next to the code, because the code plus its phrase lets anyone claim it.`
   );
 }
@@ -848,7 +838,7 @@ async function compose(x: Compose): Promise<{ reply: string | null; sentinel: Se
     botModel(),
   );
   const raw = await askModel(
-    systemPrompt({ persona: x.c.persona, testingOpen: x.c.testingOpen, admins: x.c.admins }),
+    systemPrompt({ persona: x.c.persona, admins: x.c.admins }),
     userPrompt({ persona: x.c.persona, ...x.input }),
     x.image,
     model,
@@ -877,7 +867,7 @@ function joinerOf(u: TgUser): Joiner {
 async function flushWelcome(c: BotConfig): Promise<void> {
   const batch = await takeWelcomeBatch().catch(() => null);
   if (!batch?.length) return;
-  if (await sendMessage(c.groupId, welcomeHtml(batch, c.testingOpen), { parseMode: "HTML" })) await count("welcomes");
+  if (await sendMessage(c.groupId, welcomeHtml(batch), { parseMode: "HTML" })) await count("welcomes");
 }
 
 async function welcome(users: TgUser[], c: BotConfig): Promise<void> {
@@ -937,13 +927,50 @@ const TOKEN_COMMANDS = new Set(["ca", "contract", "token"]);
  * in the same topic within a few minutes, a short pointer instead, so the
  * group is not the same card over and over.
  */
-async function sendTokenCard(msg: TgMessage, c: BotConfig, topic: number, name: string): Promise<void> {
+async function sendTokenCard(msg: TgMessage, c: BotConfig, topic: number, name: string, buy = false): Promise<void> {
   const chatId = msg.chat.id;
   const threadId = msg.is_topic_message ? msg.message_thread_id : undefined;
   const lately = await tokenCardLately(chatId, topic).catch(() => false);
-  const reply = lately ? tokenPointer(name) : tokenCard();
+  const reply = lately ? tokenPointer(name) : buy ? buyGuide() : tokenCard();
   if (!(await sendMessage(chatId, reply, { threadId, replyTo: msg.message_id }))) return;
   if (!lately) await markTokenCard(chatId, topic).catch(() => {});
+  await markReplied(msg.message_id).catch(() => {});
+  await remember(chatId, topic, { n: c.persona, t: reply.slice(0, 400), b: 1, a: Math.floor(Date.now() / 1000) }).catch(() => {});
+  await count("answered");
+  const asked = memoryText(messageText(msg));
+  if (asked) {
+    await logAnswered({ at: Date.now(), name, topic: topicName(topic), text: asked.slice(0, 200), reply: reply.slice(0, 200), link: messageLink(msg) }).catch(() => {});
+  }
+}
+
+/** Token checks one person may ask for in an hour, and everyone together: each can cost a Blocktronics call. */
+const CHECKS_PER_PERSON_HOUR = 6;
+const CHECKS_PER_HOUR = 60;
+
+/** Under both hourly token-check limits (only counted while checks are on). Past one, Glim stays quiet. */
+async function checkAllowed(userId: number): Promise<boolean> {
+  if (!blocktronicsEnabled()) return true;
+  const now = Date.now();
+  if (!(await hitRateLimit(`tg:${userId}`, "tg-tokencheck", CHECKS_PER_PERSON_HOUR, now, 3_600)).allowed) return false;
+  return (await hitRateLimit("tg:all", "tg-tokencheck-all", CHECKS_PER_HOUR, now, 3_600)).allowed;
+}
+
+/** The text for a token check: Blocktronics' read, the usage line for a bare /check, or that checks are off. */
+async function tokenCheckText(ask: TokenCheckAsk | null, name: string): Promise<string> {
+  if (!blocktronicsEnabled()) return tokenCheckOff(name, ask);
+  return ask ? answerTokenCheck(ask, name) : TOKEN_CHECK_USAGE;
+}
+
+/**
+ * A token check in the group (lib/telegramBot/tokenCheck), as a reply. The
+ * caller has checked the answer limits; this adds the hourly token-check ones.
+ */
+async function sendTokenCheck(msg: TgMessage, from: TgUser, c: BotConfig, topic: number, name: string, ask: TokenCheckAsk | null): Promise<void> {
+  const chatId = msg.chat.id;
+  const threadId = msg.is_topic_message ? msg.message_thread_id : undefined;
+  if (ask && !(await checkAllowed(from.id))) return;
+  const reply = await tokenCheckText(ask, name);
+  if (!(await sendMessage(chatId, reply, { threadId, replyTo: msg.message_id }))) return;
   await markReplied(msg.message_id).catch(() => {});
   await remember(chatId, topic, { n: c.persona, t: reply.slice(0, 400), b: 1, a: Math.floor(Date.now() / 1000) }).catch(() => {});
   await count("answered");
@@ -957,10 +984,14 @@ async function onCommand(cmd: Command, msg: TgMessage, from: TgUser, c: BotConfi
   const chatId = msg.chat.id;
   const threadId = msg.is_topic_message ? msg.message_thread_id : undefined;
   const name = firstName(from, c);
-  if (cmd.name !== "help" && cmd.name !== "start" && cmd.name !== "bug" && !TOKEN_COMMANDS.has(cmd.name)) return;
+  if (cmd.name !== "help" && cmd.name !== "start" && cmd.name !== "bug" && cmd.name !== "check" && !TOKEN_COMMANDS.has(cmd.name)) return;
   if (!(await withinLimits(from.id))) return;
   if (TOKEN_COMMANDS.has(cmd.name)) {
     await sendTokenCard(msg, c, topic, name);
+    return;
+  }
+  if (cmd.name === "check") {
+    await sendTokenCheck(msg, from, c, topic, name, cmd.args ? tokenCheckAsk(`token check ${cmd.args}`, c.persona) : null);
     return;
   }
   if (cmd.name === "bug") {
@@ -1347,7 +1378,15 @@ async function onGroupMessage(msg: TgMessage, c: BotConfig, edited = false): Pro
   if (!edited && asksTokenAddress(text)) {
     const kept = memoryText(text);
     if (kept) await logQuestion(kept).catch(() => {});
-    if (await withinLimits(from.id)) await sendTokenCard(msg, c, topic, name);
+    if (await withinLimits(from.id)) await sendTokenCard(msg, c, topic, name, asksHowToBuy(text));
+    return;
+  }
+  // "token check 0x...", "is $PONS safe?": Blocktronics' read of that token, never a verdict
+  const check = edited ? null : tokenCheckAsk(text, c.persona);
+  if (check) {
+    const kept = memoryText(text);
+    if (kept) await logQuestion(kept).catch(() => {});
+    if (await withinLimits(from.id)) await sendTokenCheck(msg, from, c, topic, name, check);
     return;
   }
   const replied = explicitReply(msg);
@@ -1535,8 +1574,34 @@ const DM_KEEP_REPLY = 1500;
 /** Every key and token this deployment holds (public NEXT_PUBLIC_ values aside), so a reply can never carry one, even by accident. */
 function deploymentSecrets(): string[] {
   return Object.entries(process.env)
-    .filter(([k, v]) => /KEY|TOKEN|SECRET|PASSWORD|PRIVATE|PEPPER/i.test(k) && !k.startsWith("NEXT_PUBLIC_") && typeof v === "string" && v.trim().length >= 8)
+    .filter(([k, v]) => /KEY|TOKEN|SECRET|PASSWORD|PASSPHRASE|FRAGMENT|NULLIFIER|PRIVATE|PEPPER/i.test(k) && !k.startsWith("NEXT_PUBLIC_") && typeof v === "string" && v.trim().length >= 8)
     .map(([, v]) => v!.trim());
+}
+
+/** Passphrase tries per person per hour, and replies to a right one. */
+const HUNT_TRIES_PER_HOUR = 30;
+const HUNT_REPLIES_PER_HOUR = 5;
+
+/**
+ * The treasure hunt's passphrase (lib/hunt), in a private chat from anyone:
+ * checked before any other handling and any model call, and only ever matched
+ * exactly (case and spaces aside), at most HUNT_TRIES_PER_HOUR tries per person.
+ * A right one gets the next clue and its piece. The group is never checked: a
+ * right guess there is handled like any other message, the same as a wrong one,
+ * so the group can't be used to test guesses (no limit, and no answer that
+ * says which one was right). With the hunt off, or for any other text, this
+ * does nothing and says nothing. True when the message was handled here.
+ */
+async function onHuntPassphrase(msg: TgMessage, from: TgUser): Promise<boolean> {
+  if (!huntEnabled()) return false;
+  const raw = messageText(msg).trim();
+  if (!raw || raw.length > HUNT_INPUT_MAX) return false;
+  if (!(await hitRateLimit(`tg:${from.id}`, "tg-hunt-try", HUNT_TRIES_PER_HOUR, Date.now(), 3600)).allowed) return false;
+  const reply = glimHuntReply(raw);
+  if (!reply) return false;
+  if (!(await hitRateLimit(`tg:${from.id}`, "tg-hunt", HUNT_REPLIES_PER_HOUR, Date.now(), 3600)).allowed) return true;
+  if (await sendMessage(msg.chat.id, reply)) await countHuntStep("glim", huntSubject("tg", from.id));
+  return true;
 }
 
 /**
@@ -1573,7 +1638,7 @@ async function chatWithTeam(
     ...history.map((l): ChatTurn => ({ role: l.b ? "assistant" : "user", text: l.b ? l.t : markAddresses(l.t) })),
     { role: "user", text: markAddresses(said) },
   ];
-  const r = await askTeamChat(teamSystemPrompt({ persona: c.persona, testingOpen: c.testingOpen, admins: c.admins }), fullContext, turns, image);
+  const r = await askTeamChat(teamSystemPrompt({ persona: c.persona, admins: c.admins }), fullContext, turns, image);
   if (!("text" in r)) {
     await sendMessage(chatId, chatMiss(r.miss, owner));
     return;
@@ -1607,6 +1672,7 @@ async function chatWithTeam(
 async function onPrivate(msg: TgMessage, c: BotConfig): Promise<void> {
   const from = msg.from;
   if (!from || from.is_bot) return;
+  if (await onHuntPassphrase(msg, from)) return;
   const owner = isOwner(from, c);
   if (!owner && !isAdmin(from, c)) return;
   const chatId = msg.chat.id;
@@ -1656,7 +1722,18 @@ async function onPrivate(msg: TgMessage, c: BotConfig): Promise<void> {
     let reply = owner ? ownerHelp(c) : adminHelp(name);
     if (cmd.name === "report") reply = owner ? await buildReport(c.groupId, c.persona) : ADMIN_REPORT;
     if (TOKEN_COMMANDS.has(cmd.name)) reply = tokenCard();
+    if (cmd.name === "check") {
+      const ask = cmd.args ? tokenCheckAsk(`token check ${cmd.args}`, c.persona) : null;
+      if (ask && !(await checkAllowed(from.id))) return;
+      reply = await tokenCheckText(ask, name);
+    }
     await sendMessage(chatId, reply);
+    return;
+  }
+  const check = picture ? null : tokenCheckAsk(text, c.persona);
+  if (check) {
+    if (!(await checkAllowed(from.id))) return;
+    await sendMessage(chatId, await tokenCheckText(check, firstName(from, c)));
     return;
   }
   if (owner && !picture && wantsReport(text)) {

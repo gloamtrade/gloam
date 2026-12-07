@@ -41,6 +41,9 @@ globalThis.fetch = (async (url: unknown) => {
 }) as typeof fetch;
 
 const mainnet = await import("../src/lib/mainnet");
+/** Elysium mainnet, while NEXT_PUBLIC_ELYSIUM_ENABLED is on (as production builds it): named last, after Ethereum. */
+const { ELYSIUM } = await import("../src/lib/elysium");
+const { BNB } = await import("../src/lib/bnb");
 /** The real vault, once MAINNET_POOLS[1] is filled in after the deploy. */
 const LIVE = mainnet.mainnetPool(1);
 const CONFIGURED = process.env.GLOAM_SELFTEST_ETHEREUM === "configured" || LIVE !== null;
@@ -89,7 +92,6 @@ const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
 const USDT = "0xdAC17F958D2ee523a2206206994597C13D831ec7";
 const USDG = "0xe343167631d89B6Ffc58B88d6b7fB0228795491D";
 const PYUSD = "0x6c3ea9036406852006290770BEdFcAbA0e23A0e8";
-const BDX = "0x6ad12E761b438beA3EA09F6C6266556Bb24C2181";
 const EURC = "0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c";
 
 // ---------------------------------------------------------------- both runs
@@ -132,7 +134,6 @@ check("Ethereum assets as checked on chain, EURC never a dollar, USDT approvals 
       ["USDG", USDG, 6],
       ["PYUSD", PYUSD, 6],
       ["EURC", EURC, 6],
-      ["BDX", BDX, 9],
     ]
   );
   assert.equal(tokens.supportsNativeShield(1), true);
@@ -192,11 +193,9 @@ if (!CONFIGURED) {
   });
 
   check("unconfigured: Glim says nothing about Ethereum as a Gloam network", () => {
-    for (const live of [false, true]) {
-      const k = knowledgeBlock(false, live);
-      // "ETHEREUM SEPOLIA" is the testnet's own section (selftest-ethereum-sepolia.mts)
-      assert.doesNotMatch(k, /\nETHEREUM \(|Ethereum mainnet \(chain ID 1\)|Ethereum gas is high/);
-    }
+    const k = knowledgeBlock();
+    // "ETHEREUM SEPOLIA" is the testnet's own section (selftest-ethereum-sepolia.mts)
+    assert.doesNotMatch(k, /\nETHEREUM \(|Ethereum mainnet \(chain ID 1\)|Ethereum gas is high/);
   });
 
   await checkAsync("unconfigured: the remote MCP neither lists nor takes Ethereum", async () => {
@@ -234,8 +233,15 @@ if (CONFIGURED) {
     assert.equal(n.deployBlock, DEPLOY_BLOCK);
     assert.equal(nets.isNetworkWritable(n), true);
     assert.equal(nets.networkName(n), "Ethereum");
-    assert.match(mainnet.liveMainnetNames(), /^Robinhood Chain, Tempo(, Base)? and Ethereum$/);
-    assert.ok(mainnet.MAINNET_CONFIGURED);
+    assert.match(
+      mainnet.liveMainnetNames(),
+      BNB
+        ? /^Robinhood Chain, Tempo(, Base)?, Ethereum(, Elysium)? and BNB Chain$/
+        : ELYSIUM
+          ? /^Robinhood Chain, Tempo(, Base)?, Ethereum and Elysium$/
+          : /^Robinhood Chain, Tempo(, Base)? and Ethereum$/
+    );
+    assert.ok(mainnet.mainnetChainPool(1));
   });
 
   check("configured: the relay serves chain 1 with the same relay key", () => {
@@ -248,7 +254,7 @@ if (CONFIGURED) {
     const assets = requestAssetsFor("ethereum-mainnet");
     assert.deepEqual(
       assets.map((a) => a.symbol),
-      ["USDC", "USDT", "USDG", "PYUSD", "EURC", "ETH", "BDX"]
+      ["USDC", "USDT", "USDG", "PYUSD", "EURC", "ETH"]
     );
     assert.ok(assets.find((a) => a.symbol === "ETH")!.native);
     // A Base mainnet USDC code opened on Ethereum (same vault address) is refused.
@@ -261,7 +267,7 @@ if (CONFIGURED) {
   });
 
   check("configured: Glim knows Ethereum and its gas ceiling, never as part of the 21 October launch", () => {
-    const k = knowledgeBlock(false, true);
+    const k = knowledgeBlock();
     assert.match(k, /Ethereum mainnet \(chain ID 1\)/);
     assert.match(k, /USDC, USDT, USDG, PYUSD, EURC and ETH/);
     assert.match(k, /Ethereum gas is high right now; try again shortly/);
@@ -271,7 +277,7 @@ if (CONFIGURED) {
     const section = k.slice(k.indexOf("\nETHEREUM ("), k.indexOf("\n\n", k.indexOf("\nETHEREUM (") + 1));
     assert.ok(section.length > 200);
     assert.doesNotMatch(section, /\u2014|real money|play money|happy to/);
-    const fix = chainFix("Ada", { wallet: 4663, want: 1 }, true);
+    const fix = chainFix("Ada", { wallet: 4663, want: 1 });
     assert.match(fix, /Switch to Ethereum/);
   });
 

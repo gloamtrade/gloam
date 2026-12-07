@@ -18,11 +18,16 @@ export function errText(e: unknown): string {
 
 /** The node refusing a span as too wide or too big (not a rate limit). */
 const RANGE_ERROR =
-  /block range|range (is )?too|exceeds? (the )?max|max(imum)? block|only \d+ are allowed|more than \d+ (results|logs)|too many (results|logs)|response size|query timeout|query timed out|limit exceeded|exceeds limit of \d+|logs matched by query/i;
+  /block range|range (is )?too|exceeds? (the )?max|max(imum)? block|only \d+ are allowed|more than \d+ (results|logs)|too many (results|logs)|response size|query timeout|query timed out|limit exceeded|exceeds limit of \d+|logs matched by query|ranges? over \d+ blocks/i;
 
 export function isRateLimit(e: unknown): boolean {
   const status = (e as { status?: number })?.status;
   return status === 429 || /429|too many requests|rate ?limit/i.test(errText(e));
+}
+
+/** A log read the node refused as too wide or too big: an answer about the range, which a walk splits on. */
+export function isRangeError(e: unknown): boolean {
+  return !isRateLimit(e) && RANGE_ERROR.test(errText(e));
 }
 
 /**

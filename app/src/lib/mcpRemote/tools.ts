@@ -9,12 +9,13 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { faucetFor } from "@/lib/faucet";
 import { EMBEDDED_WALLETS } from "@/lib/embeddedWallet";
-import { MAINNET_ENABLED, getNetwork, NETWORK_KEYS, isNetworkKey, networkName, type NetworkKey } from "@/lib/networks";
+import { MAINNET_ENABLED, getNetwork, NETWORK_KEYS, isNetworkKey, networkName, type GloamNetwork, type NetworkKey } from "@/lib/networks";
 import { MAINNET_LAUNCH_ISO } from "@/lib/mainnet";
 import { parseUnits, type Address } from "viem";
 import { swapMainnets, swapRouterFor, vaultSwapRouter } from "@/lib/vaultSwap";
 import { SWAP_PUBLIC_LINE, SWAP_QUOTE_PER_MINUTE, SwapQuoteError, quoteSwapServer, type SwapQuote } from "@/lib/swapQuote";
-import { knownTokens } from "@/lib/tokens";
+import { knownTokens, shieldTokensFor } from "@/lib/tokens";
+import { SDK_VERSION, STARKNET_FEES, STARKNET_PRIVACY, STARKNET_PRIVACY_NOTE, redactRpcUrl } from "@gloamtrade/sdk";
 import { formatGwei, maxGasPriceWei } from "@/lib/relay/gasCeiling";
 import { fetchOnchainMetrics } from "@/lib/onchainMetrics";
 import {
@@ -31,6 +32,13 @@ import { LEGACY_DISCLOSURE } from "@/lib/disclosure";
 import { MAX_PROOF_TEXT, ProofInputError, verifyProofText, type ApiVerifyResult } from "@/lib/proofsServer";
 import { SharedCountUnavailable, hitRateLimit } from "./rateLimit";
 import { findSecret, secretWarning } from "./safety";
+import { HUNT_INPUT_MAX, countHuntStep, huntEnabled, huntMcpArg, huntMcpPiecesArg, huntSubject, mcpHuntFinal } from "@/lib/hunt";
+import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
+import { RINGS_PRIVACY_NOTE, SOLANA_NAME, SOLANA_RINGS_ENABLED, SOLANA_RINGS_NETWORK, ringsAssets } from "@/lib/solanaRings/config";
+import { STARKNET_ENABLED, STARKNET_NETWORK, starknetConfig } from "@/lib/starknetPrivacy/config";
+
+/** "Starknet" (or its testnet or devnet), as the app names it. */
+const STARKNET_NAME = STARKNET_NETWORK === "mainnet" ? "Starknet" : STARKNET_NETWORK === "sepolia" ? "Starknet Sepolia" : "Starknet devnet";
 
 export const SITE = "https://www.gloam.trade";
 export const MCP_URL = `${SITE}/mcp`;
@@ -71,6 +79,8 @@ function optString(args: Args, key: string, max: number): string | undefined {
 const BASE_TESTNET = NETWORK_KEYS.includes("base");
 /** So is Ethereum Sepolia. */
 const ETHEREUM_TESTNET = NETWORK_KEYS.includes("ethereum");
+/** Elysium testnet, once its switch is on and its pool is in (lib/elysium). */
+const ELYSIUM_TESTNET_ON = NETWORK_KEYS.includes("elysium");
 
 /** The network names a caller may pass: the testnets, then each mainnet once its pool is in. */
 const NETWORK_CHOICES: NetworkKey[] = [
@@ -110,6 +120,7 @@ const TESTNET_PROP_TEXT = `Gloam network: ${andList([
   '"robinhood" (Robinhood Chain testnet)',
   ...(BASE_TESTNET ? ['"base" (Base Sepolia testnet)'] : []),
   ...(ETHEREUM_TESTNET ? ['"ethereum" (Ethereum Sepolia testnet)'] : []),
+  ...(ELYSIUM_TESTNET_ON ? ['"elysium" (Elysium testnet: test USDC; gas in HYPE)'] : []),
 ]).replace(/ and (?=[^,]*$)/, " or ")}.`;
 
 const MAINNET_PROP_TEXT: Partial<Record<NetworkKey, string>> = {
@@ -117,6 +128,8 @@ const MAINNET_PROP_TEXT: Partial<Record<NetworkKey, string>> = {
   "robinhood-mainnet": '"robinhood-mainnet" (Robinhood Chain mainnet: USDG, GLOAM, PONS, CASHCAT, ETH, AI and ORBIO)',
   "base-mainnet": '"base-mainnet" (Base mainnet: USDC, EURC, USDT, ETH)',
   "ethereum-mainnet": '"ethereum-mainnet" (Ethereum mainnet: USDC, USDT, USDG, PYUSD, EURC, ETH)',
+  "elysium-mainnet": '"elysium-mainnet" (Elysium mainnet: USDC, HYPE and KNTQ, and CLOAK once its queued deposit limit lands; gas in HYPE)',
+  "bnb-mainnet": '"bnb-mainnet" (BNB Chain mainnet: USDT and USDC with 18 decimals, BNB, and BDX capped at 100,000 per deposit; gas in BNB)',
 };
 
 /** What each live mainnet takes as a deposit, for the networks tool. */
@@ -126,6 +139,8 @@ const MAINNET_DEPOSITS_TEXT = (
     ["robinhood-mainnet", "USDG, GLOAM, PONS, CASHCAT, ETH, AI and ORBIO on Robinhood Chain"],
     ["base-mainnet", "USDC, EURC, USDT and ETH on Base"],
     ["ethereum-mainnet", "USDC, USDT, USDG, PYUSD, EURC and ETH on Ethereum"],
+    ["elysium-mainnet", "USDC on Elysium, with HYPE and KNTQ once their queued deposit limits land"],
+    ["bnb-mainnet", "USDT, USDC (18 decimals each), BNB and BDX on BNB Chain"],
   ] as const
 )
   .filter(([k]) => (NETWORK_KEYS as readonly string[]).includes(k))
@@ -141,6 +156,7 @@ const TESTNET_CHOICES_TEXT = andList([
   '"robinhood" (Robinhood Chain testnet)',
   ...(BASE_TESTNET ? ['"base" (Base Sepolia)'] : []),
   ...(ETHEREUM_TESTNET ? ['"ethereum" (Ethereum Sepolia)'] : []),
+  ...(ELYSIUM_TESTNET_ON ? ['"elysium" (Elysium testnet)'] : []),
 ]).replace(/ and (?=[^,]*$)/, " or ");
 
 const NETWORK_PROP = {
@@ -166,17 +182,17 @@ const ETHEREUM_LINE = NETWORK_KEYS.includes("ethereum-mainnet")
 /** Base Sepolia, when it is in: a testnet on the mainnet vault and keys. */
 const BASE_TESTNET_LINE =
   (BASE_TESTNET
-    ? " Base Sepolia (84532) is a testnet too, but runs the mainnet vault with the final keys, beta limits and the cash-out fee."
+    ? " Base Sepolia (84532) is a testnet too, but runs the mainnet vault with the final keys, deposit limits and the cash-out fee."
     : "") +
   (ETHEREUM_TESTNET
-    ? " Ethereum Sepolia (11155111) is a testnet on the mainnet vault as well, with the final keys, beta limits and the cash-out fee."
+    ? " Ethereum Sepolia (11155111) is a testnet on the mainnet vault as well, with the final keys, deposit limits and the cash-out fee."
     : "");
 
 /** Where Gloam runs, as one honest line. Testnets only until a mainnet pool is filled in. */
 const STATUS = MAINNET_ENABLED
   ? `Mainnet: ${andList(
       NETWORK_KEYS.filter((k) => !getNetwork(k).testnet).map((k) => `${getNetwork(k).label} (${getNetwork(k).chainId})`)
-    )}, with the trusted setup's final keys (13 contributors) and beta deposit limits. Direct deposits and private payments are free; a cash out costs 0.5%. Beta software: reviewed internally before launch, and Kann Audits reviewed the vault contracts (report, 1 November 2026: gloam.trade/security) and found no Critical, High or Medium issues; the swap routers, circuits, app and relay were not part of it. Testnets: Tempo Moderato (42431) and Robinhood Chain testnet (46630), with development keys.${BASE_TESTNET_LINE}${ETHEREUM_LINE} Private swaps are live on ${swapMainnets()} mainnet: who swapped stays private, the tokens and amounts are public. This server quotes them (gloam_swap_quote) and never makes one: swap in the app (Vault > Swap) or with the local server (${LOCAL_SERVER}). The old private trade (sealed swaps) is retired.`
+    )}, with the trusted setup's final keys (13 contributors) and deposit limits. Direct deposits and private payments are free; a cash out costs ${CASH_OUT_FEE_PERCENT}. Reviewed internally before launch, and Kann Audits reviewed the vault contracts (report, 1 November 2026: gloam.trade/security) and found no Critical, High or Medium issues; the swap routers, circuits, app and relay were not part of it. Testnets: Tempo Moderato (42431) and Robinhood Chain testnet (46630), with development keys.${BASE_TESTNET_LINE}${ETHEREUM_LINE} Private swaps are live on ${swapMainnets()} mainnet: who swapped stays private, the tokens and amounts are public. This server quotes them (gloam_swap_quote) and never makes one: swap in the app (Vault > Swap) or with the local server (${LOCAL_SERVER}). The old private trade (sealed swaps) is retired.`
   : `Testnet only: Tempo Moderato (42431) and Robinhood Chain testnet (46630). Testnet proofs use development keys; the production ceremony is done (13 contributors) and mainnet deploys its final keys.${BASE_TESTNET_LINE} The old private trade (sealed swaps) is retired.`;
 
 const WHAT_IS_PUBLIC =
@@ -215,9 +231,12 @@ export const TOOLS: Tool[] = [
   {
     name: "gloam_networks",
     title: "Networks and assets",
-    description: MAINNET_ENABLED
-      ? `The networks Gloam runs on, mainnets first, with each vault (pool) address, the private swap routers (${swapMainnets()} mainnet), the assets you can deposit (on mainnet: ${MAINNET_DEPOSITS_TEXT}; on testnet: OUSD and PathUSD on Tempo, USDG and ETH on Robinhood Chain, and more on Base Sepolia and Ethereum Sepolia), explorers, RPCs and the testnet faucets.`
-      : "The networks Gloam runs on, with each vault (pool) address, the assets you can deposit (OUSD and PathUSD on Tempo, USDG and ETH on Robinhood Chain), explorers, RPCs and faucets.",
+    description:
+      (MAINNET_ENABLED
+      ? `The networks Gloam runs on, mainnets first, with each vault (pool) address, the private swap routers (${swapMainnets()} mainnet), the assets you can deposit (on mainnet: ${MAINNET_DEPOSITS_TEXT}; on testnet: OUSD and PathUSD on Tempo, USDG and ETH on Robinhood Chain, and more on Base Sepolia and Ethereum Sepolia${ELYSIUM_TESTNET_ON ? ", and test USDC on Elysium testnet" : ""}), explorers, RPCs and the testnet faucets.`
+      : "The networks Gloam runs on, with each vault (pool) address, the assets you can deposit (OUSD and PathUSD on Tempo, USDG and ETH on Robinhood Chain), explorers, RPCs and faucets.") +
+      (SOLANA_RINGS_ENABLED ? ` With no network given, also Gloam on ${SOLANA_NAME} (Helius Privacy Rings: in the app, the SDK and the local MCP server), listed apart.` : "") +
+      (STARKNET_ENABLED ? ` With no network given, also Gloam on ${STARKNET_NAME} (Starknet's privacy pool: in the app, the SDK and the local MCP server), listed apart.` : ""),
     inputSchema: {
       type: "object",
       properties: { network: { ...NETWORK_PROP, description: `${NETWORK_PROP.description} ${LEAVE_OUT}` } },
@@ -239,11 +258,11 @@ export const TOOLS: Tool[] = [
     name: "gloam_create_payment_request",
     title: "Create a payment request link",
     description:
-      "Make a link that asks someone to pay your Gloam address privately. It opens Pay in the Gloam app with the address, amount, asset and note filled in; the payer checks and sends. The details ride after the # of the link, so the payer's browser never sends them to a server. Needs your public Gloam address (gloamr1.…), never a key.",
+      "Make a link that asks someone to pay your Gloam address privately. It opens Pay in the Gloam app with the address, amount, asset and note filled in; the payer checks and sends. The details ride after the # of the link, so the payer's browser never sends them to a server. Needs your public Gloam address (gloamr2.… or gloamr1.…), never a key.",
     inputSchema: {
       type: "object",
       properties: {
-        to: { type: "string", description: "Your Gloam address to be paid at, gloamr1.… (public; find it in the app under Receive)." },
+        to: { type: "string", description: "Your Gloam address to be paid at, gloamr2.… or gloamr1.… (public; find it in the app under Receive)." },
         network: { ...NETWORK_PROP, default: "robinhood" },
         asset: {
           type: "string",
@@ -261,10 +280,13 @@ export const TOOLS: Tool[] = [
     name: "gloam_verify_proof",
     title: "Verify a Gloam proof",
     description:
-      "Check a Gloam proof someone shared with you: proof of funds (gloamfunds1:), proof of payment (gloampay1:), payroll total (gloamroll1:) or exact balance (gloambal1:). Runs the same checks as gloam.trade/verify on the server: the zero-knowledge proof, that it was made on Gloam's vault, who it is for, expiry, and the live vault state. The result names the network: `network.testnet` true means the proof was made with test funds, not on mainnet. A proof of payment shows a private payment was made, not who paid whom; a payroll total shows a run of payments the prover funded, not who was paid. The older gloamdisc1 balance disclosure is never verified: anyone can copy one from a public deposit. Proofs are meant to be shared; they hold no secrets.",
+      "Check a Gloam proof someone shared with you: proof of funds (gloamfunds1:), proof of payment (gloampay1:), payroll total (gloamroll1:) or exact balance (gloambal1:). Runs the same checks as gloam.trade/verify on the server: the zero-knowledge proof, that it was made on Gloam's vault, who it is for, expiry, and the live vault state. The result names the network: `network.testnet` true means the proof was made with test funds, not on mainnet. A proof of payment shows a private payment was made, not who paid whom; a payroll total shows a run of payments the prover funded, not who was paid. Every proof is a snapshot, never a hold on the money: an exact balance or a payment shows the note was made, not that it is still unspent (`unspent` is null for them), and even a proof of funds, the only kind that checks unspent (`unspent` true), can be spent right after. Every result has `final: false` and a one-line `finality`: a payment or payroll payout is not settlement, since until the payee secures it in their own balance the sender can still move it back. Pass `expectVerifier` to fail a proof made for another reader. The older gloamdisc1 balance disclosure is never verified: anyone can copy one from a public deposit. Proofs are meant to be shared; they hold no secrets.",
     inputSchema: {
       type: "object",
-      properties: { proof: { type: "string", description: "The full proof text, starting gloamfunds1:, gloampay1:, gloamroll1:, gloambal1: or gloamdisc1:." } },
+      properties: {
+        proof: { type: "string", description: "The full proof text, starting gloamfunds1:, gloampay1:, gloamroll1:, gloambal1: or gloamdisc1:." },
+        expectVerifier: { type: "string", description: "Optional: the reader name the proof must be made for, e.g. \"Acme Bank\". A proof made for anyone else fails." },
+      },
       required: ["proof"],
     },
     annotations: { title: "Verify a Gloam proof", ...READ, openWorldHint: true },
@@ -324,7 +346,7 @@ export const TOOLS: Tool[] = [
     name: "gloam_connect_full_agent",
     title: "Connect the full Gloam agent",
     description:
-      "Commands to install the local Gloam MCP server, which can sign and pay (shield, private pay, x402 and MPP, spending limits) with keys kept on your machine: Claude Code, Codex, Cursor, VS Code, Claude Desktop and any MCP client, plus the plugin marketplace cryptoduke01/gloam-plugins.",
+      "Commands to install the local Gloam MCP server, which can sign and pay (shield, private pay, x402 and MPP, spending limits) with keys kept on your machine: Claude Code, Codex, Cursor, VS Code, Claude Desktop and any MCP client, plus the plugin marketplace gloamtrade/gloam-plugins.",
     inputSchema: {
       type: "object",
       properties: {
@@ -370,7 +392,9 @@ function info(ctx: ToolContext) {
     ],
     status: STATUS,
     whatIsPublic: WHAT_IS_PUBLIC,
-    links: { ...appLinks(ctx.origin), github: "https://github.com/cryptoduke01/gloam", email: "hello@gloam.trade" },
+    ...(SOLANA_RINGS_ENABLED ? { solana: solanaView(ctx.origin) } : {}),
+    ...(STARKNET_ENABLED ? { starknet: starknetView(ctx.origin) } : {}),
+    links: { ...appLinks(ctx.origin), github: "https://github.com/gloamtrade/gloam", email: "hello@gloam.trade" },
   };
 }
 
@@ -385,7 +409,8 @@ function networkView(key: NetworkKey, origin: string) {
     testnet: n.chain.testnet === true,
     status: n.status,
     note: n.note,
-    rpc: n.chain.rpcUrls.default.http[0] ?? null,
+    // Shown redacted: an Elysium RPC from the env may carry an API key (lib/elysium).
+    rpc: n.chain.rpcUrls.default.http[0] ? redactRpcUrl(n.chain.rpcUrls.default.http[0]) : null,
     // Where the RPC above keeps only recent blocks (Ethereum Sepolia): read logs and
     // state older than recentBlocks from historyRpc, and everything else from rpc.
     ...(n.historyRpc
@@ -396,8 +421,21 @@ function networkView(key: NetworkKey, origin: string) {
     poolExplorer: n.pool ? n.explorerAddress(n.pool) : null,
     deployBlock: n.deployBlock?.toString() ?? null,
     paymentMessageBoard: n.payMemo?.address ?? null,
+    // BNB Chain only: its public RPCs keep about a day of logs (lib/bnb)
+    ...(n.logCanary
+      ? {
+          logs: "This chain's public RPCs keep about a day of logs and answer an empty list for older blocks. Read the vault tree from deployBlock through an RPC that keeps every log; the SDK's gloamReadTransport(network) refuses an empty answer the chain does not back, so a missing history fails loudly.",
+        }
+      : {}),
     swapRouter: vaultSwapRouter(n.chainId),
-    gas: n.family === "tempo" ? "Paid in stablecoins; Tempo has no gas coin. Deposits are tokens only." : "ETH",
+    gas:
+      n.family === "tempo"
+        ? "Paid in stablecoins; Tempo has no gas coin. Deposits are tokens only."
+        : n.family === "elysium"
+          ? "HYPE (Elysium's gas coin). Deposits: USDC, and HYPE and KNTQ once their queued deposit limits land (depositLimit above 0)."
+          : n.family === "bnb"
+            ? "BNB (BNB Chain's gas coin), also a pool asset. Deposits: USDT and USDC (18 decimals each), BNB, and BDX (9 decimals, capped at 100,000 per deposit and 2,000,000 in total)."
+            : "ETH",
     // The relay pays the gas of relayed payments; over this price it waits (Ethereum)
     relayMaxGasGwei: (() => {
       const c = maxGasPriceWei(n.chainId);
@@ -425,11 +463,61 @@ function networkView(key: NetworkKey, origin: string) {
   };
 }
 
+/**
+ * Gloam on Solana, only while it is on (lib/solanaRings/config). Listed apart
+ * from the networks: it has no Gloam vault, runs through Helius Privacy Rings,
+ * hides less, and none of this server's other tools cover it.
+ */
+const LOCAL_SOLANA = "@gloamtrade/mcp 0.11.0 or later, the gloam_solana_* tools with GLOAM_AGENT_SOLANA_KEY";
+const SDK_SOLANA = "@gloamtrade/sdk 0.9.0 or later, @gloamtrade/sdk/solana";
+
+function solanaView(origin: string) {
+  return {
+    name: SOLANA_NAME,
+    network: SOLANA_RINGS_NETWORK,
+    how: "Helius Privacy Rings (the open Default Ring), with Gloam's account layer on top. There is no Gloam vault on Solana.",
+    privacy: RINGS_PRIVACY_NOTE,
+    assets: ringsAssets().map((a) => ({ symbol: a.symbol, mint: a.mint, decimals: a.decimals, ...(a.note ? { note: a.note } : {}) })),
+    prover: "Proofs are made by Helius's prover, in an attested enclave.",
+    fees: "Gloam's relay pays the Solana network fees, so a private account never needs SOL of its own.",
+    app: `${origin}/app/solana`,
+    agents: `The local MCP server (${LOCAL_SOLANA}) and the SDK (${SDK_SOLANA}) open the same private account as the app from the same wallet: balance, add, pay and cash out on ${SOLANA_NAME}, under spending limits. This server only lists it.`,
+  };
+}
+
+/**
+ * Gloam on Starknet, only while it is on (lib/starknetPrivacy/config). Listed
+ * apart from the networks: it has no Gloam vault, runs on Starknet's own
+ * privacy pool, and none of this server's other tools cover it.
+ */
+const LOCAL_STARKNET = "@gloamtrade/mcp 0.12.0 or later, the gloam_starknet_* tools with GLOAM_AGENT_PRIVATE_KEY";
+const SDK_STARKNET = "@gloamtrade/sdk 0.10.0 or later, @gloamtrade/sdk/starknet";
+
+function starknetView(origin: string) {
+  const cfg = starknetConfig();
+  return {
+    name: STARKNET_NAME,
+    network: STARKNET_NETWORK,
+    how: "Starknet's own privacy pool (STRK20), with Gloam's account layer and relay on top. There is no Gloam vault on Starknet.",
+    pool: cfg.pool,
+    privacy: STARKNET_PRIVACY_NOTE,
+    auditor: STARKNET_PRIVACY.auditor,
+    prover: STARKNET_PRIVACY.prover,
+    assets: cfg.tokens.map((t) => ({ symbol: t.symbol, address: t.address, decimals: t.decimals })),
+    fees: STARKNET_FEES,
+    app: `${origin}/app/vault (pick ${STARKNET_NAME} in the network menu)`,
+    docs: `${origin}/docs/starknet`,
+    agents: `The local MCP server (${LOCAL_STARKNET}) and the SDK (${SDK_STARKNET}) open the same private account as the app from the same wallet: balance, add, pay and cash out on ${STARKNET_NAME}, under spending limits. This server only lists it.`,
+  };
+}
+
 function networks(args: Args, ctx: ToolContext) {
   const only = optNetwork(args);
   const keys = only ? [only] : NETWORK_KEYS;
   return {
     networks: keys.map((k) => networkView(k, ctx.origin)),
+    ...(SOLANA_RINGS_ENABLED && !only ? { solana: solanaView(ctx.origin) } : {}),
+    ...(STARKNET_ENABLED && !only ? { starknet: starknetView(ctx.origin) } : {}),
     status: STATUS,
   };
 }
@@ -510,7 +598,7 @@ function paymentRequest(args: Args, ctx: ToolContext): CallToolResult {
   const to = optString(args, "to", 600)?.trim();
   if (!to || !isValidRequestTag(to)) {
     return fail(
-      `to must be your full Gloam address, starting gloamr1. It is public and safe to share. Find it in the app under Receive: ${ctx.origin}/app/vault?tab=move&mode=receive`
+      `to must be your full Gloam address, starting gloamr2. or gloamr1. It is public and safe to share. Find it in the app under Receive: ${ctx.origin}/app/vault?tab=move&mode=receive`
     );
   }
   const network = optNetwork(args, "robinhood")!;
@@ -543,6 +631,8 @@ function paymentRequest(args: Args, ctx: ToolContext): CallToolResult {
 function verdict(r: ApiVerifyResult): string {
   if (r.format === "gloamdisc1") return `Not verified. ${LEGACY_DISCLOSURE}`;
   if (r.ok && r.network?.testnet) return `Valid, on a testnet: every check passed, but it was made on ${r.network.name} with test funds, not on mainnet.`;
+  if (r.ok && r.unspent === null && (r.kind === "balance" || r.kind === "payment"))
+    return "Valid. Every check passed. It shows the money was there, not that it still is: ask for a proof of funds to check it is unspent.";
   if (r.ok) return "Valid. Every check passed.";
   if (r.expired) return "Expired. The proof may have been valid, but its holder set an expiry that has passed. Ask for a new one.";
   const failed = r.checks.filter((c) => c.state === "fail").map((c) => c.label);
@@ -566,7 +656,7 @@ async function verifyProof(args: Args, ctx: ToolContext): Promise<CallToolResult
   if (!rl.allowed) return fail(`Too many proofs checked from here in the last minute. Try again in ${rl.retryAfterSec} seconds.`);
   let r: ApiVerifyResult;
   try {
-    r = await verifyProofText(proof);
+    r = await verifyProofText(proof, { expectVerifier: optString(args, "expectVerifier", 200) });
   } catch (e) {
     if (e instanceof ProofInputError) return fail(`${e.message} Proofs start gloamfunds1:, gloampay1:, gloamroll1: or gloambal1:.`);
     return fail(`Could not check this proof right now. Try again, or check it in the browser at ${ctx.origin}/verify.`);
@@ -582,6 +672,10 @@ async function verifyProof(args: Args, ctx: ToolContext): Promise<CallToolResult
     paidBetween: r.paidBetween ? r.paidBetween.map((t) => new Date(t * 1000).toISOString()) : null,
     claims: r.claims,
     network: r.network,
+    unspent: r.unspent,
+    checkedAt: r.checkedAt,
+    final: r.final,
+    finality: r.finality,
     checkInBrowser: `${ctx.origin}/verify`,
   });
 }
@@ -604,7 +698,7 @@ function planDeposit(args: Args, ctx: ToolContext): CallToolResult {
   const steps = [
     faucetUrl
       ? `Get test funds: ${faucetUrl}${network === "robinhood" && asset.symbol === "USDG" ? " (test USDG: https://faucet.paxos.com/)" : ""}.`
-      : `Have the ${asset.symbol} in your own wallet on ${n.label}. This is mainnet, with beta deposit limits the app shows before you sign.`,
+      : `Have the ${asset.symbol} in your own wallet on ${n.label}. This is mainnet, with deposit limits the app shows before you sign.`,
     EMBEDDED_WALLETS
       ? `Open ${ctx.origin}/app/vault?tab=shield, sign in with your email or a passkey (or connect a wallet), and choose ${n.label}${n.testnet ? "" : " mainnet"} in the network menu.`
       : n.testnet
@@ -688,7 +782,8 @@ async function swapQuote(args: Args, ctx: ToolContext): Promise<CallToolResult> 
   if (from.address === to.address) return fail("Pick two different assets.");
   const units = wholeUnits(amountIn, from.decimals, from.symbol);
   if (typeof units === "string") return fail(units);
-  const rl = await hitRateLimit(ctx.ip, "swap-quote", SWAP_QUOTE_PER_MINUTE);
+  // its own bucket: the bridge panel's swap prices (bridge/quote) count apart
+  const rl = await hitRateLimit(ctx.ip, "mcp-swap-quote", SWAP_QUOTE_PER_MINUTE);
   if (!rl.allowed) return fail(`Too many swap quotes from here in the last minute. Try again in ${rl.retryAfterSec} seconds.`);
   let q: SwapQuote;
   try {
@@ -740,7 +835,7 @@ function mppHowTo(args: Args): CallToolResult {
       : `      network: "robinhood",                               // ETH by default; for USDG:\n      currency: "${USDG}", decimals: 6,`;
   const charge = {
     steps: [
-      "Make a receive key once with generateReceiveKey() from @gloamtrade/sdk and keep it on the server. Its tag (gloamr1.…) is what payers pay to; the key itself never leaves your server.",
+      "Make a receive key once with generateReceiveKey() from @gloamtrade/sdk and keep it on the server. Its tag (gloamr2.…, post-quantum) is what payers pay to; the key itself never leaves your server.",
       "Add the gloam method to mppx. Routes answer 402 with a WWW-Authenticate: Payment challenge, then check the payer's credential.",
       "Before serving, the server sweeps the payment into a fresh note only it knows (save that note in beforeSubmit: it is the money). Until the sweep confirms, the payer could spend the payment back, so access waits for it.",
     ],
@@ -819,10 +914,50 @@ const MPP_TAIL = {
   keys: "Keys, receive keys and notes stay in your own code or the local server. Never paste them into a chat or this hosted server.",
   links: {
     package: "https://www.npmjs.com/package/@gloamtrade/mppx-gloam",
-    readme: "https://github.com/cryptoduke01/gloam/tree/main/packages/mppx-gloam",
-    spec: "https://github.com/cryptoduke01/gloam/blob/main/docs/mpp/draft-gloam-charge-00.md",
+    readme: "https://github.com/gloamtrade/gloam/tree/main/packages/mppx-gloam",
+    spec: "https://github.com/gloamtrade/gloam/blob/main/docs/mpp/draft-gloam-charge-00.md",
   },
 };
+
+/**
+ * A network's first stablecoin as an MPP currency line, for a chain with no
+ * named SDK constant of its own: Elysium's USDC and BNB Chain's USDT from their
+ * config objects, anything else from the app's token list, each in its own
+ * decimals (18 for USDT on BNB Chain), never 6 by default.
+ */
+function nativeStableLine(n: GloamNetwork): McpAsset {
+  if (n.family === "bnb") {
+    return {
+      import: "BNB_MAINNET",
+      line: "      currency: BNB_MAINNET.usdt.address, decimals: BNB_MAINNET.usdt.decimals, // USDT, 18 decimals on BNB Chain; or BNB_MAINNET.usdc",
+      currency: "BNB_MAINNET.usdt.address",
+      decimals: 18,
+      symbol: "USDT",
+    };
+  }
+  const t = shieldTokensFor(n.chainId).find((x) => x.kind === "stablecoin");
+  const dec = t?.decimals ?? 18;
+  if (n.family === "elysium") {
+    return { import: "ELYSIUM_MAINNET", line: "      currency: ELYSIUM_MAINNET.usdc!, decimals: ELYSIUM_MAINNET.usdcDecimals, // USDC on Elysium", currency: "ELYSIUM_MAINNET.usdc!", decimals: dec, symbol: "USDC" };
+  }
+  return { import: "", line: `      currency: "${t?.address ?? ""}", decimals: ${dec}, // ${t?.symbol ?? "a stablecoin"} on ${n.label}`, currency: `"${t?.address ?? ""}"`, decimals: dec, symbol: t?.symbol ?? "" };
+}
+
+/** A chain's MPP asset in the snippets: its SDK import, the charge's currency line, and the expression the payer's policy pins. */
+type McpAsset = { import: string; line: string; currency: string; decimals: number; symbol: string };
+
+/**
+ * The payer's spending cap in the snippet: 0.05 of the asset in its own
+ * decimals, pinned to that one asset on that one chain. A cap is a count of
+ * base units, so without the pin it would let a server charge the same count
+ * of anything: on BNB Chain, 0.05 USDT's 5 * 10^16 is also 0.05 BNB and
+ * 50,000,000 BDX (9 decimals).
+ */
+function policyLine(asset: McpAsset): string {
+  const v = (5n * 10n ** BigInt(Math.max(asset.decimals, 2))) / 100n;
+  const lit = `${v.toString().replace(/\B(?=(\d{3})+(?!\d))/g, "_")}n`;
+  return `policy: { maxAmountWei: ${lit}, currencies: [${asset.currency}], chainIds: [net.chainId] }, // at most 0.05 ${asset.symbol} (${asset.decimals} decimals), in that token on this chain only: anything else is refused before proving`;
+}
 
 /**
  * MPP on a mainnet, with the SDK 0.1.0 API: mainnetNetwork() gives the vault
@@ -839,25 +974,30 @@ function mppHowToMainnet(role: "pay" | "charge" | "both", network: NetworkKey): 
   const name = n.label;
   // "Base testnet" for Base Sepolia, "Ethereum Sepolia", "Tempo mainnet" and so on for the mainnets.
   const where = n.testnet ? networkName(n) : `${name} mainnet`;
-  const asset =
+  // Each chain's own first stablecoin, in its own decimals: never another chain's, never 6 by default.
+  const named = (name: string, line: string, symbol: string): McpAsset => ({ import: name, line, currency: name, decimals: 6, symbol });
+  const asset: McpAsset =
     family === "tempo"
-      ? { import: "TEMPO_USDCE", line: "      currency: TEMPO_USDCE, decimals: 6,                 // or TEMPO_PATHUSD, TEMPO_USDT0, TEMPO_OUSD" }
+      ? named("TEMPO_USDCE", "      currency: TEMPO_USDCE, decimals: 6,                 // or TEMPO_PATHUSD, TEMPO_USDT0, TEMPO_OUSD", "USDC.e")
       : family === "base"
         ? n.testnet
-          ? { import: "BASE_SEPOLIA_USDC", line: "      currency: BASE_SEPOLIA_USDC, decimals: 6,           // or BASE_SEPOLIA_EURC" }
-          : { import: "BASE_USDC", line: "      currency: BASE_USDC, decimals: 6,                   // or BASE_EURC, BASE_USDT" }
+          ? named("BASE_SEPOLIA_USDC", "      currency: BASE_SEPOLIA_USDC, decimals: 6,           // or BASE_SEPOLIA_EURC", "USDC")
+          : named("BASE_USDC", "      currency: BASE_USDC, decimals: 6,                   // or BASE_EURC, BASE_USDT", "USDC")
         : family === "ethereum"
           ? n.testnet
-            ? { import: "ETHEREUM_SEPOLIA_USDC", line: "      currency: ETHEREUM_SEPOLIA_USDC, decimals: 6,       // or ETHEREUM_SEPOLIA_PYUSD, _USDG, _EURC" }
-            : { import: "ETHEREUM_USDC", line: "      currency: ETHEREUM_USDC, decimals: 6,               // or ETHEREUM_USDT, ETHEREUM_USDG, ETHEREUM_PYUSD" }
-          : { import: "RH_MAINNET_USDG", line: "      currency: RH_MAINNET_USDG, decimals: 6,             // or GLOAM_TOKEN, RH_MAINNET_PONS, RH_MAINNET_CASHCAT with decimals: 18" };
+            ? named("ETHEREUM_SEPOLIA_USDC", "      currency: ETHEREUM_SEPOLIA_USDC, decimals: 6,       // or ETHEREUM_SEPOLIA_PYUSD, _USDG, _EURC", "USDC")
+            : named("ETHEREUM_USDC", "      currency: ETHEREUM_USDC, decimals: 6,               // or ETHEREUM_USDT, ETHEREUM_USDG, ETHEREUM_PYUSD", "USDC")
+          : family === "robinhood"
+            ? named("RH_MAINNET_USDG", "      currency: RH_MAINNET_USDG, decimals: 6,             // or GLOAM_TOKEN, RH_MAINNET_PONS, RH_MAINNET_CASHCAT with decimals: 18", "USDG")
+            : nativeStableLine(n);
   const getter = n.testnet ? "testnetNetwork" : "mainnetNetwork";
-  const sdkVersion = "0.5.1";
+  // the SDK this app is built with, so the guide never names an older release
+  const sdkVersion = SDK_VERSION;
   const netLines = `const net = ${getter}("${family}");                   // null until the pool is published
 if (!net) throw new Error("${where} pool not published yet");`;
   const charge = {
     steps: [
-      "Make a receive key once with generateReceiveKey() from @gloamtrade/sdk and keep it on the server. Its tag (gloamr1.…) is what payers pay to; the key itself never leaves your server.",
+      "Make a receive key once with generateReceiveKey() from @gloamtrade/sdk and keep it on the server. Its tag (gloamr2.…, post-quantum) is what payers pay to; the key itself never leaves your server.",
       "Add the gloam method to mppx. Routes answer 402 with a WWW-Authenticate: Payment challenge, then check the payer's credential.",
       "Before serving, the server sweeps the payment into a fresh note only it knows (save that note in beforeSubmit: it is the money). Until the sweep confirms, the payer could spend the payment back, so access waits for it.",
       "The sweep is proved with the final keys, as on every mainnet vault: circuitArtifactUrls(\"transfer\", net.chainId) names them. In Node, snarkjs reads local files only, so download them first, check them against CIRCUIT_SHA256, and pass their paths to artifactProver.",
@@ -865,7 +1005,7 @@ if (!net) throw new Error("${where} pool not published yet");`;
     code: `import { Mppx } from "mppx/server";
 import { gloam } from "@gloamtrade/mppx-gloam/server";
 import { gloamChargeChainFromClient } from "@gloamtrade/mppx-gloam/core";
-import { artifactProver, circuitArtifactUrls, ${getter}, relayIntent, ${asset.import} } from "@gloamtrade/sdk";
+import { artifactProver, circuitArtifactUrls, ${getter}, relayIntent${asset.import ? `, ${asset.import}` : ""} } from "@gloamtrade/sdk";
 
 ${netLines}
 const mppx = Mppx.create({
@@ -892,14 +1032,14 @@ export async function handler(request: Request) {
   };
   const pay = {
     steps: [
-      `The payer needs a private note in the same ${where} vault and asset (deposit first: see gloam_plan_deposit). Deposits are capped during the beta.`,
+      `The payer needs a private note in the same ${where} vault and asset (deposit first: see gloam_plan_deposit). Deposit limits apply.`,
       "Add the gloam method to an mppx client. On a 402 it checks the vault is Gloam's and the price is inside your policy, proves a private transfer to the payee's tag, and retries with Authorization: Payment.",
       'mode "pull" lets the server broadcast your transfer, so you need no gas and the server learns nothing about your wallet; "push" broadcasts it yourself or through the Gloam relay.',
       "Proofs for this vault must use the final keys: circuitArtifactUrls(\"transfer\", net.chainId).",
     ],
     code: `import { Mppx } from "mppx/client";
 import { gloam } from "@gloamtrade/mppx-gloam/client";
-import { artifactProver, circuitArtifactUrls, ${getter}, relayIntent } from "@gloamtrade/sdk";
+import { artifactProver, circuitArtifactUrls, ${getter}, relayIntent${asset.import ? `, ${asset.import}` : ""} } from "@gloamtrade/sdk";
 
 ${netLines}
 const mppx = Mppx.create({
@@ -911,7 +1051,7 @@ const mppx = Mppx.create({
       pools: { [net.chainId]: net.pool },                 // pay only into Gloam's vault
       mode: "auto",                                       // pull when offered, else push
       submit: (intent) => relayIntent(intent),            // only needed for push
-      policy: { maxAmountWei: 50_000n },                  // refuse anything bigger, before proving
+      ${policyLine(asset)}
       beforeSubmit: (built) => wallet.keep(built.changeNote),
     }),
   ],
@@ -924,8 +1064,8 @@ const res = await mppx.fetch("https://api.example.com/answer");`,
     network,
     mainnet: n.testnet
       ? `${family === "base" ? `${where} (Base Sepolia)` : where}: a testnet on the mainnet vault, with its final keys and deposit limits. testnetNetwork("${family}") in @gloamtrade/sdk ${sdkVersion} returns this vault (pool ${n.pool}, deploy block ${n.deployBlock}, chain ${n.chainId}); getGloamNetwork("${network}") is the same network by key.`
-      : `${where}: beta software with deposit limits. mainnetNetwork("${family}") in @gloamtrade/sdk ${sdkVersion} returns this vault (pool ${n.pool}, deploy block ${n.deployBlock}, chain ${n.chainId}); getGloamNetwork("${network}") is the same network by key.${family === "base" || family === "ethereum" ? "" : ` GLOAM_NETWORKS.${family} stays the testnet.`}`,
-    install: `npm i mppx @gloamtrade/mppx-gloam@^0.4.1 @gloamtrade/sdk@^${sdkVersion}`,
+      : `${where}: live, with deposit limits. mainnetNetwork("${family}") in @gloamtrade/sdk ${sdkVersion} returns this vault (pool ${n.pool}, deploy block ${n.deployBlock}, chain ${n.chainId}); getGloamNetwork("${network}") is the same network by key.${family === "base" || family === "ethereum" ? "" : ` GLOAM_NETWORKS.${family} stays the testnet.`}`,
+    install: `npm i mppx @gloamtrade/mppx-gloam@^0.6.0 @gloamtrade/sdk@^${sdkVersion}`,
     ...(role !== "pay" ? { charge } : {}),
     ...(role !== "charge" ? { pay } : {}),
     ...MPP_TAIL,
@@ -946,12 +1086,12 @@ function connectFullAgent(args: Args): CallToolResult {
   const local = {
     "claude-code": {
       server: "claude mcp add gloam -- npx -y @gloamtrade/mcp",
-      plugin: ["claude plugin marketplace add cryptoduke01/gloam-plugins", "claude plugin install gloam@gloam"],
+      plugin: ["claude plugin marketplace add gloamtrade/gloam-plugins", "claude plugin install gloam@gloam"],
       setup: "Then run /gloam:gloam-setup to give the agent a capped key.",
     },
     codex: {
       server: "codex mcp add gloam -- npx -y @gloamtrade/mcp",
-      plugin: ["codex plugin marketplace add cryptoduke01/gloam-plugins", "codex plugin add gloam@gloam"],
+      plugin: ["codex plugin marketplace add gloamtrade/gloam-plugins", "codex plugin add gloam@gloam"],
     },
     cursor: {
       install: CURSOR_DEEPLINK,
@@ -973,9 +1113,9 @@ function connectFullAgent(args: Args): CallToolResult {
     localServer: LOCAL_SERVER,
     commands: chosen,
     pluginMarketplace: {
-      repo: "https://github.com/cryptoduke01/gloam-plugins",
+      repo: "https://github.com/gloamtrade/gloam-plugins",
       adds: "The local server plus two skills: gloam (pay, get paid and check limits safely) and gloam-setup (connect, and give the agent a capped Tempo access key).",
-      skillsOnly: ["gh skill install cryptoduke01/gloam-plugins gloam", "gh skill install cryptoduke01/gloam-plugins gloam-setup"],
+      skillsOnly: ["gh skill install gloamtrade/gloam-plugins gloam", "gh skill install gloamtrade/gloam-plugins gloam-setup"],
     },
     letItSpend: [
       "Out of the box the local server only reads and plans too. Nothing is signed until it has a key.",
@@ -994,8 +1134,31 @@ function connectFullAgent(args: Args): CallToolResult {
       codex: `~/.codex/config.toml: [mcp_servers.gloam-hosted] url = "${MCP_URL}"`,
     },
     docs: `${SITE}/docs/agents`,
-    readme: "https://github.com/cryptoduke01/gloam/tree/main/mcp",
+    readme: "https://github.com/gloamtrade/gloam/tree/main/mcp",
   });
+}
+
+/** Treasure hunt key tries per IP per hour (lib/hunt). */
+const HUNT_TRIES_PER_HOUR = 20;
+
+/**
+ * gloam_info with the treasure hunt's key (lib/hunt). With the three pieces
+ * from the earlier steps, in order, it answers with the prize link, whole;
+ * without them, only how to bring them. Neither argument is in the tool's
+ * schema; any call without the key, with the hunt off, or with a wrong key gets
+ * the usual answer, so a wrong key looks the same as no key.
+ */
+async function huntInfo(args: Args, ctx: ToolContext): Promise<Record<string, unknown> | null> {
+  if (!huntEnabled()) return null;
+  const value = args[huntMcpArg()];
+  if (typeof value !== "string" || !value.trim() || value.length > HUNT_INPUT_MAX) return null;
+  const tries = await hitRateLimit(ctx.ip, "hunt-mcp", HUNT_TRIES_PER_HOUR, Date.now(), 3600).catch(() => null);
+  if (!tries?.allowed) return null;
+  const final = mcpHuntFinal(value, args[huntMcpPiecesArg()]);
+  if (!final) return null;
+  if (!final.link) return { message: final.message };
+  await countHuntStep("mcp", huntSubject("ip", ctx.ip));
+  return { message: final.message, link: final.link };
 }
 
 /** Runs a tool. Secrets are refused before any tool runs. */
@@ -1006,7 +1169,7 @@ export async function callTool(name: string, rawArgs: unknown, ctx: ToolContext)
   try {
     switch (name) {
       case "gloam_info":
-        return ok(info(ctx));
+        return ok((await huntInfo(args, ctx)) ?? info(ctx));
       case "gloam_networks":
         return ok(networks(args, ctx));
       case "gloam_vault_stats":

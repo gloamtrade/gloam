@@ -26,15 +26,17 @@
  * rules. Version 1 backups stay on the server after that, and can always be opened.
  */
 import { getAddress, hexToBytes, keccak256, type Address, type Hex } from "viem";
+import { onAccountBound, scopedKey, writableKey } from "./accountSlot";
 import { readDemo } from "./demoFlag";
-import { getAllNotes, onNotesSaved, openJson, sealJson, setAllNotes, storedNotesOpen, syncFromDisk, unlockNoteVault } from "./noteVault";
+import { dataKeyLocked, getAllNotes, onNotesSaved, openJson, sealJson, setAllNotes, storedNotesOpen, syncFromDisk, unlockNoteVault } from "./noteVault";
 import { PROMPT_DID_NOT_OPEN } from "./passkey";
 import type { PayrollBatch } from "./payroll";
 import { PAYROLL_SAVED_EVENT, pendingPayrollRuns, restorePayrollRuns } from "./payrollStore";
-import { RECEIVE_IDENTITY_EVENT, exportReceiveKeys, importReceiveKeys } from "./receiveTag";
+import { RECEIVE_IDENTITY_EVENT, exportReceiveKeys, importReceiveKeys, receiveKeyIds } from "./receiveTag";
 import { NEWER_KEY, VERSION1_SAVES_UNTIL } from "./recoveryEnd";
 import type { SentLink } from "./sentLinks";
 import { openSentLinks, restoreSentLinks, subscribeSentLinks } from "./sentLinksStore";
+import { SOLANA_CODES_SAVED_EVENT, codesForBackup, restoreCodes, type SolanaCodeEntry } from "./solanaRings/gloamCodes";
 import type { LocalNote } from "./shield";
 
 /**
@@ -362,6 +364,12 @@ type Payload = {
   links?: SentLink[];
   /** Payroll runs holding a payment that may still land, with its codes and secrets. */
   payroll?: PayrollBatch[];
+  /**
+   * Gloam accounts' backup-code secrets on Solana (lib/solanaRings/gloamCodes), only
+   * in a backup keyed by a passkey: a wallet-signature key may be a Gloam wallet's,
+   * which Turnkey keeps, and nothing Turnkey could open may carry these.
+   */
+  solana?: SolanaCodeEntry[];
 };
 
 function spendable(n: LocalNote): boolean {
@@ -376,8 +384,9 @@ function restorable(n: LocalNote): boolean {
 
 const noteKey = (n: LocalNote) => `${n.chainId}:${n.commitment.toLowerCase()}`;
 
-function receiveIds(r: ReceiveKeys | undefined): string[] {
-  return [r?.current, ...(r?.previous ?? [])].flatMap((k) => (k ? [k.publicSpkiB64] : []));
+/** A backup's receive keys by id (lib/receiveTag receiveKeyIds); `held` also counts a post-quantum key's P-256-only form. */
+function receiveIds(r: ReceiveKeys | undefined, held = false): string[] {
+  return receiveKeyIds([r?.current, ...(r?.previous ?? [])], held);
 }
 
 /**
@@ -387,7 +396,7 @@ function receiveIds(r: ReceiveKeys | undefined): string[] {
  */
 function carriedOver(old: Payload, next: Payload): boolean {
   const notes = new Set([...next.notes, ...getAllNotes().filter((n) => n.status === "recovered")].filter((n) => n.commitment).map(noteKey));
-  const receive = new Set(receiveIds(next.receive));
+  const receive = new Set(receiveIds(next.receive, true));
   return old.notes.filter(restorable).every((n) => notes.has(noteKey(n))) && receiveIds(old.receive).every((k) => receive.has(k));
 }
 
@@ -403,7 +412,9 @@ async function readNotesNow(): Promise<void> {
   await syncFromDisk();
 }
 
-async function collect(): Promise<Payload> {
+async function collect(source?: RecoverySource): Promise<Payload> {
+  // A save replaces the backup: with no account bound there is nothing here to save, never an empty copy.
+  if (scopedKey(CONFIG_KEY) === null) throw new RecoveryError("Sign in to back up your private account.");
   await readNotesNow();
   // A save replaces the backup, so an empty list from notes that didn't open must never be one.
   if (!(await storedNotesOpen())) throw new RecoveryError("This browser can't open its private balance, so the backup stays as it is.");
@@ -414,6 +425,7 @@ async function collect(): Promise<Payload> {
     receive: await exportReceiveKeys(),
     links: await openSentLinks(),
     payroll: await pendingPayrollRuns(),
+    ...(source === "passkey" ? { solana: await codesForBackup() } : {}),
   };
 }
 
@@ -487,6 +499,8 @@ async function mergePayload(p: Payload, owner?: string | null): Promise<number> 
   const added = mergeNotes(p.notes, owner);
   await restoreSentLinks(p.links);
   await restorePayrollRuns(p.payroll, owner);
+  // Never over a code kept here: the person saved that one. A failure never holds up the notes; the next pull tries again.
+  await restoreCodes(p.solana).catch(() => {});
   return added;
 }
 
@@ -557,16 +571,26 @@ function deleteRemote(backup: { id: string; write: string }): Promise<Response |
 
 /* ------------------------------------------------------------ state */
 
-const CONFIG_KEY = "gloam.recovery.v1";
+/**
+ * The recovery settings of the browser's first account. Each sign-in keeps its
+ * own (lib/accountSlot): its own backup, its own key, turned on and off apart.
+ */
+export const CONFIG_KEY = "gloam.recovery.v1";
 /** contentMark of the last save, to tell on a page load whether something since never went up. */
 const MARK_KEY = "gloam.recovery.mark.v1";
 /** Set when the person turns recovery off on this browser, cleared when it is turned on again. */
 const TURNED_OFF_KEY = "gloam.recovery.off.v1";
 
+/** The bound account's value of `base`, or null (none bound, or nothing there). */
+function readOwn(base: string): string | null {
+  const key = scopedKey(base);
+  return key ? localStorage.getItem(key) : null;
+}
+
 /** The person turned recovery off on this browser, so nothing may offer to turn it on for them. */
 export function recoveryTurnedOffHere(): boolean {
   try {
-    return localStorage.getItem(TURNED_OFF_KEY) === "1";
+    return readOwn(TURNED_OFF_KEY) === "1";
   } catch {
     return false;
   }
@@ -575,8 +599,9 @@ export function recoveryTurnedOffHere(): boolean {
 /** A storage that refuses (private mode, a full quota) must not stop recovery turning on or off. */
 function markTurnedOff(off: boolean) {
   try {
-    if (off) localStorage.setItem(TURNED_OFF_KEY, "1");
-    else localStorage.removeItem(TURNED_OFF_KEY);
+    const key = writableKey(TURNED_OFF_KEY);
+    if (off) localStorage.setItem(key, "1");
+    else localStorage.removeItem(key);
   } catch {
     /* the mark is a courtesy: the setting itself is saved */
   }
@@ -695,8 +720,10 @@ function shownState(c: Config | null): Partial<RecoveryState> {
 }
 
 function loadConfig(): Promise<Config | null> {
+  // No account bound to this page yet: nothing to read, and nothing kept, so the bind reads it (below).
+  if (scopedKey(CONFIG_KEY) === null) return Promise.resolve(null);
   return (loading ??= (async () => {
-    config = await openJson<Config>(localStorage.getItem(CONFIG_KEY));
+    config = await openJson<Config>(readOwn(CONFIG_KEY));
     setState({ ready: true, ...shownState(config) });
     return config;
   })());
@@ -706,10 +733,12 @@ async function saveConfig(next: Config | null) {
   config = next;
   // a later loadConfig() reads this, not the settings as they were first read
   loading = Promise.resolve(next);
-  if (next) localStorage.setItem(CONFIG_KEY, await sealJson(next));
-  else {
-    localStorage.removeItem(CONFIG_KEY);
-    localStorage.removeItem(MARK_KEY);
+  if (next) {
+    const sealed = await sealJson(next);
+    localStorage.setItem(writableKey(CONFIG_KEY), sealed);
+  } else {
+    localStorage.removeItem(writableKey(CONFIG_KEY));
+    localStorage.removeItem(writableKey(MARK_KEY));
   }
   setState(shownState(next));
 }
@@ -767,12 +796,17 @@ function retryDelay(e: unknown, tries: number): number {
   return Math.min(BACKOFF_START_MS * 2 ** tries, BACKOFF_MAX_MS);
 }
 
-/** Saves this browser's private balance to the backup. One retry after a conflict. */
-async function upload(c: Config): Promise<void> {
+/**
+ * Saves this browser's private balance to the backup. One retry after a conflict.
+ * With `skipSame`, a save holding exactly what the backup already holds (the last
+ * save, or a pull that found it all there) isn't sent.
+ */
+async function upload(c: Config, { skipSame = false }: { skipSame?: boolean } = {}): Promise<void> {
   let current = c;
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!stillOn(current) || savesPaused(current)) return;
-    const payload = await collect();
+    const payload = await collect(current.source);
+    if (skipSame && attempt === 0 && readOwn(MARK_KEY) === (await contentMark(payload))) return;
     const blob = await seal(current, payload);
     if (!stillOn(current)) return;
     const res = await putBackup(current, blob, current.n + 1);
@@ -782,7 +816,7 @@ async function upload(c: Config): Promise<void> {
       // Turned off while this was saving: it stays off.
       if (stillOn(current)) {
         await saveConfig({ ...config!, n: data.n, savedAt: data.t, retryAt: undefined });
-        localStorage.setItem(MARK_KEY, mark);
+        localStorage.setItem(writableKey(MARK_KEY), mark);
       }
       return;
     }
@@ -815,7 +849,7 @@ async function saveConfirmed(to: RecoveryKeys, old: Payload | null, owner?: stri
   for (let attempt = 0; attempt < 2; attempt++) {
     const there = await fetchRemote(to.id);
     if (there) await absorb(await open(to, there.c), owner);
-    const res = await putBackup(to, await seal(to, await collect()), (there?.n ?? 0) + 1);
+    const res = await putBackup(to, await seal(to, await collect(to.source)), (there?.n ?? 0) + 1);
     if (res.status === 409 && attempt === 0) continue;
     if (!res.ok) throw await refusal(res);
     const back = await fetchRemote(to.id);
@@ -967,7 +1001,7 @@ async function runSync(trigger: "change" | "retry" | "button"): Promise<Recovery
   return alone(async () => {
     try {
       if (save && config) {
-        await upload(config);
+        await upload(config, { skipSame: trigger === "change" && !saveOwed(config) });
         failures = 0;
         setState({ error: null });
       }
@@ -995,6 +1029,67 @@ function resume() {
   armRetry();
   // a wait in the settings has its own timer, and a save now would only go twice
   if (unfinished(config) && !config.retryAt && !config.next) schedule();
+  void pullBackup();
+}
+
+/** How often coming back to the tab reads the backup for what other devices saved. */
+const PULL_EVERY_MS = 30_000;
+let lastPull = 0;
+
+/**
+ * Brings in what another device saved to this backup since this browser last
+ * saw it, so the balance is the same on every device without a save here first.
+ * Uses the keys already in the settings: no prompt. Read only: the backup is
+ * opened here and nothing about it changes on the server. A newer copy is taken
+ * in the way a save conflict takes one in (absorb), and a change it brings is
+ * saved back up as usual. Quiet on any failure: the next focus tries again.
+ */
+export async function pullBackup({ force = false }: { force?: boolean } = {}): Promise<number> {
+  if (typeof window === "undefined" || readDemo()) return 0;
+  const c = config ?? (await loadConfig());
+  // A vault behind its passkey opens only when the person unlocks it, and a pull must not hold the saves up meanwhile.
+  if (!c || stopping || dataKeyLocked()) return 0;
+  if (!force && Date.now() - lastPull < PULL_EVERY_MS) return 0;
+  lastPull = Date.now();
+  try {
+    // A look first, outside `alone`: most of the time nothing is newer, and nothing should show as busy.
+    const peek = await fetchRemote(c.id);
+    if (!peek || peek.n <= c.n || !stillOn(c)) return 0;
+    return await alone(async () => {
+      const now = config;
+      if (!now || !stillOn(now)) return 0;
+      const remote = await fetchRemote(now.id);
+      if (!remote || remote.n <= now.n) return 0;
+      const theirs = await open(now, remote.c);
+      const added = await absorb(theirs);
+      if (!stillOn(now)) return added;
+      await saveConfig({ ...config!, n: remote.n, savedAt: remote.t, gone: undefined });
+      // Everything here is already in the backup: say so, so the change this pull made saves nothing.
+      // Anything the backup lacks still goes up, as a change always does.
+      const mine = await collect(now.source).catch(() => null);
+      if (mine && holdsAll(theirs, mine)) localStorage.setItem(writableKey(MARK_KEY), await contentMark(mine));
+      return added;
+    });
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Whether `backup` already holds everything `here` would save: every note (or
+ * this browser has seen it spent), every receive key, every open sent code,
+ * every payroll run and every Gloam account backup code it carries.
+ */
+function holdsAll(backup: Payload, here: Payload): boolean {
+  if (!carriedOver(here, backup)) return false;
+  const codes = new Set((backup.links ?? []).map((l) => l.code));
+  const runs = new Set((backup.payroll ?? []).map((b) => b.id));
+  const solana = new Set((backup.solana ?? []).map((e) => `${e.owner}:${e.secret}`));
+  return (
+    (here.links ?? []).every((l) => codes.has(l.code)) &&
+    (here.payroll ?? []).every((b) => runs.has(b.id)) &&
+    (here.solana ?? []).every((e) => solana.has(`${e.owner}:${e.secret}`))
+  );
 }
 
 /**
@@ -1007,11 +1102,35 @@ async function catchUp(): Promise<void> {
   const c = config;
   // Work already waiting (resume) saves everything anyway.
   if (!c || stopping || unfinished(c)) return;
-  const current = await collect().catch(() => null);
-  if (current && stillOn(c) && localStorage.getItem(MARK_KEY) !== (await contentMark(current))) schedule();
+  const current = await collect(c.source).catch(() => null);
+  if (current && stillOn(c) && readOwn(MARK_KEY) !== (await contentMark(current))) schedule();
 }
 
 let started = false;
+
+/**
+ * An account was bound to this page (lib/accountSlot): its own settings, read
+ * fresh. Before a bind nothing was read (loadConfig), so nothing of another
+ * account is held here; a switch of account reloads the page.
+ */
+if (typeof window !== "undefined") {
+  onAccountBound(() => {
+    window.clearTimeout(timer);
+    window.clearTimeout(retryTimer);
+    config = null;
+    loading = null;
+    failures = 0;
+    lastPull = 0;
+    state = OFF;
+    for (const fn of subscribers) fn();
+    if (started) {
+      void loadConfig().then(() => {
+        resume();
+        return catchUp();
+      });
+    }
+  });
+}
 
 /** Keep the backup current from now on. Safe to call more than once. */
 export function startRecoverySync() {
@@ -1021,12 +1140,13 @@ export function startRecoverySync() {
   subscribeSentLinks(schedule);
   window.addEventListener(PAYROLL_SAVED_EVENT, schedule);
   window.addEventListener(RECEIVE_IDENTITY_EVENT, schedule);
+  window.addEventListener(SOLANA_CODES_SAVED_EVENT, schedule);
   window.addEventListener("online", resume);
   window.addEventListener("focus", resume);
   // Another tab moved the backup or turned recovery off: follow it, so this tab
   // can't save to the old backup or write the old settings back.
   window.addEventListener("storage", (e) => {
-    if (e.key !== CONFIG_KEY) return;
+    if (e.key === null || e.key !== scopedKey(CONFIG_KEY)) return;
     loading = null;
     void loadConfig().then(resume);
   });

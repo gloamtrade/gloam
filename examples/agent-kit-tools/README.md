@@ -5,7 +5,7 @@ seller side of private x402.
 
 An agent kit adds these tools and its agents get a private balance, private
 payments, claim links, cash outs and proofs of funds on Robinhood Chain, Tempo,
-Base and Ethereum. An x402 marketplace adds the seller helper and its sellers
+Base, Ethereum, Elysium and BNB Chain. An x402 marketplace adds the seller helper and its sellers
 take Gloam private payments next to the standard x402 ones they take today.
 
 - **Framework-agnostic.** Tools are plain data (name, description, JSON schema)
@@ -81,9 +81,8 @@ npm install @gloamtrade/sdk @gloamtrade/game-plugin-gloam viem snarkjs circomlib
 ```
 
 The pack imports `@gloamtrade/game-plugin-gloam/engine` and uses `payX402`,
-`noteBackend` and `apiKey`. Those land on npm with the next release of
-`@gloamtrade/game-plugin-gloam` (0.1.2 on npm today does not have them); until
-then, run it from this repo.
+`noteBackend` and `apiKey`, on npm from `@gloamtrade/game-plugin-gloam` 0.3.0
+(BNB Chain from 0.4.0).
 
 ## Tools
 
@@ -96,12 +95,12 @@ then, run it from this repo.
 | `gloam_preview_claim_link` | preview | Pay by claim link, for someone with no Gloam address | A shielded transfer only |
 | `gloam_preview_cash_out` | preview | Private balance to a 0x address. The preview shows the vault's live fee (0.5% on mainnet) and what arrives | The cash out: asset, amount, recipient |
 | `gloam_preview_prove_funds` | preview | A `gloamfunds1:` proof that the agent holds at least an amount, for one named reader, with an expiry | Nothing |
-| `gloam_preview_pay_x402` | preview | Request a URL; if it answers 402 with a Gloam price, plan paying it privately | A shielded transfer only |
+| `gloam_preview_pay_x402` | preview | Request a URL; if it answers 402 with a Gloam price, plan paying it privately. For scheme `gloam-cashout`, plan a cash out of the quoted amount to the resource's public address (needs `maxAmount`) | A shielded transfer only; for `gloam-cashout`, the cash out to the public payee |
 | `gloam_execute` | execute | Run a preview by its `previewId` (and `digest`) | What the preview said |
 | `gloam_verify_proof` | read | Check a `gloamfunds1:` or `gloampay1:` proof against the chain | Nothing |
 
-Deposits and private payments are free; a cash out costs 0.5%. Mainnet is in
-beta, with deposit limits (50,000 of a stablecoin per deposit).
+Deposits and private payments are free; a cash out costs 0.5%. Mainnet has
+deposit limits (50,000 of a stablecoin per deposit).
 
 ## Preview, then execute
 
@@ -365,8 +364,8 @@ Cash the swept notes out with the pack's `gloam_preview_cash_out`, or in the
 
 ## What is public, and what was reviewed
 
-Robinhood Chain, Tempo, Base and Ethereum mainnets are live in beta with
-deposit limits. A deposit and a cash out are public (wallet or recipient, asset,
+Robinhood Chain, Tempo, Base, Ethereum, Elysium and BNB Chain mainnets are live with
+deposit limits (Elysium with gas in HYPE, BNB Chain with gas in BNB). A deposit and a cash out are public (wallet or recipient, asset,
 amount); a private payment shows only that a shielded transfer happened.
 Privacy grows with the number of notes in a vault, so a quick deposit and cash
 out of the same amount can be linked. Kann Audits reviewed the vault contracts

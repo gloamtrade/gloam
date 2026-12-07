@@ -1,7 +1,7 @@
 /**
  * Payee side: find the payments sent to your Gloam address, and read their notes.
  *
- * When someone pays a Gloam address (gloamr1.…), their app seals the payment
+ * When someone pays a Gloam address (gloamr2.… or gloamr1.…), their app seals the payment
  * (gloam2t.…) so only that address's key opens it. Where the network has a
  * payment-message board (GloamPayMemo), the sealed payment is posted there
  * next to the payment's commitment, and the payee finds it by scanning the
@@ -43,6 +43,8 @@ import {
 } from "./receiveTag.js";
 import { POOL_STATE_ABI } from "./sweep.js";
 import { ethereumSepoliaPayMemo } from "./mainnet.js";
+import { elysiumMainnetConfig, elysiumTestnetConfig } from "./elysium.js";
+import { bnbMainnetConfig } from "./bnb.js";
 
 /** A payment-message board: where payers post sealed payments for their payees to find. */
 export interface PayMemoBoard {
@@ -74,6 +76,17 @@ export const PAY_MEMO_BOARDS: Record<number, PayMemoBoard | null> = {
   // Ethereum Sepolia's, once it is filled in next to its pool (ETHEREUM_SEPOLIA_POOL in mainnet.ts).
   [ETHEREUM_SEPOLIA_CHAIN_ID]: ethereumSepoliaBoard(),
 };
+
+// Elysium's, once its values and the board's are in (src/elysium.ts).
+const ELYSIUM = elysiumMainnetConfig();
+if (ELYSIUM?.payMemo) PAY_MEMO_BOARDS[ELYSIUM.chainId] = { address: ELYSIUM.payMemo.address, deployBlock: ELYSIUM.payMemo.deployBlock, emitsPoster: false };
+// And Elysium testnet's, once its pool and board are in.
+const ELYSIUM_TESTNET = elysiumTestnetConfig();
+if (ELYSIUM_TESTNET?.payMemo) PAY_MEMO_BOARDS[ELYSIUM_TESTNET.chainId] = { address: ELYSIUM_TESTNET.payMemo.address, deployBlock: ELYSIUM_TESTNET.payMemo.deployBlock, emitsPoster: false };
+// BNB Chain's, once its pool and board are in (src/bnb.ts). Read its board through
+// gloamReadTransport(network): its public RPCs keep about a day of logs.
+const BNB = bnbMainnetConfig();
+if (BNB?.payMemo) PAY_MEMO_BOARDS[BNB.chainId] = { address: BNB.payMemo.address, deployBlock: BNB.payMemo.deployBlock, emitsPoster: false };
 
 function ethereumSepoliaBoard(): PayMemoBoard | null {
   const m = ethereumSepoliaPayMemo();
@@ -118,7 +131,7 @@ export interface ScanIncomingParams {
   client: PublicClient;
   /** The network to scan: mainnetNetwork("robinhood"), GLOAM_NETWORKS.tempo, and so on. */
   network: GloamNetwork;
-  /** Your receive key (the one behind your gloamr1. address). Keep it server-side. */
+  /** Your receive key (the one behind your Gloam address), mlkemSeed included for a gloamr2 one. Keep it server-side. */
   receiveKey: ReceiveKey | ReceiveKeyJwk;
   /** First block to scan. Default: where the board (or the pool, if later) was deployed. Pass the last scannedTo + 1 to resume. */
   fromBlock?: bigint;

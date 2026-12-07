@@ -2,7 +2,7 @@
 
 Private stablecoin payments for AI agents on Tempo, Robinhood Chain, Base and Ethereum, powered by [`@gloamtrade/sdk`](../packages/sdk). The agent pays x402 and MPP resources, holds a shielded balance and gets paid, within spending limits it cannot lift: off-chain limits this server checks, and on Tempo an access key whose cap the protocol enforces.
 
-Live on mainnet (beta) on Tempo (`4217`) and Robinhood Chain (`4663`) since 21 October 2026, and on Base (`8453`) and Ethereum (`1`) since 26 October 2026 (from 0.6.1). Robinhood gives agents an MCP server for **public** trading. Gloam gives them one for **private** payments, so who an agent pays, and how much, stays off the public chain.
+Live on mainnet on Tempo (`4217`) and Robinhood Chain (`4663`) since 21 October 2026, and on Base (`8453`) and Ethereum (`1`) since 26 October 2026 (from 0.6.1), and on Elysium (`99901`) since 9 November 2026 (`elysium-mainnet`, USDC only, gas in HYPE; from 0.9.0). Robinhood gives agents an MCP server for **public** trading. Gloam gives them one for **private** payments, so who an agent pays, and how much, stays off the public chain.
 
 ## Mainnet or testnet
 
@@ -11,7 +11,7 @@ Every tool that touches a chain takes a `network`:
 | `network` | What it is | Assets | Keys |
 | --- | --- | --- | --- |
 | `tempo-mainnet` | Tempo mainnet | USDC.e, pathUSD, USDT0, OUSD | Final ceremony keys |
-| `robinhood-mainnet` | Robinhood Chain mainnet | USDG, GLOAM, PONS, CASHCAT, ETH, AI, ORBIO; GRIFT once its timelocked limit lands | Final ceremony keys |
+| `robinhood-mainnet` | Robinhood Chain mainnet | USDG, GLOAM, PONS, CASHCAT, ETH, AI, ORBIO | Final ceremony keys |
 | `base-mainnet` | Base mainnet | USDC, EURC, USDT, ETH | Final ceremony keys |
 | `ethereum-mainnet` | Ethereum mainnet | USDC, USDT, USDG, PYUSD, EURC, ETH | Final ceremony keys |
 | `tempo` | Tempo testnet (Moderato) | PathUSD and other test stablecoins | Dev keys |
@@ -23,17 +23,18 @@ Every tool that touches a chain takes a `network`:
 
 On mainnet:
 
-- **Payments, swaps, beta limits.** On the mainnet pools this server makes deposits, private payments and sweeps, and private swaps on the mainnets with a swap router (see [Private swaps](#private-swaps)). A deposit is at most 50,000 of a stablecoin (20 ETH on Base and Ethereum, 2,500,000 GLOAM) during the beta, checked before anything is proved; private payments are never limited.
+- **Payments, swaps, deposit limits.** On the mainnet pools this server makes deposits, private payments and sweeps, and private swaps on the mainnets with a swap router (see [Private swaps](#private-swaps)). A deposit is at most 50,000 of a stablecoin (20 ETH on Base and Ethereum, 11 ETH on Robinhood Chain, 2,500,000 GLOAM, 500 USDC on Elysium), checked before anything is proved; private payments are never limited.
 - **Fees.** Deposits and private payments are free. Cashing out costs 0.5% (this server does not cash out; use the Gloam app or the SDK).
 - **Final keys.** Proofs for mainnet use the final keys of the 13-contributor trusted setup, downloaded from `https://www.gloam.trade/circuits/final` and checked against the SHA-256 the SDK pins. Testnet proofs use the dev keys. The two are cached apart.
-- **Beta software.** The contracts and circuits were reviewed internally before launch with no Critical or High findings open, and an independent review on 23 October found no new exploitable contract flaw (fixes in the app areas it named were merged by 24 October). Kann Audits reviewed the vault contracts (report, 1 November 2026: [gloam.trade/security](https://gloam.trade/security)) and found no Critical, High or Medium issues; the routers, circuits, app, relay, this server and the SDK were not part of it. The mainnet pools are new, so the crowd of notes to hide among is small at first. Start with small amounts.
+- **Review status.** The contracts and circuits were reviewed internally before launch with no Critical or High findings open, and an independent review on 23 October found no new exploitable contract flaw (fixes in the app areas it named were merged by 24 October). Kann Audits reviewed the vault contracts (report, 1 November 2026: [gloam.trade/security](https://gloam.trade/security)) and found no Critical, High or Medium issues; the routers, circuits, app, relay, this server and the SDK were not part of it. The mainnet pools are new, so the crowd of notes to hide among is small at first.
 - **Pools come with the version.** A mainnet appears here once the SDK this package ships with has its pool. If `GLOAM_NETWORK` names a mainnet this version lacks, the server stops at startup and says so.
 - **Your own RPC.** `GLOAM_RPC_URL_4217`, `GLOAM_RPC_URL_4663`, `GLOAM_RPC_URL_8453` and `GLOAM_RPC_URL_1` point Tempo, Robinhood Chain, Base and Ethereum mainnet at another RPC (any chain id works the same way).
 
-**Base.** `GLOAM_NETWORK=base-mainnet` runs on Base mainnet (`8453`: USDC, EURC, USDT and ETH), live since 26 October 2026, and `GLOAM_NETWORK=base` on Base Sepolia (`84532`): test USDC, EURC and ETH on the mainnet pool and final keys. Base mainnet's beta limits are 50,000 per stablecoin and 20 ETH per deposit, Base Sepolia's are 500 per stablecoin and 0.2 ETH per deposit. Both have a payment-message board.
+**Base.** `GLOAM_NETWORK=base-mainnet` runs on Base mainnet (`8453`: USDC, EURC, USDT and ETH), live since 26 October 2026, and `GLOAM_NETWORK=base` on Base Sepolia (`84532`): test USDC, EURC and ETH on the mainnet pool and final keys. Base mainnet's deposit limits are 50,000 per stablecoin and 20 ETH per deposit, Base Sepolia's are 500 per stablecoin and 0.2 ETH per deposit. Both have a payment-message board.
 
 **Ethereum.** `GLOAM_NETWORK=ethereum-mainnet` runs on Ethereum mainnet (`1`: USDC, USDT, USDG, PYUSD, EURC and ETH, 50,000 per stablecoin and 20 ETH per deposit), live since 26 October 2026. Its testnet is Ethereum Sepolia (`ethereum`), below. Gas costs more there: the Gloam relay waits while Ethereum gas is above its ceiling (3 gwei by default) and answers `gas_high`. A USDT shield clears an old USDT approval first, since Tether's token refuses to change one non-zero approval into another. `GLOAM_RPC_URL_1` points it at your own RPC.
 **Ethereum Sepolia.** `GLOAM_NETWORK=ethereum` runs on Ethereum Sepolia (`11155111`: test USDC, USDG, PYUSD, EURC and ETH on the mainnet pool and final keys). `GLOAM_RPC_URL_11155111` points it at your own RPC.
+**BNB Chain.** `GLOAM_NETWORK=bnb-mainnet` (chain `56`, gas in BNB: USDT and USDC with 18 decimals each, BNB, and BDX) runs on BNB Chain mainnet, live since 19 November 2026, from 0.10.0 (0.9.1 and older refuse it by name). Its public RPCs keep about a day of logs and answer an empty list for anything older, so this server checks an empty answer about old blocks and fails loudly instead of reading it as "no payments". Set `GLOAM_RPC_URL_56` to an RPC that keeps every log. Leave `decimals` out on tools there: a listed asset always counts in its own, and a value that disagrees is refused.
 
 ## Install
 
@@ -51,7 +52,7 @@ Any other client (Claude Desktop, Cursor, Gemini CLI, Windsurf):
 { "mcpServers": { "gloam": { "command": "npx", "args": ["-y", "@gloamtrade/mcp"] } } }
 ```
 
-As a plugin, with the skills that teach the agent to use it safely: `claude plugin marketplace add cryptoduke01/gloam-plugins`, then `claude plugin install gloam@gloam` (Codex and Cursor too, see [integrations/plugins](../integrations/plugins)).
+As a plugin, with the skills that teach the agent to use it safely: `claude plugin marketplace add gloamtrade/gloam-plugins`, then `claude plugin install gloam@gloam` (Codex and Cursor too, see [integrations/plugins](../integrations/plugins)).
 
 Nothing to install: paste `https://www.gloam.trade/mcp` into Claude (Settings, Connectors, Add custom connector), ChatGPT, Cursor or any client that connects by URL. That hosted server only reads and plans (networks, vault stats, payment request links, proof checks, MPP how-to) and never takes a key; to sign and pay, run this one.
 
@@ -69,7 +70,7 @@ The server reads its environment, then `~/.gloam/agent.env` (or the file in `GLO
 
 | Setting | Meaning |
 | --- | --- |
-| `GLOAM_NETWORK` | Default network for tools: `tempo-mainnet`, `robinhood-mainnet`, `base-mainnet`, `ethereum-mainnet` (mainnet), `tempo`, `robinhood`, `base` or `ethereum` (testnet). Default `robinhood`. A mainnet here also puts the Tempo access key on Tempo mainnet |
+| `GLOAM_NETWORK` | Default network for tools: `tempo-mainnet`, `robinhood-mainnet`, `base-mainnet`, `ethereum-mainnet` `elysium-mainnet` (mainnet; Elysium from 0.9.0) or `bnb-mainnet` (mainnet; BNB Chain from 0.10.0), `tempo`, `robinhood`, `base` or `ethereum` (testnet; `elysium`, Elysium testnet, once its pool is in). Default `robinhood`. A mainnet here also puts the Tempo access key on Tempo mainnet |
 | `GLOAM_AGENT_PRIVATE_KEY` | The agent's key. Without it the execute tools return plans |
 | `GLOAM_TEMPO_ACCOUNT` | The owner's Tempo account. With it, the key is a Tempo access key acting for that account |
 | `GLOAM_TEMPO_FEE_TOKEN` | Token to pay Tempo fees in, in access-key mode. Default: the protocol's choice |
@@ -92,19 +93,81 @@ The server reads its environment, then `~/.gloam/agent.env` (or the file in `GLO
 | `gloam_execute_shield` | execute | **Real private deposit** on the chosen network. Mints a note, generates the Groth16 proof server-side with that network's keys, broadcasts `shieldBound()`, and returns a note handle |
 | `gloam_execute_transfer` | execute | Public transfer of test ETH on Robinhood Chain testnet (funding while practicing). Amount and recipient are visible |
 | `gloam_list_notes` | read | This server's notes as handles (network, asset, amount, status, creating tx) and the private balance per asset. `refresh` checks pending notes on chain |
-| `gloam_receive_tag` | read | This server's receive tag (`gloamr1.…`), for others to pay it. Created on first use |
+| `gloam_receive_tag` | read | This server's receive tag (`gloamr2.…`, post-quantum), for others to pay it. Created on first use; a key from before 0.13.0 gains its ML-KEM half and keeps its old `gloamr1.…` tag working |
 | `gloam_payment_requirements` | server | Price an agent resource in a private payment; returns the x402 requirements and the MPP challenge (`mpp.wwwAuthenticate`). `payTo` defaults to this server's receive tag |
 | `gloam_pay_x402` | agent | Plan the private payment that satisfies a 402 challenge (x402 or MPP) |
 | `gloam_execute_private_pay` | execute | **Real private payment** from a note handle: sync, prove, broadcast `transfer()`, keep the change. Returns the `X-PAYMENT` header, or for an MPP challenge the `Authorization: Payment` credential |
-| `gloam_fetch_paid` | execute | Fetch a URL; on a Gloam 402 (MPP method `gloam`, or x402), pay privately and retry, all inside the server. Returns the response and, for MPP, the decoded `Payment-Receipt` |
+| `gloam_fetch_paid` | execute | Fetch a URL; on a Gloam 402 (MPP method `gloam`, or x402), pay privately and retry, all inside the server. Returns the response and, for MPP, the decoded `Payment-Receipt`. Also pays x402 `gloam-cashout` (a public payee on Robinhood Chain) with a cash out through the relay; needs `maxAmount` |
 | `gloam_verify_payment` | server | Open a presented payment (x402 or MPP) with this server's receive key, verify it, sweep it into a fresh note, and say whether to grant access |
 | `gloam_get_limits` | read | This agent's spending limits: tools, assets, per payment, per day, recipients, expiry |
 | `gloam_get_spending_report` | read | Spent and left in the last 24 hours per asset, recent payments, refused attempts |
 | `gloam_retry_veya_receipts` | execute | Offered with VEYA receipts on: see where a payment's receipt stands (it is built after the payment's answer), or retry one that failed. Pays nothing |
+| `gloam_solana_info` | read | Gloam on Solana: assets, what it hides and shows, the relay, this agent's private Solana address (see [Solana](#solana)) |
+| `gloam_solana_balance` | read | The private balance on Solana (SOL, USDC, USDT, ZEC) and whether the account is registered |
+| `gloam_solana_register` | execute | Make the private Solana account payable. Gloam's relay pays the rent; nothing is spent |
+| `gloam_solana_add` | execute | **Real add** from the agent's Solana wallet. Public: the wallet, the asset and the amount. Limits tool `shield` |
+| `gloam_solana_pay` | execute | **Real private payment** to another Gloam private account on Solana. Hides the asset and the amount, not the two accounts. Limits tool `pay` |
+| `gloam_solana_cash_out` | execute | **Real cash out** to any Solana address (default: the agent's own wallet). Public: destination, asset and amount. Limits tool `pay` |
+| `gloam_solana_tx_status` | read | Landed, failed, dropped (safe to resend) or pending for a Solana send |
+| `gloam_starknet_info` | read | Gloam on Starknet (not open yet): USDC, what it hides and shows, the auditor key and the prover, the relay and its fee, this agent's private Starknet account (see [Starknet](#starknet-not-open-yet)) |
+| `gloam_starknet_balance` | read | The private USDC balance on Starknet, what waits at the account's address, and whether the account is open |
+| `gloam_starknet_register` | execute | Put the private Starknet account on chain and open it, once. Gloam's relay pays; nothing is spent. Shows the account |
+| `gloam_starknet_add` | execute | **Real add** of USDC that sits at the account's address. Public: the account and the amount. Limits tool `shield` |
+| `gloam_starknet_pay` | execute | **Real private payment** to another Gloam private account on Starknet. The first payment to someone shows their account; later ones show nothing. Limits tool `pay` (amount and fee) |
+| `gloam_starknet_cash_out` | execute | **Real cash out** to any Starknet address (default: the agent's own account address). Public: destination and amount. Limits tool `pay` (amount and fee) |
+| `gloam_starknet_tx_status` | read | Accepted, reverted or pending for a Starknet transaction |
 
 `gloam_execute_shield` is the private-execution rail: the agent ends up with a shielded balance only this server can spend. The agent sees a note handle such as `n-k3x9p2qw7m`, never the note's secret. When no signer is configured, every execute tool returns a plan instead of acting, and we never return a fake private fill.
 
 The x402 tools are private agent payments (the MCPay pattern, but the settlement is private). `gloam_payment_requirements` prices a resource to the payee's receive tag. The paying agent calls `gloam_execute_private_pay` (or `gloam_fetch_paid` for the whole request), which settles a private send and seals the payment note to that tag, so only the payee can open it. The payee calls `gloam_verify_payment`, which opens the note, checks it binds the required amount and asset, and sweeps it into a fresh note before saying `grantAccess: true`. Unlike a Tempo Zone, no operator sees the transaction: it is private from the public and self-custodial, with an optional per-payment issuer-scoped compliance disclosure. See `TEMPO_EXPANSION.md`.
+
+Scheme `gloam-cashout` is for gateways that pay out to a public address (a creator's splitter) in USDG on Robinhood Chain. `gloam_fetch_paid` pays it with a cash out of exactly the quoted amount from this server's notes to that address, through the Gloam relay, splitting a larger note privately first, and retries with `X-PAYMENT` = base64 JSON `{ scheme, txHash, quoteId }`. The payee and the amount are public; this server's wallet and balance are not. It needs `maxAmount`, and the same quote asked again is presented, never paid twice. With `gloam-private` offered too, `gloam-private` is paid unless `prefer` says `gloam-cashout`.
+
+## Solana
+
+From 0.11.0 the server runs Gloam on Solana mainnet, through Helius Solana Privacy Rings (the permissionless Default Ring), with the `gloam_solana_*` tools above.
+
+**What it hides, plainly:** the asset and the amount of a private payment. The two private accounts a payment moves between are visible, adding money shows the wallet it came from, a cash out shows its destination, asset and amount, and proofs are made by Helius's prover. Sender and recipient are not hidden on Solana.
+
+- **Key:** `GLOAM_AGENT_SOLANA_KEY`, the agent's Solana keypair (a keypair file's JSON array, or its base58 text), in the environment or `~/.gloam/agent.env`. It opens the same private account the Gloam app opens for that wallet (`GLOAM_SOLANA_ACCOUNT_INDEX`, default 0). It never leaves the server and is never printed; a malformed one stops the server at start. Without it, `gloam_solana_info` still answers and the rest say how to add one.
+- **Fees:** Gloam's relay pays the fees of registering, paying and cashing out, so the private account never needs SOL. Adding money is paid by the agent's wallet.
+- **Assets:** SOL, USDC, USDT and ZEC. ZEC is Zcash bridged to Solana by NEAR's Omni Bridge (mint `A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS`, 8 decimals), a public token there: once it is private, the token and the amount stay hidden; the bridge itself and adding from the agent's wallet are public.
+- **Limits:** the network is `solana-mainnet`. SOL and ZEC are Solana's only; name USDC and USDT with `"network": "solana-mainnet"` (or `GLOAM_LIMIT_NETWORK=solana-mainnet`), or by mint. Adding money counts as `shield`, paying and cashing out as `pay`; a cash out to the agent's own wallet needs no recipient entry. No limits still means no spending.
+- **No endless waits:** each send comes back `landed`, or `pending` with its signature and blockhash after `timeoutMs` (default 120 s). `gloam_solana_tx_status` then says landed, failed, dropped (nothing moved, safe to resend) or pending. A relay refusal says whether anything may have been sent.
+- **First run:** `gloam_solana_register` once, so other Gloam accounts can pay the agent; `gloam_solana_add` to fund it from its wallet.
+
+```bash
+# ~/.gloam/agent.env (chmod 600)
+GLOAM_AGENT_SOLANA_KEY=[12,34,...]
+GLOAM_LIMIT_ASSETS=USDC
+GLOAM_LIMIT_NETWORK=solana-mainnet
+GLOAM_LIMIT_MAX_PER_PAYMENT=5
+GLOAM_LIMIT_MAX_PER_DAY=25
+GLOAM_LIMIT_RECIPIENTS=any
+```
+
+## Starknet (not open yet)
+
+From 0.12.0 the server has Gloam on Starknet mainnet, through Starknet's own privacy pool (STRK20), with the `gloam_starknet_*` tools above. **Starknet is not open on Gloam yet:** until it opens, Gloam's Starknet routes refuse, and every tool that would touch them answers `"status": "not_open"` without sending, reserving or logging anything.
+
+**What it hides, plainly:** over a channel that is already open, a payment hides who paid, who was paid and the amount. The first payment to someone opens a channel to them, which shows their private account (never who paid or how much). Adding money shows the account and the amount; a cash out shows the destination and the amount, never which private account it came from. The pool has a mandatory auditor key: registering stores the account's viewing key encrypted to it, so its holder can read the account's private activity for authorized inspection; it cannot spend. Proofs are made by Starkscan's prover, which sees what it proves.
+
+- **Key:** the agent's EVM key, `GLOAM_AGENT_PRIVATE_KEY`. It signs the Gloam app's fixed account text, so the agent gets the same private Starknet account the Gloam app opens for that wallet (`GLOAM_STARKNET_ACCOUNT_INDEX`, default 0). It never leaves the server and is never printed.
+- **Fees:** Gloam's relay deploys the account and sends every transaction, so the agent never needs STRK. Each add, payment and cash out pays Gloam's relay fee (0.25 USDC on mainnet) inside its proof: `gloam_starknet_info` reads it live, and `maxFee` caps it per call. A fee that changed since the server last read it stops the move before anything is proven; call again to pay it.
+- **Busy:** proofs come from a small daily quota for now. When it is used, a move answers `"status": "busy"`, `"code": "quota"`, and nothing is sent.
+- **Assets:** USDC on Starknet. Money reaches the agent's account address from any wallet or exchange that sends USDC on Starknet; `gloam_starknet_add` makes it private.
+- **Limits:** the network is `starknet-mainnet`. Name USDC with `"network": "starknet-mainnet"` (or `GLOAM_LIMIT_NETWORK=starknet-mainnet`), or by its address. Adding money counts as `shield`, paying and cashing out as `pay`, with Gloam's fee counted on top of the amount. A cash out to the agent's own account address needs no recipient entry. Write Starknet recipients as `0x` and 64 hex digits (any case). No limits still means no spending.
+- **First run:** `gloam_starknet_register` once, so the account is on chain and other Gloam accounts can pay it; send USDC to its address and `gloam_starknet_add` it.
+
+```bash
+# ~/.gloam/agent.env (chmod 600)
+GLOAM_AGENT_PRIVATE_KEY=0x...
+GLOAM_LIMIT_ASSETS=USDC
+GLOAM_LIMIT_NETWORK=starknet-mainnet
+GLOAM_LIMIT_MAX_PER_PAYMENT=5
+GLOAM_LIMIT_MAX_PER_DAY=25
+GLOAM_LIMIT_RECIPIENTS=any
+```
 
 ## Private swaps
 
@@ -119,7 +182,7 @@ A private swap takes one note out of the vault through a one-time escrow, trades
 - **One whole note.** A swap spends one note. With an `amount` below a note's value, the server first splits the note with a private send to its own notes (the amount and the change), waits for it, then swaps the note of the right size. Notes are never combined.
 - **What stops a swap, on every network.** Price impact over the owner's cap: 2% unless `GLOAM_SWAP_MAX_IMPACT_BPS` says otherwise (in basis points, 0 to 10000). An agent's `maxImpactBps` can lower it for one swap, never raise it. Two dollar stablecoins more than 2% apart. A refund note the vault couldn't take back, an output the vault doesn't take or has no room for, the relay off or over its gas ceiling, and on Ethereum a swap under the relay's smallest. Not checked: the price against the market, which the Gloam app's swap tab also weighs with prices from outside the chain; this server passes none.
 - **Limits.** A swap goes through the spending limits on the value it spends, and only when the owner lists `swap` in `tools` (`GLOAM_LIMIT_TOOLS=pay,swap`, or `"tools": [..., "swap"]` in the limits file). What it buys is limited too: one of `swapTo` when the owner sets it (`GLOAM_LIMIT_SWAP_TO=GLOAM,ETH`, or `"swapTo": ["GLOAM"]` in the file, symbols or 0x addresses), else one of the agent's own `assets`. An exit pays a public address, so it goes through the limits too, recipients included, but its amount is not counted again: the swap already counted it.
-- **Where.** Only on a network with a swap router: Robinhood Chain and Tempo mainnet today, Base and Ethereum once their routers are switched on. Elsewhere the tools say swaps aren't live there.
+- **Where.** Only on a network with a swap router: Robinhood Chain and Tempo mainnet today, Base and Ethereum once their routers are switched on. Elsewhere the tools say swaps aren't live there; swaps are not on Elysium yet.
 - **The relay.** `GLOAM_RELAY_URL` names a relay; unset, it is Gloam's. Swaps always go through a relay, whatever `GLOAM_USE_RELAY` says, so they need the note store (`GLOAM_NOTE_KEY`, or one derived from `GLOAM_AGENT_PRIVATE_KEY`) but no gas in the agent's wallet.
 - **Getting money back.** Before anything is sent, the server keeps both notes the swap makes: the new note, and a refund note that also holds the swap's exit key. One of them lands. If the swapped note's unshield is ever sent on its own, its money waits at the swap's escrow: `gloam_list_notes` with `refresh` says so, and `gloam_finish_swap` brings it back as the refund note. If the refund note can't take it (the vault's fee rose, or the vault has no room for it now), the exit sends it to an address you name (on routers with an exit). A swap the relay refused leaves the note spendable again, and the refund note stays kept until that note is spent. The same holds for the split before a swap and for a payment: once the relay (or the wallet's RPC) has seen a send's proof, the notes it would make are kept, marked dead, and come back if it lands after all. A swap that went out and reverted or ran out of time leaves its proof public and valid until the note is spent, so the server moves the note whole to a fresh note of its own right away (a private send through the relay); until that move lands the note is held, no tool spends it, and `gloam_list_notes` with `refresh` tries the move again.
 
@@ -136,6 +199,7 @@ A private balance is a note, and whoever knows a note's secret can spend it. So 
 | `GLOAM_NOTE_KEY` | 32 random bytes in hex (`openssl rand -hex 32`). The store key. Recommended, and required for a server with no signer |
 | (unset) | The store key is derived from `GLOAM_AGENT_PRIVATE_KEY` with HKDF-SHA256 under a Gloam note-store label, so it is never the signing key itself |
 | `GLOAM_NOTE_STORE` | Where the store lives. Default `~/.gloam/notes.<agent>.json` |
+| `GLOAM_X402_ALLOW_UNBOUND=1` | Seller side (from 0.9.0). Lets `gloam_verify_payment` take an x402 payment with no payment binding, from a payer older than it. Off by default: a sealed ticket copied from the payment board has no binding either, so leave it off unless you must serve such payers |
 | `GLOAM_EXPOSE_NOTE_SECRETS=1` | **Unsafe, legacy only.** Brings back the old behavior: shield and pay return note secrets, pay accepts `noteSecret`, and a `payTo` that is not a receive tag is paid with an unsealed note. Off by default. Read once at startup |
 
 The store is AES-256-GCM over the whole file (amounts and counts are hidden too), bound to the agent id, written with mode `0600` under the same kind of lock as the spending log. A store that does not decrypt is never overwritten, since it holds the only copy of the money: fix the key or move the file. Back it up together with its key. Changing `GLOAM_NOTE_KEY`, or the signer when the key is derived, makes an existing store unreadable until the old key is back.
@@ -262,7 +326,7 @@ Assets are named by symbol or by `0x` token address (with `decimals` for a token
 | Network | Symbols |
 | --- | --- |
 | `tempo-mainnet` | `USDC.e`, `pathUSD`, `USDT0`, `OUSD` |
-| `robinhood-mainnet` | `USDG`, `GLOAM`, `GRIFT`, `PONS`, `CASHCAT`, `AI`, `ORBIO`, `ETH` |
+| `robinhood-mainnet` | `USDG`, `GLOAM`, `PONS`, `CASHCAT`, `AI`, `ORBIO`, `ETH` |
 | `tempo` (testnet) | `PathUSD`, `OUSD`, `AlphaUSD`, `BetaUSD`, `ThetaUSD` |
 | `robinhood` (testnet) | `ETH`, `USDG` |
 | `base-mainnet` | `USDC`, `EURC`, `USDT`, `ETH` |
@@ -278,7 +342,7 @@ Mainnet and testnet are different chains, so each limit is for one of them. A sy
 {
   "agents": {
     "research-bot": {
-      "recipients": ["gloamr1.MFkwEwYH...their-receive-tag"],
+      "recipients": ["gloamr2.BMAW...their-receive-tag"],
       "assets": {
         "USDC.e": { "maxPerPayment": "2", "maxPerDay": "20" },
         "pathUSD": { "network": "tempo-mainnet", "maxPerPayment": "2", "maxPerDay": "20" }
@@ -299,7 +363,7 @@ Point `GLOAM_LIMITS_FILE` at a JSON file and pick the agent with `GLOAM_AGENT_ID
   "agents": {
     "research-bot": {
       "tools": ["pay"],
-      "recipients": ["gloamr1.MFkwEwYH...their-receive-tag"],
+      "recipients": ["gloamr2.BMAW...their-receive-tag"],
       "expiresAt": "2026-12-31",
       "assets": {
         "USDC.e": { "maxPerPayment": "5", "maxPerDay": "50" }
@@ -458,7 +522,8 @@ Then the agent can shield into a private balance, pay for x402 and MPP resources
 
 ## Status
 
-- **Mainnet (beta):** Tempo, Robinhood Chain, Base and Ethereum, payments only, beta deposit limits, the trusted setup's final keys. Reviewed internally before launch and independently on 23 October; Kann Audits reviewed the vault contracts (report, 1 November 2026) and found no Critical, High or Medium issues.
+- **Mainnet:** Tempo, Robinhood Chain, Base, Ethereum, Elysium (from 0.9.0) and BNB Chain (from 0.10.0), payments only, deposit limits, the trusted setup's final keys. Reviewed internally before launch and independently on 23 October; Kann Audits reviewed the vault contracts (report, 1 November 2026) and found no Critical, High or Medium issues.
 - **Testnet:** Tempo Moderato and Robinhood Chain testnet on dev keys; Base Sepolia and Ethereum Sepolia on the final keys.
-- **Circuit files** are fetched from `https://www.gloam.trade/circuits` (final keys under `/final`) on first use, checked against pinned SHA-256 and cached locally (`GLOAM_ARTIFACTS_DIR`).
+- **Circuit files** are fetched from `https://www.gloam.trade/circuits` (final keys under `/final`) on first use, checked against pinned SHA-256 and cached locally (`~/.gloam/circuits`, or `GLOAM_ARTIFACTS_DIR`); `GLOAM_ARTIFACTS_SOURCE` fetches them from another base URL with the same layout.
+- **The vault's tree** is kept for the life of the server, one per chain and vault, so a payment, sweep or swap reads only the blocks since the last one. On a cold start the server fetches the vault's public leaf list from `https://www.gloam.trade/api/vault-leaves` (one request naming only the network, the same for everyone). The list is not trusted: the rebuilt root is checked against the vault, and the server walks the chain itself when it does not match or can't be fetched.
 - **Swaps.** Private swaps run here and in the Gloam app where the network has a swap router: who swapped stays private, the tokens and the amounts are public ([docs](https://gloam.trade/docs/private-swaps)). The old sealed trade is retired, and its planning tools are gone.

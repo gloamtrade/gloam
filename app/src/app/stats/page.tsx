@@ -4,7 +4,10 @@ import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { DailyChart } from "@/components/stats/DailyChart";
 import { TokenLogo } from "@/components/app/TokenLogo";
+import { chainLogoSrc } from "@/lib/chainLogo";
+import { liveMainnetCountWords, liveMainnetNames } from "@/lib/mainnet";
 import { getPublicStats, type PublicNetwork, type PublicStats } from "@/lib/publicStats";
+import { displayAmountText } from "@/lib/amountShort";
 
 /**
  * Public numbers for every Gloam mainnet, server-rendered from the cached
@@ -24,7 +27,7 @@ export const maxDuration = 60;
 export const metadata: Metadata = {
   title: "Stats",
   description:
-    "Live public numbers for Gloam on Robinhood Chain, Tempo, Base and Ethereum: what the vaults hold, and how many deposits, private transfers, cash-outs and payment messages there have been since launch.",
+    `Live public numbers for Gloam on ${liveMainnetNames()}: what the vaults hold, and how many deposits, private transfers, cash-outs and payment messages there have been since launch.`,
   alternates: { canonical: "/stats" },
 };
 
@@ -38,11 +41,9 @@ function fmtUsd(n: number): string {
   return usdFmt.format(n);
 }
 
-function fmtHeld(held: string, stable: boolean): string {
-  const n = Number(held);
-  if (!Number.isFinite(n)) return held;
-  if (n > 0 && n < 0.0001) return "<0.0001";
-  return n.toLocaleString("en-US", { maximumFractionDigits: stable ? 2 : 4 });
+/** A token amount held, two places, cut down (lib/amountShort). */
+function fmtHeld(held: string): string {
+  return displayAmountText(held);
 }
 
 function utcDate(ms: number, withYear = true): string {
@@ -69,16 +70,16 @@ function ChainMark({ chainId, size = 28 }: { chainId: number; size?: number }) {
   return (
     <span className="relative inline-block shrink-0 overflow-hidden rounded-full" style={{ width: size, height: size }}>
       {/* eslint-disable-next-line @next/next/no-img-element -- small local logos */}
-      <img src={`/brand/chains/${chainId}.png`} alt="" width={size} height={size} className="h-full w-full object-cover dark:hidden" />
+      <img src={chainLogoSrc(chainId)} alt="" width={size} height={size} className="h-full w-full object-cover dark:hidden" />
       {/* eslint-disable-next-line @next/next/no-img-element -- small local logos */}
-      <img src={`/brand/chains/${chainId}-dark.png`} alt="" width={size} height={size} className="hidden h-full w-full object-cover dark:block" />
+      <img src={chainLogoSrc(chainId, true)} alt="" width={size} height={size} className="hidden h-full w-full object-cover dark:block" />
     </span>
   );
 }
 
 function Section({ id, title, lead, children }: { id?: string; title: string; lead?: string; children: React.ReactNode }) {
   return (
-    <section id={id} className="scroll-mt-20 border-t border-line py-16 sm:py-24">
+    <section id={id} className="scroll-mt-20 border-t border-line py-16 last:pb-4 sm:py-24 sm:last:pb-4">
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-16">
         <div>
           <h2 className="t-display-m max-w-[16ch]">{title}</h2>
@@ -125,7 +126,7 @@ function HeldList({ stats }: { stats: PublicStats }) {
               <span className="block text-[12.5px] text-mute">
                 {/* `stable` means a $1 coin, where the amount is the dollar figure. `held` is cut to two
                     decimals and dollars are rounded, so using it here would read a cent apart. */}
-                {r.stable && r.heldUsd != null ? fmtHeld(String(r.heldUsd), true) : fmtHeld(r.held, r.stable)} {r.symbol}
+                {r.stable && r.heldUsd != null ? fmtHeld(String(r.heldUsd)) : fmtHeld(r.held)} {r.symbol}
               </span>
             </span>
           </li>
@@ -183,28 +184,6 @@ function NetworkRow({ n }: { n: PublicNetwork }) {
   );
 }
 
-/** Our own wallets, the same address on every chain, so anyone can take us out of the numbers. */
-const TEAM_WALLETS = [
-  { label: "Owner", address: "0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8", note: "Runs the vaults and created $GLOAM. Most deposits so far are this wallet testing and paying people." },
-  { label: "Treasury", address: "0xB3900ac9350903218e4c7597bAb0f008F01B30B8", note: "Receives the cash-out and swap fees." },
-  { label: "Deployer", address: "0x891E74a11abC5D0eC2EE855B2BD521fF9D18F411", note: "Deployed the contracts." },
-  { label: "Relayer", address: "0xb1E994586E62994648a0b866BF33F2EDd942512e", note: "Sends private payments and cash-outs and pays their gas." },
-] as const;
-
-function TeamWallets() {
-  return (
-    <ul className="-mt-6 divide-y divide-line">
-      {TEAM_WALLETS.map((w) => (
-        <li key={w.label} className="py-6">
-          <span className="block text-[17px] text-foreground">{w.label}</span>
-          <span className="mt-1 block break-all font-mono text-[13px] text-foreground">{w.address}</span>
-          <span className="mt-2 block text-[14px] leading-relaxed text-mute">{w.note}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function HowWeCount({ stats }: { stats: PublicStats | null }) {
   const launch = Date.parse(stats?.countedSince ?? "2026-10-21T13:00:00Z");
   const later = (stats?.networks ?? []).filter((n) => n.openedMs && n.openedMs > launch);
@@ -214,11 +193,11 @@ function HowWeCount({ stats }: { stats: PublicStats | null }) {
   const items = [
     {
       title: "What is counted",
-      body: "Every deposit, private transfer, cash-out and payment message recorded by the Gloam vaults on Robinhood Chain, Tempo, Base and Ethereum, plus what each vault holds right now. Testnets are not included.",
+      body: `Every deposit, private transfer, cash-out and payment message recorded by the Gloam vaults on ${liveMainnetNames()}, plus what each vault holds right now. Testnets are not included.`,
     },
     {
       title: "Since when",
-      body: `Counts start at the public launch, ${utcDate(launch)} at ${utcTime(launch)} UTC. Team test transactions before then are left out. After launch everything counts, the team's own use included.${laterLine}`,
+      body: `Counts start at the public launch, ${utcDate(launch)} at ${utcTime(launch)} UTC. Test transactions before then are left out.${laterLine}`,
     },
     {
       title: "Actions, not payments",
@@ -256,7 +235,7 @@ export default async function StatsPage() {
   const readAt = stats ? Date.parse(stats.asOf) : null;
   // A snapshot older than a quarter of an hour: a newer read did not finish in time.
   const stale = stats != null && stats.ageSec > 900;
-  const chainNames = stats?.networks.length ? listJoin(stats.networks.map((n) => n.label)) : "Robinhood Chain, Tempo, Base and Ethereum";
+  const chainNames = stats?.networks.length ? listJoin(stats.networks.map((n) => n.label)) : liveMainnetNames();
 
   return (
     <div className="relative min-h-screen bg-background text-foreground">
@@ -316,7 +295,7 @@ export default async function StatsPage() {
               </div>
             </Section>
 
-            <Section title="Since launch" lead="All four mainnets together.">
+            <Section title="Since launch" lead={`All ${liveMainnetCountWords()} together.`}>
               <dl className="grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-4">
                 {COUNTS.map((c) => (
                   <div key={c.key} className="border-t border-line-strong pt-4">
@@ -333,7 +312,7 @@ export default async function StatsPage() {
             {stats.daily.length > 0 && (
               <Section
                 title="Each day"
-                lead="Deposits, private transfers and cash-outs per UTC day, all four mainnets together. Tap or point at a bar to read its day."
+                lead={`Deposits, private transfers and cash-outs per UTC day, all ${liveMainnetCountWords()} together. Tap or point at a bar to read its day.`}
               >
                 <DailyChart days={stats.daily} />
                 {stats.undated > 0 && (
@@ -354,14 +333,6 @@ export default async function StatsPage() {
             </Section>
           </>
         )}
-
-        <Section
-          id="team"
-          title="Our own wallets"
-          lead="Team activity counts in the totals above. These are our wallets, the same address on every network, so you can take us out of the numbers."
-        >
-          <TeamWallets />
-        </Section>
 
         <Section id="how" title="How we count">
           <HowWeCount stats={stats} />

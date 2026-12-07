@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { BaseError, formatUnits, type Address, type Hex } from "viem";
+import { WALLET_DECLINED_TEXT, walletDeclined } from "@/lib/walletErrors";
 import { useReadContract, useReadContracts } from "wagmi";
 import { hasCoingeckoMarks, useCoingeckoMarks } from "@/hooks/useCoingeckoMarks";
 import { useLiveMarkets } from "@/hooks/useLiveMarkets";
@@ -71,7 +72,8 @@ import {
   vaultSwapRouter,
   type SwapPlan,
 } from "@/lib/vaultSwap";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
+import { displayAmount, displayAmountNumber } from "@/lib/amountShort";
 import { SWAP_REFUNDED, runVaultSwap } from "@/lib/vaultSwapRun";
 import type { PoseidonMerklePath } from "@/lib/merklePoseidon";
 import { countPerson } from "@/lib/people";
@@ -80,6 +82,7 @@ import { useNetwork } from "./NetworkProvider";
 import { RelayGasNotice } from "./RelayGasNotice";
 import { SuccessModal } from "./SuccessModal";
 import { TokenLogo } from "./TokenLogo";
+import { TokenCheckCard } from "./TokenCheckCard";
 import { WalletMenu } from "./WalletMenu";
 import { ADD_FIRST, vaultActionSearch } from "@/lib/vaultHub";
 import { BRIDGE_DESTINATIONS, bridgeVisible } from "@/lib/bridge";
@@ -296,9 +299,12 @@ export function VaultSwapView() {
   // The link's token to pay with stays picked with no private balance in it, so
   // the person sees what to add; a token picked by hand needs a balance.
   const [payPinned, setPayPinned] = useState(() => Boolean(link?.from));
+  const [busy, setBusy] = useState(false);
   const offered = (a: Address) => assets.some((x) => same(x, a));
+  // Mid-swap the balance it spends can leave the list before the new one lands (a split, a
+  // sync): the tokens picked when it started stay picked until it is over.
   const payAsset: Address | null =
-    (payPick && offered(payPick) && (payPinned || holdings.has(payPick.toLowerCase())) ? payPick : null) ??
+    (payPick && offered(payPick) && (payPinned || busy || holdings.has(payPick.toLowerCase())) ? payPick : null) ??
     // The first held token in the list's order (the dollar first), not the
     // largest raw amount: 18-decimal GLOAM would always outrank 6-decimal USDG.
     assets.find((a) => holdings.has(a.toLowerCase())) ??
@@ -388,7 +394,6 @@ export function VaultSwapView() {
   const [quoteError, setQuoteError] = useState<string | null>(null);
   // About the most of the note a refused quote would take: the error line names it.
   const [quoteFits, setQuoteFits] = useState<bigint | null>(null);
-  const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -405,6 +410,16 @@ export function VaultSwapView() {
   const [picker, setPicker] = useState<"pay" | "receive" | null>(null);
   // The flip button turns half a circle on each flip.
   const [turns, setTurns] = useState(0);
+
+  // The last swap's error or success belongs to the network it ran on: a switch clears them.
+  const shownNet = useRef(networkKey);
+  useEffect(() => {
+    if (shownNet.current === networkKey || busy) return;
+    shownNet.current = networkKey;
+    setError(null);
+    setDone(null);
+    setReceipt(null);
+  }, [networkKey, busy]);
 
   // Another swap link opened in this tab only changes the fragment: fill that one in.
   // Not while a swap is running: the form stays on the swap being sent.
@@ -518,7 +533,7 @@ export function VaultSwapView() {
   const priceError = shownPlan ? null : quoteError;
   const waitingQuote = Boolean(quoteKey) && !shownPlan && !priceError;
 
-  // The vault's beta deposit limits apply to what lands. A token it has no
+  // The vault's deposit limits apply to what lands. A token it has no
   // limit for at all is one it doesn't take yet.
   const vaultClosed = Boolean(limit && limit[0] === 0n && limit[1] === 0n);
   const room = limit && typeof inVault === "bigint" ? depositRoom({ perDeposit: limit[0], total: limit[1], deposited: inVault }) : null;
@@ -542,6 +557,8 @@ export function VaultSwapView() {
     const partnerCode = link?.partnerCode ?? null;
     const chainId = network.chainId;
     setBusy(true);
+    setPayPick(from);
+    setToPick(into);
     setError(null);
     setDone(null);
     setReceipt(null);
@@ -580,7 +597,15 @@ export function VaultSwapView() {
       setAmountInput("");
       setQuote(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The swap failed. Nothing moved.");
+      // What this code threw says what happened; viem's text (a read, a block, a replan)
+      // lists contracts and calls. A swap can stop after its first step, so no "nothing moved".
+      setError(
+        walletDeclined(e)
+          ? WALLET_DECLINED_TEXT
+          : e instanceof Error && !(e instanceof BaseError)
+            ? e.message
+            : "The swap didn't finish. Refresh your private balance and check it before you try again."
+      );
     } finally {
       setBusy(false);
       setStatus(null);
@@ -671,7 +696,7 @@ export function VaultSwapView() {
 
   const payUsd = payAsset && typed !== null && typed > 0n ? usdOf(typed, payAsset, marks) : null;
   const getUsd = shownPlan && toAsset ? usdOf(shownPlan.amountOut, toAsset, marks) : null;
-  const receiveText = shownPlan && toAsset ? formatAssetAmount(shownPlan.amountOut, toAsset) : "0";
+  const receiveText = shownPlan && toAsset ? formatAssetAmount(shownPlan.amountOut, toAsset) : displayAmount(0n, 0);
 
   // On a chain where gas is dear a swap's vault fee has to cover its gas (lib/relay/swapFloor), and the
   // relay counts a stablecoin at face value. The floor follows the route, each hop past the first costing
@@ -747,19 +772,13 @@ export function VaultSwapView() {
                           : { key: "swap", label: "Swap privately", ready: Boolean(shownPlan && relayOk === true) };
 
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+    <div className="grid items-start gap-6">
       <div className="gl-card min-w-0 p-5 sm:p-7">
-        <div className="flex items-start justify-between gap-3 px-1 pb-5">
-          <div className="min-w-0">
-            <h2 className="t-title text-foreground">Swap</h2>
-            <p className="mt-1 text-[14px] leading-relaxed text-mute">
-              Who swapped stays private. The tokens and amounts show, like any trade.
-            </p>
-          </div>
-          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-sealed-soft px-2.5 py-1 text-[12px] font-medium text-sealed">
-            <LockIcon />
-            Private
-          </span>
+        <div className="min-w-0 pb-6">
+          <h2 className="gl-action-title t-title text-foreground">Swap</h2>
+          <p className="mt-1 text-[14px] leading-relaxed text-mute">
+            Who swapped stays private. The tokens and amounts show, like any trade.
+          </p>
         </div>
 
         {link && (
@@ -793,7 +812,7 @@ export function VaultSwapView() {
                   You pay
                 </label>
                 {held && payAsset && (
-                  <span className="tnum truncate text-[12.5px] text-mute">
+                  <span className="tnum break-words text-[12.5px] text-mute">
                     Private balance {formatAssetAmount(held.total, payAsset)}
                   </span>
                 )}
@@ -807,7 +826,7 @@ export function VaultSwapView() {
                   value={amountInput}
                   disabled={busy}
                   onChange={(e) => {
-                    setAmountInput(e.target.value);
+                    setAmountInput(amountChars(e.target.value));
                     setDone(null);
                     setReceipt(null);
                   }}
@@ -828,18 +847,31 @@ export function VaultSwapView() {
               </div>
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                 <span className="tnum text-[13px] text-mute">{payUsd != null ? fmtUsd(payUsd) : " "}</span>
-                <div className="flex gap-2" role="group" aria-label="Amount presets">
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Amount presets">
                   {[25, 50, 75, 100].map((p) => (
                     <button
                       key={p}
                       type="button"
                       disabled={busy || !held}
                       onClick={() => setShare(p)}
-                      className="gl-chip min-h-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15"
+                      className="gl-chip gl-chip-raised"
                     >
                       {p === 100 ? "Max" : `${p}%`}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      const el = document.getElementById("swap-amount") as HTMLInputElement | null;
+                      if (!el) return;
+                      el.focus();
+                      requestAnimationFrame(() => el.select());
+                    }}
+                    className="gl-chip gl-chip-raised"
+                  >
+                    Custom
+                  </button>
                 </div>
               </div>
               {held && payAsset && refundCap != null && refundCap < held.largest ? (
@@ -886,7 +918,7 @@ export function VaultSwapView() {
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[13px] text-mute">You receive</span>
                 {toAsset && holdings.get(toAsset.toLowerCase()) && (
-                  <span className="tnum truncate text-[12.5px] text-mute">
+                  <span className="tnum break-words text-[12.5px] text-mute">
                     Private balance {formatAssetAmount(holdings.get(toAsset.toLowerCase())!.total, toAsset)}
                   </span>
                 )}
@@ -949,7 +981,7 @@ export function VaultSwapView() {
                 <div className="gl-collapse" data-open={showDetails} aria-hidden={!showDetails}>
                   <div>
                   <dl className="divide-y divide-line border-t border-line pb-1 text-[13px]">
-                    <Row term="You receive exactly">{formatAssetLabel(shownPlan.amountOut, toAsset)}</Row>
+                    <Row term="You receive">{formatAssetLabel(shownPlan.amountOut, toAsset)}</Row>
                     <Row term={`Vault fee (${formatFeePercent(feeBps ?? 0)})`}>
                       {formatAssetLabel(withdrawFeeOf(amount, feeBps ?? 0), payAsset)}
                     </Row>
@@ -968,7 +1000,7 @@ export function VaultSwapView() {
               </div>
             )}
 
-            {((!notes.length && linkStep?.kind !== "add") ||
+            {((!notes.length && !busy && linkStep?.kind !== "add") ||
               priceError ||
               overRoom ||
               relayOk === false ||
@@ -978,9 +1010,9 @@ export function VaultSwapView() {
               (valueGap != null && valueGap >= VALUE_WARN_BPS) ||
               (impact != null && impact >= IMPACT_WARN_BPS) ||
               (note && amount !== null && amount < BigInt(note.amountWei))) && (
-              <div className="gl-settle mt-4 space-y-2.5 px-1 text-[12.5px] leading-[1.6]">
+              <div className="gl-settle mt-4 space-y-2.5 text-[12.5px] leading-[1.6]">
                 {/* a swap link's banner already says what to add */}
-                {!notes.length && addable.length > 0 && linkStep?.kind !== "add" && (
+                {!notes.length && !busy && addable.length > 0 && linkStep?.kind !== "add" && (
                   <p className="text-mute">
                     You can check prices now. To swap, add {listOr(addable.map(assetLabel))} to your private balance
                     first.{" "}
@@ -1068,10 +1100,12 @@ export function VaultSwapView() {
         )}
       </div>
 
-      <aside className="min-w-0 space-y-4">
-        <ExplorerCard />
+      {/* The token check (Blocktronics) and the privacy notes sit under the swap, side by side on wide
+          screens; alone (no token check), the notes take the full width of the swap above them. */}
+      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2 [&>*]:min-w-0 lg:[&>:only-child]:col-span-2">
+        <TokenCheckCard chainId={network.chainId} asset={toAsset} />
         <PrivacyNotes venue={venue} />
-      </aside>
+      </div>
 
       {picker && (
         <TokenPicker
@@ -1136,6 +1170,7 @@ function SwapPair({
   const to = tokenFor(chainId, receive);
   const fromSymbol = from?.symbol ?? assetLabel(pay);
   const toSymbol = to?.symbol ?? assetLabel(receive);
+  // two places, cut down (never rounded up), like every amount shown
   const paid = formatAssetAmount(payAmount, pay);
   const got = formatAssetAmount(receiveAmount, receive);
   return (
@@ -1170,14 +1205,13 @@ function usdOf(raw: bigint, asset: string, marks: Record<string, number | null>)
   return Number(formatUnits(raw, assetDecimals(asset))) * m;
 }
 
-/** "1 USDG ≈ 0.4446 GLOAM", what the swap gives for each unit paid (fees included). */
+/** "1 USDG ≈ 0.44 GLOAM", what the swap gives for each unit paid (fees included), two places, cut down. */
 function rateLine(amountIn: bigint, assetIn: string, amountOut: bigint, assetOut: string, inverse: boolean): string {
   const a = Number(formatUnits(amountIn, assetDecimals(assetIn)));
   const b = Number(formatUnits(amountOut, assetDecimals(assetOut)));
   if (!(a > 0) || !(b > 0)) return "";
   const [from, to, r] = inverse ? [assetOut, assetIn, a / b] : [assetIn, assetOut, b / a];
-  const digits = r >= 100 ? 2 : r >= 1 ? 4 : 6;
-  return `1 ${assetLabel(from)} ≈ ${r.toLocaleString("en-US", { maximumFractionDigits: digits })} ${assetLabel(to)}`;
+  return `1 ${assetLabel(from)} ≈ ${displayAmountNumber(r)} ${assetLabel(to)}`;
 }
 
 /**
@@ -1393,39 +1427,6 @@ function TokenPicker({
  * What stays private, what is public, and what happens if a swap can't finish.
  * Kept in full, folded under the swap: the one-line summary always shows.
  */
-/** What anyone can see of a private swap, laid out like the Pay tab's card. */
-function ExplorerCard() {
-  return (
-    <div className="gl-card p-5">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-[13px] text-mute">What the explorer shows</p>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-sealed-soft px-2.5 py-0.5 text-[12px] font-medium text-sealed">
-          <LockIcon />
-          Private
-        </span>
-      </div>
-      <dl className="mt-3 divide-y divide-line text-[14px]">
-        <div className="flex h-11 items-center justify-between gap-3">
-          <dt className="text-mute">Swapped by</dt>
-          <dd className="truncate text-foreground">Gloam relay</dd>
-        </div>
-        <div className="flex h-11 items-center justify-between gap-3">
-          <dt className="text-mute">Your wallet</dt>
-          <dd className="truncate text-foreground">Never shows</dd>
-        </div>
-        <div className="flex h-11 items-center justify-between gap-3">
-          <dt className="text-mute">Tokens and amounts</dt>
-          <dd className="truncate text-foreground">Public</dd>
-        </div>
-        <div className="flex h-11 items-center justify-between gap-3">
-          <dt className="text-mute">Lands in</dt>
-          <dd className="truncate text-foreground">Your private balance</dd>
-        </div>
-      </dl>
-    </div>
-  );
-}
-
 function PrivacyNotes({ venue }: { venue: string }) {
   const [open, setOpen] = useState(false);
   return (
@@ -1434,7 +1435,7 @@ function PrivacyNotes({ venue }: { venue: string }) {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="flex min-h-14 w-full items-center justify-between gap-4 rounded-[inherit] px-5 py-4 text-left transition-colors duration-200 hover:bg-surface/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15 sm:px-6"
+        className="flex min-h-14 w-full items-center justify-between gap-4 rounded-[inherit] px-5 py-4 text-left transition-colors duration-200 hover:bg-surface/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15 sm:px-7"
       >
         <span className="min-w-0">
           <span className="flex items-center gap-2 font-medium text-foreground">
@@ -1453,7 +1454,7 @@ function PrivacyNotes({ venue }: { venue: string }) {
         }`}
       >
         <div className="min-h-0 overflow-hidden">
-          <div className="border-t border-line px-5 pb-6 pt-5 sm:px-6">
+          <div className="border-t border-line px-5 pb-6 pt-5 sm:px-7">
             <p className="font-medium text-foreground">Private</p>
             <ul className="mt-2 space-y-2">
               <li>Who swapped. The Gloam relay sends it, so your wallet never shows.</li>

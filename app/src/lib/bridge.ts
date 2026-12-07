@@ -4,7 +4,7 @@
  * Relay gives a one-time deposit address on the source chain. The person sends
  * a stablecoin or the chain's own coin there, from any wallet or exchange, and
  * Relay delivers the matching stablecoin (swapping if needed) to their own
- * wallet on Robinhood Chain or Tempo. From there they add it to their private
+ * wallet on the network's chain (BRIDGE_DESTINATIONS). From there they add it to their private
  * balance as usual. Nothing here touches the shielded pool: the bridge is a
  * public step, like any deposit.
  *
@@ -22,7 +22,11 @@
  * public/brand so a browser never calls a third party to draw them.
  */
 import { formatUnits, isAddress } from "viem";
+import { displayAmount, displayAmountText } from "./amountShort";
 import type { ChainFamily, GloamNetwork } from "./networks";
+import { ELYSIUM } from "./elysium";
+import { BNB } from "./bnb";
+import { chainLogoSrc } from "./chainLogo";
 
 export type BridgeChainKind = "evm" | "svm" | "tvm" | "bvm";
 
@@ -111,6 +115,31 @@ export const BRIDGE_DESTINATIONS: Partial<Record<ChainFamily, BridgeDestination>
     chain: "Ethereum",
     token: { symbol: "USDC", address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", decimals: 6, logo: "/brand/tokens/usdc.png" },
   },
+  // Elysium, with the flag on: Relay lists chain 99901 and its USDC. Live quotes on
+  // 2026-11-09: 20 USDC from Base or Arbitrum landed 19.975 USDC in about 10 s.
+  ...(ELYSIUM
+    ? {
+        elysium: {
+          chainId: ELYSIUM.chainId,
+          chain: "Elysium",
+          token: { symbol: "USDC", address: ELYSIUM.usdc, decimals: ELYSIUM.usdcDecimals, logo: "/brand/tokens/usdc.png" },
+        },
+      }
+    : {}),
+  // BNB Chain, while it is on (lib/bnb): USDT, with 18 decimals there. Live quotes
+  // on 2026-11-19 gave deposit addresses into it from Base, Arbitrum, Ethereum,
+  // Polygon, Robinhood Chain and Tempo (20 USDC in, about 19.94 USDT out from Base),
+  // and EXACT_OUTPUT orders carrying [approve, shieldBound] into its vault from EVM
+  // wallets and a Solana wallet, so it lands in the private balance in one step.
+  ...(BNB
+    ? {
+        bnb: {
+          chainId: BNB.chainId,
+          chain: "BNB Chain",
+          token: { symbol: "USDT", address: "0x55d398326f99059fF775485246999027B3197955", decimals: 18, logo: "/brand/tokens/usdt.png" },
+        },
+      }
+    : {}),
 };
 
 /** The chains money can come from into `destChainId`: every listed chain but that one. */
@@ -147,12 +176,46 @@ export const SWAP_SOURCES: Partial<Record<ChainFamily, BridgeChain>> = {
     swap: true,
     tokens: [{ symbol: "ETH", address: "0x0000000000000000000000000000000000000000", decimals: 18, logo: "/brand/tokens/eth.png" }],
   },
+  // HYPE to USDC on Elysium (live quote 2026-11-09: 0.1 HYPE gave about 7.05 USDC)
+  ...(ELYSIUM
+    ? {
+        elysium: {
+          id: ELYSIUM.chainId,
+          name: "Elysium",
+          kind: "evm" as const,
+          swap: true,
+          tokens: [{ symbol: "HYPE", address: "0x0000000000000000000000000000000000000000", decimals: 18, logo: "/brand/tokens/hype.png" }],
+        },
+      }
+    : {}),
+  // BNB to USDT on BNB Chain (live quote 2026-11-19: about 0.0085 BNB bought 5 USDT,
+  // the approve and shieldBound inside the one swap transaction)
+  ...(BNB
+    ? {
+        bnb: {
+          id: BNB.chainId,
+          name: "BNB Chain",
+          kind: "evm" as const,
+          swap: true,
+          tokens: [{ symbol: "BNB", address: "0x0000000000000000000000000000000000000000", decimals: 18, logo: "/brand/tokens/bnb.png" }],
+        },
+      }
+    : {}),
 };
 
 /** The swap on this network's own chain, when it has one: mainnet only, since Relay only swaps on mainnets. */
 export function swapSource(network: Pick<GloamNetwork, "family" | "chainId">): BridgeChain | null {
   const s = SWAP_SOURCES[network.family];
   return s && s.id === network.chainId ? s : null;
+}
+
+/**
+ * A wallet's balance of a bridge token on screen, cut down so it never claims
+ * more than is there: two places, whatever the token ("727.49", "0.01",
+ * "<0.01"), through lib/amountShort displayAmount.
+ */
+export function formatBridgeBalance(value: bigint, decimals: number): string {
+  return displayAmount(value < BigInt(0) ? BigInt(0) : value, decimals);
 }
 
 /** ETH kept back by Max, so the swap itself can still pay its network fee. */
@@ -187,8 +250,9 @@ export function bridgeToken(chain: BridgeChain, symbol: string): BridgeToken | n
   return chain.tokens.find((t) => t.symbol === symbol) ?? null;
 }
 
+/** Elysium's id is not a literal, so its mark comes from lib/chainLogo (no /brand/chains/99901.png). */
 export function chainLogo(id: number, dark = false): string {
-  return `/brand/chains/${id}${dark ? "-dark" : ""}.png`;
+  return chainLogoSrc(id, dark);
 }
 
 /** Shown on mainnets, or anywhere when the preview flag is on. */
@@ -239,9 +303,15 @@ export function bridgeFeeLines(q: { feeUsd: number; appFee: BridgeAppFee | null 
 
 export type BridgeQuote = {
   requestId: string;
-  /** Empty for a swap, which the wallet signs as `tx` instead. */
+  /** Empty for a swap, which the wallet signs as `tx` instead, and for a bridge the wallet signs (`evmTxs`). */
   depositAddress: string;
   tx: { to: string; data: string; value: string; chainId: number } | null;
+  /**
+   * A bridge paid from the connected EVM wallet to itself on the destination
+   * chain: the transactions it signs in order (an approve, then the deposit; or
+   * the deposit alone). Checked by walletBridgeTxs before it is handed out.
+   */
+  evmTxs?: { to: string; data: string; value: string; chainId: number }[];
   send: { amount: string; symbol: string; chain: string; chainId: number; logo: string; usd: number | null };
   receive: { amount: string; minimum: string; symbol: string; chain: string; logo: string };
   /** Everything taken in fees: Relay's, and Gloam's own when it takes one (appFee). */
@@ -252,10 +322,73 @@ export type BridgeQuote = {
   bitcoin: boolean;
 };
 
+const APPROVE_SELECTOR = "0x095ea7b3";
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+const HEX = /^0x[0-9a-fA-F]*$/;
+
+/**
+ * The transactions a connected EVM wallet signs to bridge `amount` of `token`
+ * to itself, read from Relay's /quote answer (`data`), or null when they are
+ * anything but the plain shape. Nothing else is handed to a wallet:
+ *  - every step a "transaction" with one item, on `chain.id`, to an address,
+ *    with hex data (and from `from`, when Relay names a sender);
+ *  - [approve, deposit] for a token, or [deposit] alone;
+ *  - the approve is `token`'s own approve(spender, n), spender the deposit's
+ *    contract, n at least `amount`, no value;
+ *  - the deposit sends no value for a token, and exactly `amount` for the
+ *    chain's own coin (which never needs an approve).
+ */
+export function walletBridgeTxs(
+  data: unknown,
+  chain: { id: number },
+  token: { address: string },
+  amount: bigint,
+  from?: string,
+): { to: string; data: string; value: string; chainId: number }[] | null {
+  const steps = (data as { steps?: unknown } | null)?.steps;
+  if (!Array.isArray(steps) || steps.length < 1 || steps.length > 2) return null;
+  const txs: { to: string; data: string; value: string; chainId: number }[] = [];
+  for (const s of steps as { kind?: unknown; items?: unknown }[]) {
+    if (s?.kind !== "transaction" || !Array.isArray(s.items) || s.items.length !== 1) return null;
+    const x = (s.items[0] as { data?: Record<string, unknown> } | null)?.data;
+    if (!x || Number(x.chainId) !== chain.id) return null;
+    if (typeof x.to !== "string" || !isAddress(x.to) || typeof x.data !== "string" || !HEX.test(x.data)) return null;
+    if (x.from !== undefined && (typeof from !== "string" || String(x.from).toLowerCase() !== from.toLowerCase())) return null;
+    let value: bigint;
+    try {
+      value = BigInt((x.value as string | number | undefined) ?? 0);
+    } catch {
+      return null;
+    }
+    if (value < BigInt(0)) return null;
+    txs.push({ to: x.to, data: x.data, value: value.toString(), chainId: chain.id });
+  }
+  const native = token.address.toLowerCase() === ZERO_ADDRESS;
+  const deposit = txs[txs.length - 1]!;
+  if (deposit.data.slice(0, 10).toLowerCase() === APPROVE_SELECTOR) return null;
+  if (native) {
+    if (txs.length !== 1 || BigInt(deposit.value) !== amount) return null;
+    return txs;
+  }
+  if (BigInt(deposit.value) !== BigInt(0)) return null;
+  if (txs.length === 2) {
+    const approve = txs[0]!;
+    // approve(address,uint256): selector, then two 32-byte words
+    const d = approve.data.toLowerCase();
+    if (d.length !== 10 + 64 * 2 || d.slice(0, 10) !== APPROVE_SELECTOR) return null;
+    if (approve.to.toLowerCase() !== token.address.toLowerCase() || BigInt(approve.value) !== BigInt(0)) return null;
+    if (d.slice(10, 34) !== "0".repeat(24)) return null;
+    const spender = `0x${d.slice(34, 74)}`;
+    if (spender !== deposit.to.toLowerCase()) return null;
+    if (BigInt(`0x${d.slice(74, 138)}`) < amount) return null;
+  }
+  return txs;
+}
+
 /**
  * Chains a connected wallet can pay from straight into the private balance:
  * the wallet signs and Relay makes the deposit when the money arrives (an
- * approve and shieldBound run by Relay's router on Robinhood Chain or Tempo).
+ * approve and shieldBound run by Relay's router on the vault's chain).
  * That covers a Solana wallet, an EVM wallet on any listed chain, and the swap
  * on the network's own chain. A deposit address can't carry that call, so
  * sending from an exchange still lands in the wallet first.
@@ -325,12 +458,11 @@ export function swapLeftover(q: { out: bigint; amount: bigint; decimals: number;
   return Number(left) > 0 ? left : null;
 }
 
-/** "about 11 USDG", or null under a cent. Whole above ten: the figure moves with the price until the swap lands. */
+/** "about 11.42 USDG", or null under a cent: two places, cut down (lib/amountShort). */
 export function leftoverLabel(q: { extra: string | null; receive: { symbol: string } }): string | null {
   const n = Number(q.extra ?? 0);
   if (!(n >= 0.01)) return null;
-  const shown = n < 10 ? n.toFixed(2) : Math.round(n).toLocaleString("en-US");
-  return `about ${shown} ${q.receive.symbol}`;
+  return `about ${displayAmountText(q.extra!)} ${q.receive.symbol}`;
 }
 
 /**
@@ -339,8 +471,7 @@ export function leftoverLabel(q: { extra: string | null; receive: { symbol: stri
  * never see the deposit. Without a figure, it still may show some.
  */
 export function swapWalletNote(q: { extra: string | null; receive: { amount: string; symbol: string } }): string {
-  const n = Number(q.receive.amount);
-  const amount = n.toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 });
+  const amount = displayAmountText(q.receive.amount);
   const back = leftoverLabel(q);
   return `Your wallet ${back ? `will show ${back}` : `may show a little ${q.receive.symbol}`} coming back. That's the leftover from the swap. The ${amount} ${q.receive.symbol} goes straight into your private balance, so your wallet won't list it.`;
 }
@@ -359,29 +490,38 @@ export const EXPENSIVE_ROUTE_MIN_USD = 1;
 /** The parts of a quote that say what it costs (BridgeQuote and PrivateBridgeQuote both fit). */
 export type CostedQuote = {
   send: { usd: number | null };
-  receive: { amount: string };
+  /**
+   * What comes out. Its `amount` counts as dollars (a stablecoin) unless `usd`
+   * is there: then `usd` is what it is worth (Relay's price of SOL or ZEC
+   * landing on Solana), or null when it isn't a stablecoin and has no price.
+   */
+  receive: { amount: string; usd?: number | null };
   feeUsd: number;
   extra?: string | null;
   gasUsd?: number | null;
 };
 
 /**
- * What a route costs in dollars: what you pay less the stablecoin that comes
- * out (the price buffer sent back to the wallet counts as coming out), and
- * never less than Relay's own fee, plus the paying chain's network fee when
- * Relay prices it. `share` is that cost over what you pay, or null when Relay
- * doesn't price what you pay; then the cost is Relay's fee alone.
+ * What a route costs in dollars: what you pay less what comes out (the price
+ * buffer sent back to the wallet counts as coming out), and never less than
+ * Relay's own fee, plus the paying chain's network fee when Relay prices it.
+ * What comes out is a stablecoin's amount, or the dollar price of anything
+ * else; with no price for it, the fees are the whole cost, so 0.13 SOL is
+ * never read as 13 cents. `share` is that cost over what you pay, or null when
+ * Relay doesn't price what you pay; then the cost is Relay's fee alone.
  */
 export function routeCost(q: CostedQuote): { usd: number; share: number | null } | null {
   const gas = q.gasUsd ?? 0;
   const paid = q.send.usd;
-  const out = Number(q.receive.amount) + (q.extra ? Number(q.extra) : 0);
+  const landed = q.receive.usd === undefined ? Number(q.receive.amount) : q.receive.usd;
+  const fees = q.feeUsd + gas;
+  if (paid !== null && paid > 0 && landed === null) return Number.isFinite(fees) ? { usd: fees, share: fees / paid } : null;
+  const out = (landed ?? NaN) + (q.extra ? Number(q.extra) : 0);
   if (paid !== null && paid > 0 && Number.isFinite(out)) {
     const usd = Math.max(paid - out, q.feeUsd, 0) + gas;
     return { usd, share: usd / paid };
   }
-  const usd = q.feeUsd + gas;
-  return Number.isFinite(usd) ? { usd, share: null } : null;
+  return Number.isFinite(fees) ? { usd: fees, share: null } : null;
 }
 
 /** The cost to warn about before anything is sent, or null when the route is priced fine (or can't be told). */

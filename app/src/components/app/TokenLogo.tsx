@@ -45,12 +45,7 @@ const PNG_LOGO_IDS = new Set([
 ]);
 
 /** Round marks (a full disc): shown as a circle with no plate, so no white corners. */
-const DISC_LOGO_IDS = new Set(["usdg", "usdce", "usdc", "eurc", "usdt", "pyusd", "eth", "weth", "avgo", "mstr", "sbux", "usde", "u", "cbbtc", "bdx"]);
-
-/** True when the mark is a disc, so a pill can keep it round instead of clipping a tile. */
-export function logoIsDisc(id: string): boolean {
-  return DISC_LOGO_IDS.has(id.toLowerCase());
-}
+const DISC_LOGO_IDS = new Set(["usdg", "usdce", "usdc", "eurc", "usdt", "pyusd", "eth", "weth", "avgo", "mstr", "sbux", "usde", "u", "cbbtc", "bdx", "bnb", "sol", "zec"]);
 
 /**
  * White marks on a clear ground. On the usual white plate they vanish and leave
@@ -58,21 +53,58 @@ export function logoIsDisc(id: string): boolean {
  */
 const INK_PLATE_LOGO_IDS = new Set(["dis", "hims", "ibm", "nke", "rblx", "uber", "v"]);
 
+/**
+ * Network marks drawn as full-bleed tiles (lib/networks families). They fill the
+ * tile edge to edge, so they get no plate and no border, only a hairline drawn
+ * over the image so a dark tile keeps its edge on a dark panel.
+ */
+const FULL_TILE_LOGO_IDS = new Set(["robinhood", "tempo", "base", "ethereum", "elysium", "solana", "starknet"]);
+
+/**
+ * Network tiles by chain family. BNB Chain's family id is also its gas coin's
+ * token id ("bnb"), so a network picker asks for the tile with `network`, and
+ * the coin keeps its round mark everywhere else.
+ */
+const NETWORK_TILES: Record<string, string> = {
+  robinhood: "/brand/networks/robinhood.png",
+  tempo: "/brand/networks/tempo.svg",
+  base: "/brand/networks/base.svg",
+  ethereum: "/brand/networks/ethereum.svg",
+  elysium: "/brand/networks/elysium.png",
+  bnb: "/brand/networks/bnb.png",
+  // Solana: its three bars on black, as Solana's own app tiles show them
+  solana: "/brand/networks/solana.svg",
+  // Starknet: its mark on its navy, from Starknet's own StarkGate (starknet-io/starkgate-frontend chains/starknet.svg), made square
+  starknet: "/brand/networks/starknet.svg",
+};
+
 const SPECIAL_LOGOS: Record<string, string> = {
-  tempo: "/brand/logos/tempo.svg",
-  // Robinhood Chain's own app icon: a full tile, so no white plate shows
-  robinhood: "/brand/chains/4663.png",
-  // Base's square, the same full-tile treatment
-  base: "/brand/chains/8453.png",
-  // Ethereum's mark, the same full-tile treatment
-  ethereum: "/brand/chains/1.png",
+  // Networks: full-bleed tiles in /brand/networks, edge to edge, no plate
+  tempo: "/brand/networks/tempo.svg",
+  robinhood: "/brand/networks/robinhood.png",
+  base: "/brand/networks/base.svg",
+  ethereum: "/brand/networks/ethereum.svg",
+  elysium: "/brand/networks/elysium.png",
+  starknet: "/brand/networks/starknet.svg",
+  // SOL, Solana's coin: Solana's three bars on a black disc (the Solana brand kit's mark)
+  sol: "/brand/tokens/sol.svg",
+  // ZEC (bridged to Solana): the official Zcash full-colour icon from github.com/zcash/logos
+  // (zcash-logos-icons-2018/icons/full-color), its viewBox cropped to the disc
+  zec: "/brand/tokens/zec.svg",
+  // HYPE, Elysium's gas coin
+  hype: "/brand/tokens/hype.png",
+  // BNB, BNB Chain's gas coin (the mark the bridge list already uses)
+  bnb: "/brand/tokens/bnb.png",
+  kntq: "/brand/tokens/kntq.png",
+  // Cloak's CLOAK (Elysium): the logo its token contract points at (logo(), on IPFS)
+  cloak: "/brand/tokens/cloak.png",
   // Circle's USDC, Tether's USDT and PayPal's PYUSD, the marks the bridge list uses
   usdc: "/brand/tokens/usdc.png",
   // Circle's EURC, on Base and Ethereum (from the Trust Wallet assets list)
   eurc: "/brand/tokens/eurc.png",
   usdt: "/brand/tokens/usdt.png",
   pyusd: "/brand/tokens/pyusd.png",
-  // Beldex's BDX on Base and Ethereum: its round mark, from CoinGecko's listing (coins/images/5111)
+  // Beldex's BDX (on BNB Chain): its round mark, from CoinGecko's listing (coins/images/5111)
   bdx: "/brand/tokens/bdx.png",
   // San Verano's $GRIFT: the logo its token contract points at (logo(), on IPFS)
   grift: "/brand/tokens/grift.png",
@@ -109,12 +141,15 @@ export function TokenLogo({
   size = 34,
   logoSrc,
   className = "",
+  network = false,
 }: {
   id: string;
   symbol: string;
   size?: number;
   /** Real logo path. When omitted, a monogram tile is shown (no 404 request). */
   logoSrc?: string;
+  /** A network (chain family), drawn as its full tile. */
+  network?: boolean;
   className?: string;
 }) {
   const [broken, setBroken] = useState(false);
@@ -124,9 +159,10 @@ export function TokenLogo({
   // Scale the ticker to fit the tile: shorter tickers read larger.
   const fontRatio =
     label.length <= 2 ? 0.38 : label.length === 3 ? 0.3 : 0.25;
-  const src = logoSrc ?? resolveLogo(id);
+  const tile = network ? NETWORK_TILES[id.toLowerCase()] : undefined;
+  const src = logoSrc ?? tile ?? resolveLogo(id);
 
-  if (src && !broken && DISC_LOGO_IDS.has(id.toLowerCase())) {
+  if (src && !broken && !tile && DISC_LOGO_IDS.has(id.toLowerCase())) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
@@ -136,6 +172,21 @@ export function TokenLogo({
         height={size}
         onError={() => setBroken(true)}
         className={`shrink-0 rounded-full object-cover ${className}`}
+        style={{ width: size, height: size }}
+      />
+    );
+  }
+
+  if (src && !broken && (tile || FULL_TILE_LOGO_IDS.has(id.toLowerCase()))) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={src}
+        alt={`${symbol} logo`}
+        width={size}
+        height={size}
+        onError={() => setBroken(true)}
+        className={`shrink-0 rounded-[22%] object-cover outline outline-1 -outline-offset-1 outline-black/5 dark:outline-white/10 ${className}`}
         style={{ width: size, height: size }}
       />
     );

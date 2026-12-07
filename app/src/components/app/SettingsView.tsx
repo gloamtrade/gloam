@@ -8,6 +8,7 @@ import { useNetwork } from "./NetworkProvider";
 import { faucetFor } from "@/lib/faucet";
 import { addableTokensFor } from "@/lib/tokens";
 import { useOpenGatedTokens } from "@/hooks/useOpenGatedTokens";
+import { useWalletState } from "@/hooks/useWalletState";
 import {
   exportNotesBackup,
   importNotesBackup,
@@ -19,7 +20,6 @@ import {
 } from "@/lib/secretBox";
 import {
   circuitArtifactsFor,
-  assertSealedSwapArtifacts,
   assertTransferArtifacts,
   assertUnshieldArtifacts,
 } from "@/lib/circuitArtifacts";
@@ -43,7 +43,10 @@ import { VaultHealth } from "./VaultHealth";
 import { RecoverySettingsCard } from "./RecoveryPanel";
 import { restoreMessage } from "@/lib/restoreMessage";
 import { embeddedSignInEmail, onEmbeddedSignInEmail } from "@/lib/turnkeyBridge";
-import { subscribeToUpdates, unsubscribeFromUpdates } from "@/lib/updatesClient";
+import { forgetClaim } from "@/lib/claimLinkStore";
+import { subscribeToUpdates } from "@/lib/updatesClient";
+import { BusyLabel } from "@/components/ui/Spinner";
+import { SIGN_IN_WORDS } from "@/lib/embeddedWallet";
 
 /* ------------------------------------------------------------ primitives */
 
@@ -97,7 +100,10 @@ function Row({
         <p className="text-[14px] text-foreground">{label}</p>
         {hint && <p className="mt-0.5 text-[13px] leading-relaxed text-mute">{hint}</p>}
       </div>
-      {children && <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-2">{children}</div>}
+      {/* a lone quiet link lines up by its words: with the card's right edge, or under the label once it wraps on a phone */}
+      {children && (
+        <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-2 [&>.btn-quiet:only-child]:-mx-4">{children}</div>
+      )}
     </div>
   );
 }
@@ -190,30 +196,26 @@ function Status({ children }: { children: ReactNode }) {
 /* ------------------------------------------------------------ updates */
 
 /**
- * Email updates: subscribe or unsubscribe with an email. Filled in only with the
- * email a Gloam wallet signed in with, when this page already has it in memory.
- * Only the email is sent (lib/updatesClient); the wallet never goes with it.
+ * Email updates: subscribe with an email. Filled in only with the email a Gloam
+ * wallet signed in with, when this page already has it in memory. Only the email
+ * is sent (lib/updatesClient); the wallet never goes with it. Leaving is by the
+ * link in every update, never by typing an email, so nobody can take someone
+ * else off the list.
  */
 function UpdatesCard() {
   const signInEmail = useSyncExternalStore(onEmbeddedSignInEmail, embeddedSignInEmail, () => null);
   const [typed, setTyped] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"in" | "out" | null>(null);
+  const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const email = typed ?? signInEmail ?? "";
 
-  async function run(kind: "in" | "out") {
+  async function run() {
     if (busy) return;
-    setBusy(kind);
+    setBusy(true);
     setMsg(null);
-    const res = kind === "in" ? await subscribeToUpdates(email, "settings") : await unsubscribeFromUpdates(email);
-    setBusy(null);
-    setMsg(
-      res.ok
-        ? kind === "in"
-          ? "You're on the list. Every update has an unsubscribe link."
-          : "That email is off the list."
-        : res.message,
-    );
+    const res = await subscribeToUpdates(email, "settings");
+    setBusy(false);
+    setMsg(res.ok ? "You're on the list. Every update has an unsubscribe link." : res.message);
   }
 
   return (
@@ -225,7 +227,7 @@ function UpdatesCard() {
         className="flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          void run("in");
+          void run();
         }}
       >
         <label htmlFor="updates-email" className="sr-only">
@@ -244,19 +246,14 @@ function UpdatesCard() {
           value={email}
           onChange={(e) => setTyped(e.target.value)}
         />
-        <button type="submit" disabled={busy !== null || !email.trim()} className="btn btn-ink btn-sm h-10">
-          {busy === "in" ? "Saving…" : "Subscribe"}
-        </button>
-        <button
-          type="button"
-          disabled={busy !== null || !email.trim()}
-          onClick={() => void run("out")}
-          className="btn btn-quiet btn-sm h-10 text-mute"
-        >
-          {busy === "out" ? "Removing…" : "Unsubscribe"}
+        <button type="submit" disabled={busy || !email.trim()} aria-busy={busy} className="btn btn-ink btn-sm h-10">
+          <BusyLabel busy={busy}>Subscribe</BusyLabel>
         </button>
       </form>
       {msg && <Status>{msg}</Status>}
+      <p className="mt-3 text-[13px] leading-relaxed text-mute">
+        To leave, open the unsubscribe link at the bottom of any update.
+      </p>
     </Card>
   );
 }
@@ -319,7 +316,7 @@ function PasskeyCard({ demo }: { demo: boolean }) {
       flush
     >
       {demo ? (
-        <Row label="Passkey lock" hint="Off in the demo." />
+        <Row label="Off in the demo" />
       ) : vault.protected ? (
         <>
           <Row
@@ -360,7 +357,7 @@ function PasskeyCard({ demo }: { demo: boolean }) {
           </Row>
         </>
       ) : support === "no" ? (
-        <Row label="Passkey lock" hint={NO_PRF_MESSAGE} />
+        <Row label="Not on this browser" hint={NO_PRF_MESSAGE} />
       ) : (
         <Row
           label="Protect with a passkey"
@@ -391,12 +388,18 @@ export function SettingsView() {
   const openGated = useOpenGatedTokens();
   const { address, isConnected, chainId, demo } = useAppAccount();
   const { disconnect: wagmiDisconnect } = useDisconnect();
-  const disconnect = demo ? exitDemo : wagmiDisconnect;
+  // Disconnecting on purpose: a claim link this tab holds goes too (lib/claimLinkStore).
+  const disconnect = () => {
+    forgetClaim();
+    if (demo) exitDemo();
+    else wagmiDisconnect();
+  };
   const { network } = useNetwork();
   const { settings, setSettings } = useTradingSettings();
   const [copied, setCopied] = useState(false);
   const [netMsg, setNetMsg] = useState<string | null>(null);
-  const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  // Says how many balances a backup or a restore held: gone on sign out or a switch of account.
+  const [backupMsg, setBackupMsg] = useWalletState<string | null>(address, null);
   // A backup is per wallet: with none connected, export would take every wallet's balances on this browser.
   const backupReady = isConnected && Boolean(address);
   const [backupImport, setBackupImport] = useState("");
@@ -501,7 +504,7 @@ export function SettingsView() {
                 href={network.explorerAddress(address)}
                 target="_blank"
                 rel="noreferrer"
-                className="btn btn-ghost btn-sm h-10"
+                className="btn btn-quiet btn-sm h-10"
               >
                 Explorer
               </a>
@@ -561,7 +564,7 @@ export function SettingsView() {
           on={settings.showUsd}
           onChange={(v) => setSettings({ showUsd: v })}
           label="Show USD"
-          hint="Dollar values on Portfolio and in trades."
+          hint="Dollar values on Home and in trades."
         />
         <Toggle
           on={settings.hideZeroBalances}
@@ -656,7 +659,7 @@ export function SettingsView() {
         </p>
         {!backupReady && (
           <Status>
-            Connect your wallet to back up or restore. A backup holds the private balances of the wallet you
+            {SIGN_IN_WORDS} to back up or restore. A backup holds the private balances of the wallet you
             connect, and a restore adds them to that wallet, so nothing is copied or restored until one is
             connected.
           </Status>
@@ -860,10 +863,8 @@ export function SettingsView() {
             [
               ["Cash out proof key", circuitArtifactsFor(network.ceremony).unshieldZkey.sha256],
               ["Send proof key", circuitArtifactsFor(network.ceremony).transferZkey.sha256],
-              ["Private trade proof key", circuitArtifactsFor(network.ceremony).sealedSwapZkey.sha256],
               ["Cash out proof program", circuitArtifactsFor(network.ceremony).unshieldWasm.sha256],
               ["Send proof program", circuitArtifactsFor(network.ceremony).transferWasm.sha256],
-              ["Private trade proof program", circuitArtifactsFor(network.ceremony).sealedSwapWasm.sha256],
             ] as const
           ).map(([label, hash]) => (
             <li key={label} className="flex min-h-[44px] justify-between gap-x-4 gap-y-0.5 py-2.5 max-sm:flex-col sm:items-center">
@@ -885,8 +886,7 @@ export function SettingsView() {
                 try {
                   await assertUnshieldArtifacts();
                   await assertTransferArtifacts();
-                  await assertSealedSwapArtifacts();
-                  setIntegrityMsg("All six proof files check out.");
+                  setIntegrityMsg("All four proof files check out.");
                 } catch (e) {
                   setIntegrityMsg(
                     e instanceof Error ? e.message : "Check failed. Files do not match."
@@ -908,7 +908,7 @@ export function SettingsView() {
             className="btn btn-quiet btn-sm h-10 text-mute"
             onClick={() => {
               resetOnboarding();
-              setIntegrityMsg("Start checklist restored on Portfolio.");
+              setIntegrityMsg("Start checklist restored on Home.");
             }}
           >
             Show start checklist
@@ -920,18 +920,18 @@ export function SettingsView() {
       <UpdatesCard />
 
       <Card id="help" title="Help" flush>
-        <Row label="Telegram" hint="Ask the team and other testers.">
-          <a href="https://t.me/gloamhq" target="_blank" rel="noreferrer" className="btn btn-ghost btn-sm h-10">
+        <Row label="Telegram" hint="Ask the team and other people using Gloam.">
+          <a href="https://t.me/gloamhq" target="_blank" rel="noreferrer" className="btn btn-quiet btn-sm h-10">
             Open group
           </a>
         </Row>
         <Row label="Email" hint="hello@gloam.trade, for bugs, questions and partners.">
-          <a href="mailto:hello@gloam.trade" className="btn btn-ghost btn-sm h-10">
+          <a href="mailto:hello@gloam.trade" className="btn btn-quiet btn-sm h-10">
             Write to us
           </a>
         </Row>
         <Row label="X" hint="Updates and releases from @gloamtrade.">
-          <a href="https://x.com/gloamtrade" target="_blank" rel="noreferrer" className="btn btn-ghost btn-sm h-10">
+          <a href="https://x.com/gloamtrade" target="_blank" rel="noreferrer" className="btn btn-quiet btn-sm h-10">
             Follow
           </a>
         </Row>

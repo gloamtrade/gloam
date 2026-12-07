@@ -17,6 +17,9 @@ Runs against a mock pool in memory that applies the Gloam pool's transfer rules 
 |---|---|
 | `tempo-mainnet` | Tempo mainnet (4217), priced in USDC.e |
 | `robinhood-mainnet` | Robinhood Chain mainnet (4663), priced in USDG |
+| `base-mainnet` | Base mainnet (8453), priced in USDC |
+| `ethereum-mainnet` | Ethereum mainnet (1), priced in USDC |
+| `elysium-mainnet` | Elysium mainnet (99901), priced in USDC |
 | `tempo` (default) | Tempo testnet (42431), priced in PathUSD |
 | `robinhood` | Robinhood Chain testnet (46630), priced in test USDG |
 
@@ -45,7 +48,7 @@ The chain id, pool and stablecoin come from the SDK's network list (`getGloamNet
 
 ## Going live on mainnet
 
-On mainnet, Gloam is beta software: deposits are capped (50,000 per deposit and 2,500,000 in total for each stablecoin), private payments and cash outs are not. MPP payments are private sends, so Gloam takes no fee on them; a cash out costs 0.5% (`cashOutFee(amount)`). The mainnet pools take payments only, with no private trading.
+On mainnet, deposits are capped (50,000 per deposit and 2,500,000 in total for each stablecoin), private payments and cash outs are not. MPP payments are private sends, so Gloam takes no fee on them; a cash out costs 0.5% (`cashOutFee(amount)`). The mainnet pools take payments only, with no private trading.
 
 Swap the mock for the chain, using the network object for every value:
 

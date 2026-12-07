@@ -122,6 +122,15 @@ assert(tMain.zkey === "https://www.gloam.trade/circuits/final/transfer_final.zke
 const sTest = circuitArtifactUrls("shield", RH_TESTNET_CHAIN_ID, "/circuits/");
 assert(sTest.wasm === "/circuits/shield.wasm" && sTest.zkey === "/circuits/shield_final.zkey", "testnet files, custom base");
 assert(circuitArtifactUrls("shield", BASE_SEPOLIA_CHAIN_ID).zkey === "https://www.gloam.trade/circuits/final/shield_final.zkey", "Base Sepolia proves with the final zkey");
+// the off-chain proof circuits are pinned too: funds (holdings) and payroll_total (a payroll run)
+for (const c of ["funds", "payroll_total"]) {
+  const u = circuitArtifactUrls(c, TEMPO_MAINNET_CHAIN_ID);
+  assert(u.wasm === `https://www.gloam.trade/circuits/${c}.wasm` && u.zkey === `https://www.gloam.trade/circuits/final/${c}_final.zkey`, `${c} mainnet urls`);
+  const dev = circuitArtifactFiles(c, "dev");
+  const prod = circuitArtifactFiles(c, "production");
+  assert(/^[0-9a-f]{64}$/.test(dev.sha256.wasm) && dev.sha256.wasm === prod.sha256.wasm, `${c} wasm hash pinned`);
+  assert(/^[0-9a-f]{64}$/.test(prod.sha256.zkey) && prod.sha256.zkey !== dev.sha256.zkey, `${c} final and dev zkeys pinned and different`);
+}
 const fFinal = circuitArtifactFiles("unshield", "production");
 assert(fFinal.sha256.zkey === CIRCUIT_SHA256.zkey.production.unshield && fFinal.sha256.zkey !== CIRCUIT_SHA256.zkey.dev.unshield, "final and dev zkeys differ");
 for (const set of [CIRCUIT_SHA256.wasm, CIRCUIT_SHA256.zkey.dev, CIRCUIT_SHA256.zkey.production]) {
@@ -227,7 +236,7 @@ for (const [family, chainId, key, assets, native, memo] of [
   assert(net.assets.map((a) => a.address).join() === assets.join(), `${key} assets`);
   assert(live[0].testnet === false, "mainnets come first");
   assert(poolForChainId(chainId) === filled.pool, `${key} pool by chain id`);
-  // Deposits: listed assets only, within the beta per-deposit limit, never native.
+  // Deposits: listed assets only, within the per-deposit limit, never native.
   const usd = net.assets[0];
   assertDepositAllowed(chainId, usd.address, usd.depositLimit.perDeposit);
   assertDepositAllowed(chainId, usd.address, usd.depositLimit.perDeposit + 1n); // amounts are read live, never from this table
@@ -256,7 +265,7 @@ for (const [family, chainId, key, assets, native, memo] of [
   }
   const g = RH_MAINNET_ASSETS[1];
   assert(g.symbol === "GLOAM" && g.decimals === 18 && g.depositLimit.perDeposit === 2_500_000n * 10n ** 18n && g.depositLimit.total === 25_000_000n * 10n ** 18n, "GLOAM: 2,500,000 per deposit, 25,000,000 total");
-  // The limit queued for each of ETH, AI and ORBIO (contracts/script/QueueRobinhoodAssets.s.sol, 0 on chain
+  // The limit queued for each of ETH, AI and ORBIO (contracts/script/archive/QueueRobinhoodAssets.s.sol, 0 on chain
   // until it lands), and the limit live on PONS and CASHCAT, as read on chain on 2026-11-02.
   const whole = (n) => BigInt(n) * 10n ** 18n;
   const rhLimits = {
@@ -272,8 +281,8 @@ for (const [family, chainId, key, assets, native, memo] of [
     assert(a.depositLimit.perDeposit === whole(per) && a.depositLimit.total === whole(total), `${symbol}: ${per} per deposit, ${total} total`);
   }
   assert(BASE_MAINNET_ASSETS.map((a) => a.address).join() === [BASE_USDC, BASE_EURC, BASE_USDT, NATIVE_ASSET, BASE_BDX].join(), "Base mainnet lists USDC, EURC, USDT, ETH and BDX");
-  // BDX (Beldex, LayerZero OFT): the same address on Base and Ethereum, 9 decimals,
-  // no limit once its timelocked change lands (0 on chain until then).
+  // The LayerZero OFT named BDX (not Beldex's; Beldex's BDX is on BNB Chain): the same
+  // address on Base and Ethereum, 9 decimals, closed (0, 0) in both vaults on 20 Nov 2026.
   assert(BASE_BDX === "0x6ad12E761b438beA3EA09F6C6266556Bb24C2181" && ETHEREUM_BDX === BASE_BDX, "BDX: one address on Base and Ethereum");
   const bdx = BASE_MAINNET_ASSETS.find((a) => a.symbol === "BDX");
   assert(bdx.decimals === 9 && bdx.depositLimit.perDeposit === (1n << 128n) - 1n && bdx.depositLimit.total === (1n << 128n) - 1n, "BDX: no limit once it lands");

@@ -19,9 +19,8 @@ GLOAM_NETWORK=robinhood-mainnet GLOAM_AGENT_PRIVATE_KEY=0x... npx tsx agent-shie
 ```
 
 - `GLOAM_NETWORK=robinhood-mainnet` shields 1 USDG on Robinhood Chain. The key
-  needs the USDG plus a little ETH for gas. Robinhood Chain mainnet takes no
-  native ETH deposit (ETH is only gas). Set `GLOAM_ASSET=GLOAM` to shield $GLOAM
-  instead.
+  needs the USDG plus a little ETH for gas. Set `GLOAM_ASSET=GLOAM` to shield $GLOAM
+  instead, or `GLOAM_ASSET=ETH` to shield ETH.
 - `GLOAM_NETWORK=tempo-mainnet` shields 1 USDC.e on Tempo. `GLOAM_ASSET` can also
   be `pathUSD`, `USDT0` or `OUSD`. Tempo has no gas coin: fees are paid in the
   account's chosen fee token, else pathUSD, so hold a little of it.
@@ -30,7 +29,7 @@ GLOAM_NETWORK=robinhood-mainnet GLOAM_AGENT_PRIVATE_KEY=0x... npx tsx agent-shie
 
 What to know before you use mainnet:
 
-- **Beta.** Gloam is beta software. Deposits are capped at 50,000 per deposit and
+- **Deposit limits.** Deposits are capped at 50,000 per deposit and
   2,500,000 in total for each stablecoin ($GLOAM: 2,500,000 and 25,000,000). Cash outs and
   private payments are never limited.
 - **Fees.** Direct deposits and private payments are free. Cashing out costs 0.5%
@@ -40,7 +39,7 @@ What to know before you use mainnet:
   `circuitArtifactFiles` / `circuitArtifactUrls`, so a mainnet proof is never made
   with the dev keys.
 - **Payments only.** The mainnet pools take deposits, private payments and cash
-  outs. The SDK does not swap; private swaps are in the Gloam app on Robinhood Chain and Tempo mainnet.
+  outs. This example does not swap; private swaps are in the Gloam app and in the SDK (from 0.5.0), on Robinhood Chain and Tempo mainnet.
 - **Your secret is your money.** The script prints `note.secret`. Store it
   somewhere safe before anything else; losing it loses the funds.
 
@@ -70,7 +69,7 @@ Get test ETH from the [Robinhood Chain faucet](https://faucet.testnet.chain.robi
 | Variable | What it does |
 | --- | --- |
 | `GLOAM_AGENT_PRIVATE_KEY` | The agent's key (required). |
-| `GLOAM_NETWORK` | `robinhood-mainnet`, `tempo-mainnet`, `robinhood` or `tempo`. Default `robinhood` (testnet). |
+| `GLOAM_NETWORK` | `robinhood-mainnet`, `tempo-mainnet`, `base-mainnet`, `ethereum-mainnet`, `elysium-mainnet` (USDC, gas in HYPE), `robinhood`, `tempo` or `base` (Base Sepolia). Default `robinhood` (testnet). |
 | `GLOAM_ASSET` | A symbol the pool lists. Default: the first stablecoin (test ETH on Robinhood Chain testnet). |
 | `GLOAM_RPC` | Your own RPC URL. Default: the network's public RPC. |
 | `GLOAM_CIRCUITS_CACHE` | Where downloaded circuit files go. Default `~/.cache/gloam/circuits`. |
@@ -89,7 +88,7 @@ against `CIRCUIT_SHA256` before it is used.
 - `getGloamNetwork(key)`: one object with the chain, RPC, pool, assets, limits
   and key set for a network. It is `null` for a mainnet whose pool is not in your
   SDK version.
-- `buildShieldBoundIntent(...)`: the SDK checks the asset and the beta limit,
+- `buildShieldBoundIntent(...)`: the SDK checks the asset and the deposit limit,
   mints the note, runs the shield prover, and returns a ready-to-sign
   `shieldBound(asset, amount, commitment, proof)` call. Plain `shield()` is off on
   every live pool, so the proof is required.

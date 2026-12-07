@@ -7,6 +7,8 @@ import { SealedField } from "@/components/ui/SealedField";
 import { CodeBlock, CopyButton } from "@/components/ui/CodeBlock";
 import { ArrowUpRight } from "@/components/ui/ArrowUpRight";
 import { RaetoMark } from "@/components/LivePartners";
+import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
+import { SHOW_TESTNETS } from "@/lib/showTestnets";
 
 export const metadata: Metadata = {
   title: "Agents",
@@ -115,7 +117,7 @@ const LINK_EXAMPLE =
   "https://gloam.trade/app/vault?tab=move&mode=pay#to=0xYourAgent&amount=25&asset=USDG&chain=robinhood-mainnet";
 
 const PARAMS: [string, string][] = [
-  ["to", "The agent's 0x address, an ENS name, or a Gloam address (gloamr1.…)"],
+  ["to", "The agent's 0x address, an ENS name, or a Gloam address (gloamr2.… or gloamr1.…)"],
   ["amount", "Optional. Whole tokens, like 25 or 12.5. Leave it out to let the payer choose"],
   ["asset", "The token's symbol or address on that network, like USDG"],
   ["chain", "robinhood-mainnet or tempo-mainnet. robinhood and tempo are the testnets"],
@@ -178,17 +180,14 @@ export default function AgentsPage() {
               what still shows.
             </p>
           </div>
-          <ol className="mt-12 divide-y divide-line border-y border-line">
-            {THREE.map((t, i) => (
+          <ul className="mt-12 divide-y divide-line border-y border-line">
+            {THREE.map((t) => (
               <li
                 key={t.id}
                 id={t.id}
                 className="grid scroll-mt-24 gap-4 py-8 sm:py-10 lg:grid-cols-[1fr_1.3fr] lg:gap-16"
               >
-                <p className="flex items-baseline gap-4 text-[22px] leading-snug tracking-[-0.01em] sm:text-[26px]">
-                  <span className="tnum text-[15px] text-faint">0{i + 1}</span>
-                  {t.title}
-                </p>
+                <p className="text-[22px] leading-snug tracking-[-0.01em] sm:text-[26px]">{t.title}</p>
                 <div className="max-w-[56ch]">
                   <p className="text-[16px] leading-relaxed text-soft sm:text-[17px]">{t.body}</p>
                   <p className="mt-3 text-[14px] leading-relaxed text-mute">
@@ -197,7 +196,7 @@ export default function AgentsPage() {
                 </div>
               </li>
             ))}
-          </ol>
+          </ul>
         </section>
 
         {/* quickstart */}
@@ -206,10 +205,17 @@ export default function AgentsPage() {
             <div className="relative max-w-[640px]">
               <h2 className="t-display-l text-foreground">Start in 10 minutes</h2>
               <p className="mt-5 max-w-[50ch] text-[17px] leading-[1.6] text-mute">
-                Three steps, each useful on its own. Start on the testnet with{" "}
-                <span className="text-foreground">robinhood</span> in place of{" "}
-                <span className="text-foreground">robinhood-mainnet</span>, then
-                move to mainnet with small limits.
+                {/* the testnets only while people see them (lib/showTestnets) */}
+                {SHOW_TESTNETS ? (
+                  <>
+                    Three steps, each useful on its own. Start on the testnet with{" "}
+                    <span className="text-foreground">robinhood</span> in place of{" "}
+                    <span className="text-foreground">robinhood-mainnet</span>, then
+                    move to mainnet with small limits.
+                  </>
+                ) : (
+                  <>Three steps, each useful on its own. Start on mainnet with small limits.</>
+                )}
               </p>
             </div>
             <ol className="relative mt-12 divide-y divide-line border-t border-line">
@@ -246,7 +252,7 @@ export default function AgentsPage() {
                 Spending limits
               </Link>
               <a
-                href="https://github.com/cryptoduke01/gloam/tree/main/packages/sdk/examples/receive-and-credit.ts"
+                href="https://github.com/gloamtrade/gloam/tree/main/packages/sdk/examples/receive-and-credit.ts"
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 text-soft transition-colors hover:text-foreground"
@@ -291,7 +297,7 @@ export default function AgentsPage() {
               <p className="mt-6 max-w-[62ch] text-[14px] leading-relaxed text-mute">
                 Everything after the # stays in the browser and never reaches a
                 server. A 0x address or ENS name is paid through Cash out: the
-                relay sends it from the user&apos;s private balance for 0.5%,
+                relay sends it from the user&apos;s private balance for {CASH_OUT_FEE_PERCENT},
                 and the agent&apos;s wallet, the token and the amount are
                 public. A Gloam address gets a private payment instead: free,
                 with the amount hidden.
@@ -339,23 +345,23 @@ export default function AgentsPage() {
         </section>
 
         {/* fees and honesty */}
-        <section className="mx-auto max-w-[1400px] px-4 pb-20 pt-20 sm:px-7 sm:pb-32 sm:pt-28">
+        <section className="mx-auto max-w-[1400px] px-4 pb-4 pt-20 sm:px-7 sm:pt-28">
           <div className="grid gap-10 sm:grid-cols-3">
             <div className="border-t border-foreground pt-5">
               <p className="text-[18px] leading-snug tracking-[-0.01em]">Free to pay privately</p>
               <p className="mt-3 text-[14px] leading-relaxed text-mute">
                 Direct deposits and private payments cost nothing, and the relay
-                pays the gas. Cash outs and swaps cost 0.5%.
+                pays the gas. Cash outs and swaps cost {CASH_OUT_FEE_PERCENT}.
               </p>
             </div>
             <div className="border-t border-foreground pt-5">
-              <p className="text-[18px] leading-snug tracking-[-0.01em]">Mainnet, in beta</p>
+              <p className="text-[18px] leading-snug tracking-[-0.01em]">Live on mainnet</p>
               <p className="mt-3 text-[14px] leading-relaxed text-mute">
-                Beta deposit limits apply. Kann Audits reviewed the vault contracts (
+                Deposit limits apply. Kann Audits reviewed the vault contracts (
                 <Link href="/security" className="text-soft underline decoration-line-strong underline-offset-4 transition-colors hover:text-foreground">
                   report
                 </Link>
-                ) and found no Critical, High or Medium issues. It is still beta, so start with small amounts.
+                ) and found no Critical, High or Medium issues.
               </p>
             </div>
             <div className="border-t border-foreground pt-5">

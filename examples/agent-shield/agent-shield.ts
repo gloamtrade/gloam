@@ -49,6 +49,8 @@ import {
   type GloamNetworkKey,
   type PoolCircuit,
   type Prover,
+  gloamReadTransport,
+  isNoLimit,
 } from "@gloamtrade/sdk";
 
 const shieldBoundAbi = [
@@ -68,8 +70,11 @@ const shieldBoundAbi = [
 
 // ── network ──────────────────────────────────────────────────────────────────
 
-// Base ("base-mainnet", and "base" for Base Sepolia) and Ethereum ("ethereum-mainnet") work once the SDK has their pools.
-const NETWORK_KEYS: GloamNetworkKey[] = ["robinhood-mainnet", "tempo-mainnet", "base-mainnet", "ethereum-mainnet", "robinhood", "tempo", "base"];
+// Base ("base-mainnet", and "base" for Base Sepolia) and Ethereum ("ethereum-mainnet") work once the SDK has their pools;
+// Elysium ("elysium-mainnet") takes USDC, with gas in HYPE.
+// BNB Chain ("bnb-mainnet", gas in BNB) takes USDT and USDC (18 decimals each), BNB and BDX once the SDK has its pool.
+// Its public RPCs keep about a day of logs, so point GLOAM_RPC at one that keeps them all; a pruned read fails loudly.
+const NETWORK_KEYS: GloamNetworkKey[] = ["robinhood-mainnet", "tempo-mainnet", "base-mainnet", "ethereum-mainnet", "elysium-mainnet", "bnb-mainnet", "robinhood", "tempo", "base"];
 const isNative = (a: GloamAsset) => a.address.toLowerCase() === NATIVE_ASSET.toLowerCase();
 
 /** The network from GLOAM_NETWORK; Robinhood Chain testnet when unset. */
@@ -86,7 +91,9 @@ function pickNetwork(fallback: GloamNetworkKey = "robinhood"): GloamNetwork {
   if (net.testnet) {
     console.log(`${networkName(net.chainId)}. Set GLOAM_NETWORK=${net.family}-mainnet to use mainnet.`);
   } else {
-    console.log(`${net.label} mainnet. Gloam is beta software: at most 50,000 per stablecoin deposit.`);
+    const first = net.assets[0];
+    const cap = first?.depositLimit && !isNoLimit(first.depositLimit.perDeposit) ? Number(formatUnits(first.depositLimit.perDeposit, first.decimals)).toLocaleString("en-US") : null;
+    console.log(`${net.label} mainnet.${cap ? ` Deposit limit: at most ${cap} per stablecoin deposit.` : ""}`);
   }
   return net;
 }
@@ -152,7 +159,11 @@ async function main() {
   const account = privateKeyToAccount((pk.startsWith("0x") ? pk : `0x${pk}`) as `0x${string}`);
   const rpc = process.env.GLOAM_RPC?.trim() || net.rpcUrl;
   const wallet = createWalletClient({ account, chain: net.chain, transport: http(rpc) });
-  const pub = createPublicClient({ chain: net.chain, transport: http(rpc) });
+  // Old logs from the network's history RPC where it has one, and on BNB Chain a pruned log answer fails loudly.
+  const pub = createPublicClient({
+    chain: net.chain,
+    transport: gloamReadTransport({ rpcUrl: rpc, historyRpc: rpc === net.rpcUrl ? net.historyRpc : null, logCanary: net.logCanary ?? null }),
+  });
 
   // Small by default: 1 of a stablecoin (or 1 GLOAM), 0.001 test ETH.
   const amountWei = parseUnits(isNative(asset) ? "0.001" : "1", asset.decimals);
@@ -160,7 +171,7 @@ async function main() {
 
   // Fail clearly before proving if the wallet cannot pay.
   if (net.family !== "tempo" && (await pub.getBalance({ address: account.address })) === 0n) {
-    throw new Error(`${account.address} has no ETH for gas on ${networkName(net.chainId)}.`);
+    throw new Error(`${account.address} has no ${net.chain.nativeCurrency.symbol} for gas on ${networkName(net.chainId)}.`);
   }
   const balance = isNative(asset)
     ? await pub.getBalance({ address: account.address })
@@ -171,7 +182,7 @@ async function main() {
 
   console.log(`Agent ${account.address} shielding ${show(amountWei)} into pool ${net.pool}`);
 
-  // 1) Build the shield intent. The SDK checks the asset and the beta limit,
+  // 1) Build the shield intent. The SDK checks the asset and the deposit limit,
   //    mints a Poseidon note, and proves it binds (amount, asset).
   const intent = await buildShieldBoundIntent({
     chainId: net.chainId,

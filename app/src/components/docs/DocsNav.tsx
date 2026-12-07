@@ -1,6 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
+import { SHOW_TESTNETS } from "@/lib/showTestnets";
+import { FRESH_WALLET_ENABLED } from "@/lib/freshWalletFlag";
+import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
 
 /**
  * The docs map: sidebar groups, top tabs, and the helpers that decide what is
@@ -21,7 +25,8 @@ export const DOCS_NAV: DocNavGroup[] = [
     items: [
       { href: "/docs", label: "Overview" },
       { href: "/docs/quickstart", label: "Quickstart" },
-      { href: "/docs/testnet", label: "Practice on testnet" },
+      // only while people see the testnets (lib/showTestnets); the page stays at its address
+      ...(SHOW_TESTNETS ? [{ href: "/docs/testnet", label: "Practice on testnet" }] : []),
       { href: "/docs/product", label: "What ships when" },
     ],
   },
@@ -45,14 +50,15 @@ export const DOCS_NAV: DocNavGroup[] = [
       { href: "/docs/private-pay", label: "Private pay" },
       { href: "/docs/private-swaps", label: "Private swaps" },
       { href: "/docs/bridge", label: "Deposit from another chain" },
-      { href: "/docs/fresh-wallet", label: "Fund a fresh wallet for Borro" },
+      ...(FRESH_WALLET_ENABLED ? [{ href: "/docs/fresh-wallet", label: "Fund a fresh wallet for Borro" }] : []),
       { href: "/docs/encryption", label: "How shield works" },
       { href: "/docs/privacy-model", label: "What stays private" },
       { href: "/docs/threat-model", label: "Threat model" },
       { href: "/docs/compare", label: "How Gloam compares" },
       { href: "/docs/proofs", label: "Proofs" },
-      { href: "/docs/sealed-trade", label: "Sealed trade (retired)" },
       { href: "/docs/chain", label: "Networks" },
+      // only while Starknet is on (lib/starknetPrivacy/config); the page answers 404 otherwise
+      ...(STARKNET_ENABLED ? [{ href: "/docs/starknet", label: "Starknet" }] : []),
       { href: "/docs/data", label: "Prices & oracles" },
     ],
   },
@@ -83,13 +89,13 @@ export const DOCS_TABS: DocsTab[] = [
     match: ["/docs", "/docs/testnet", "/docs/product", "/docs/production"],
   },
   { label: "Payroll", href: "/docs/payroll", match: ["/docs/payroll"] },
-  { label: "Payments", href: "/docs/private-pay", match: ["/docs/private-pay", "/docs/private-swaps", "/docs/bridge", "/docs/fresh-wallet"] },
+  { label: "Payments", href: "/docs/private-pay", match: ["/docs/private-pay", "/docs/private-swaps", "/docs/bridge", ...(FRESH_WALLET_ENABLED ? ["/docs/fresh-wallet"] : [])] },
   {
     label: "Privacy",
     href: "/docs/privacy-model",
-    match: ["/docs/privacy-model", "/docs/threat-model", "/docs/compare", "/docs/encryption", "/docs/proofs", "/docs/sealed-trade"],
+    match: ["/docs/privacy-model", "/docs/threat-model", "/docs/compare", "/docs/encryption", "/docs/proofs"],
   },
-  { label: "Networks", href: "/docs/chain", match: ["/docs/chain", "/docs/data"] },
+  { label: "Networks", href: "/docs/chain", match: ["/docs/chain", "/docs/data", ...(STARKNET_ENABLED ? ["/docs/starknet"] : [])] },
   {
     label: "SDK",
     href: "/docs/sdk",
@@ -148,11 +154,19 @@ export function DocsNavList({
   pathname,
   onNavigate,
   dense = false,
+  onIntent = false,
 }: {
   pathname: string;
   onNavigate?: () => void;
   dense?: boolean;
+  /**
+   * Fetch each page only when its link is touched, pointed at or focused. The
+   * phone sheet sits just off screen while closed, close enough for every link
+   * in it to count as in view, so plain links fetched every docs page on load.
+   */
+  onIntent?: boolean;
 }) {
+  const To = onIntent ? IntentLink : Link;
   return (
     <>
       {DOCS_NAV.map((group) => (
@@ -163,7 +177,7 @@ export function DocsNavList({
               const active = isDocActive(pathname, item.href);
               return (
                 <li key={item.href}>
-                  <Link
+                  <To
                     href={item.href}
                     onClick={onNavigate}
                     aria-current={active ? "page" : undefined}
@@ -176,7 +190,7 @@ export function DocsNavList({
                     }`}
                   >
                     {item.label}
-                  </Link>
+                  </To>
                 </li>
               );
             })}

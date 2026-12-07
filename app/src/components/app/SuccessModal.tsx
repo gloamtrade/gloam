@@ -6,8 +6,12 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import { SealedField } from "@/components/ui/SealedField";
+import { FitText } from "@/components/ui/FitText";
 
 const noopSubscribe = () => () => {};
+
+/** primaryHref in a compact dialog: a quiet link under the close button. */
+const QUIET_LINK = "mt-3 inline-block text-[13px] text-mute underline-offset-4 hover:text-foreground hover:underline";
 
 /** The check, drawn in once. */
 function SuccessCheck({ size, weight, still }: { size: number; weight: number; still: boolean }) {
@@ -31,11 +35,36 @@ function SuccessCheck({ size, weight, still }: { size: number; weight: number; s
   );
 }
 
+/** "3,346,383.93 CLOAK": the number as the big line, the symbol small beside it. */
+function splitAmount(amount: React.ReactNode): React.ReactNode {
+  if (typeof amount !== "string") return amount;
+  const m = amount.match(/^(.*\d)\s+(\S*[^\d\s.,]\S*)$/);
+  if (!m) return amount;
+  return (
+    <>
+      {m[1]} <span className="text-[16px] tracking-normal text-mute">{m[2]}</span>
+    </>
+  );
+}
+
+/**
+ * The big amount on one line: a long one (millions of a small token) steps its
+ * size down to fit the sheet instead of wrapping.
+ */
+function FitAmount({ children }: { children: React.ReactNode }) {
+  return (
+    <FitText className="gl-sheet-amount tnum mt-2 text-[34px] font-light leading-[1.1] tracking-[-0.022em] text-foreground sm:text-[40px]">
+      {children}
+    </FitText>
+  );
+}
+
 /**
  * The receipt itself: one green check, what happened, a line or two under it.
  * SuccessModal puts it in a dialog of its own; a sheet that is already open
  * puts it in place. `logo` sets the check on the token's own mark, and `amount`
- * makes the amount the big line, with the title as its label.
+ * makes the amount the big line, with the title as its label. `compact` is
+ * tighter, for a receipt with a detail to act on (a claim link to save).
  */
 export function SuccessReceipt({
   title,
@@ -44,6 +73,7 @@ export function SuccessReceipt({
   logo,
   amount,
   detail,
+  compact = false,
 }: {
   title: string;
   titleId?: string;
@@ -52,15 +82,17 @@ export function SuccessReceipt({
   amount?: React.ReactNode;
   /** Full-width content under the message (e.g. a claim code to save). */
   detail?: React.ReactNode;
+  compact?: boolean;
 }) {
   const still = Boolean(useReducedMotion());
+  const mark = compact ? "h-12 w-12" : "h-14 w-14";
   return (
     <>
       <motion.div
         className={
           logo
-            ? "relative mx-auto h-14 w-14"
-            : "mx-auto grid h-14 w-14 place-items-center rounded-full bg-sealed-soft text-sealed"
+            ? `gl-sheet-mark relative mx-auto ${mark}`
+            : `gl-sheet-mark mx-auto grid ${mark} place-items-center rounded-full bg-sealed-soft text-sealed`
         }
         initial={still ? false : { scale: 0.7, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
@@ -79,22 +111,20 @@ export function SuccessReceipt({
             </span>
           </>
         ) : (
-          <SuccessCheck size={26} weight={2} still={still} />
+          <SuccessCheck size={compact ? 22 : 26} weight={2} still={still} />
         )}
       </motion.div>
 
       {amount ? (
         <>
-          <h2 id={titleId} className="mt-6 text-[13.5px] font-medium text-sealed">
+          <h2 id={titleId} className={`${compact ? "mt-4" : "mt-6"} text-[13.5px] font-medium text-sealed`}>
             {title}
           </h2>
-          <p className="tnum mt-2 text-[34px] font-light leading-[1.1] tracking-[-0.022em] text-foreground sm:text-[40px]">
-            {amount}
-          </p>
+          <FitAmount>{splitAmount(amount)}</FitAmount>
         </>
       ) : (
         <>
-          <p className="t-eyebrow mt-6">Confirmed</p>
+          <p className={`t-eyebrow ${compact ? "mt-4" : "mt-6"}`}>Confirmed</p>
           <h2
             id={titleId}
             className="mt-2 text-balance text-[28px] font-light leading-[1.12] tracking-[-0.018em] text-foreground"
@@ -103,10 +133,12 @@ export function SuccessReceipt({
           </h2>
         </>
       )}
-      <div className="mx-auto mt-3 max-w-[34ch] text-[14px] leading-relaxed text-mute">
-        {body}
-      </div>
-      {detail && <div className="mt-5 text-left">{detail}</div>}
+      {body != null && body !== false && (
+        <div className="mx-auto mt-3 max-w-[34ch] text-[14px] leading-relaxed text-mute">
+          {body}
+        </div>
+      )}
+      {detail && <div className={`${compact ? "mt-4" : "mt-5"} text-left`}>{detail}</div>}
     </>
   );
 }
@@ -122,17 +154,27 @@ export function SuccessModal({
   body,
   primaryHref,
   primaryLabel,
+  onPrimary,
   secondaryLabel = "Done",
   footer,
   detail,
   hold,
+  logo,
+  amount,
+  compact = false,
   onClose,
 }: {
   open: boolean;
   title: string;
   body: React.ReactNode;
+  /** The token's own mark under the check (see SuccessReceipt). */
+  logo?: React.ReactNode;
+  /** The amount as the big line, with the title as its label. */
+  amount?: React.ReactNode;
   primaryHref?: string;
   primaryLabel?: string;
+  /** Run this for the primary button instead of following primaryHref (e.g. copy something). */
+  onPrimary?: () => void;
   secondaryLabel?: string;
   /** Optional extra step under the actions (e.g. sharing a private payment). */
   footer?: React.ReactNode;
@@ -140,6 +182,12 @@ export function SuccessModal({
   detail?: React.ReactNode;
   /** While set, the dialog cannot be closed and the close button shows this instead. */
   hold?: string | null;
+  /**
+   * For a dialog whose detail is the thing to do (a claim link to save): less
+   * space, and primaryHref as a quiet link under the close button, so the
+   * detail's own button is the one primary and it all fits a phone screen.
+   */
+  compact?: boolean;
   onClose: () => void;
 }) {
   // nothing closes the dialog while something on it must be done first
@@ -194,30 +242,54 @@ export function SuccessModal({
         transition={{ type: "spring", stiffness: 420, damping: 34 }}
       >
         <SealedField tone="soft" />
-        <div className="relative max-h-[min(88dvh,680px)] overflow-y-auto overflow-x-hidden px-6 pb-6 pt-9 text-center sm:px-8 sm:pb-8">
-          <SuccessReceipt title={title} body={body} detail={detail} />
+        <div
+          className={`relative max-h-[min(88dvh,680px)] overflow-y-auto overflow-x-hidden px-6 text-center sm:px-8 sm:pb-8 ${
+            compact ? "gl-sheet-compact pb-5 pt-7" : "pb-6 pt-9"
+          }`}
+        >
+          <SuccessReceipt title={title} body={body} detail={detail} logo={logo} amount={amount} compact={compact} />
 
-          <div className="mt-8 flex gap-2 max-sm:flex-col">
-            {primaryHref &&
-              primaryLabel &&
-              (external ? (
-                <a
-                  href={primaryHref}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn btn-ink sm:flex-1"
-                >
+          {compact ? (
+            <>
+              <button type="button" onClick={close} disabled={Boolean(hold)} className="btn btn-ghost mt-5 w-full">
+                {hold ?? secondaryLabel}
+              </button>
+              {primaryHref &&
+                primaryLabel &&
+                (external ? (
+                  <a href={primaryHref} target="_blank" rel="noreferrer" className={QUIET_LINK}>
+                    {primaryLabel}
+                  </a>
+                ) : (
+                  <Link href={primaryHref} onClick={close} className={QUIET_LINK}>
+                    {primaryLabel}
+                  </Link>
+                ))}
+            </>
+          ) : (
+            <div className="mt-8 flex gap-2 max-sm:flex-col">
+              {onPrimary && primaryLabel && (
+                <button type="button" onClick={onPrimary} aria-live="polite" className="btn btn-ink sm:flex-1">
                   {primaryLabel}
-                </a>
-              ) : (
-                <Link href={primaryHref} onClick={close} className="btn btn-ink sm:flex-1">
-                  {primaryLabel}
-                </Link>
-              ))}
-            <button type="button" onClick={close} disabled={Boolean(hold)} className="btn btn-ghost sm:flex-1">
-              {hold ?? secondaryLabel}
-            </button>
-          </div>
+                </button>
+              )}
+              {!onPrimary &&
+                primaryHref &&
+                primaryLabel &&
+                (external ? (
+                  <a href={primaryHref} target="_blank" rel="noreferrer" className="btn btn-ink sm:flex-1">
+                    {primaryLabel}
+                  </a>
+                ) : (
+                  <Link href={primaryHref} onClick={close} className="btn btn-ink sm:flex-1">
+                    {primaryLabel}
+                  </Link>
+                ))}
+              <button type="button" onClick={close} disabled={Boolean(hold)} className="btn btn-ghost sm:flex-1">
+                {hold ?? secondaryLabel}
+              </button>
+            </div>
+          )}
           {footer && <div className="mt-6 border-t border-line pt-5">{footer}</div>}
         </div>
       </motion.div>

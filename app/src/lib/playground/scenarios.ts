@@ -86,7 +86,7 @@ export function tipLink(amount = "5") {
 const TIP_AFTER = `// tip.ts: the Tip button on your page
 import { buildPaymentRequestLink } from "@gloamtrade/sdk";
 
-const GLOAM_ADDRESS = "gloamr1.…"; // yours, under Receive in the app
+const GLOAM_ADDRESS = "gloamr2.…"; // yours, under Receive in the app
 
 export function tipLink(amount = "5") {
   // Opens Gloam with the tip filled in. The fan pays from a private balance.

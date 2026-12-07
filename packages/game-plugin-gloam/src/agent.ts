@@ -25,6 +25,9 @@
  *             lead to it.
  *   x402      a pay to the 402 price's receive tag, handed back as the
  *             X-PAYMENT value instead of posted to the payment board.
+ *             Scheme gloam-cashout instead cashes out the quoted amount to
+ *             the price's public payTo: the payee and the amount show, the
+ *             agent's wallet and balance do not.
  *
  * With a partner API key, private payments, cash outs and payment messages go
  * through the partner relay and deposits are attributed, so the partner's
@@ -39,6 +42,7 @@ import {
   createWalletClient,
   encodeFunctionData,
   formatUnits,
+  getAddress,
   http,
   isAddress,
   isAddressEqual,
@@ -53,6 +57,10 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
+  GLOAM_CASHOUT_ASSET,
+  GLOAM_CASHOUT_CHAIN_ID,
+  GLOAM_CASHOUT_SCHEME,
+  GLOAM_CASHOUT_VAULT,
   GLOAM_X402_SCHEME,
   GLOAM_X402_VERSION,
   GloamApiClient,
@@ -70,9 +78,13 @@ import {
   cashOutTargetProblem,
   cleanPaymentNote,
   decodePaymentHeader,
+  encodeGloamCashoutHeader,
   encodeNotePackage,
   encodePaymentHeader,
   generateReceiveKey,
+  upgradeReceiveKey,
+  gloamCashoutProblem,
+  gloamPaymentBinding,
   isReceiveTag,
   networkName,
   normalizeRequestAmount,
@@ -86,6 +98,7 @@ import {
   sealToReceiveTag,
   sweepReceivedNote,
   type GloamAsset,
+  type GloamCashoutRequirement,
   type GloamIntent,
   type GloamPaymentPayload,
   type GloamPaymentRequirements,
@@ -296,8 +309,12 @@ export class GloamAgent {
     const chain: Chain = { ...this.network.chain, rpcUrls: { default: { http: [this.network.rpc] } } };
     // A network whose public RPC keeps only recent history reads old logs from its history RPC, unless a private RPC was set.
     const historyRpc = this.network.rpc === this.network.rpcUrl ? this.network.historyRpc : null;
+    // BNB Chain's public RPCs answer an empty list for logs they no longer keep: its reads
+    // check that against a canary and fail loudly instead, private RPC or not.
+    const logCanary = this.network.logCanary ?? null;
     this.publicClient =
-      opts.publicClient ?? (createPublicClient({ chain, transport: gloamReadTransport({ rpcUrl: this.network.rpc, historyRpc }) }) as PublicClient);
+      opts.publicClient ??
+      (createPublicClient({ chain, transport: gloamReadTransport({ rpcUrl: this.network.rpc, historyRpc, logCanary }) }) as PublicClient);
     this.agentId = opts.agentId ?? envAgentId(env);
 
     // The key comes from the agent's own environment and never leaves this process.
@@ -327,7 +344,10 @@ export class GloamAgent {
     this.store = new NoteStore(opts.noteBackend ?? noteStorePath(this.agentId, env), this.agentId, key, source);
     for (const n of this.store.list()) registerSecret(n.secret);
     const rk = this.store.receiveKey();
-    if (rk) registerSecret(rk.privateJwk.d);
+    if (rk) {
+      registerSecret(rk.privateJwk.d);
+      registerSecret(rk.mlkemSeed);
+    }
 
     const dataDir = opts.dataDir || env.GLOAM_DATA_DIR?.trim() || join(homedir(), ".gloam");
     mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -735,9 +755,17 @@ export class GloamAgent {
   /** The agent's Gloam address (a receive tag). Made once and kept in the encrypted store. */
   async address(): Promise<string> {
     const have = this.store.receiveKey();
-    if (have) return have.tag;
+    if (have?.mlkemSeed) return have.tag;
+    if (have) {
+      // A key from before the post-quantum upgrade gains its ML-KEM half: the same P-256 key,
+      // so payments to its old gloamr1 address still open, and new payers get the gloamr2 one.
+      const up = this.store.upgradeReceiveKey(upgradeReceiveKey);
+      registerSecret(up.mlkemSeed);
+      return up.tag;
+    }
     const key: ReceiveKey = await generateReceiveKey();
     registerSecret(key.privateJwk.d);
+    registerSecret(key.mlkemSeed);
     // Nothing sealed to a brand-new address can exist before now: scans start here.
     const head = await this.publicClient.getBlockNumber({ cacheTime: 0 }).catch(() => this.network.deployBlock);
     const from = head > 32n ? head - 32n : 0n;
@@ -954,7 +982,7 @@ export class GloamAgent {
         chainId: this.network.chainId,
         poolAddress: this.network.pool,
         prover: await this.prover("shield"),
-        // the vault's live beta limits, checked before proving (they change through its timelock)
+        // the vault's live deposit limits, checked before proving (they change through its timelock)
         client: this.publicClient,
       });
       held = this.keep(
@@ -1040,7 +1068,7 @@ export class GloamAgent {
   // ------------------------------------------------------------------ pay privately
 
   /**
-   * Pay privately to a Gloam address (gloamr1.…) or a payment request link.
+   * Pay privately to a Gloam address (gloamr2.… or gloamr1.…) or a payment request link.
    * The payment is sealed to the payee's address and, where the network has a
    * payment-message board, posted there so the payee finds it.
    */
@@ -1081,7 +1109,7 @@ export class GloamAgent {
       asset = this.asset(args.asset);
       amountWei = this.amount(args.amount, asset);
     } else {
-      throw new Error("Pay to a Gloam address (gloamr1.…) or a payment request link. For someone without one, pay by claim link.");
+      throw new Error("Pay to a Gloam address (gloamr2.… or gloamr1.…) or a payment request link. For someone without one, pay by claim link.");
     }
     return this.payTag({ payTo, asset, amountWei, memo: memo || undefined, label: args.label });
   }
@@ -1100,7 +1128,7 @@ export class GloamAgent {
       throw new Error(`That price is on ${networkName(Number(req.network))}, and this agent pays on ${this.where()}.`);
     }
     if (!req.poolAddress || req.poolAddress.toLowerCase() !== this.network.pool.toLowerCase()) throw new Error("That price settles through a different vault.");
-    if (!isReceiveTag(String(req.payTo ?? ""))) throw new Error("That price's payTo is not a Gloam address (gloamr1.…), so it cannot be paid privately.");
+    if (!isReceiveTag(String(req.payTo ?? ""))) throw new Error("That price's payTo is not a Gloam address (gloamr2.… or gloamr1.…), so it cannot be paid privately.");
     const asset = this.network.assets.find((a) => a.address.toLowerCase() === String(req.asset).toLowerCase());
     if (!asset) throw new Error(`The ${this.where()} vault does not take ${req.asset}.`);
     if (!/^[0-9]+$/.test(String(req.maxAmountRequired)) || BigInt(req.maxAmountRequired) <= 0n) throw new Error("That price is not a whole, positive number of base units.");
@@ -1173,11 +1201,24 @@ export class GloamAgent {
         sealed = await sealToReceiveTag(pack, payTo);
         if (!p.x402) return { deliver: sealed };
         // x402: the header is the delivery. Kept with the payment (it holds the note sealed, never in the clear).
+        // The binding ties the payment to this payee, as buildGloamPayment does: sellers refuse a payment without
+        // one, since a sealed ticket copied from the payment board would otherwise pass as a payment.
         const payload: GloamPaymentPayload = {
           x402Version: GLOAM_X402_VERSION,
           scheme: GLOAM_X402_SCHEME,
           network: this.network.chainId,
-          payload: { paymentNote: sealed, txHash: null, exec },
+          payload: {
+            paymentNote: sealed,
+            txHash: null,
+            exec,
+            binding: await gloamPaymentBinding({
+              secret: note.secret,
+              network: this.network.chainId,
+              poolAddress: this.network.pool,
+              payTo,
+              commitment: note.commitment,
+            }),
+          },
         };
         header = encodePaymentHeader(payload);
         return { x402: header };
@@ -1333,7 +1374,7 @@ export class GloamAgent {
     const asset = this.asset(args.asset);
     const amountWei = this.amount(args.amount, asset);
     const memo = cleanPaymentNote(args.note);
-    if (args.sealTo && !isReceiveTag(args.sealTo)) throw new Error("sealTo must be a Gloam address (gloamr1.…) whose key is a real P-256 point.");
+    if (args.sealTo && !isReceiveTag(args.sealTo)) throw new Error("sealTo must be a whole Gloam address (gloamr2.… or gloamr1.…).");
     // A link sealed to an address is a payment to that address: the same one is never sent twice while it may land.
     const requestKey = args.sealTo ? this.requestKeyOf(`claim:${args.sealTo}`, asset, amountWei, args.label) : undefined;
     const plan = requestKey
@@ -1658,14 +1699,79 @@ export class GloamAgent {
   async cashOut(args: { amount: string; asset?: string; to: string; label?: string }): Promise<Outcome> {
     const asset = this.asset(args.asset);
     const amountWei = this.amount(args.amount, asset);
-    const to = String(args.to ?? "").trim();
+    return this.cashOutWei(asset, amountWei, String(args.to ?? "").trim());
+  }
+
+  /**
+   * Pay a 402 price with scheme gloam-cashout: a cash out of exactly the quoted
+   * gross amount G of USDG to the quote's public payTo (a gateway's splitter),
+   * on Robinhood Chain mainnet. The quote is checked first (network, asset,
+   * vault, payTo, amount, quoteId, expiry) and refused above `maxAmount`, which
+   * is required. Like any cash out it splits a note privately first when none
+   * holds exactly G, passes the owner's limits as a cash out to payTo, and is
+   * never sent twice for an answer that was lost.
+   *
+   * The X-PAYMENT value comes back as `paymentHeader`: base64 JSON
+   * { scheme, txHash, quoteId }. It carries a public tx hash and the gateway's
+   * own quoteId, never a note or a key.
+   */
+  async payX402Cashout(args: { requirement: GloamCashoutRequirement; maxAmount: string }): Promise<Outcome> {
+    const req = args.requirement;
+    if (this.network.chainId !== GLOAM_CASHOUT_CHAIN_ID || !isAddressEqual(this.network.pool, GLOAM_CASHOUT_VAULT)) {
+      throw new Error(`A ${GLOAM_CASHOUT_SCHEME} price is paid on Robinhood Chain mainnet, and this agent pays on ${this.where()}.`);
+    }
+    const asset = this.network.assets.find((a) => isAddressEqual(a.address, GLOAM_CASHOUT_ASSET));
+    if (!asset) throw new Error(`The ${this.where()} vault does not take USDG.`);
+    if (args.maxAmount === undefined || args.maxAmount === null || String(args.maxAmount).trim() === "") {
+      return { status: "refused", code: "no_max_amount", message: `A ${GLOAM_CASHOUT_SCHEME} payment needs a maxAmount, the most you will cash out for it. Not paying.` };
+    }
+    const problem = gloamCashoutProblem(req, { maxAmount: this.amount(args.maxAmount, asset) });
+    if (problem) return { status: "refused", code: problem.code, message: problem.message };
+    const gross = BigInt(req.amount);
+    const payTo = getAddress(req.payTo);
+    // One purchase per quote: its cash out note carries a key made from the quote, so the same quote asked again
+    // (a retry whose X-PAYMENT never reached the gateway) presents that cash out and is never paid twice.
+    const quoteLabel = `x402-cashout:${createHash("sha256").update(req.quoteId).digest("hex").slice(0, 32)}`;
+    const quoteKey = this.requestKeyOf(`cash_out:${payTo.toLowerCase()}`, asset, gross, quoteLabel);
+    const paid = this.store.list().find((x) => x.requestKey === quoteKey && x.chainId === this.network.chainId && x.status === "spent");
+    const out: Outcome = paid
+      ? {
+          status: "done",
+          action: "cash_out",
+          alreadyCashedOut: true,
+          network: this.network.key,
+          cashedOut: this.fmt(gross, asset),
+          to: payTo,
+          ...(paid.spentTx ? { hash: paid.spentTx, explorer: this.explorer(paid.spentTx) } : {}),
+          message: "This quote was already paid, so that cash out is presented and nothing new was paid.",
+        }
+      : await this.cashOutWei(asset, gross, payTo, quoteLabel);
+    const tagged: Outcome = { ...out, action: "pay_x402_cashout", scheme: GLOAM_CASHOUT_SCHEME };
+    if (out.status !== "done") return tagged;
+    if (typeof out.hash !== "string") {
+      return {
+        ...tagged,
+        status: "unconfirmed",
+        message: "The cash out landed, but its transaction hash is not known here, so there is no payment header for it. Find the cash out to payTo in the vault's Unshielded logs and present its hash. Asking again with this quote does not pay it twice.",
+      };
+    }
+    return {
+      ...tagged,
+      paymentHeader: encodeGloamCashoutHeader({ txHash: out.hash as Hex, quoteId: req.quoteId }),
+      delivered: "Present paymentHeader as the X-PAYMENT header on the retry. It carries the cash out's tx hash and the quote's id, nothing private.",
+      public: `The chain shows ${this.fmt(gross, asset)} leaving the Gloam vault to ${payTo}, the payee's public address. Not ${this.submitMode === "relay" ? "this agent's wallet, or " : ""}which private payment funded it.`,
+    };
+  }
+
+  /** A cash out of exactly `amountWei` to `to`: behind cashOut() and payX402Cashout(). */
+  private async cashOutWei(asset: GloamAsset, amountWei: bigint, to: string, keyLabel?: string): Promise<Outcome> {
     if (!isAddress(to)) throw new Error("Cash out to a 0x address.");
     // Here and not only in the builder: the split below would already have spent a note by then.
     const problem = cashOutTargetProblem(to, this.network);
     if (problem) throw new Error(problem);
     // The same cash out (address, asset, amount) whose answer was lost may still land: it is never paid twice.
     // Its notes carry this key: the split that makes the exact note, and the note being cashed out.
-    const requestKey = this.requestKeyOf(`cash_out:${to.toLowerCase()}`, asset, amountWei);
+    const requestKey = this.requestKeyOf(`cash_out:${to.toLowerCase()}`, asset, amountWei, keyLabel);
     const carrying = () => this.store.list().filter((x) => x.requestKey === requestKey && x.chainId === this.network.chainId && x.status !== "spent");
     const unconfirmedCashOut = (n: StoredNote): Outcome => ({
       status: "refused",

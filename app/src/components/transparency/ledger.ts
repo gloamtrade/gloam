@@ -30,6 +30,7 @@ import { erc20BalanceOfAbi, isDollarStable, shieldTokensFor, supportsNativeShiel
 import { hasUiMultiplier, holdableTokens } from "@/lib/vaultAssets";
 import { getLogsSafe } from "@/lib/logRange";
 import { readTransport } from "@/lib/readTransport";
+import { rpcProxyUrl } from "@/lib/rpcProxy";
 
 export type ActivityKind = "deposit" | "transfer" | "cashout" | "trade";
 
@@ -120,7 +121,23 @@ const LEDGER_SPAN: Record<number, bigint> = { 46630: 1_000_000n, 4663: 500_000n 
  * node a block behind the one that gave the head, and returns nothing for
  * blocks it doesn't have yet; reading to the very head would mark them read.
  */
-const HEAD_LAG: Record<number, bigint> = { 46630: 20n, 4663: 20n, 84532: 20n, 8453: 20n, 1: 2n, 11155111: 4n };
+const HEAD_LAG: Record<number, bigint> = {
+  46630: 20n,
+  4663: 20n,
+  84532: 20n,
+  8453: 20n,
+  1: 2n,
+  11155111: 4n,
+  // Elysium mainnet and testnet: blocks every ~100 ms, so 20 blocks is about 2 s.
+  99901: 20n,
+  99801: 20n,
+  // BNB Chain: blocks every ~0.45 s, so 20 blocks is about 9 s.
+  56: 20n,
+};
+/** Blocks left unread at the head on a chain, for a reader that goes on from where it stopped (lib/walletActivity too). */
+export function headLag(chainId: number): bigint {
+  return HEAD_LAG[chainId] ?? 2n;
+}
 const FRESH_MS = 30_000;
 const CACHE_PREFIX = "gloam_transparency_v1";
 
@@ -145,19 +162,33 @@ const MEMO_TOPICS = new Set([
 
 // ------------------------------------------------------------------ clients
 
-const clients = new Map<number, PublicClient>();
+const clients = new Map<string, PublicClient>();
 
-export function clientFor(n: GloamNetwork): PublicClient {
-  const hit = clients.get(n.chainId);
+/**
+ * The read client for a network. The ledger itself reads public nodes only, as
+ * the transparency page says. `proxyFallback` (a wallet's own history, in
+ * lib/walletActivity) adds gloam.trade's RPC proxy after them where the chain
+ * has one public RPC (lib/rpcProxy), so a blocked RPC host does not leave the
+ * history empty. In the browser only; on the server there is no proxy.
+ *
+ * BNB Chain is the exception, and the page says so: its public nodes keep about
+ * a day of logs and answer an empty list for older blocks, so its reads always
+ * carry the proxy, which the pruned-logs check (lib/readTransport) asks for those
+ * older blocks only. Without it the read fails loudly rather than count nothing.
+ */
+export function clientFor(n: GloamNetwork, opts: { proxyFallback?: boolean } = {}): PublicClient {
+  const proxy = opts.proxyFallback || n.logCanary ? rpcProxyUrl(n.chainId) : null;
+  const key = `${n.chainId}:${proxy ? "proxy" : "direct"}`;
+  const hit = clients.get(key);
   if (hit) return hit;
   const c = createPublicClient({
     chain: n.chain,
     // The chain's public RPCs in order (lib/rpcList), and old logs from the
     // network's history RPC where they keep only recent ones (lib/readTransport);
     // 429s, 5xx and timeouts are retried with exponential backoff (0.5s, 1s, 2s, 4s).
-    transport: readTransport(n, { timeout: 20_000, retryCount: 4, retryDelay: 500 }),
+    transport: readTransport(n, { timeout: 20_000, retryCount: 4, retryDelay: 500 }, { proxy }),
   });
-  clients.set(n.chainId, c);
+  clients.set(key, c);
   return c;
 }
 
@@ -283,7 +314,7 @@ async function readLedger(key: NetworkKey, prev: Ledger | null, progress: Progre
 
   const id = n.chainId;
   const head = await gated(id, () => c.getBlockNumber());
-  const lag = HEAD_LAG[id] ?? 2n;
+  const lag = headLag(id);
   const fromBlock = n.deployBlock;
   const resume = prev && BigInt(prev.scannedTo) >= fromBlock ? BigInt(prev.scannedTo) + 1n : fromBlock;
   // A lagging node behind the balancer can answer an older head. The scan never

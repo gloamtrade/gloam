@@ -1,7 +1,8 @@
 /**
  * Gloam network registry: the runtime source of truth for every chain the
  * product can point at. Four testnets (Robinhood Chain testnet, Tempo
- * Moderato, Base Sepolia and Ethereum Sepolia) and their four mainnets.
+ * Moderato, Base Sepolia and Ethereum Sepolia) and their four mainnets, plus
+ * Elysium mainnet and testnet behind their switches (lib/elysium.ts).
  *
  * Everything chain-specific (chain object, shielded pool, deploy block, hash
  * scheme, native + stable assets, explorer links) hangs off one `GloamNetwork`
@@ -14,10 +15,27 @@
  * (BASE_SEPOLIA_POOL and ETHEREUM_SEPOLIA_POOL there). Until
  * then it is left out of NETWORK_KEYS, isNetworkKey, allNetworks and everything
  * built on them (selector, API, relay, MCP, proofs), as if it did not exist.
+ *
+ * Elysium mainnet (99901) is the fifth mainnet. It is on unless
+ * NEXT_PUBLIC_ELYSIUM_ENABLED turns it off, and needs its values (lib/elysium.ts):
+ * off, or with a value missing, it is hidden the same way. Its testnet (99801,
+ * key "elysium") has its own switch, NEXT_PUBLIC_ELYSIUM_TESTNET_ENABLED, off
+ * unless set, and needs its pool in.
+ *
+ * BNB Chain mainnet (56) is behind NEXT_PUBLIC_BNB_ENABLED, OFF unless set, and
+ * needs its pool in (lib/bnb.ts). It has no Gloam testnet.
  */
 import { defineChain, type Address, type Chain } from "viem";
-import { ETHEREUM_SEPOLIA_HISTORY_RPC, type HistoryRpc } from "@gloamtrade/sdk";
-import { base, baseSepolia, mainnet as ethereum, sepolia } from "viem/chains";
+import {
+  ELYSIUM_MULTICALL3,
+  ELYSIUM_TESTNET as SDK_ELYSIUM_TESTNET,
+  ELYSIUM_TESTNET_RPC_FALLBACK,
+  ETHEREUM_SEPOLIA_HISTORY_RPC,
+  BNB_NO_LOG_RPCS,
+  type HistoryRpc,
+  type LogCanary,
+} from "@gloamtrade/sdk";
+import { base, baseSepolia, bsc, mainnet as ethereum, sepolia } from "viem/chains";
 import { robinhood, robinhoodTestnet } from "./chain";
 import type { CeremonyKind } from "./circuitArtifacts";
 import {
@@ -25,7 +43,10 @@ import {
   TESTNET_POSEIDON_DEPLOY_BLOCK,
   type HashScheme,
 } from "./config";
-import { baseSepoliaPool, ethereumSepoliaPayMemo, ethereumSepoliaPool, isMainnetLive, mainnetPool } from "./mainnet";
+import { baseSepoliaPool, ethereumSepoliaPayMemo, ethereumSepoliaPool, mainnetPool } from "./mainnet";
+import { ELYSIUM, ELYSIUM_CHAIN_ID, ELYSIUM_LOG_RANGE, ELYSIUM_TESTNET } from "./elysium";
+import { BNB, BNB_LOG_GUARD, BNB_LOG_RANGE } from "./bnb";
+import { SHOW_TESTNETS } from "./showTestnets";
 
 export type NetworkKey =
   | "robinhood"
@@ -35,10 +56,19 @@ export type NetworkKey =
   | "robinhood-mainnet"
   | "tempo-mainnet"
   | "base-mainnet"
-  | "ethereum-mainnet";
+  | "ethereum-mainnet"
+  | "elysium-mainnet"
+  | "elysium"
+  | "bnb-mainnet";
 
 /** The chain a network runs on, testnet or mainnet: wallets, fees and logos follow it. */
-export type ChainFamily = "robinhood" | "tempo" | "base" | "ethereum";
+export type ChainFamily = "robinhood" | "tempo" | "base" | "ethereum" | "elysium" | "bnb";
+
+/**
+ * Elysium's chain id. Not public when it was added, so it is a number from
+ * lib/elysium.ts rather than a literal; the brand keeps it in the union below.
+ */
+export type ElysiumChainId = number & { readonly __chain?: "elysium" };
 
 /**
  * Chain ids of the networks Gloam knows. Typed as the literal union so
@@ -47,7 +77,7 @@ export type ChainFamily = "robinhood" | "tempo" | "base" | "ethereum";
  * narrow `chainId` to the configured ids. Mainnet ids are only registered with
  * wagmi once their pool is filled in (lib/wagmi.ts).
  */
-export type GloamChainId = 46630 | 42431 | 84532 | 11155111 | 4663 | 4217 | 8453 | 1;
+export type GloamChainId = 46630 | 42431 | 84532 | 11155111 | 4663 | 4217 | 8453 | 1 | 99801 | 56 | ElysiumChainId;
 
 /** Whether a network is deployed and safe for real shield/spend writes. */
 export type NetworkStatus = "live" | "planned";
@@ -91,14 +121,14 @@ export interface GloamNetwork {
   /** Testnet (true) or mainnet (false). */
   testnet: boolean;
   /**
-   * Tokenized stocks: the Markets page, stock holdings and private trade. Only
+   * Tokenized stocks: the Markets page, stock holdings and the Trade tab. Only
    * on Robinhood Chain testnet; the mainnet pools take payments only.
    */
   stocks: boolean;
   /**
    * The pool is ShieldPoolPayments, the mainnet contract: it takes only the
-   * assets it lists, each with a beta deposit limit, a cash out pays the fee,
-   * and there is no private trade. Every mainnet, and Base Sepolia, which runs
+   * assets it lists, each with a deposit limit, a cash out pays the fee,
+   * and there is no sealed swap code. Every mainnet, and Base Sepolia, which runs
    * the mainnet pool with test funds. The older testnets (Robinhood Chain and
    * Tempo) run ShieldPoolPoseidon: anything can go in, no limits, no fee.
    */
@@ -115,6 +145,12 @@ export interface GloamNetwork {
    * state older than `recentBlocks` here and everything else to the first RPC.
    */
   historyRpc: HistoryRpc | null;
+  /**
+   * Set where the public RPCs keep only recent logs and answer an EMPTY list for
+   * older blocks (BNB Chain): reads go through the SDK's guardPrunedLogs, so a
+   * pruned answer fails loudly (lib/readTransport, lib/serverRpc). Unset elsewhere.
+   */
+  logCanary?: LogCanary | null;
   chainId: GloamChainId;
   /** Shielded pool address; null while a network is still `planned`. */
   pool: Address | null;
@@ -129,7 +165,7 @@ export interface GloamNetwork {
    * network are made and checked with the same set (lib/circuitArtifacts).
    */
   ceremony: CeremonyKind;
-  /** The chain's native gas coin (ETH on Robinhood Chain, Base and Ethereum, USD on Tempo). */
+  /** The chain's native gas coin (ETH on Robinhood Chain, Base and Ethereum, USD on Tempo, HYPE on Elysium). */
   primaryAsset: NetworkAsset;
   /** Stable assets shieldable on this network (empty until registered). */
   stableAssets: NetworkAsset[];
@@ -248,6 +284,54 @@ export const ethereumMainnet = defineChain({
 });
 
 /**
+ * Elysium mainnet: Kinetiq's Hyperliquid L2, an Arbitrum Orbit chain that
+ * settles to HyperEVM, gas in HYPE. Its id, RPC and explorer come from
+ * lib/elysium.ts. Until they are in (and the flag is on) this is a stand-in
+ * that is never registered with wagmi or shown: chain id 0, no RPC.
+ */
+export const elysiumMainnet = defineChain({
+  id: (ELYSIUM?.chainId ?? 0) as ElysiumChainId,
+  name: "Elysium",
+  nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 },
+  rpcUrls: {
+    default: { http: ELYSIUM ? [ELYSIUM.rpcUrl] : [] },
+  },
+  blockExplorers: {
+    default: { name: "Elysium Explorer", url: ELYSIUM?.explorerUrl ?? "https://elysium.invalid" },
+  },
+});
+
+/**
+ * Elysium testnet (99801): Kinetiq's published RPCs (theirs, then Conduit's) and
+ * explorer, gas in HYPE. Always defined; only a network once its pool is in and
+ * NEXT_PUBLIC_ELYSIUM_TESTNET_ENABLED is on (lib/elysium.ts).
+ */
+export const elysiumTestnet = defineChain({
+  id: 99801,
+  name: "Elysium Testnet",
+  nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 },
+  rpcUrls: {
+    default: { http: [ELYSIUM_TESTNET?.rpcUrl ?? SDK_ELYSIUM_TESTNET.rpcUrl!, ELYSIUM_TESTNET_RPC_FALLBACK] },
+  },
+  blockExplorers: {
+    default: { name: "Elysium Testnet Explorer", url: SDK_ELYSIUM_TESTNET.explorerUrl! },
+  },
+  contracts: { multicall3: { address: ELYSIUM_MULTICALL3 } },
+  testnet: true,
+});
+
+/**
+ * BNB Chain mainnet (56), behind NEXT_PUBLIC_BNB_ENABLED (lib/bnb.ts): viem's
+ * definition with the SDK's public RPCs, publicnode first (it answers eth_getLogs,
+ * for about the last 27 hours only), then BNB Chain's own dataseed (state and
+ * sends; it refuses log reads). Never a keyed RPC: wallets read these.
+ */
+export const bnbMainnet = defineChain({
+  ...bsc,
+  rpcUrls: { default: { http: [...(BNB?.rpcUrls ?? ["https://bsc-rpc.publicnode.com", "https://bsc.drpc.org", "https://1rpc.io/bnb", "https://bsc-dataseed.bnbchain.org"])] } },
+});
+
+/**
  * Public RPCs above that trail the chain head: a network's history RPC (Ethereum
  * Sepolia's Tenderly gateway), which keeps every block but showed a new
  * receipt minutes late. It stays in its chain's list as the last head RPC to
@@ -263,7 +347,7 @@ const TRAILING_RPCS: readonly string[] = [ETHEREUM_SEPOLIA_HISTORY_RPC.url];
  * where the newest logs would be missing. They stay in the lists for every
  * other read, and for wallets that add the chain.
  */
-export const NO_LOG_RPCS: ReadonlySet<string> = new Set(["https://sepolia.base.org", "https://mainnet.base.org", ...TRAILING_RPCS]);
+export const NO_LOG_RPCS: ReadonlySet<string> = new Set(["https://sepolia.base.org", "https://mainnet.base.org", ...BNB_NO_LOG_RPCS, ...TRAILING_RPCS]);
 
 /**
  * Public RPCs a signed transaction from a chain's list never goes to, even when
@@ -276,6 +360,8 @@ const RH_MAINNET_POOL = mainnetPool(4663);
 const TEMPO_MAINNET_POOL = mainnetPool(4217);
 const BASE_MAINNET_POOL = mainnetPool(8453);
 const ETHEREUM_MAINNET_POOL = mainnetPool(1);
+const ELYSIUM_MEMO = ELYSIUM?.payMemo ?? null;
+const BNB_MEMO = BNB?.payMemo ?? null;
 const BASE_SEPOLIA_POOL = baseSepoliaPool();
 const ETHEREUM_SEPOLIA_POOL = ethereumSepoliaPool();
 const ETHEREUM_SEPOLIA_MEMO = ethereumSepoliaPayMemo();
@@ -352,7 +438,7 @@ const NETWORKS: Record<NetworkKey, GloamNetwork> = {
   },
   // Base Sepolia: the testnet for Base, with test funds but the
   // mainnet pool (ShieldPoolPayments on the ceremony's final keys, payments
-  // only, the same assets as Base mainnet, its own beta deposit limits, the
+  // only, the same assets as Base mainnet, its own deposit limits, the
   // cash-out fee), so Base mainnet ships on code proven here. Pool from BASE_SEPOLIA_POOL
   // (lib/mainnet.ts), deployed 2026-10-24.
   base: {
@@ -381,7 +467,7 @@ const NETWORKS: Record<NetworkKey, GloamNetwork> = {
     explorerAddress: (addr) => `${baseTestnet.blockExplorers.default.url}/address/${addr}`,
   },
   // Ethereum Sepolia: Ethereum's testnet, run like Base Sepolia on the mainnet
-  // pool (ShieldPoolPayments on the ceremony's final keys, payments only, beta
+  // pool (ShieldPoolPayments on the ceremony's final keys, payments only,
   // deposit limits, the cash-out fee). Hidden until
   // ETHEREUM_SEPOLIA_POOL (lib/mainnet.ts) is filled in after its deploy.
   ethereum: {
@@ -412,7 +498,7 @@ const NETWORKS: Record<NetworkKey, GloamNetwork> = {
     explorerAddress: (addr) => `${ethereumTestnet.blockExplorers.default.url}/address/${addr}`,
   },
   // Mainnet: ShieldPoolPayments with the ceremony's final keys, payments only
-  // (no sealed swap), beta deposit limits on, and a payment-memo board (payMemo).
+  // (no sealed swap), deposit limits on, and a payment-memo board (payMemo).
   "robinhood-mainnet": {
     key: "robinhood-mainnet",
     label: "Robinhood Chain",
@@ -433,7 +519,7 @@ const NETWORKS: Record<NetworkKey, GloamNetwork> = {
     status: "live",
     // GloamPayMemo, deployed 2026-10-23 (no owner, holds nothing, never logs the poster)
     payMemo: { address: "0x01B3172d9900Cb26d57E986429b9b23854c74598", deployBlock: 95_494_392n, emitsPoster: false },
-    note: "Mainnet: private USDG payments, and $GLOAM, PONS and CASHCAT held privately.",
+    note: "Mainnet: private USDG and ETH payments, and $GLOAM, other tokens and stock tokens held privately.",
     explorerTx: (hash) => `${robinhood.blockExplorers.default.url}/tx/${hash}`,
     explorerAddress: (addr) => `${robinhood.blockExplorers.default.url}/address/${addr}`,
   },
@@ -461,7 +547,7 @@ const NETWORKS: Record<NetworkKey, GloamNetwork> = {
     explorerTx: (hash) => `${tempoMainnet.blockExplorers.default.url}/tx/${hash}`,
     explorerAddress: (addr) => `${tempoMainnet.blockExplorers.default.url}/address/${addr}`,
   },
-  // Not deployed yet (DEPLOY-BASE.md): hidden until MAINNET_POOLS[8453] is filled in.
+  // Live since 26 Oct 2026 (DEPLOY-BASE.md); the pool is MAINNET_POOLS[8453].
   "base-mainnet": {
     key: "base-mainnet",
     label: "Base",
@@ -486,7 +572,7 @@ const NETWORKS: Record<NetworkKey, GloamNetwork> = {
     explorerTx: (hash) => `${baseMainnet.blockExplorers.default.url}/tx/${hash}`,
     explorerAddress: (addr) => `${baseMainnet.blockExplorers.default.url}/address/${addr}`,
   },
-  // Not deployed yet (DEPLOY-ETHEREUM.md): hidden until MAINNET_POOLS[1] is filled in.
+  // Live since 26 Oct 2026 (DEPLOY-ETHEREUM.md); the pool is MAINNET_POOLS[1].
   // Its testnet is Ethereum Sepolia (the "ethereum" entry). Gas is
   // expensive here, so the relay stops while it is over its ceiling (lib/relay/gasCeiling).
   "ethereum-mainnet": {
@@ -514,34 +600,139 @@ const NETWORKS: Record<NetworkKey, GloamNetwork> = {
     explorerTx: (hash) => `${ethereumMainnet.blockExplorers.default.url}/tx/${hash}`,
     explorerAddress: (addr) => `${ethereumMainnet.blockExplorers.default.url}/address/${addr}`,
   },
+  // Live since 9 November 2026 (DEPLOY-ELYSIUM.md): shown unless NEXT_PUBLIC_ELYSIUM_ENABLED
+  // turns it off, while every value in lib/elysium.ts is in. Payments only, USDC alone at the launch
+  // limits, gas in HYPE (not listed). Its vault is owned by a VaultOwnerGuard from the
+  // deploy, so its proof checkers can never be replaced. No testnet entry.
+  "elysium-mainnet": {
+    key: "elysium-mainnet",
+    label: "Elysium",
+    family: "elysium",
+    testnet: false,
+    stocks: false,
+    paymentsPool: true,
+    chain: elysiumMainnet,
+    chainId: elysiumMainnet.id,
+    historyRpc: null,
+    pool: ELYSIUM?.pool ?? null,
+    deployBlock: ELYSIUM?.deployBlock ?? null,
+    ceremony: "production",
+    logRange: ELYSIUM_LOG_RANGE,
+    hashScheme: "poseidon",
+    primaryAsset: { symbol: "HYPE", address: null, decimals: 18 },
+    stableAssets: [],
+    status: "live",
+    payMemo: ELYSIUM_MEMO ? { address: ELYSIUM_MEMO.address, deployBlock: ELYSIUM_MEMO.deployBlock, emitsPoster: false } : null,
+    note: "Mainnet: private USDC payments.",
+    explorerTx: (hash) => `${elysiumMainnet.blockExplorers.default.url}/tx/${hash}`,
+    explorerAddress: (addr) => `${elysiumMainnet.blockExplorers.default.url}/address/${addr}`,
+  },
+  // Elysium testnet (99801), run like Base Sepolia: the mainnet vault, born guarded,
+  // on the ceremony's final keys, test USDC only, gas in HYPE (not listed). Hidden
+  // until NEXT_PUBLIC_ELYSIUM_TESTNET_ENABLED is on and its pool is in (lib/elysium.ts).
+  elysium: {
+    key: "elysium",
+    label: "Elysium",
+    family: "elysium",
+    testnet: true,
+    stocks: false,
+    paymentsPool: true,
+    chain: elysiumTestnet,
+    chainId: elysiumTestnet.id,
+    historyRpc: null,
+    pool: ELYSIUM_TESTNET?.pool ?? null,
+    deployBlock: ELYSIUM_TESTNET?.deployBlock ?? null,
+    ceremony: "production",
+    // Blocks every ~100 ms; its RPCs cap a call at 10,000 logs, not at a range (checked 7 Nov 2026)
+    logRange: ELYSIUM_LOG_RANGE,
+    hashScheme: "poseidon",
+    primaryAsset: { symbol: "HYPE", address: null, decimals: 18 },
+    stableAssets: [],
+    status: "live",
+    payMemo: ELYSIUM_TESTNET?.payMemo
+      ? { address: ELYSIUM_TESTNET.payMemo.address, deployBlock: ELYSIUM_TESTNET.payMemo.deployBlock, emitsPoster: false }
+      : null,
+    note: "Elysium testnet: private USDC payments on the mainnet vault.",
+    explorerTx: (hash) => `${elysiumTestnet.blockExplorers.default.url}/tx/${hash}`,
+    explorerAddress: (addr) => `${elysiumTestnet.blockExplorers.default.url}/address/${addr}`,
+  },
+  // BNB Chain mainnet (DEPLOY-BNB.md): hidden until NEXT_PUBLIC_BNB_ENABLED is on and its
+  // pool is in (lib/bnb.ts). Payments only, born guarded like Elysium, gas in BNB, which the
+  // vault lists. USDT and USDC have 18 decimals here. Its public RPCs keep about a day of
+  // logs, so reads carry the pruned-logs check (logCanary). No testnet entry.
+  "bnb-mainnet": {
+    key: "bnb-mainnet",
+    label: "BNB Chain",
+    family: "bnb",
+    testnet: false,
+    stocks: false,
+    paymentsPool: true,
+    chain: bnbMainnet,
+    chainId: 56,
+    historyRpc: null,
+    logCanary: BNB_LOG_GUARD,
+    pool: BNB?.pool ?? null,
+    deployBlock: BNB?.deployBlock ?? null,
+    ceremony: "production",
+    logRange: BNB_LOG_RANGE,
+    hashScheme: "poseidon",
+    primaryAsset: { symbol: "BNB", address: null, decimals: 18 },
+    stableAssets: [],
+    status: "live",
+    payMemo: BNB_MEMO ? { address: BNB_MEMO.address, deployBlock: BNB_MEMO.deployBlock, emitsPoster: false } : null,
+    note: "Mainnet: private USDT, USDC, BNB and BDX payments.",
+    explorerTx: (hash) => `${bnbMainnet.blockExplorers.default.url}/tx/${hash}`,
+    explorerAddress: (addr) => `${bnbMainnet.blockExplorers.default.url}/address/${addr}`,
+  },
 };
 
 const hasPool = (k: NetworkKey) => NETWORKS[k].pool !== null && NETWORKS[k].deployBlock !== null;
 
-/** Mainnets whose pool is filled in, Robinhood Chain first. Empty before deploy day. */
-const MAINNET_KEYS: NetworkKey[] = (["robinhood-mainnet", "tempo-mainnet", "base-mainnet", "ethereum-mainnet"] as const).filter(hasPool);
+/**
+ * Mainnets whose pool is filled in, in the order every list shows them:
+ * Robinhood Chain, Base, BNB Chain, then Tempo, Ethereum and Elysium. Solana,
+ * not an EVM network, sits right after Base wherever it is listed
+ * (solanaSlot). Empty before deploy day.
+ */
+const MAINNET_KEYS: NetworkKey[] = (["robinhood-mainnet", "base-mainnet", "bnb-mainnet", "tempo-mainnet", "ethereum-mainnet", "elysium-mainnet"] as const).filter(hasPool);
 
-/** The testnets: Robinhood Chain and Tempo, then Base Sepolia and Ethereum Sepolia once each pool is filled in. */
-const TESTNET_KEYS: NetworkKey[] = ["robinhood", "tempo", ...(["base", "ethereum"] as const).filter(hasPool)];
+/** The mainnets listed before Solana: Robinhood Chain and Base. */
+const BEFORE_SOLANA: readonly NetworkKey[] = ["robinhood-mainnet", "base-mainnet"];
+
+/**
+ * Where Solana goes in a list of networks: right after Robinhood Chain and
+ * Base (whichever of them the list has), so a mainnet list reads Robinhood
+ * Chain, Base, Solana, BNB Chain, Tempo, Ethereum, Elysium. 0 when it has
+ * neither.
+ */
+export function solanaSlot(keys: readonly NetworkKey[]): number {
+  let at = 0;
+  keys.forEach((k, i) => {
+    if (BEFORE_SOLANA.includes(k)) at = i + 1;
+  });
+  return at;
+}
+
+/** The testnets: Robinhood Chain and Tempo, then Base Sepolia, Ethereum Sepolia and Elysium testnet once each pool is filled in (Elysium's behind its switch too). */
+const TESTNET_KEYS: NetworkKey[] = ["robinhood", "tempo", ...(["base", "ethereum", "elysium"] as const).filter(hasPool)];
 
 /** True once at least one mainnet pool is filled in: the app then labels mainnet and testnet. */
 export const MAINNET_ENABLED = MAINNET_KEYS.length > 0;
 
-/** The network a visitor starts on before mainnet is live (and on the server, always). */
+/** The network the server starts on, and a visitor too if no mainnet had a pool. */
 export const DEFAULT_NETWORK_KEY: NetworkKey = "robinhood";
 
 let sessionDefault: NetworkKey | null = null;
 
 /**
- * The network a visitor lands on when they never picked one: Robinhood Chain
- * testnet, as always, until mainnet is live; from then a mainnet (Robinhood
- * Chain's, or Tempo's when only Tempo has a pool). Worked out once per page
- * load, so the selector and lib code never disagree if the launch passes while
- * a tab is open. On the server it is always DEFAULT_NETWORK_KEY.
+ * The network a visitor lands on when they never picked one: the first mainnet
+ * with a pool (Robinhood Chain's). Worked out once per page load, so the
+ * selector and lib code never disagree. On the server it is always
+ * DEFAULT_NETWORK_KEY.
  */
 export function defaultNetworkKey(): NetworkKey {
   if (typeof window === "undefined") return DEFAULT_NETWORK_KEY;
-  sessionDefault ??= isMainnetLive() && MAINNET_KEYS[0] ? MAINNET_KEYS[0] : DEFAULT_NETWORK_KEY;
+  sessionDefault ??= MAINNET_KEYS[0] ?? DEFAULT_NETWORK_KEY;
   return sessionDefault;
 }
 
@@ -565,7 +756,8 @@ export function setShownNetworkKey(key: NetworkKey): void {
 /**
  * The active network for non-React code (lib functions that cannot use the
  * useNetwork hook): the one NetworkProvider shows, else the localStorage key
- * the selector writes, else defaultNetworkKey(). SSR and blocked-storage safe.
+ * the selector writes (while people can pick it, as NetworkProvider reads it),
+ * else defaultNetworkKey(). SSR and blocked-storage safe.
  * React components should prefer useNetwork().
  */
 export function getActiveNetwork(): GloamNetwork {
@@ -573,7 +765,7 @@ export function getActiveNetwork(): GloamNetwork {
   if (shownKey && isNetworkKey(shownKey) && isNetworkWritable(NETWORKS[shownKey])) return NETWORKS[shownKey];
   try {
     const v = window.localStorage.getItem(ACTIVE_NETWORK_STORAGE_KEY);
-    if (isNetworkKey(v)) {
+    if (isShownNetworkKey(v)) {
       const n = NETWORKS[v];
       // Never resolve to a non-writable network for lib/write code.
       if (isNetworkWritable(n)) return n;
@@ -595,6 +787,9 @@ export const NETWORK_KEYS: NetworkKey[] = [...MAINNET_KEYS, ...TESTNET_KEYS];
  */
 export function ceremonyForChain(chainId: unknown): CeremonyKind {
   const id = Number(chainId);
+  // Elysium's id, once the flag is on and the id is in, even before its pool is.
+  if (ELYSIUM_CHAIN_ID !== null && id === ELYSIUM_CHAIN_ID) return "production";
+  if (id === 0) return "dev";
   return Object.values(NETWORKS).find((n) => n.chainId === id)?.ceremony ?? "dev";
 }
 
@@ -613,6 +808,42 @@ export function allNetworks(): GloamNetwork[] {
 export function isNetworkKey(v: string | null | undefined): v is NetworkKey {
   return typeof v === "string" && (NETWORK_KEYS as string[]).includes(v);
 }
+
+/**
+ * The networks people can pick (lib/showTestnets): all of them while
+ * NEXT_PUBLIC_SHOW_TESTNETS is on, else the mainnets alone. The testnets stay
+ * in NETWORK_KEYS either way, so the API, relay, proofs and a claim link on a
+ * testnet keep working; only the menus and pickers leave them out.
+ */
+export const SHOWN_NETWORK_KEYS: NetworkKey[] = SHOW_TESTNETS || MAINNET_KEYS.length === 0 ? NETWORK_KEYS : MAINNET_KEYS;
+
+/** A network people can pick right now (a hidden testnet is not one). */
+export function isShownNetworkKey(v: string | null | undefined): v is NetworkKey {
+  return typeof v === "string" && (SHOWN_NETWORK_KEYS as string[]).includes(v);
+}
+
+/** The networks people can pick, for a menu: allNetworks() without the hidden testnets. */
+export function shownNetworks(): GloamNetwork[] {
+  return allNetworks().filter((n) => isShownNetworkKey(n.key));
+}
+
+/**
+ * The network a saved choice opens on (this browser's last pick, or a ?chain=
+ * in the address): that one while people can pick it, else defaultNetworkKey(),
+ * quietly. A testnet saved before the testnets were hidden lands on mainnet.
+ */
+export function shownKeyOrDefault(v: string | null | undefined): NetworkKey {
+  return isShownNetworkKey(v) ? v : defaultNetworkKey();
+}
+
+/**
+ * The network a page paints before this browser's choice is read, the same on
+ * the server and in the first render: DEFAULT_NETWORK_KEY, or the first mainnet
+ * while the testnets are hidden, so no testnet label flashes.
+ */
+export const FIRST_PAINT_NETWORK_KEY: NetworkKey = isShownNetworkKey(DEFAULT_NETWORK_KEY)
+  ? DEFAULT_NETWORK_KEY
+  : (SHOWN_NETWORK_KEYS[0] ?? DEFAULT_NETWORK_KEY);
 
 /** A network can take real shield/spend writes only when live with a pool. */
 export function isNetworkWritable(n: GloamNetwork): boolean {

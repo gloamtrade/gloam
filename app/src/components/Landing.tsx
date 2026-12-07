@@ -4,8 +4,10 @@ import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { SealedField } from "@/components/ui/SealedField";
 import { FlowField } from "@/components/ui/FlowField";
-import { MainnetCopy } from "@/components/MainnetCountdown";
 import { liveMainnetNames } from "@/lib/mainnet";
+import { SHOW_TESTNETS } from "@/lib/showTestnets";
+import { SOLANA_NAME, SOLANA_RINGS_ENABLED } from "@/lib/solanaRings/config";
+import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
 import { CursorReveal } from "@/components/ui/CursorReveal";
 import { SealStream } from "@/components/landing/SealStream";
 import { PayrollLive } from "@/components/landing/PayrollLive";
@@ -108,14 +110,9 @@ const USES = [
   },
   {
     icon: <IconStocks />,
-    title: "Stocks on Robinhood Chain",
-    body: (
-      <MainnetCopy
-        live="Swap a stock from your private balance on Robinhood Chain. Your position stays yours."
-        before="Hold tokenized stocks with the size of your position off the public record."
-      />
-    ),
-    href: "/docs/product",
+    title: "Swaps and stocks",
+    body: "Swap from your private balance on Robinhood Chain, stocks included, and on Tempo. Who swapped stays private; the amounts show.",
+    href: "/docs/private-swaps",
   },
 ];
 
@@ -131,35 +128,6 @@ const TRUST = [
   {
     title: "Open source, end to end",
     body: "Contracts, circuits, app and SDK are public. Check the deployed code against the repo yourself.",
-  },
-];
-
-const WHAT = [
-  {
-    label: "The app",
-    title: "Use it today",
-    body: "Hold, pay and run payroll privately from your own wallet. Gloam never holds your keys, and there is no admin withdraw.",
-    href: "/app",
-    cta: "Open app",
-  },
-  {
-    label: "The protocol",
-    title: "Open vault contracts",
-    body: (
-      <MainnetCopy
-        live={`Private balances on ${liveMainnetNames()} mainnet, with a free testnet to practice on. Settlement stays public, the amounts and the people stay private.`}
-        before="Private balances on Tempo and Robinhood Chain testnet. Settlement stays public, the amounts and the people stay private."
-      />
-    ),
-    href: "/verify#contracts",
-    cta: "Verify the contracts",
-  },
-  {
-    label: "The SDK",
-    title: "Build on it",
-    body: "Add private payments, payroll and proofs to your own app or agent with one package.",
-    href: "/sdk",
-    cta: "Explore the SDK",
   },
 ];
 
@@ -188,7 +156,6 @@ const DEV_LINKS = [
   { label: "Try it live", href: "/sdk/playground" },
   { label: "SDK on npm", href: "https://www.npmjs.com/package/@gloamtrade/sdk" },
   { label: "MCP server", href: "/docs/agents#the-mcp-server" },
-  { label: "x402 payments", href: "/docs/agents" },
 ];
 
 const SNIPPET = `import {
@@ -238,40 +205,11 @@ export function Landing() {
                 </Link>
               </div>
             </div>
-            <a
-              href="#how"
-              className="gl-glass absolute bottom-8 right-8 z-10 hidden h-10 items-center gap-2 rounded-xl px-4 text-[13.5px] text-foreground transition-colors hover:bg-panel/70 sm:inline-flex lg:bottom-14 lg:right-14"
-            >
-              Scroll to explore <span aria-hidden>↓</span>
-            </a>
           </div>
         </section>
 
         {/* partners already live on Gloam, right under the hero */}
         <LivePartnersStrip />
-
-        {/* what Gloam is: one product you use, build on and can check */}
-        <section aria-labelledby="what-gloam-is" className="mx-auto max-w-[1400px] px-4 pt-16 sm:px-7 sm:pt-24">
-          <h2 id="what-gloam-is" className="sr-only">What Gloam is</h2>
-          <div className="grid gap-10 sm:grid-cols-3">
-            {WHAT.map((w) => {
-              const To = w.href.startsWith("/app") ? AppLink : Link;
-              return (
-                <div key={w.label} className="flex flex-col border-t border-foreground pt-5">
-                  <p className="t-label text-mute">{w.label}</p>
-                  <p className="mt-3 text-[19px] leading-snug tracking-[-0.01em]">{w.title}</p>
-                  <p className="mt-2 max-w-[38ch] text-[14px] leading-relaxed text-mute">{w.body}</p>
-                  <To
-                    href={w.href}
-                    className="gl-arrowlink mt-auto pt-4"
-                  >
-                    {w.cta} <span aria-hidden>→</span>
-                  </To>
-                </div>
-              );
-            })}
-          </div>
-        </section>
 
         {/* thesis + signature */}
         <section id="how" className="scroll-mt-20 pb-6 pt-24 sm:pt-36">
@@ -301,15 +239,15 @@ export function Landing() {
             <SealedField tone="soft" />
             <div className="relative mx-auto max-w-[720px] text-center">
               <h2 className="t-display-l">
-                <MainnetCopy live="Private money, live on mainnet" before="Private money, live on testnet" />
+                Private money, live on mainnet
               </h2>
               <p className="mx-auto mt-4 max-w-[52ch] text-[17px] leading-[1.6] text-mute sm:text-[19px]">
                 Add money privately, pay anyone, and prove what you hold without
-                showing the number.{" "}
-                <MainnetCopy
-                  live="Live on mainnet, with a testnet to try things first."
-                  before="On testnet today, with real contracts."
-                />
+                showing the number. Live on {liveMainnetNames()} mainnet{SHOW_TESTNETS ? ", and on testnet" : ""}.
+                {/* Solana hides the token and the amount only, and Helius's prover makes its proofs, so it gets its own line */}
+                {SOLANA_RINGS_ENABLED ? ` Also on ${SOLANA_NAME}: the token and the amount stay hidden, and Helius's prover makes the proof, not your device.` : null}
+                {/* Starknet shows the payee on a first payment, and Starkscan's prover makes its proofs: its own line too, only while it is on */}
+                {STARKNET_ENABLED ? " Also on Starknet: once a channel to someone is open, payments hide both sides and the amount. The first one shows their private account, and Starkscan's prover makes the proof." : null}
               </p>
             </div>
             <LiveProduct />
@@ -325,13 +263,13 @@ export function Landing() {
             <p className="mt-5 max-w-[56ch] text-[17px] leading-[1.6] text-mute sm:text-[19px]">
               Auctions and lending pools compute on many people&apos;s hidden
               data, so someone has to hold a key for all of them. A payment does
-              not. You prove it on your own device.
+              not. In Gloam&apos;s vault, you prove it on your own device.
             </p>
           </div>
           <div className="mt-10 grid gap-3 md:grid-cols-2">
             <div className="gl-tile flex flex-col p-6 sm:p-10">
-              <p className="t-label">Committee model</p>
-              <p className="mt-1.5 text-[14px] text-mute">Zama, Arcium, Tempo Zones</p>
+              <p className="text-[13px] font-medium text-soft">Committee model</p>
+              <p className="mt-1 text-[14px] text-mute">Zama, Arcium, Tempo Zones</p>
               <p className="mt-8 text-[22px] leading-snug tracking-[-0.01em] sm:text-[24px]">
                 A committee or an operator holds the key.
               </p>
@@ -340,9 +278,9 @@ export function Landing() {
                 payments included.
               </p>
             </div>
-            <div className="gl-tile flex flex-col bg-sealed-soft p-6 sm:p-10">
-              <p className="t-label text-sealed">Gloam</p>
-              <p className="mt-1.5 text-[14px] text-mute">Owner-only proofs</p>
+            <div className="gl-tile flex flex-col border border-line-strong bg-panel p-6 sm:p-10">
+              <p className="text-[13px] font-medium text-sealed">Gloam</p>
+              <p className="mt-1 text-[14px] text-mute">Owner-only proofs on {liveMainnetNames()}</p>
               <p className="mt-8 text-[22px] leading-snug tracking-[-0.01em] sm:text-[24px]">
                 Your device makes the proof. Nobody else holds a key.
               </p>
@@ -352,9 +290,14 @@ export function Landing() {
             </div>
           </div>
           <p className="mt-6 max-w-[72ch] text-[15px] leading-relaxed text-mute">
-            Some private payment services, like Helius Privacy, make your proof
-            on their server, so the server sees your amounts. Gloam proofs are
-            made on your device, never on our servers.{" "}
+            {/* Solana and Starknet run on those networks' own privacy pools, whose provers make the proof: say so here, so this section never contradicts the live product line above */}
+            {SOLANA_RINGS_ENABLED && STARKNET_ENABLED
+              ? `On ${SOLANA_NAME} and Starknet, Gloam runs on each network's own privacy pool, and that pool's prover makes the proof. `
+              : SOLANA_RINGS_ENABLED
+                ? `On ${SOLANA_NAME}, Gloam runs on Helius Privacy Rings, and Helius's prover makes the proof. `
+                : STARKNET_ENABLED
+                  ? "On Starknet, Gloam runs on the network's own privacy pool, and Starkscan's prover makes the proof. "
+                  : null}
             <Link href="/docs/compare" className="text-foreground underline-offset-4 hover:underline">
               How Gloam compares <span aria-hidden>→</span>
             </Link>
@@ -371,7 +314,7 @@ export function Landing() {
               team, your business and your agents.
             </p>
           </div>
-          <div className="-mx-4 mt-10 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3 [&::-webkit-scrollbar]:hidden">
+          <div className="-mx-4 mt-10 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3 [&::-webkit-scrollbar]:hidden">
             {USES.map((u) => {
               const To = u.href.startsWith("/app") ? AppLink : Link;
               return (
@@ -381,7 +324,7 @@ export function Landing() {
                   className="gl-tile group flex min-h-[220px] w-[78%] shrink-0 snap-start flex-col p-6 transition-colors hover:bg-surface-2 sm:w-auto"
                 >
                   {u.icon}
-                  <div className="mt-auto">
+                  <div className="mt-16">
                     <p className="text-[19px] leading-snug tracking-[-0.01em] text-foreground">
                       {u.title}
                     </p>
@@ -391,15 +334,6 @@ export function Landing() {
               );
             })}
           </div>
-          <p className="mt-8 max-w-[68ch] text-[15px] leading-relaxed text-mute">
-            <span className="text-foreground">New: private swaps.</span> Swap
-            straight from your private balance on Robinhood Chain and Tempo
-            mainnet. Who swapped stays private; the amounts show, like any DEX
-            trade.{" "}
-            <Link href="/docs/private-swaps" className="text-foreground underline-offset-4 hover:underline">
-              About private swaps <span aria-hidden>→</span>
-            </Link>
-          </p>
         </section>
 
         {/* payroll spotlight */}
@@ -416,22 +350,22 @@ export function Landing() {
               </div>
               <div className="mt-10">
                 <ul className="divide-y divide-line border-y border-line text-[15px]">
-                  <li className="flex justify-between gap-6 py-4">
+                  <li className="flex flex-col gap-1 py-4 sm:flex-row sm:justify-between sm:gap-6">
                     <span>Upload a CSV</span>
                     <span className="text-mute">Name, Gloam address, amount</span>
                   </li>
-                  <li className="flex justify-between gap-6 py-4">
+                  <li className="flex flex-col gap-1 py-4 sm:flex-row sm:justify-between sm:gap-6">
                     <span>Check what the public sees</span>
                     <span className="text-mute">No names, no amounts</span>
                   </li>
-                  <li className="flex justify-between gap-6 py-4">
+                  <li className="flex flex-col gap-1 py-4 sm:flex-row sm:justify-between sm:gap-6">
                     <span>Pay everyone</span>
                     <span className="text-mute">About 8 seconds each</span>
                   </li>
                 </ul>
                 <div className="mt-8 flex flex-wrap gap-2">
                   <AppLink href="/app/payroll" className="btn btn-ink">
-                    <MainnetCopy live="Run payroll" before="Run a test payroll" />
+                    Run payroll
                   </AppLink>
                   <Link href="/docs/payroll" className="btn btn-quiet">
                     How payroll works
@@ -450,8 +384,7 @@ export function Landing() {
         <section className="mx-auto max-w-[1400px] px-4 pb-20 pt-20 sm:px-7 sm:pb-32 sm:pt-32">
           <div className="theme-dark gl-panel grid gap-10 border border-transparent bg-[#0b0c0e] px-6 py-12 text-foreground dark:border-line dark:bg-panel sm:px-12 sm:py-16 lg:grid-cols-[1fr_1.1fr] lg:items-center">
             <div className="relative min-w-0">
-              <p className="t-label text-mute">For developers and agents</p>
-              <h2 className="t-display-l mt-4 max-w-[15ch] text-foreground">
+              <h2 className="t-display-l max-w-[15ch] text-foreground">
                 Add private payments to anything
               </h2>
               <p className="mt-5 max-w-[48ch] text-[17px] leading-[1.6] text-mute sm:text-[18px]">

@@ -4,7 +4,6 @@ import {
   createPublicClient,
   decodeFunctionData,
   encodeFunctionData,
-  formatUnits,
   http,
   isAddress,
   parseAbi,
@@ -34,11 +33,12 @@ import {
   type PrivateBridgeQuote,
   type PrivateBridgeTx,
 } from "@/lib/bridge";
+import { displayAmount } from "@/lib/amountShort";
 import { originChain } from "@/lib/originChains";
 import { noteRelayQuote } from "@/lib/relayLedger";
 import { serverTransport } from "@/lib/serverRpc";
 import { buildSolanaTx, type RelaySolanaInstruction } from "@/lib/solanaTx";
-import { screenAddresses } from "@/lib/screeningServer";
+import { screenAddresses, screenOtherChainAddresses } from "@/lib/screeningServer";
 import { SCREEN_BLOCKED_MESSAGE } from "@/lib/screening";
 
 export const runtime = "nodejs";
@@ -69,8 +69,8 @@ function fail(status: number, message: string) {
   return NextResponse.json({ ok: false, error: { message } }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-const units = (v: bigint, decimals: number) =>
-  Number(formatUnits(v, decimals)).toLocaleString("en-US", { maximumFractionDigits: 2 });
+/** An amount in a message: two places, cut down (lib/amountShort), so a limit never reads higher than it is. */
+const units = (v: bigint, decimals: number) => displayAmount(v, decimals);
 
 const isHex = (v: unknown): v is string => typeof v === "string" && /^0x[0-9a-fA-F]*$/.test(v);
 
@@ -107,12 +107,15 @@ export async function POST(req: Request) {
   const rate = await hitRateLimit(clientIp(req), "bridge-private", RATE_LIMIT);
   if (!rate.allowed) return fail(429, "Too many tries. Wait a minute.");
 
-  let body: Record<string, unknown>;
+  let parsed: unknown;
   try {
-    body = (await req.json()) as Record<string, unknown>;
+    parsed = await req.json();
   } catch {
     return fail(400, "Send the details as JSON.");
   }
+  // `null`, a number or an array is valid JSON but not the details
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return fail(400, "Send the details as JSON.");
+  const body = parsed as Record<string, unknown>;
 
   if (typeof body.network !== "string" || !isNetworkKey(body.network)) return fail(400, "Pick a Gloam network.");
   const network = getNetwork(body.network);
@@ -151,10 +154,15 @@ export async function POST(req: Request) {
     return fail(400, "The private deposit wasn't prepared right. Try again.");
   }
 
-  const screen = await screenAddresses([recipient], { chainId: network.chainId, asset, flow: "deposit" });
+  // The wallet it lands for, and a Solana payer too (screenAddresses reads 0x addresses only).
+  const [screen, payerOk] = await Promise.all([
+    screenAddresses([recipient], { chainId: network.chainId, asset, flow: "deposit" }),
+    chain.kind === "svm" ? screenOtherChainAddresses([sender]) : Promise.resolve(true),
+  ]);
   if (!screen.allowed) return fail(403, screen.message ?? SCREEN_BLOCKED_MESSAGE);
+  if (!payerOk) return fail(403, SCREEN_BLOCKED_MESSAGE);
 
-  // The vault's own checks, read before anyone pays: room under the beta
+  // The vault's own checks, read before anyone pays: room under the deposit
   // limits, a commitment it hasn't seen, and a proof its verifier accepts.
   const client = createPublicClient({ chain: network.chain, ccipRead: false, transport: serverTransport(network, { retryCount: 2 }) });
   const pool = network.pool as Address;
@@ -170,13 +178,13 @@ export async function POST(req: Request) {
       // A side set to type(uint128).max is no limit (isNoLimit): never checked or shown.
       const [perDeposit, total] = limit;
       if (!isNoLimit(perDeposit) && amount > perDeposit) {
-        return fail(400, `During the beta, one private deposit can be up to ${units(perDeposit, dest.token.decimals)} ${dest.token.symbol}.`);
+        return fail(400, `One private deposit can be up to ${units(perDeposit, dest.token.decimals)} ${dest.token.symbol}.`);
       }
       if (!isNoLimit(total) && deposited + amount > total) {
         const room = total > deposited ? total - deposited : BigInt(0);
         return fail(400, room > BigInt(0)
-          ? `The vault has room for ${units(room, dest.token.decimals)} ${dest.token.symbol} more during the beta.`
-          : `The vault is at its beta limit for ${dest.token.symbol}. Try again later.`);
+          ? `The vault has room for ${units(room, dest.token.decimals)} ${dest.token.symbol} more right now.`
+          : `The vault is at its deposit limit for ${dest.token.symbol}. Try again later.`);
       }
     }
     if (seen) return fail(400, "That private deposit was already used. Start over.");

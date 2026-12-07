@@ -7,6 +7,7 @@ import { getRhPublicClient } from "@/lib/rhClient";
 import { readDemo } from "@/lib/demoFlag";
 import { demoRelay, demoRelayStatus, demoWaitForTx } from "@/lib/demo/chain";
 import type { EscrowKey, PoolKey } from "@/lib/vaultSwap";
+import type { MontraBuyJson, MontraEscrowKey, MontraLaunchJson } from "@/lib/montra";
 
 export type RelayNetworkStatus = {
   chainId: number;
@@ -79,6 +80,9 @@ export class RelaySubmitError extends Error {
   }
 }
 
+/** A send that never got an answer from the relay (the fetch itself failed): it may or may not have arrived. */
+export const RELAY_UNREACHABLE_MESSAGE = "Could not reach the relay. Check your connection.";
+
 /** What the relay answers a send: the hash, and for a transfer the payment's memo ticket. */
 type RelayReply = { hash: Hex; memoTicket?: string | null };
 
@@ -92,7 +96,7 @@ async function post(body: Record<string, unknown>): Promise<RelayReply> {
       body: JSON.stringify(body, (_k, v) => (typeof v === "bigint" ? v.toString() : v)),
     });
   } catch {
-    throw new RelaySubmitError("Could not reach the relay. Check your connection.", "network");
+    throw new RelaySubmitError(RELAY_UNREACHABLE_MESSAGE, "network");
   }
   const json = (await res.json().catch(() => ({}))) as {
     ok?: boolean;
@@ -180,6 +184,44 @@ export async function relayVaultSwap(p: {
   partnerCode?: string;
 }): Promise<Hex> {
   return (await post({ action: "swap", ...p })).hash;
+}
+
+/** A private name claim (lib/nameClaimRun): one GLOAM note pays the names registry. */
+export async function relayNameClaim(p: {
+  chainId: number;
+  registrar: Address;
+  spend: { proof: Hex; root: Hex; nullifier: Hex; amount: bigint };
+  claim: { name: string; keyX: Hex; keyY: Hex; holder: Address; years: bigint };
+  refund: { proof: Hex; commitment: Hex; amount: bigint };
+}): Promise<Hex> {
+  return (await post({ action: "nameClaim", ...p })).hash;
+}
+
+/** A private launch or buy on Montra (lib/montraRun): one note in the Elysium vault pays Montra through the launcher. */
+export async function relayMontra(
+  p: {
+    chainId: number;
+    launcher: Address;
+    spend: { proof: Hex; root: Hex; nullifier: Hex; asset: Address; amount: bigint };
+    refund: { proof: Hex; commitment: Hex; amount: bigint };
+    exitKey: Address;
+    deadline: bigint;
+  } & ({ kind: "launch"; launch: MontraLaunchJson } | { kind: "buy"; buy: MontraBuyJson })
+): Promise<Hex> {
+  const { kind, ...rest } = p;
+  return (await post({ action: kind === "launch" ? "montraLaunch" : "montraBuy", ...rest })).hash;
+}
+
+/** Sends a launch's or a buy's waiting money to the address its exit key signed for (lib/montraRun exitMontra). */
+export async function relayMontraExit(p: {
+  chainId: number;
+  launcher: Address;
+  asset: Address;
+  key: MontraEscrowKey;
+  to: Address;
+  signature: Hex;
+}): Promise<Hex> {
+  return (await post({ action: "montraExit", ...p })).hash;
 }
 
 /** Sends a swap's waiting money to the address its exit key signed for (lib/vaultSwapRun exitVaultSwap). */

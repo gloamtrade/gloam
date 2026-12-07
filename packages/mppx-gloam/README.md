@@ -4,7 +4,7 @@ Private payments for the [Machine Payments Protocol](https://mpp.dev) (MPP).
 
 MPP is HTTP 402 done properly: a server answers `WWW-Authenticate: Payment …`, the client pays and retries with `Authorization: Payment …`, and gets a `Payment-Receipt`. Every method so far (tempo, evm, stripe, solana) settles in public, so the ledger shows which agent paid which service, how much, how often.
 
-This package adds the **`gloam`** method. A charge is paid with a private transfer inside a Gloam shielded pool on Tempo, Robinhood Chain, Base or Ethereum, on mainnet (beta) or testnet:
+This package adds the **`gloam`** method. A charge is paid with a private transfer inside a Gloam shielded pool on Tempo, Robinhood Chain, Base, Ethereum, Elysium or BNB Chain, on mainnet or testnet (Elysium mainnet with SDK 0.7.0 or later, BNB Chain mainnet from 0.6.0 with SDK 0.8.0 or later):
 
 - the payment note is sealed to the payee's receive tag, so only the payee can open it;
 - the server checks it binds the price, that it is the payment output of a `Transferred` event in the official pool, and that the credential is bound to this exact challenge;
@@ -47,6 +47,28 @@ With Hono: `import { Mppx } from "mppx/hono"` and `app.get("/answer", mppx.charg
 
 Options: `modes: ["push"]` or `["pull"]` to accept one submission mode (default both), `replay` for a shared replay store when several instances settle (default in memory), `pools` only for a private deployment you trust.
 
+### Settling fast
+
+A sweep needs the payment's membership path, so the server needs the pool's tree. `gloamChargeChainFromClient` keeps it for the life of the server (the SDK's `createTreeSync`) and reads only the blocks since the last payment. Make it once, start it before the first request, and keep it current:
+
+```ts
+import { createTreeSync, gloamLeafSeed } from "@gloamtrade/sdk";
+
+const tree = createTreeSync(publicClient, {
+  pool: tempo.pool,
+  fromBlock: tempo.deployBlock,
+  chunkSize: 99_000n,                     // Tempo's RPC caps eth_getLogs at 100,000 blocks
+  seed: gloamLeafSeed("tempo-mainnet"),   // cold start: Gloam's public leaf list, checked against the pool's root
+  store: myTreeStore,                     // optional TreeStore (examples/e2b-private-mpp/common.ts has a file one): a restart reads only the blocks since
+  reuseMs: 5_000,
+});
+const chain = gloamChargeChainFromClient(publicClient, { pool: tempo.pool, tree, pollingInterval: 250 });
+await chain.warm();                       // at startup: the tree and the RPC's chain id
+tree.follow(1_000);                       // a payment's leaf is usually there before the sweep asks
+```
+
+What a payment still waits for, and should: the payer's transfer to confirm (pull mode), then the sweep to confirm with its fresh note in the pool. A receipt is served only after that, since until the sweep lands the payer could spend the payment note back. The sweep's own receipt is enough proof when it carries the pool's `Transferred` event for the fresh note; otherwise the pool is asked (`commitmentSeen`). Neither wait can be turned off. On Tempo testnet from a laptop a warm payment settles in about 6 to 9 seconds, most of it the two relay submissions and their blocks (see `examples/e2b-private-mpp`).
+
 ## Client (mppx)
 
 ```ts
@@ -73,7 +95,7 @@ const res = await mppx.fetch("https://api.example.com/answer");
 
 The client refuses, before proving anything, a pool that is not Gloam's for that chain, a recipient that is not a receive tag, and anything outside `policy`.
 
-Proofs must be made with the keys of the chain the payment settles on: the trusted setup's final keys on mainnet (Tempo `4217`, Robinhood Chain `4663`), the dev keys on testnet. `circuitArtifactUrls("transfer", chainId)` from the SDK returns the right files. A client that pays on more than one chain picks the prover per challenge. In Node, snarkjs reads local files only: download the files first, check them against `CIRCUIT_SHA256`, and pass their paths to `artifactProver`.
+Proofs must be made with the keys of the chain the payment settles on: the trusted setup's final keys on every mainnet and on Base Sepolia and Ethereum Sepolia, the dev keys on the Robinhood Chain and Tempo testnets. `circuitArtifactUrls("transfer", chainId)` from the SDK returns the right files. A client that pays on more than one chain picks the prover per challenge. In Node, snarkjs reads local files only: download the files first, check them against `CIRCUIT_SHA256`, and pass their paths to `artifactProver`.
 
 ## Without an MPP library
 
@@ -120,6 +142,10 @@ Base: `"base"` (Base Sepolia `84532`, test USDC by default, also EURC and ETH, o
 
 Ethereum too (0.3.0): `"ethereum-mainnet"` (Ethereum `1`, USDC by default, also USDT, USDG, PYUSD, EURC and ETH), live since 26 October 2026, works the same way with SDK 0.4.1 or later. Its testnet is Ethereum Sepolia, below.
 
+Elysium: `"elysium-mainnet"` (Elysium mainnet, live since 9 November 2026, USDC only, gas in HYPE, final keys) works with SDK 0.7.0 or later, which has Elysium's values. `"elysium"` (Elysium testnet `99801`, test USDC) works once its pool is in the SDK. Without them each is refused with a plain error.
+
+BNB Chain: `"bnb-mainnet"` (chain `56`, gas in BNB) works from 0.6.0 with SDK 0.8.0 or later, live since 19 November 2026; an older SDK refuses it by name. Its USDT and USDC have 18 decimals, not 6, so leave `decimals` out and let each asset use its own: a value that disagrees with a listed asset is refused, and a chain id the SDK has no network for has no default currency (pass `currency`).
+
 Ethereum Sepolia: `"ethereum"` (`11155111`, test USDC by default, also USDG, PYUSD, EURC and ETH, on the final keys) is known to 0.3.0 and works with SDK 0.4.0, which has its pool (deployed 25 October 2026). Built with an older SDK it is refused with a plain error.
 
 ### The chain reader must say which chain it reads
@@ -132,7 +158,7 @@ Gloam's vault has one address on every chain, and ETH is `0x0` on all of them. A
 
 ## Status
 
-Mainnet (beta) on Tempo, Robinhood Chain, Base and Ethereum (Base and Ethereum need a build with SDK 0.4.1 or later), payments only, with the trusted setup's final keys and beta deposit limits on the pools; reviewed internally before launch, and Kann Audits reviewed the vault contracts (report, 1 November 2026: gloam.trade/security) and found no Critical, High or Medium issues. The testnets stay up.
+Mainnet on Tempo, Robinhood Chain, Base and Ethereum (Base and Ethereum need a build with SDK 0.4.1 or later), and Elysium (SDK 0.7.0 or later), payments only, with the trusted setup's final keys and deposit limits on the pools; reviewed internally before launch, and Kann Audits reviewed the vault contracts (report, 1 November 2026: gloam.trade/security) and found no Critical, High or Medium issues. The testnets stay up.
 
 ## Tests
 

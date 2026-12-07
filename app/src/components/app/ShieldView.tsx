@@ -1,9 +1,9 @@
 "use client";
 
+import { CashOutPercentChips } from "./CashOutPrivacy";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useReadContract, useReadContracts } from "wagmi";
+import { useGasPrice, useReadContract, useReadContracts } from "wagmi";
 import {
   decodeEventLog,
   formatEther,
@@ -12,7 +12,6 @@ import {
   type Address,
   type Hex,
 } from "viem";
-import { formatEth, shortAddress } from "@/lib/chain";
 import {
   useAppAccount,
   useAppBalance,
@@ -22,42 +21,53 @@ import {
   useAppWriteContract,
 } from "@/lib/demo";
 import { useNetwork } from "./NetworkProvider";
-import { MAINNET_ENABLED, getActiveNetwork } from "@/lib/networks";
+import { useAccountScope } from "./AccountScope";
+import { getActiveNetwork } from "@/lib/networks";
 import { safeParseEther, safeParseUnits } from "@/lib/amount";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
 import { erc20Abi } from "@/lib/dex";
 import { useEthPrice, useLiveMarkets } from "@/hooks/useLiveMarkets";
 import { useLocalShieldNotes } from "@/hooks/useLocalShieldNotes";
 import { formatUsd } from "@/lib/markets";
-import { addableTokensFor, approvalsBeforeDeposit, isDollarStable, isNativeAddable } from "@/lib/tokens";
+import { addableTokensFor, approvalsBeforeDeposit, isDollarStable, isNativeAddable, nativeTokenFor } from "@/lib/tokens";
 import { useOpenGatedTokens } from "@/hooks/useOpenGatedTokens";
 import { hasCoingeckoMarks, useCoingeckoMarks } from "@/hooks/useCoingeckoMarks";
-import { surelyNotSent } from "@/lib/walletErrors";
+import { lacksGasFunds, surelyNotSent, walletErrorForPeople } from "@/lib/walletErrors";
+import { publicClientFor } from "@/lib/rhClient";
+
 import { isNoLimit } from "@gloamtrade/sdk";
-import { APPROVE_GAS_LIMIT, gasFor, HASH_SCHEME, NATIVE_ASSET, SHIELD_GAS_LIMIT, SHIELD_BOUND_GAS_LIMIT, type LocalNote, assetDecimals, assetLabel, dropUnsentNote, formatAssetAmount, isNativeAsset, isShieldDeployed, makeNoteMaterial, markAllNotesRecovered, saveLocalNote, shieldPoolAbi } from "@/lib/shield";
+import { APPROVE_GAS_LIMIT, gasFor, HASH_SCHEME, NATIVE_ASSET, SHIELD_GAS_LIMIT, SHIELD_BOUND_GAS_LIMIT, type LocalNote, assetLabel, dropUnsentNote, isShieldDeployed, makeNoteMaterial, markAllNotesRecovered, nativeGasReserve, saveLocalNote, shieldPoolAbi } from "@/lib/shield";
 import { makeBoundNotePoseidon } from "@/lib/notePoseidon";
 import { createTxLog, depositAfterLostApproval, depositCall, networkMovedMessage, type DepositCall } from "@/lib/depositFlow";
 import { SCREEN_BLOCKED_MESSAGE } from "@/lib/screening";
 import { screenWallets } from "@/lib/screeningClient";
-import { IssuerPolicyRow } from "./IssuerPolicyRow";
 import { useVaultStatus } from "@/lib/passkey";
-import { SealedField } from "@/components/ui/SealedField";
-import { SealDots } from "@/components/ui/SealDots";
 import { WalletMenu } from "./WalletMenu";
 import { TokenLogo } from "./TokenLogo";
 import { Select } from "@/components/ui/Select";
 import { SuccessModal } from "./SuccessModal";
+import { displayAmount, displayAmountText, typedAmount } from "@/lib/amountShort";
 import { DevKeysBanner } from "./DevKeysBanner";
 import { BridgeInCard } from "./BridgeIn";
 import { RefreshIcon } from "./VaultHealth";
 import { BRIDGE_DESTINATIONS, bridgeVisible } from "@/lib/bridge";
 import { countPerson } from "@/lib/people";
-import { compareHoldings, pickAddAsset, vaultActionSearch } from "@/lib/vaultHub";
+import { pickAddAsset } from "@/lib/vaultHub";
 import { faucetFor } from "@/lib/faucet";
 import { TempoFaucetButton } from "./TempoFaucetButton";
+import { BackupStep, useBackupGate } from "./RecoveryPanel";
+import { keepStorage } from "@/lib/backupGate";
+import { signInTo } from "@/lib/embeddedWallet";
+import { FitText } from "@/components/ui/FitText";
 
 type TxKind = "shield" | "approve" | "pull" | null;
 type AssetChoice = "eth" | string; // eth | token id
+
+/** The receipt wait gave up; the deposit may still land. */
+const DEPOSIT_SLOW =
+  "Your deposit was sent, but the network is slow to confirm it. It's saved in this browser and shows in your private balance as soon as it lands. Check the link below.";
+const DEPOSIT_REVERTED =
+  "This deposit didn't go through on chain, so nothing was added to your private balance. Only the network fee was spent. Check the link below.";
 
 /** A wallet error that may have come after the deposit went out (a timeout, a lost reply): the note is kept. */
 export const DEPOSIT_MAYBE_SENT =
@@ -66,6 +76,8 @@ export const DEPOSIT_MAYBE_SENT =
 export function ShieldView() {
   const { address, isConnected, chainId, demo } = useAppAccount();
   const { network } = useNetwork();
+  // the wallet keeps switching accounts and the page can't reload yet (lib/accountScope "leaving")
+  const scopeLeaving = useAccountScope().phase === "leaving";
   // The network the page shows now. Work that outlives the render it started in
   // (a proof, an approval's wait) checks against it right before it sends.
   const networkNow = useRef(network);
@@ -73,18 +85,15 @@ export function ShieldView() {
     networkNow.current = network;
   }, [network]);
   const onProduct = chainId === network.chainId;
-  const { ethUsd } = useEthPrice();
+  const { ethUsd, hypeUsd, bnbUsd } = useEthPrice();
   const { data: marketData } = useLiveMarkets();
+  // The chain's own coin (HYPE on Elysium, BNB on BNB Chain, ETH elsewhere): its name, logo and price.
+  const nativeToken = nativeTokenFor(network.chainId);
+  const nativeUsd = network.family === "elysium" ? hypeUsd : network.family === "bnb" ? bnbUsd : ethUsd;
   // $GLOAM, PONS, AI and the like: the markets feed has no price for them.
   const { marks: geckoMarks } = useCoingeckoMarks(hasCoingeckoMarks(network.chainId));
   const deployed = isShieldDeployed() && Boolean(network.pool);
-  const {
-    open: openNotes,
-    shieldedWei,
-    byAsset,
-    syncing,
-    refresh: refreshNotes,
-  } = useLocalShieldNotes(address);
+  const { refresh: refreshNotes } = useLocalShieldNotes(address);
 
   // An asset listed ahead of its deposit limit (BDX, ETH on Robinhood Chain) shows
   // only once the vault's live limit for it is open, so no one is offered a deposit
@@ -135,6 +144,13 @@ export function ShieldView() {
     chainId: network.chainId,
     enabled: Boolean(address),
   });
+  // What a native deposit keeps back for its own gas, from the chain's gas price now
+  // (lib/shield nativeGasReserve): about 0.003 HYPE on Elysium.
+  const { data: gasPrice } = useGasPrice({
+    chainId: network.chainId,
+    query: { enabled: Boolean(address && nativeOk && !demo), refetchInterval: 60_000 },
+  });
+  const gasReserve = nativeGasReserve(network.chainId, gasPrice);
 
   // Every asset the vault takes, read once, so the form opens on one this
   // wallet holds rather than on one it has none of.
@@ -257,7 +273,7 @@ export function ShieldView() {
     poolData?.[6]?.status === "success"
       ? (poolData[6].result as string)
       : null;
-  // Beta deposit limits. Pools from before them fail this read: no limits.
+  // Deposit limits. Pools from before them fail this read: no limits.
   const limitsOn = poolData?.[7]?.status === "success" && poolData[7].result === true;
   const limit =
     limitsOn && poolData?.[8]?.status === "success"
@@ -312,6 +328,9 @@ export function ShieldView() {
   // again right before signing.
   const [blockedAddr, setBlockedAddr] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  /** Before money first lands in this browser: the backup step shows in place of the button (lib/backupGate). */
+  const backupGate = useBackupGate();
+  const [backupAsk, setBackupAsk] = useState(false);
   const screenBlocked = Boolean(address) && blockedAddr === address;
   useEffect(() => {
     if (!address || demo) return;
@@ -329,6 +348,10 @@ export function ShieldView() {
   const [pendingNote, setPendingNote] = useState<LocalNote | null>(null);
   const [pendingKind, setPendingKind] = useState<TxKind>(null);
   const [sentLabel, setSentLabel] = useState("");
+  /** The asset of the deposit under way, for its mark on the receipt. */
+  const [sentMark, setSentMark] = useState<{ id: string | null; symbol: string } | null>(null);
+  /** The receipt's big line and mark: a finished deposit only. */
+  const [successAmount, setSuccessAmount] = useState<{ label: string; mark: { id: string | null; symbol: string } | null } | null>(null);
   const autoShieldAfterApprove = useRef(false);
   /** Approvals still to send before the deposit: the exact amount, after USDT's stale allowance is set to 0. */
   const approvalsLeft = useRef<{ token: `0x${string}`; values: bigint[] } | null>(null);
@@ -378,14 +401,15 @@ export function ShieldView() {
   const walletBalance = selectedToken
     ? (tokenBal as bigint | undefined)
     : ethBal?.value;
-  const symbol = selectedToken?.symbol ?? "ETH";
+  // The chain's own gas coin (HYPE on Elysium), never a hardcoded "ETH".
+  const symbol = selectedToken?.symbol ?? network.primaryAsset.symbol;
   const decimals = selectedToken?.decimals ?? 18;
 
   const mark = selectedToken
     ? isDollarStable(selectedToken)
       ? 1
       : (marketData?.markets?.find((m) => m.id === selectedToken.id)?.mark ?? geckoMarks.get(selectedToken.address.toLowerCase()) ?? 0)
-    : ethUsd ?? 0;
+    : nativeUsd ?? 0;
 
   useEffect(() => {
     if (!isSuccess || !hash || !receipt) return;
@@ -400,6 +424,7 @@ export function ShieldView() {
       void refetchPool();
       // eslint-disable-next-line react-hooks/set-state-in-effect -- a transaction's receipt arrived: update the notes and show the result once per transaction
       setSuccessTitle("Pulled back");
+      setSuccessAmount(null);
       setSuccessBody(
         <>
           <p>
@@ -504,20 +529,15 @@ export function ShieldView() {
     countPerson("deposit", address, network.testnet);
     void import("@/lib/track").then(({ track }) => {
       track("shield_success", {
-        asset: sentLabel.replace(/[\d.]+/g, "").trim().slice(0, 16) || "asset",
+        asset: sentLabel.replace(/[<\d.,]+/g, "").trim().slice(0, 16) || "asset",
       });
     });
     setSuccessTitle("Added privately");
+    setSuccessAmount({ label: sentLabel, mark: sentMark });
     setSuccessBody(
-      <>
-        <p>
-          <span className="tnum font-medium text-foreground">{sentLabel}</span>{" "}
-          is now in your private balance. Only you can see it.
-        </p>
-        <p className="mt-2">
-          From the Vault you can pay privately or cash out to any wallet.
-        </p>
-      </>
+      <span className="inline-flex items-center rounded-full bg-sealed-soft px-3 py-1 text-[13px] font-medium text-sealed">
+        In your private balance
+      </span>
     );
     setShowSuccess(true);
     void import("@/lib/onboarding").then(({ markOnboardingStep }) => {
@@ -552,24 +572,50 @@ export function ShieldView() {
     return safeParseEther(amount || "0");
   }
 
+  /**
+   * What Max adds: the whole token balance, less a little on Tempo where gas is
+   * paid in the stablecoin itself (the approve and the deposit need it), or the
+   * gas coin less its gas reserve.
+   */
+  const spendable: bigint = (() => {
+    if (walletBalance === undefined) return BigInt(0);
+    const leave = selectedToken
+      ? network.family === "tempo"
+        ? BigInt(2) * BigInt(10) ** BigInt(Math.max(0, decimals - 2)) // ~0.02 of the token
+        : BigInt(0)
+      : gasReserve;
+    return walletBalance > leave ? walletBalance - leave : BigInt(0);
+  })();
+  /**
+   * Max as it is typed in: the spendable amount floored to 6 decimals, so an
+   * 18-decimal coin (BNB, ETH, USDT and USDC on BNB Chain) reads 0.003868, not
+   * 0.003868049052992449. The dust left behind is under a millionth of a coin.
+   */
+  const maxPick: bigint = (() => {
+    if (decimals <= 6) return spendable;
+    const step = BigInt(10) ** BigInt(decimals - 6);
+    const floored = (spendable / step) * step;
+    return floored > BigInt(0) ? floored : spendable;
+  })();
+  const typedAdd = amount.trim() ? parseAmount() : null;
+
   function limitText(v: bigint): string {
-    const n = Number(formatUnits(v, decimals));
-    return `${n.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${symbol}`;
+    return `${displayAmount(v, decimals)} ${symbol}`;
   }
 
-  /** Why the vault's beta limits refuse this amount, or null. */
+  /** Why the vault's deposit limits refuse this amount, or null. */
   function limitProblem(value: bigint): string | null {
     if (!limitsOn) return null;
     if (!limit || limit[1] === BigInt(0)) {
       return `${symbol} deposits are closed right now. Private payments and cash out still work.`;
     }
     if (limitPer !== null && value > limitPer) {
-      return `During the beta, one deposit can be up to ${limitText(limitPer)}.`;
+      return `One deposit can be up to ${limitText(limitPer)}.`;
     }
     if (limitRoom !== null && value > limitRoom) {
       return limitRoom === BigInt(0)
-        ? `The vault is at its beta limit for ${symbol}. Try again later.`
-        : `The vault has room for ${limitText(limitRoom)} more during the beta.`;
+        ? `The vault is at its deposit limit for ${symbol}. Try again later.`
+        : `The vault has room for ${limitText(limitRoom)} more right now.`;
     }
     return null;
   }
@@ -586,14 +632,22 @@ export function ShieldView() {
     const overLimit = limitProblem(value);
     if (overLimit) return overLimit;
     if (!selectedToken && ethBal) {
-      if (
-        value > ethBal.value - 50_000_000_000_000n &&
-        ethBal.value > value
-      ) {
-        return "Leave a little ETH for gas.";
+      // value is at most the balance here (checked above), so this also catches the whole balance
+      if (value > ethBal.value - gasReserve) {
+        return `Leave a little ${network.primaryAsset.symbol} for gas.`;
       }
     }
     return null;
+  }
+
+  /**
+   * A token deposit's approve and deposit are paid in the chain's gas coin. A
+   * wallet with none refuses the approve before anything is sent, in words viem
+   * passes on as the call reverting. Said plainly here instead. Not blocked up
+   * front: some wallets pay the fee in a stablecoin for the person.
+   */
+  function noGasFundsText(): string {
+    return `You need a little ${network.primaryAsset.symbol} on ${network.label} for the network fee.`;
   }
 
   /**
@@ -677,8 +731,11 @@ export function ShieldView() {
           chainId: networkNow.current.chainId,
         } as Parameters<typeof writeContract>[0]);
       } catch (err) {
+        // The note store's own words say what to do; a prover or chunk-load error is no use to read.
         setFormError(
-          err instanceof Error ? err.message : "Could not prepare your private deposit. Try again."
+          err instanceof Error && (err.name === "NoteSaveError" || err.name === "SignedOutError")
+            ? err.message
+            : "Could not prepare your private deposit. Try again."
         );
         stopDeposit(note);
       }
@@ -704,8 +761,14 @@ export function ShieldView() {
     } as Parameters<typeof writeContract>[0]);
   }
 
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  /** `afterBackup`: the backup step just finished or was skipped, so it isn't asked again. */
+  async function onSubmit(e?: React.FormEvent, afterBackup = false) {
+    e?.preventDefault();
+    // the page is bound to another account than the one signed in: nothing is deposited
+    if (scopeLeaving) {
+      setFormError("Your wallet switched accounts. Reload the page to add money.");
+      return;
+    }
     const err = validate();
     if (err) {
       setFormError(err);
@@ -716,6 +779,14 @@ export function ShieldView() {
       setFormError("Unlock your private balance with your passkey first.");
       return;
     }
+    // Nothing is saved or sent yet: a browser with no backup is asked for one first.
+    if (!afterBackup && backupGate.needed()) {
+      setFormError(null);
+      setBackupAsk(true);
+      return;
+    }
+    // A private balance is about to live in this browser: ask it to keep its storage.
+    keepStorage();
 
     const value = parseAmount();
     if (value === null) {
@@ -731,6 +802,9 @@ export function ShieldView() {
     let ready: { note: LocalNote; commitment: Hex; steps: bigint[] } | null = null;
     try {
       ready = await prepareDeposit(value, network.pool, address);
+    } catch {
+      // nothing is saved or sent before prepareDeposit returns
+      setFormError("Could not prepare your private deposit. Try again.");
     } finally {
       submitting.current = false;
       setChecking(false);
@@ -744,7 +818,9 @@ export function ShieldView() {
     setApproved(false);
     handledHash.current = null;
     txLog.clear();
-    setSentLabel(`${amount} ${symbol}`);
+    // the success dialog's amount: two places, never rounded up
+    setSentLabel(`${displayAmount(value, decimals)} ${symbol}`);
+    setSentMark(selectedToken ? { id: selectedToken.id, symbol: selectedToken.symbol } : { id: nativeToken.id, symbol: nativeToken.symbol });
     pendingShieldArgs.current = { value, commitment, note };
     // Proved while any approval is mined, so the deposit goes out as soon as it lands.
     if (shieldVerifierLive) void proveDeposit(value, note, commitment, note.asset);
@@ -894,12 +970,22 @@ export function ShieldView() {
     setApproved(false);
     pendingShieldArgs.current = null;
     depositProof.current = null;
-    setFormError(
-      "Your deposit was sent, but the network is slow to confirm it. It's saved in this browser and shows in your private balance as soon as it lands. Check the link below."
-    );
+    setFormError(DEPOSIT_SLOW);
+    // The wait also gives up when the deposit reverted (wagmi throws on a reverted
+    // receipt). Read the receipt once more and say so then: only the message changes.
+    if (hash) {
+      void publicClientFor(network)
+        .getTransactionReceipt({ hash })
+        .then(
+          (r) => {
+            if (r.status === "reverted") setFormError((cur) => (cur === DEPOSIT_SLOW ? DEPOSIT_REVERTED : cur));
+          },
+          () => undefined
+        );
+    }
     const t = window.setTimeout(() => refreshNotes(), 15_000);
     return () => window.clearTimeout(t);
-  }, [receiptLost, hash, pendingKind, refreshNotes, txLog]);
+  }, [receiptLost, hash, pendingKind, refreshNotes, txLog, network]);
 
   // The wait for an approval's receipt gave up (a busy RPC). It may have landed
   // anyway: read the allowance and go on to the deposit when it covers it,
@@ -945,13 +1031,6 @@ export function ShieldView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- executeShield reads this render's form; the effect runs once per lost receipt
   }, [receiptLost, hash, pendingKind, refetchAllow]);
 
-  const maxLabel =
-    walletBalance !== undefined
-      ? selectedToken
-        ? formatUnits(walletBalance, decimals)
-        : formatEth(walletBalance, 6)
-      : "0";
-
   const amtNum = Number(amount);
   // "1,25" or "-1" is refused out loud, never quietly turned into 125 or 1
   const amountProblem = amountTextError(amount, decimals);
@@ -959,31 +1038,6 @@ export function ShieldView() {
     mark > 0 && Number.isFinite(amtNum) && amtNum > 0
       ? formatUsd(amtNum * mark)
       : null;
-
-  const myShieldUsd =
-    ethUsd != null && shieldedWei > BigInt(0)
-      ? formatUsd((Number(shieldedWei) / 1e18) * ethUsd)
-      : null;
-
-  // The same order as the Vault overview (lib/vaultHub compareHoldings).
-  const assetRows = useMemo(() => {
-    const rows: { asset: string; label: string; amount: bigint; dollar: boolean; size: number }[] = [];
-    byAsset.forEach((amount, asset) => {
-      if (amount > BigInt(0)) {
-        const t = tokens.find((x) => x.address.toLowerCase() === asset.toLowerCase());
-        rows.push({
-          asset,
-          label: assetLabel(asset),
-          amount,
-          dollar: Boolean(t && isDollarStable(t)),
-          size: Number(formatUnits(amount, assetDecimals(asset))),
-        });
-      }
-    });
-    return rows.sort((a, b) =>
-      compareHoldings({ dollar: a.dollar, amount: a.size, symbol: a.label }, { dollar: b.dollar, amount: b.size, symbol: b.label })
-    );
-  }, [byAsset, tokens]);
 
   if (!deployed) {
     return (
@@ -1008,35 +1062,10 @@ export function ShieldView() {
   const proving =
     pendingKind === "shield" && !isPending && !confirming && !formError;
 
-  const hasActiveShield = openNotes.length > 0;
   const connectedOk = isConnected && onProduct;
-  // Private stock trade only exists on Robinhood Chain testnet.
-  const stocks = network.stocks;
+  // The wallet balance beside the field: two places, cut down. Max still writes every unit into the field.
+  const maxDisplay = displayAmount(isConnected ? (walletBalance ?? BigInt(0)) : BigInt(0), decimals);
 
-  const maxDisplay =
-    selectedToken && walletBalance !== undefined
-      ? formatAssetAmount(walletBalance, selectedToken.address)
-      : maxLabel;
-
-  const logoIdFor = (asset: string): string | null => {
-    if (isNativeAsset(asset)) return null;
-    return (
-      tokens.find((t) => t.address.toLowerCase() === asset.toLowerCase())?.id ??
-      asset
-    );
-  };
-
-  const balanceRows = hasActiveShield
-    ? assetRows.map((r) => ({
-        asset: r.asset,
-        label: r.label,
-        logoId: logoIdFor(r.asset),
-        amount: isNativeAsset(r.asset)
-          ? formatEth(r.amount)
-          : formatAssetAmount(r.amount, r.asset),
-        sub: isNativeAsset(r.asset) && myShieldUsd ? `≈ ${myShieldUsd}` : null,
-      }))
-    : [];
 
   // What stops this deposit before the wallet is asked, said on the button
   // itself; the checks on submit (validate) stay as they were.
@@ -1045,6 +1074,8 @@ export function ShieldView() {
   const liveLimit = typedValue !== null && typedValue > BigInt(0) ? limitProblem(typedValue) : null;
   const ctaStop: string | null = working
     ? null
+    : scopeLeaving
+      ? "Reload the page to add money"
     : walletBalance === BigInt(0)
       ? `No ${symbol} in this wallet`
       : !amount.trim() || (typedValue === null && !amountProblem) || (typedValue !== null && typedValue <= BigInt(0))
@@ -1056,7 +1087,7 @@ export function ShieldView() {
             : liveLimit
               ? limit && limit[1] === BigInt(0)
                 ? `${symbol} deposits are closed`
-                : "Over the beta limit"
+                : "Over the deposit limit"
               : null;
   const faucet = network.testnet ? faucetFor(network.key) : null;
   // A long list reads worse than a short one: name the first two and say there are more.
@@ -1092,12 +1123,12 @@ export function ShieldView() {
 
   return (
     <>
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid items-start gap-6">
         <form onSubmit={onSubmit} className="gl-card min-w-0 p-5 sm:p-7">
           <DevKeysBanner compact />
 
           <div className="min-w-0">
-            <h2 className="t-title text-foreground">Add privately</h2>
+            <h2 className="gl-action-title t-title text-foreground">Add privately</h2>
             <p className="mt-1 text-[14px] leading-relaxed text-mute">
               Move money from your wallet into your private balance.
             </p>
@@ -1106,8 +1137,9 @@ export function ShieldView() {
           <div className="mt-6">
             {/* from: your wallet */}
             <div className="gl-inputcard p-5 sm:p-6">
-              <div className="flex items-center justify-between gap-3 text-[13px]">
-                <label htmlFor="shield-amount" className="text-mute">
+              {/* the balance is never cut: on the narrowest phones "In wallet" goes, then the row wraps */}
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px]">
+                <label htmlFor="shield-amount" className="shrink-0 whitespace-nowrap text-mute">
                   You add
                 </label>
                 <span className="flex min-w-0 items-center gap-1">
@@ -1123,39 +1155,10 @@ export function ShieldView() {
                     <RefreshIcon />
                   </span>
                 </button>
-                <button
-                  type="button"
-                  disabled={!isConnected}
-                  onClick={() => {
-                    if (walletBalance === undefined) return;
-                    if (selectedToken) {
-                      // On Tempo gas is paid in the stablecoin itself, so Max
-                      // leaves a little of the token for the approve and deposit
-                      // gas, the same reason the native branch keeps an ETH buffer.
-                      // Without it, the approve's gas drops the balance below Max
-                      // and the deposit reverts. Other chains pay gas in ETH, so
-                      // a token deposit keeps its whole balance.
-                      const leaveForGas =
-                        network.family === "tempo"
-                          ? BigInt(2) * BigInt(10) ** BigInt(Math.max(0, decimals - 2)) // ~0.02 of the token
-                          : BigInt(0);
-                      const v =
-                        walletBalance > leaveForGas ? walletBalance - leaveForGas : BigInt(0);
-                      setAmount(v === BigInt(0) ? "0" : formatUnits(v, decimals).slice(0, 18));
-                    } else {
-                      const leave = 50_000_000_000_000n;
-                      const v =
-                        walletBalance > leave ? walletBalance - leave : BigInt(0);
-                      setAmount(v === BigInt(0) ? "0" : formatEther(v).slice(0, 12));
-                    }
-                  }}
-                  className="tnum -my-2 inline-flex min-h-10 min-w-0 items-center gap-1.5 text-mute transition-colors hover:text-foreground disabled:opacity-45"
-                >
-                  <span className="truncate">
-                    In wallet {isConnected ? maxDisplay : "0"} {symbol}
-                  </span>
-                  <span className="font-medium text-foreground">Max</span>
-                </button>
+                <span className="tnum -my-2 inline-flex min-h-10 items-center whitespace-nowrap text-mute">
+                  <span className="max-[359px]:sr-only">In wallet&nbsp;</span>
+                  {maxDisplay} {symbol}
+                </span>
                 </span>
               </div>
               <div className="mt-2 flex items-center gap-3">
@@ -1165,7 +1168,7 @@ export function ShieldView() {
                   autoComplete="off"
                   placeholder="0"
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onChange={(e) => setAmount(amountChars(e.target.value))}
                   className="tnum min-w-0 flex-1 bg-transparent text-[40px] font-light leading-[1.15] tracking-[-0.02em] text-foreground outline-none! placeholder:text-faint sm:text-[46px]"
                   aria-label="Amount to add"
                 />
@@ -1184,7 +1187,7 @@ export function ShieldView() {
                   }}
                   options={[
                     ...(nativeOk
-                      ? [{ value: "eth", label: "ETH", description: "Ether", icon: <AssetMark id={null} symbol="ETH" size={30} /> }]
+                      ? [{ value: "eth", label: nativeToken.symbol, description: nativeToken.name, icon: <AssetMark id={nativeToken.id} symbol={nativeToken.symbol} size={30} /> }]
                       : []),
                     ...tokens.map((t) => ({
                       value: t.id,
@@ -1201,6 +1204,23 @@ export function ShieldView() {
               >
                 {amountProblem ?? liveLimit ?? (usdHint ? `≈ ${usdHint}` : " ")}
               </p>
+              {isConnected && spendable > BigInt(0) && (
+                <CashOutPercentChips
+                  balance={spendable}
+                  decimals={decimals}
+                  current={typedAdd}
+                  maxActive={typedAdd !== null && typedAdd === maxPick}
+                  onPick={setAmount}
+                  onMax={() => setAmount(formatUnits(maxPick, decimals))}
+                  onCustom={() => {
+                    const el = document.getElementById("shield-amount") as HTMLInputElement | null;
+                    if (!el) return;
+                    el.focus();
+                    requestAnimationFrame(() => el.select());
+                  }}
+                  disabled={working}
+                />
+              )}
             </div>
 
             <div
@@ -1215,34 +1235,23 @@ export function ShieldView() {
             {/* to: private balance */}
             <div className="rounded-[16px] bg-surface p-[16px] sm:p-5">
               <div className="flex items-center justify-between gap-3 text-[13px]">
-                <span className="text-mute">Into your private balance</span>
-                <span className="inline-flex items-center gap-1.5 font-medium text-sealed">
+                <span className="min-w-0 text-mute">Into your private balance</span>
+                <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-medium text-sealed">
                   <span className="h-1.5 w-1.5 rounded-full bg-sealed" aria-hidden />
                   Only you
                 </span>
               </div>
-              <p className="tnum mt-3 truncate text-[28px] font-light leading-none tracking-[-0.02em] text-foreground">
-                {amtNum > 0 ? amount : "0"}{" "}
+              <FitText min={18} className="tnum mt-3 text-[28px] font-light leading-none tracking-[-0.02em] text-foreground">
+                {amtNum > 0 ? typedAmount(amount) : displayAmountText("0")}{" "}
                 <span className="text-[15px] tracking-normal text-mute">{symbol}</span>
-              </p>
+              </FitText>
             </div>
           </div>
 
           <dl className="mt-5 divide-y divide-line text-[14px]">
-            <div className="flex h-11 items-center justify-between gap-3">
-              <dt className="text-mute">Fee</dt>
-              <dd className="text-foreground">No fee</dd>
-            </div>
-            <div className="flex h-11 items-center justify-between gap-3">
-              <dt className="text-mute">Network</dt>
-              {/* Once a mainnet sits next to the testnets, say which side this deposit lands on. */}
-              <dd className="text-foreground">
-                {MAINNET_ENABLED ? `${network.label} ${network.testnet ? "testnet" : "mainnet"}` : network.label}
-              </dd>
-            </div>
             {limitsOn && limitPer !== null && limitPer > BigInt(0) && (
               <div className="flex h-11 items-center justify-between gap-3">
-                <dt className="text-mute">Beta limit</dt>
+                <dt className="text-mute">Deposit limit</dt>
                 <dd className="tnum text-foreground">{limitText(limitPer)} per deposit</dd>
               </div>
             )}
@@ -1253,7 +1262,7 @@ export function ShieldView() {
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] bg-surface px-4 py-3">
                 <p className="text-[14px] text-mute">
                   {!isConnected
-                    ? "Connect a wallet to add money."
+                    ? signInTo("add money")
                     : `Switch to ${network.label} to add money.`}
                 </p>
                 <WalletMenu />
@@ -1262,6 +1271,19 @@ export function ShieldView() {
               <p role="status" className="rounded-[16px] bg-surface px-4 py-3.5 text-center text-[14px] text-mute">
                 {SCREEN_BLOCKED_MESSAGE}
               </p>
+            ) : backupAsk && backupGate.route ? (
+              <BackupStep
+                route={backupGate.route}
+                onDone={() => {
+                  setBackupAsk(false);
+                  void onSubmit(undefined, true);
+                }}
+                onSkip={() => {
+                  backupGate.skip();
+                  setBackupAsk(false);
+                  void onSubmit(undefined, true);
+                }}
+              />
             ) : (
               <button
                 type="submit"
@@ -1306,8 +1328,12 @@ export function ShieldView() {
             >
               {formError ||
                 (writeError?.message.includes("OverDepositLimit")
-                  ? "This deposit is over the vault's beta limit. Try a smaller amount."
-                  : writeError?.message.slice(0, 180))}
+                  ? "This deposit is over the vault's deposit limit. Try a smaller amount."
+                  : lacksGasFunds(writeError) && network.family !== "tempo"
+                    ? noGasFundsText()
+                    : walletErrorForPeople(writeError, undefined, {
+                        feeIn: network.family === "tempo" ? "stablecoin" : "gas",
+                      }))}
             </p>
           )}
           {hash && !isSuccess && (
@@ -1324,29 +1350,8 @@ export function ShieldView() {
             </p>
           )}
 
-          <p className="mt-5 text-center text-[12.5px] leading-relaxed text-mute">
-            Your public wallet balance goes down. Only you can see what is in your
-            private balance.
-          </p>
+          <p className="mt-4 text-center text-[12.5px] text-mute">Adding money is public. What you do after stays private.</p>
         </form>
-
-        <aside className="space-y-4">
-          <PrivateBalanceCard
-            rows={balanceRows}
-            syncing={syncing}
-            actions={
-              balanceRows.length > 0 ? (
-                <>
-                  <Link href={`/app/vault${vaultActionSearch("pay", "")}`} className="btn btn-ghost btn-sm h-10">
-                    Pay privately
-                  </Link>
-                  <Link href={`/app/vault${vaultActionSearch("cashout", "")}`} className="btn btn-ghost btn-sm h-10">
-                    Cash out
-                  </Link>
-                </>
-              ) : null
-            }
-          />
 
           {bridgeVisible(network) && (!demo || process.env.NEXT_PUBLIC_BRIDGE_PREVIEW === "1") && (
             <BridgeInCard
@@ -1374,42 +1379,6 @@ export function ShieldView() {
               }}
             />
           )}
-
-          <div className="gl-card p-5">
-            <p className="text-[13px] text-mute">What the explorer shows</p>
-            <dl className="mt-3 divide-y divide-line text-[14px]">
-              <div className="flex h-11 items-center justify-between gap-3">
-                <dt className="text-mute">Your deposit</dt>
-                <dd className="tnum truncate text-foreground">
-                  {amtNum > 0 ? `${amount} ${symbol}` : `The amount, in ${symbol}`}
-                </dd>
-              </div>
-              <div className="flex h-11 items-center justify-between gap-3">
-                <dt className="text-mute">From</dt>
-                <dd className="tnum truncate text-foreground">
-                  {address ? shortAddress(address, 4) : "Your wallet"}
-                </dd>
-              </div>
-              <IssuerPolicyRow chainId={network.chainId} asset={assetAddress} flow="deposit" />
-              <div className="flex h-11 items-center justify-between gap-3">
-                <dt className="text-mute">Your private balance</dt>
-                <dd className="text-foreground/60">
-                  <SealDots n={6} />
-                </dd>
-              </div>
-              <div className="flex h-11 items-center justify-between gap-3">
-                <dt className="text-mute">Who you pay next</dt>
-                <dd className="text-foreground/60">
-                  <SealDots n={6} />
-                </dd>
-              </div>
-            </dl>
-            <p className="mt-3 text-[12.5px] leading-relaxed text-mute">
-              Adding money is a deposit like any other. What you hold and who you
-              pay after that stays private.
-            </p>
-          </div>
-        </aside>
       </div>
 
       <SuccessModal
@@ -1418,21 +1387,10 @@ export function ShieldView() {
         body={
           <>
             {successBody}
-            {/* Private trade is not live yet, so a recording never points at it. */}
-            {successTitle === "Added privately" && stocks && !demo && (
-              <p className="mt-2">
-                For a private stock trade, add ETH, then open{" "}
-                <a
-                  href="/app/trade?market=tsla&path=sealed"
-                  className="font-medium text-foreground underline underline-offset-4"
-                >
-                  Trade, Private trade
-                </a>
-                .
-              </p>
-            )}
           </>
         }
+        logo={successAmount?.mark ? <AssetMark id={successAmount.mark.id} symbol={successAmount.mark.symbol} size={56} /> : undefined}
+        amount={successAmount?.label}
         primaryHref={hash ? network.explorerTx(hash) : undefined}
         primaryLabel="View on explorer"
         secondaryLabel="Done"
@@ -1442,88 +1400,6 @@ export function ShieldView() {
         }}
       />
     </>
-  );
-}
-
-type BalanceRow = {
-  asset: string;
-  label: string;
-  logoId: string | null;
-  amount: string;
-  sub: string | null;
-};
-
-/** The private balance, only visible to its owner. Carries the sealed glow. */
-function PrivateBalanceCard({
-  rows,
-  syncing,
-  actions,
-}: {
-  rows: BalanceRow[];
-  syncing: boolean;
-  actions?: React.ReactNode;
-}) {
-  const [hidden, setHidden] = useState(false);
-  return (
-    <div className="gl-card relative overflow-hidden p-5">
-      <SealedField tone="soft" />
-      <div className="relative">
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-[13px] text-mute">Private balance</p>
-          <div className="flex items-center gap-1">
-            <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-sealed">
-              <span className="h-1.5 w-1.5 rounded-full bg-sealed" aria-hidden />
-              {syncing ? "Syncing" : "Only you"}
-            </span>
-            {rows.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setHidden((v) => !v)}
-                aria-pressed={hidden}
-                aria-label={hidden ? "Show amounts" : "Hide amounts"}
-                className="-mr-2 grid h-10 w-10 place-items-center rounded-full text-mute transition-colors hover:bg-surface hover:text-foreground"
-              >
-                <EyeIcon off={hidden} />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {rows.length > 0 ? (
-          <ul className="mt-4 space-y-3.5">
-            {rows.map((r) => (
-              <li key={r.asset} className="flex items-center gap-3">
-                <AssetMark id={r.logoId} symbol={r.label} size={32} />
-                <div className="min-w-0">
-                  <p className="tnum truncate text-[26px] font-light leading-none tracking-[-0.02em] text-foreground">
-                    {hidden ? (
-                      <SealDots n={6} className="text-foreground/60" />
-                    ) : (
-                      r.amount
-                    )}{" "}
-                    <span className="text-[14px] tracking-normal text-mute">{r.label}</span>
-                  </p>
-                  {r.sub && !hidden && (
-                    <p className="tnum mt-1 text-[12.5px] text-mute">{r.sub}</p>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <div className="mt-4">
-            <p className="tnum text-[34px] font-light leading-none tracking-[-0.02em] text-foreground">
-              0
-            </p>
-            <p className="mt-2 max-w-[30ch] text-[13px] leading-relaxed text-mute">
-              Money you add shows up here. Nobody else can see it.
-            </p>
-          </div>
-        )}
-
-        {actions && <div className="mt-5 flex flex-wrap gap-2">{actions}</div>}
-      </div>
-    </div>
   );
 }
 
@@ -1543,21 +1419,6 @@ function AssetMark({
 /** ETH's real mark, the same one Portfolio and every token list show. */
 function EthMark({ size = 28 }: { size?: number }) {
   return <TokenLogo id="eth" symbol="ETH" size={size} />;
-}
-
-function EyeIcon({ off = false }: { off?: boolean }) {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
-      <path
-        d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-      />
-      <circle cx="12" cy="12" r="2.75" stroke="currentColor" strokeWidth="1.6" />
-      {off && <path d="M4 20L20 4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />}
-    </svg>
-  );
 }
 
 function Spinner() {

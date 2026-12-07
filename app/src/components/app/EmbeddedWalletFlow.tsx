@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { motion, useReducedMotion } from "framer-motion";
 import { AuthState, useTurnkey } from "@turnkey/react-wallet-kit";
 import { useAccount } from "wagmi";
 import { useModalFocus } from "@/hooks/useModalFocus";
@@ -35,8 +34,16 @@ import {
 } from "@/lib/embeddedWallet";
 import { networkName } from "@/lib/networks";
 import { getActiveTurnkeyAccount, onEmbeddedSheetRequest, setEmbeddedNeedsWallet } from "@/lib/turnkeyBridge";
+import { claimWaiting, goToClaim, onClaimWaiting } from "@/lib/claimLinkStore";
+import { claimFirstAfterWallet } from "@/lib/claimHelp";
+import { relayFor, relayPreferred } from "@/lib/relay/client";
+import { autoRestoreSyncing } from "@/lib/autoRestore";
+import { useAutoRestoreStatus } from "@/hooks/useAutoRestoreStatus";
 import { subscribeToUpdates } from "@/lib/updatesClient";
+import { NEW_WALLET_ACCOUNTS } from "@/lib/turnkeySolana";
 import { useNetwork } from "./NetworkProvider";
+import { useShownAccount } from "./AccountScope";
+import { Spinner } from "@/components/ui/Spinner";
 
 const noopSubscribe = () => () => {};
 
@@ -53,7 +60,10 @@ const LIST_TRIES = 3;
  *     After an email sign-in, an unticked "Email me Gloam updates" box under it
  *     sends that email alone to the updates list (lib/updatesClient), never the wallet.
  *  2. Add funds: the ways in the app already has, the ones that cost this wallet
- *     nothing first (lib/embeddedGas), with the backup offer under them.
+ *     nothing first (lib/embeddedGas), with the backup offer under them. When
+ *     a payment waits in the claim box (someone signed in to claim a link,
+ *     lib/claimLinkStore), it says the wallet is ready and goes back to that
+ *     claim instead.
  *  A wallet made before gets the backup offer on its own (once), when this
  *  browser could back up and doesn't.
  *
@@ -84,6 +94,8 @@ function Sheet({ signedIn }: { signedIn: boolean }) {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [funding, setFunding] = useState(false);
+  // Add funds asked for from the wallet menu: it shows Add funds even while a claim waits.
+  const [fundingAsked, setFundingAsked] = useState(false);
   const [justCreated, setJustCreated] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [name, setName] = useState("");
@@ -91,6 +103,22 @@ function Sheet({ signedIn }: { signedIn: boolean }) {
   const [updates, setUpdates] = useState(false);
   const updatesSent = useRef(false);
   const signInEmail = user?.userEmail?.trim() || null;
+  // A claim link brought this person here: the next step is that claim, not Add funds,
+  // while the claim is free (the relay is up here and this browser leaves it on). A new
+  // wallet holds no gas, so with the relay off it needs Add funds first.
+  const claimWaitingNow = useSyncExternalStore(onClaimWaiting, claimWaiting, () => false);
+  const { network } = useNetwork();
+  const [relayStatus, setRelayStatus] = useState<{ chainId: number; up: boolean } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void relayFor(network.chainId).then((r) => {
+      if (live) setRelayStatus({ chainId: network.chainId, up: Boolean(r?.enabled) });
+    });
+    return () => {
+      live = false;
+    };
+  }, [network.chainId]);
+  const relayUp = relayStatus?.chainId === network.chainId && relayStatus.up && relayPreferred();
 
   const wallet = pickEmbeddedWallet(wallets);
   const embeddedConnected = Boolean(
@@ -152,7 +180,10 @@ function Sheet({ signedIn }: { signedIn: boolean }) {
       onEmbeddedSheetRequest((req) => {
         setDismissed(false);
         setError(null);
-        if (req === "funding") setFunding(true);
+        if (req === "funding") {
+          setFunding(true);
+          setFundingAsked(true);
+        }
       }),
     []
   );
@@ -162,6 +193,8 @@ function Sheet({ signedIn }: { signedIn: boolean }) {
     backup.seen();
     setDismissed(true);
     setShowAddress(false);
+    // Add funds from the menu lasts until the sheet closes: a later claim still goes back to its payment
+    setFundingAsked(false);
   };
 
   const nameProblem = walletNameProblem(name);
@@ -187,7 +220,8 @@ function Sheet({ signedIn }: { signedIn: boolean }) {
         setList("read");
         return;
       }
-      await createWallet({ walletName: walletNameFor(name), accounts: ["ADDRESS_FORMAT_ETHEREUM"] });
+      // The Ethereum account it always had, and its Solana account (lib/turnkeySolana), in one wallet.
+      await createWallet({ walletName: walletNameFor(name), accounts: NEW_WALLET_ACCOUNTS.map((a) => ({ ...a })) });
       await refresh.current().catch(() => []);
       setJustCreated(true);
       setFunding(true);
@@ -222,6 +256,7 @@ function Sheet({ signedIn }: { signedIn: boolean }) {
       updatesEmail={signInEmail}
       updates={updates}
       onUpdates={setUpdates}
+      claimNext={claimFirstAfterWallet({ waiting: claimWaitingNow, relayUp, fundingAsked })}
     />
   );
 }
@@ -246,10 +281,14 @@ function useBackup(address: string | null, embeddedConnected: boolean, justCreat
     };
   }, []);
 
-  // What this browser holds, read once the Gloam wallet is the connected one.
+  // What this browser holds for the Gloam wallet, read once it is the connected one and its own
+  // private account is bound (lib/accountScope). Recovery turning on afterwards (the restore that
+  // runs by itself after sign-in, lib/autoRestore) takes the offer away.
+  const shownAccount = useShownAccount();
   useEffect(() => {
-    if (!address || !embeddedConnected) return;
+    if (!address || !embeddedConnected || shownAccount !== address.toLowerCase()) return;
     let live = true;
+    let stop: (() => void) | null = null;
     void (async () => {
       const recovery = await import("@/lib/recovery");
       const vault = await import("@/lib/noteVault");
@@ -266,14 +305,23 @@ function useBackup(address: string | null, embeddedConnected: boolean, justCreat
         for: address,
       });
       setAsked(backupAsked(address));
+      stop = recovery.subscribeRecovery(() => {
+        const on = recovery.recoveryState().on;
+        setState((s) => (s && s.on !== on ? { ...s, on } : s));
+      });
+      if (!live) stop();
     })();
     return () => {
       live = false;
+      stop?.();
     };
-  }, [address, embeddedConnected]);
+  }, [address, embeddedConnected, shownAccount]);
+
+  // While the backup may still come back by itself, offering to start one would be early.
+  const restoring = autoRestoreSyncing(useAutoRestoreStatus(address));
 
   const offer: BackupOffer | null =
-    address && passkey && state?.for === address
+    address && passkey && state?.for === address && !restoring
       ? backupOffer({
           on: state.on,
           turnedOff: state.turnedOff,
@@ -354,6 +402,7 @@ export function WalletSheet({
   updatesEmail = null,
   updates = false,
   onUpdates,
+  claimNext = false,
 }: {
   step: "unreadable" | "create" | "creating" | "failed" | "funding" | "backup";
   name: string;
@@ -372,10 +421,11 @@ export function WalletSheet({
   updatesEmail?: string | null;
   updates?: boolean;
   onUpdates?: (on: boolean) => void;
+  /** A payment waits in the claim box on this page: funding goes back to it. */
+  claimNext?: boolean;
 }) {
   const { network } = useNetwork();
   const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false);
-  const reduce = useReducedMotion();
   const dialog = useRef<HTMLDivElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
   const creating = step === "creating";
@@ -384,7 +434,15 @@ export function WalletSheet({
   if (!mounted) return null;
   const where = networkName(network);
   const title =
-    step === "funding" ? "Add funds" : step === "backup" ? "Back up your private balance" : step === "unreadable" ? "Your wallet" : "Create your wallet";
+    step === "funding"
+      ? claimNext
+        ? "Your wallet is ready"
+        : "Add funds"
+      : step === "backup"
+        ? "Back up your private balance"
+        : step === "unreadable"
+          ? "Your wallet"
+          : "Create your wallet";
 
   return createPortal(
     <div
@@ -395,23 +453,16 @@ export function WalletSheet({
       aria-modal="true"
       aria-labelledby="gw-title"
     >
-      <motion.button
+      <button
         type="button"
         tabIndex={-1}
         aria-hidden="true"
-        className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+        className="gl-rise-scrim absolute inset-0 bg-black/40 backdrop-blur-sm"
         aria-label="Close"
         onClick={onClose}
-        initial={reduce ? false : { opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.2 }}
       />
-      <motion.div
-        className="relative z-[1] max-h-[92dvh] w-full max-w-[440px] overflow-y-auto rounded-t-[24px] bg-panel px-6 pb-[max(24px,env(safe-area-inset-bottom))] pt-6 shadow-pop sm:rounded-[24px] sm:px-7 sm:pb-7"
-        initial={reduce ? false : { opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ type: "spring", stiffness: 420, damping: 36 }}
-      >
+      {/* rises into place on CSS (gl-rise-sheet in globals.css), still for reduced motion */}
+      <div className="gl-rise-sheet relative z-[1] max-h-[92dvh] w-full max-w-[440px] overflow-y-auto rounded-t-[24px] bg-panel px-6 pb-[max(24px,env(safe-area-inset-bottom))] pt-6 shadow-pop sm:rounded-[24px] sm:px-7 sm:pb-7">
         <div className="flex items-start justify-between gap-4">
           <h2 id="gw-title" className="text-[20px] font-medium tracking-[-0.01em] text-foreground">
             {title}
@@ -441,6 +492,7 @@ export function WalletSheet({
             onLeave={onClose}
             backup={backup}
             onBackup={onBackup}
+            claimNext={claimNext}
           />
         ) : step === "backup" ? (
           <div className="mt-2">
@@ -512,12 +564,13 @@ export function WalletSheet({
                 {error}
               </p>
             )}
-            <button type="submit" disabled={creating || Boolean(nameProblem)} className="btn btn-ink btn-lg btn-block mt-6">
+            <button type="submit" disabled={creating || Boolean(nameProblem)} aria-busy={creating} className="btn btn-ink btn-lg btn-block mt-6">
+              {creating && <Spinner />}
               {creating ? "Creating…" : step === "failed" ? "Try again" : "Create wallet"}
             </button>
           </form>
         )}
-      </motion.div>
+      </div>
     </div>,
     document.body
   );
@@ -580,7 +633,8 @@ function BackupPart({
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {signature ? (
-          <button type="button" onClick={() => onBackup("signature")} disabled={busy} className="btn btn-ghost btn-sm">
+          <button type="button" onClick={() => onBackup("signature")} disabled={busy} aria-busy={busy} className="btn btn-ghost btn-sm">
+            {busy && <Spinner />}
             {busy ? "Backing up…" : "Back up with this wallet's signature"}
           </button>
         ) : (
@@ -589,8 +643,10 @@ function BackupPart({
               type="button"
               onClick={() => onBackup("passkey-create")}
               disabled={busy}
+              aria-busy={busy}
               className={standalone ? "btn btn-ink btn-sm" : "btn btn-ghost btn-sm"}
             >
+              {busy && <Spinner />}
               {busy ? "Check your passkey…" : "Back up with a passkey"}
             </button>
             {returning && (
@@ -616,6 +672,7 @@ function FundingStep({
   onLeave,
   backup,
   onBackup,
+  claimNext = false,
 }: {
   address: string | undefined;
   where: string;
@@ -627,7 +684,35 @@ function FundingStep({
   onLeave: () => void;
   backup: BackupView | null;
   onBackup: (how: "passkey-create" | "passkey-use" | "signature") => void;
+  claimNext?: boolean;
 }) {
+  // Signed in to claim a link: one way on, back to that payment. Add funds stays in the wallet menu.
+  if (claimNext) {
+    return (
+      <div className="mt-2">
+        <p className="text-[13.5px] leading-relaxed text-mute">
+          Your wallet is ready on {where}. Your payment is waiting: claim it next.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            onLeave();
+            goToClaim();
+          }}
+          disabled={backup?.kind === "busy"}
+          className="btn btn-ink btn-lg btn-block mt-5"
+        >
+          Back to your payment
+        </button>
+        {backup && (
+          <div className="mt-5 border-t border-line pt-4">
+            <BackupPart view={backup} onBackup={onBackup} />
+          </div>
+        )}
+      </div>
+    );
+  }
+
   const fees = TEMPO_FEE_CHAIN_IDS.has(chainId)
     ? "Network fees come out of the stablecoin you send."
     : SPONSOR_CHAINS.has(chainId)

@@ -2,8 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AppLink } from "@/components/AppLink";
 import { DocsLayout } from "@/components/DocsLayout";
-import { FlowDiagram, PoolPicture } from "@/components/docs/FlowDiagram";
-import { liveMainnetNames, mainnetPool } from "@/lib/mainnet";
+import { PoolPicture } from "@/components/docs/FlowDiagram";
+import { joinNames, liveMainnetNames, mainnetPool } from "@/lib/mainnet";
+import { ELYSIUM_ENABLED } from "@/lib/elysium";
+import { BNB_ENABLED } from "@/lib/bnb";
+import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
+import { SHOW_TESTNETS } from "@/lib/showTestnets";
+import { RINGS_PRIVACY_NOTE, SOLANA_NAME, SOLANA_RINGS_ENABLED, ringsAssets } from "@/lib/solanaRings/config";
+import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
+import { STARKNET_DOCS_NAME, STARKNET_DOCS_NOTE } from "./starknet/starknetDocs";
 
 /** The mainnets with a pool in, as words: "Robinhood Chain and Tempo" until Base and Ethereum are in. */
 const MAINNETS = liveMainnetNames();
@@ -15,7 +22,7 @@ const NEXT_MAINNETS = [BASE_LIVE ? null : "Base", ETHEREUM_LIVE ? null : "Ethere
 export const metadata: Metadata = {
   title: "Docs",
   description:
-    `Gloam docs: private money on public chains, on ${MAINNETS}, explained simply. Private balances, payments, payroll, on mainnet and on the free testnet.`,
+    `Gloam docs: private money on public chains, on ${MAINNETS}, explained simply. Private balances, payments, payroll, on mainnet and on testnet.`,
 };
 
 export default function DocsOverviewPage() {
@@ -35,18 +42,31 @@ export default function DocsOverviewPage() {
         It runs on <strong>{MAINNETS}</strong> mainnet, and on four testnets:
         Robinhood Chain testnet, Tempo Moderato, Base Sepolia and Ethereum
         Sepolia. You
-        put money into a shared vault (“shield”), pay privately inside it, and
-        cash out with a real proof. Proofs are made on your device, and nobody
+        add money to a shared vault, pay privately inside it, and cash out
+        with a real proof. Proofs are made on your device, and nobody
         else holds a key. See{" "}
         <Link href="/docs/compare">how Gloam compares</Link>.
       </p>
+      {SOLANA_RINGS_ENABLED && (
+        <p>
+          Gloam is on <strong>{SOLANA_NAME}</strong> too, through Helius Privacy
+          Rings. {RINGS_PRIVACY_NOTE} See <Link href="/docs/chain#solana">{SOLANA_NAME}</Link>.
+        </p>
+      )}
+      {STARKNET_ENABLED && (
+        <p>
+          Gloam is on <strong>{STARKNET_DOCS_NAME}</strong> too, through
+          Starknet&apos;s own privacy pool. {STARKNET_DOCS_NOTE} See{" "}
+          <Link href="/docs/starknet">{STARKNET_DOCS_NAME}</Link>.
+        </p>
+      )}
       <p>
-        Mainnet is <strong>beta software</strong>. It uses
-        the final keys from a 13-contributor trusted setup, and beta deposit
+        Mainnet is <strong>live</strong>. It uses
+        the final keys from a 13-contributor trusted setup, and deposit
         limits cap what goes in. The code was reviewed internally before
         launch, and Kann Audits has since reviewed the vault contracts (
         <Link href="/security">report, 1 November 2026</Link>) and found no Critical, High or Medium issues. Deposits and private payments are
-        free, and cashing out costs 0.5%. The Robinhood Chain and Tempo
+        free, and cashing out costs {CASH_OUT_FEE_PERCENT}. The Robinhood Chain and Tempo
         testnets keep <strong>development proving keys</strong>; Base Sepolia
         and Ethereum Sepolia run the final keys. Details: <Link href="/docs/chain">Networks</Link>.
       </p>
@@ -54,73 +74,74 @@ export default function DocsOverviewPage() {
       <PoolPicture title="One picture" />
 
       <h2 id="try">Try it (2 minutes)</h2>
-      <p>
-        Want to practice first? Use the free testnet:{" "}
-        <Link href="/docs/testnet">
-          <strong>Practice on testnet</strong>
-        </Link>
-        .
-      </p>
+      {/* the testnet guide only while people see the testnets (lib/showTestnets) */}
+      {SHOW_TESTNETS && (
+        <p>
+          Want to test it on testnet first? Follow the{" "}
+          <Link href="/docs/testnet">
+            <strong>testnet guide</strong>
+          </Link>
+          .
+        </p>
+      )}
       <ol>
         <li>
           Open <AppLink href="/app">/app</AppLink>, connect a wallet, and pick a
-          network: a mainnet ({MAINNETS}), or a testnet to practice
-          first.
+          network: {SHOW_TESTNETS ? <>a mainnet ({MAINNETS}), or a testnet to try it first.</> : <>{MAINNETS}.</>}
         </li>
         <li>
-          <AppLink href="/app/vault?tab=shield">Shield</AppLink> a small amount.
+          <AppLink href="/app/vault?tab=shield">Add privately</AppLink>: move a
+          small amount from your wallet into your private balance.
         </li>
         <li>
-          <AppLink href="/app/vault?tab=move">Move</AppLink> to pay a Gloam address or cash
-          out. A proof made in your browser settles it, and the amount never
-          shows.
+          <AppLink href="/app/vault?tab=move">Pay privately</AppLink> to a Gloam
+          address, or <AppLink href="/app/vault?tab=move&mode=cashout">cash out</AppLink>{" "}
+          to any wallet. A proof made in your browser settles it, and a private
+          payment&apos;s amount never shows.
         </li>
       </ol>
-
-      <FlowDiagram
-        title="What those buttons mean"
-        steps={[
-          {
-            n: "1",
-            title: "Shield",
-            body: "Deposit into the Gloam vault. Your wallet balance goes down; the vault holds the asset.",
-          },
-          {
-            n: "2",
-            title: "Private send",
-            body: "Send inside the vault to a Gloam address. The sender and amount stay sealed.",
-          },
-          {
-            n: "3",
-            title: "Cash out",
-            body: "Move money back to a public balance with a real proof, made in your browser.",
-          },
-        ]}
-      />
 
       <h2 id="works">What works today</h2>
       <ul>
         <li>Connect wallet, portfolio, markets</li>
         <li>
-          Mainnet on {MAINNETS}, with the final ceremony keys and beta deposit
+          Mainnet on {MAINNETS}, with the final ceremony keys and deposit
           limits
         </li>
         <li>
-          Send public balances: ETH and every token listed on the network
+          Send public balances: ETH{ELYSIUM_ENABLED ? " (HYPE on Elysium)" : ""}
+          {BNB_ENABLED ? " (BNB on BNB Chain)" : ""} and every token listed on the network
         </li>
         <li>
-          Shield into the vault: USDG, $GLOAM, PONS, CASHCAT, ETH, AI and ORBIO
+          Add privately: USDG, $GLOAM, PONS, CASHCAT, ETH, AI and ORBIO
           on Robinhood Chain mainnet;
           USDC.e, pathUSD, USDT0 and OUSD on Tempo mainnet;
           {BASE_LIVE ? " USDC, EURC, USDT and ETH on Base mainnet;" : ""}
-          {ETHEREUM_LIVE ? " USDC, USDT, USDG, PYUSD, EURC and ETH on Ethereum mainnet;" : ""} test
+          {ETHEREUM_LIVE ? " USDC, USDT, USDG, PYUSD, EURC and ETH on Ethereum mainnet;" : ""}
+          {ELYSIUM_ENABLED ? " USDC on Elysium mainnet;" : ""}
+          {BNB_ENABLED ? " USDT, USDC, BNB and BDX on BNB Chain mainnet;" : ""} test
           ETH, stock tokens and stablecoins on the testnets
         </li>
         <li>
-          Private send to a Gloam address, or by claim link with an optional
+          Pay privately to a Gloam address, or by claim link with an optional
           passphrase
         </li>
-        <li>Cash out with a real zero-knowledge proof</li>
+        {SOLANA_RINGS_ENABLED && (
+          <li>
+            <AppLink href="/app/solana">{SOLANA_NAME}</AppLink>: add, pay, run payroll
+            and cash out {joinNames(ringsAssets().map((a) => a.symbol))}, with the
+            token and the amount of each private payment hidden
+          </li>
+        )}
+        {STARKNET_ENABLED && (
+          <li>
+            <Link href="/docs/starknet">{STARKNET_DOCS_NAME}</Link>: add, pay, run payroll,
+            send claim links and payment requests, and cash out USDC. Over a channel already open a payment
+            hides both sides and the amount; the first payment to someone shows their
+            private account
+          </li>
+        )}
+        <li>Cash out to any wallet, with a real proof made in your browser</li>
         <li>
           <Link href="/docs/private-swaps">Private swaps</Link> on Robinhood
           Chain and Tempo mainnet: swap from your private balance, with who
@@ -157,8 +178,7 @@ export default function DocsOverviewPage() {
       <ul>
         <li>
           Private swaps on the testnets (private swaps, stock tokens
-          included, are on mainnet). The old <Link href="/docs/sealed-trade">sealed trade</Link> is
-          retired
+          included, are on mainnet)
         </li>
         <li>
           <Link href="/docs/data">On-chain price oracles</Link> (no Chainlink /
@@ -175,11 +195,13 @@ export default function DocsOverviewPage() {
         <li>
           <Link href="/docs/chain">Networks: mainnet and testnet</Link>
         </li>
+        {SHOW_TESTNETS && (
+          <li>
+            <Link href="/docs/testnet">Practice on testnet</Link>
+          </li>
+        )}
         <li>
-          <Link href="/docs/testnet">Practice on testnet</Link>
-        </li>
-        <li>
-          <Link href="/docs/encryption">How shield works (simple)</Link>
+          <Link href="/docs/encryption">How shield works</Link>
         </li>
         <li>
           <Link href="/docs/product">What ships when</Link>

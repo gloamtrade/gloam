@@ -3,11 +3,18 @@ import Link from "next/link";
 import { AppLink } from "@/components/AppLink";
 import { DocsLayout } from "@/components/DocsLayout";
 import { FlowDiagram } from "@/components/docs/FlowDiagram";
+import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
+import { NAMES_PQ_ADDRESS } from "@/lib/gloamNames";
+import { SHOW_TESTNETS } from "@/lib/showTestnets";
+import { liveMainnetNames } from "@/lib/mainnet";
+import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
+import { PAYROLL_PROOF_MAX } from "@/lib/starknetPrivacy/payroll";
+import { STARKNET_DOCS_NAME } from "../starknet/starknetDocs";
 
 export const metadata: Metadata = {
   title: "Private payroll",
   description:
-    "Pay a whole team privately on Robinhood Chain or Tempo: upload a list, pay everyone at once, and nobody sees who got what. Includes the Gloam relay, which keeps your wallet off the record.",
+    `Pay a whole team privately on ${liveMainnetNames()}: upload a list, pay everyone at once, and nobody sees who got what. Includes the Gloam relay, which keeps your wallet off the record.`,
 };
 
 export default function DocsPayrollPage() {
@@ -16,7 +23,7 @@ export default function DocsPayrollPage() {
       title="Private payroll"
       lede="Upload a list, pay everyone at once, and nobody sees who got what. Not even your wallet shows up, because Gloam sends each payment for you."
       glance={[
-        { label: "Networks", value: "Robinhood Chain, Tempo" },
+        { label: "Networks", value: liveMainnetNames() },
         { label: "Pay in", value: "USDG, USDC.e and other stablecoins" },
         { label: "People per run", value: "Up to 200" },
         { label: "Status", value: "Live on mainnet and testnet" },
@@ -25,6 +32,7 @@ export default function DocsPayrollPage() {
         { href: "/app/payroll", label: "Open payroll" },
         { href: "#csv", label: "List format" },
         { href: "#relay", label: "The Gloam relay" },
+        { href: "#headless", label: "Run from a script" },
       ]}
     >
       <h2>Why payroll needs privacy</h2>
@@ -42,7 +50,7 @@ export default function DocsPayrollPage() {
           {
             n: "1",
             title: "Add your team",
-            body: "Upload a CSV: name, Gloam address, amount. No address means that person gets a claim link.",
+            body: "Upload a CSV: name, Gloam address or @name, amount. No address means that person gets a claim link.",
           },
           {
             n: "2",
@@ -66,19 +74,24 @@ export default function DocsPayrollPage() {
       <ol>
         <li>
           <strong>Fund your wallet.</strong> On mainnet, hold USDG on Robinhood
-          Chain, or USDC.e, pathUSD, USDT0 or OUSD on Tempo. To practice first
-          on testnet, claim test USDG from the{" "}
-          <a href="https://faucet.paxos.com/" target="_blank" rel="noreferrer">
-            Paxos faucet
-          </a>{" "}
-          on Robinhood Chain, or use the faucet button in the app for PathUSD on
-          Tempo. See <Link href="/docs/testnet">practice on testnet</Link>.
+          Chain, or USDC.e, pathUSD, USDT0 or OUSD on Tempo.
+          {/* the testnets only while people see them (lib/showTestnets) */}
+          {SHOW_TESTNETS && (
+            <>
+              {" "}To practice first on testnet, claim test USDG from the{" "}
+              <a href="https://faucet.paxos.com/" target="_blank" rel="noreferrer">
+                Paxos faucet
+              </a>{" "}
+              on Robinhood Chain, or use the faucet button in the app for PathUSD on
+              Tempo. See <Link href="/docs/testnet">practice on testnet</Link>.
+            </>
+          )}
         </li>
         <li>
           <strong>Add it privately.</strong> In{" "}
           <AppLink href="/app/vault?tab=shield">Vault, Shield</AppLink>, move the
           total you want to pay into your private balance. On testnet, one
-          deposit that covers the whole run is simplest. On mainnet, beta limits
+          deposit that covers the whole run is simplest. On mainnet, deposit limits
           allow 50,000 per deposit (and 2,500,000 in total for each stablecoin), so
           fund a bigger run with several deposits. Payments themselves are never
           limited.
@@ -103,14 +116,28 @@ export default function DocsPayrollPage() {
       <p>One person per line. A header row is optional.</p>
       <pre>
         <code>{`name,gloam_address,amount
-Duke,gloamr1.7fQk...x9Wd,6000
+Duke,gloamr2.BMAW...x9Wd,6000
 Yomi,,4800
 Robin,gloamr1.3mPz...c4Ta,4200`}</code>
       </pre>
       <ul>
         <li>
-          <strong>Gloam address</strong> (starts with <code>gloamr1.</code>):
-          they are paid directly and the payment shows up in their app.
+          <strong>Gloam address</strong> (starts with <code>gloamr2.</code> or <code>gloamr1.</code>):
+          they are paid directly, and the payment lands in their private
+          balance on its own the next time their app is open.
+        </li>
+        <li>
+          <strong>Gloam name</strong> (like <code>@ada</code>): looked up when
+          you load the list, then paid like their Gloam address. Each row shows
+          the address the name points to, and a name nobody holds is flagged
+          before anything is sent.
+          {NAMES_PQ_ADDRESS ? (
+            <>
+              {" "}Once its holder adds their post-quantum key to the name,
+              it pays their <code>gloamr2.</code> address, so the payment is
+              sealed twice.
+            </>
+          ) : null}
         </li>
         <li>
           <strong>Blank</strong>: they get a claim link after the run. Anyone
@@ -144,6 +171,17 @@ Robin,gloamr1.3mPz...c4Ta,4200`}</code>
         Paying out of a balance you built up over time hides your payroll total
         too. More detail in <Link href="/docs/privacy-model">What stays private</Link>.
       </p>
+      {STARKNET_ENABLED && (
+        <p>
+          <strong>On {STARKNET_DOCS_NAME}</strong> payroll pays up to{" "}
+          {PAYROLL_PROOF_MAX} people in one proof, with Gloam&apos;s fee once per
+          proof. A person with no private account on Starknet gets a claim link.
+          The first payment to someone shows their private account, and a proof
+          with several first payments shows those accounts together. Payments
+          over channels already open show nobody and no amount. See{" "}
+          <Link href="/docs/starknet#payroll">{STARKNET_DOCS_NAME}</Link>.
+        </p>
+      )}
 
       <h2 id="schedules">Scheduled payroll</h2>
       <p>
@@ -203,7 +241,7 @@ Robin,gloamr1.3mPz...c4Ta,4200`}</code>
         wallet on, Gloam submits your private sends, cash outs and payment
         notices from its own account, so your wallet never appears next to
         them. It is on by default in Payroll and in Vault. Private payments are
-        free; on mainnet a cash out costs 0.5%, kept by the vault.
+        free; on mainnet a cash out costs {CASH_OUT_FEE_PERCENT}, kept by the vault.
       </p>
       <p>
         <strong>The relay cannot take or redirect money.</strong> Each payment
@@ -230,13 +268,27 @@ const hash = await relayIntent(payment.intent); // your wallet stays off the rec
         <code>GLOAM_USE_RELAY=1</code>. See <Link href="/docs/agents">Agents</Link>.
       </p>
 
+      <h3 id="headless">Run payroll from a script</h3>
+      <p>
+        <a href="https://github.com/Olalolo22/gloam-payroll-cli">gloam-payroll-cli</a>,
+        a community tool by Olu, runs the same payroll without a browser, from a
+        server or a CI job. It reads the same list format, pays each row through
+        the Gloam relay, picks a run back up if it stopped halfway without paying
+        anyone twice, and makes a payroll total proof you can check at{" "}
+        <Link href="/verify">/verify</Link>. It is built on{" "}
+        <code>@gloamtrade/sdk</code> and maintained by its author, not by Gloam,
+        so read it before you run it with real money.
+      </p>
+
       <h2>No middlemen</h2>
       <p>
-        The vaults on both networks were redeployed so that nobody, including
+        The vaults on every network are built so that nobody, including
         the Gloam team, can move your money or quietly change the rules. There is
-        no admin withdraw, and any change to how proofs or prices are checked
-        has to be announced on-chain three days before it can take effect. Pool
-        addresses are on <Link href="/docs/chain">Networks</Link>.
+        no admin withdraw, and the proof checkers can never be replaced. Raising a
+        limit, listing an asset or raising the fee has to be announced on-chain
+        three days before it takes effect. Who can change what is on{" "}
+        <Link href="/compliance">Compliance</Link>, and pool addresses are on{" "}
+        <Link href="/docs/chain">Networks</Link>.
       </p>
     </DocsLayout>
   );

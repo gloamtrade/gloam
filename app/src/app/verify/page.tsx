@@ -21,14 +21,17 @@ import {
   type VerifyResult,
 } from "@/lib/proofs";
 import { ProofVerdict, amountOf, symbolOf } from "@/components/verify/ProofVerdict";
+import { ChainProofVerdict } from "@/components/verify/ChainProofVerdict";
+import { decodeChainProof, isChainProofText, verifyChainProof, type ChainProof, type ChainProofResult } from "@/lib/proofs/chainProofs";
 import { networkForChain } from "@/lib/proofs/chain";
 import { track } from "@/lib/track";
 import { ArrowUpRight } from "@/components/ui/ArrowUpRight";
-import { useMainnetLive } from "@/components/MainnetCountdown";
 import { ContractsSection } from "@/components/verify/ContractsSection";
 import { OwnershipStatement } from "@/components/verify/OwnershipStatement";
 import { CheckMark } from "@/components/verify/VerifyBits";
 import { GLOAM_OWNER } from "@/lib/contractDirectory";
+import { ELYSIUM_ENABLED } from "@/lib/elysium";
+import { SHOW_TESTNETS } from "@/lib/showTestnets";
 
 type Result =
   | { kind: "idle" }
@@ -36,6 +39,8 @@ type Result =
   /** An older balance disclosure: never verified, whatever its math (lib/disclosure). */
   | { kind: "legacy"; d: Disclosure }
   | { kind: "proof"; p: AnyProof; r: VerifyResult; at: number }
+  /** A proof of payment on Solana or a payment disclosure on Starknet (lib/proofs/chainProofs). */
+  | { kind: "chain"; p: ChainProof; r: ChainProofResult; at: number }
   | { kind: "bad"; reason: string; title?: string };
 
 /**
@@ -73,7 +78,7 @@ function assetAddress(asset: string): string {
   }
 }
 
-const GITHUB = "https://github.com/cryptoduke01/gloam";
+const GITHUB = "https://github.com/gloamtrade/gloam";
 
 type Fact = { title: string; body: string; link?: { href: string; label: string } };
 
@@ -94,8 +99,8 @@ const FACTS: Fact[] = [
     body: "The vault is not a proxy and has no upgrade function, so its code is fixed. Only the settings above can change, and only in public.",
   },
   {
-    title: "One owner wallet, then the owner guard",
-    body: `${short(GLOAM_OWNER)} owned every mainnet vault at launch. Each vault moves to the owner guard, a contract that forwards only deposit limit and fee changes and the sweep of coin sent by mistake, so it can then never get a new proof checker or a new owner. The checks above show which holds each vault. A handover takes two steps on chain: the new owner has to accept it, and a pending one shows above.`,
+    title: "An owner guard, run by a 2 of 3 Safe",
+    body: `${short(GLOAM_OWNER)} owned the first mainnet vaults at launch. Since 12 November 2026 each is held by the owner guard, a contract that forwards only deposit limit and fee changes and the sweep of coin sent by mistake, so it can never get a new proof checker or a new owner. The guard is run by the Gloam Owner Safe, which needs 2 of 3 signatures${ELYSIUM_ENABLED ? " (on Elysium, by the owner wallet until Safe runs there)" : ""}. The checks above show which holds each vault.`,
   },
   {
     title: "Keys from a public ceremony",
@@ -110,16 +115,12 @@ const FACTS: Fact[] = [
     title: "Open source",
     body: "Contracts, circuits, app and SDK are public. Compare what is deployed with the repo yourself.",
   },
-];
-
-/** Once mainnet is live: the beta deposit limits sit next to the facts above. */
-const LIVE_FACTS: Fact[] = [
-  ...FACTS,
   {
-    title: "Beta deposit limits",
+    title: "Deposit limits",
     body: "On mainnet each stablecoin takes up to 50,000 per deposit and 2,500,000 in total, and $GLOAM 2,500,000 and 25,000,000. Cash outs and private payments are never limited. Raising a limit waits the same three days; lowering one is instant.",
   },
 ];
+
 
 /** What Gloam's servers do hold, said exactly (lib/recovery, lib/relay/scheduled, mcp/src/noteStore, lib/mcpRemote). */
 const SERVER_HOLDS: { title: string; body: string }[] = [
@@ -146,7 +147,6 @@ const SERVER_HOLDS: { title: string; body: string }[] = [
  * own. Shown under every finished result, shared link or pasted.
  */
 function MakeYourOwn({ from }: { from: "link" | "page" }) {
-  const live = useMainnetLive();
   return (
     <div className="gl-card mt-4 p-5 sm:p-7">
       <p className="text-[18px] leading-snug tracking-[-0.01em] text-foreground">Make your own proof</p>
@@ -162,9 +162,7 @@ function MakeYourOwn({ from }: { from: "link" | "page" }) {
         Make your own proof
       </AppLink>
       <p className="mt-3 text-[12.5px] leading-relaxed text-mute">
-        {live
-          ? "Add money privately, then prove only what you choose. You can try it on testnet first."
-          : "On testnet: add money privately, then prove only what you choose."}
+        Add money privately, then prove only what you choose.{SHOW_TESTNETS && " You can try it on testnet first."}
       </p>
     </div>
   );
@@ -190,12 +188,13 @@ function ResultView({ result }: { result: Result }) {
     );
   }
   if (result.kind === "proof") return <ProofVerdict proof={result.p} result={result.r} checkedAt={result.at} />;
+  if (result.kind === "chain") return <ChainProofVerdict proof={result.p} result={result.r} checkedAt={result.at} />;
   if (result.kind === "legacy") {
     return (
       <div role="alert" className="mt-4 rounded-[18px] bg-warn-soft p-5 sm:p-6">
         <p className="text-[13px] font-medium text-warn">Can&apos;t confirm who holds this</p>
         <p className="tnum mt-1.5 text-[15px] text-foreground">
-          {`It claims ${amountOf(result.d.amount, assetAddress(result.d.asset))} ${symbolOf(
+          {`It claims ${amountOf(result.d.amount, assetAddress(result.d.asset), Number(result.d.chainId))} ${symbolOf(
             assetAddress(result.d.asset),
             Number(result.d.chainId)
           )} in Gloam's vault.`}
@@ -215,7 +214,6 @@ export default function VerifyPage() {
   // Opened from a shared link (and not swapped for another proof): the result
   // leads the page, phone first, instead of the hero.
   const shared = Boolean(urlProof) && typed === null;
-  const live = useMainnetLive();
 
   // Opened from a shared link: check the proof straight away.
   useEffect(() => {
@@ -263,8 +261,33 @@ export default function VerifyPage() {
     }
   }
 
+  /** Solana and Starknet: decode, then their own checks against that chain. */
+  async function onVerifyChain(text: string) {
+    setResult({ kind: "checking", step: "Reading the proof" });
+    let p: ChainProof;
+    try {
+      p = await decodeChainProof(text);
+    } catch (e) {
+      setResult({
+        kind: "bad",
+        title: "Could not read this proof",
+        reason: e instanceof Error && e.message !== "Not a Gloam proof." ? e.message : "That does not look like a Gloam proof. Check that you copied all of it.",
+      });
+      return;
+    }
+    try {
+      setResult({ kind: "checking", step: p.kind === "solana-payment" ? "Checking it against Solana" : "Checking it against Starknet" });
+      const r = await verifyChainProof(p);
+      setResult({ kind: "chain", p, r, at: Math.floor(Date.now() / 1000) });
+      track("proof_verified", { kind: p.kind, ok: r.ok });
+    } catch (e) {
+      setResult({ kind: "bad", title: "Could not check this proof", reason: e instanceof Error && e.message ? e.message : "Something went wrong while checking. Try again in a moment." });
+    }
+  }
+
   async function onVerify(input: string = token) {
     if (isGloamProof(input)) return onVerifyProof(input);
+    if (isChainProofText(input)) return onVerifyChain(input);
     setResult({ kind: "checking", step: "Reading the proof" });
     let d: Disclosure;
     try {
@@ -302,7 +325,7 @@ export default function VerifyPage() {
   }
 
   const checking = result.kind === "checking";
-  const finished = result.kind === "proof" || result.kind === "legacy" || result.kind === "bad";
+  const finished = result.kind === "proof" || result.kind === "chain" || result.kind === "legacy" || result.kind === "bad";
 
   /** Leave the shared proof for the paste box, without the old proof in the address bar. */
   function checkAnother() {
@@ -329,8 +352,9 @@ export default function VerifyPage() {
               A Gloam proof, checked here
             </h1>
             <p className="mt-3 max-w-[52ch] text-[15px] leading-relaxed text-soft">
-              Your browser checks it against Gloam&apos;s vault on chain. Nothing is sent to Gloam, and you
-              need no wallet or account.
+              {result.kind === "chain"
+                ? `Your browser checks it against ${result.p.kind === "solana-payment" ? "Solana" : "Starknet's privacy pool"}, and you need no wallet or account. It stays in your browser. The chain is read through Gloam's read-only relay, which sees the ${result.p.kind === "solana-payment" ? "transaction" : "accounts"} looked up.`
+                : "Your browser checks it against Gloam's vault on chain. Nothing is sent to Gloam, and you need no wallet or account."}
             </p>
             <ResultView result={result} />
             {finished && <MakeYourOwn from="link" />}
@@ -483,7 +507,7 @@ export default function VerifyPage() {
         )}
 
         {/* the contracts */}
-        <ContractsSection live={live} />
+        <ContractsSection />
 
         {/* no middlemen */}
         <section className="mx-auto max-w-[1240px] px-6 pb-8 pt-20 sm:pt-28">
@@ -491,33 +515,20 @@ export default function VerifyPage() {
             <div>
               <h2 className="t-display-l max-w-[10ch]">No middlemen</h2>
               <p className="mt-5 max-w-[34ch] text-[15px] leading-relaxed text-mute">
-                {live ? (
-                  <>
-                    Mainnet proofs use the final keys from the trusted setup, which
-                    closed on 17 October with 13 contributors, and Base Sepolia and
-                    Ethereum Sepolia use them too. The Robinhood Chain and Tempo
-                    testnets keep development keys. Gloam was reviewed internally
-                    before launch, and Kann Audits has since reviewed the vault
-                    contracts (
-                    <Link href="/security" className="text-foreground underline decoration-line-strong underline-offset-4 hover:decoration-foreground">
-                      report, 1 November 2026
-                    </Link>
-                    ) and found no Critical, High or Medium issues. It is beta
-                    software.
-                  </>
-                ) : (
-                  <>
-                    Testnet proofs still use development
-                    keys. The production trusted setup closed on 17 October with 13
-                    contributors, and mainnet uses its final keys. It was reviewed
-                    internally before launch, and Kann Audits has since reviewed the
-                    vault contracts.
-                  </>
-                )}
+                Mainnet proofs use the final keys from the trusted setup, which
+                closed on 17 October with 13 contributors, and Base Sepolia and
+                Ethereum Sepolia use them too. The Robinhood Chain and Tempo
+                testnets keep development keys. Gloam was reviewed internally
+                before launch, and Kann Audits has since reviewed the vault
+                contracts (
+                <Link href="/security" className="text-foreground underline decoration-line-strong underline-offset-4 hover:decoration-foreground">
+                  report, 1 November 2026
+                </Link>
+                ) and found no Critical, High or Medium issues.
               </p>
             </div>
             <div className="grid grid-cols-1 gap-10 sm:grid-cols-2">
-              {(live ? LIVE_FACTS : FACTS).map((f) => (
+              {FACTS.map((f) => (
                 <div key={f.title} className="border-t border-foreground pt-5">
                   <p className="flex items-center gap-2.5 text-[18px] leading-snug tracking-[-0.01em]">
                     <span className="shrink-0 text-sealed">

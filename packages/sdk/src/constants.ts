@@ -1,7 +1,28 @@
 import { defineChain, zeroAddress, type Address, type Chain } from "viem";
-import { base, baseSepolia, mainnet as ethereum, sepolia } from "viem/chains";
+import { SOLANA_MAINNET_CHAIN_ID } from "./solanaInfo.js";
+import { STARKNET_MAINNET_LIST_ID } from "./starknetInfo.js";
+import { base, baseSepolia, bsc, mainnet as ethereum, sepolia } from "viem/chains";
 import { baseSepoliaPool, ethereumSepoliaPayMemo, ethereumSepoliaPool, mainnetPoolFor, type MainnetChainId } from "./mainnet.js";
-import type { HistoryRpc } from "./rpc.js";
+import type { HistoryRpc, LogCanary } from "./rpc.js";
+import {
+  ELYSIUM_NATIVE_CURRENCY,
+  ELYSIUM_TESTNET_CHAIN_ID,
+  elysiumChainId,
+  elysiumMainnetConfig,
+  elysiumTestnetConfig,
+  type ElysiumMainnet,
+  type ElysiumTestnet,
+} from "./elysium.js";
+import {
+  BNB_LOG_CANARY,
+  BNB_MAINNET,
+  BNB_MAINNET_CHAIN_ID,
+  BNB_NATIVE_CURRENCY,
+  BNB_WBNB,
+  bnbMainnetConfig,
+  type BnbMainnet,
+  type BnbMainnetInput,
+} from "./bnb.js";
 
 /** Native ETH is represented as the zero address across the vault. */
 export const NATIVE_ASSET: Address = zeroAddress;
@@ -128,9 +149,11 @@ export const BASE_EURC: Address =
 export const BASE_USDT: Address =
   "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2";
 /**
- * Beldex's BDX on Base mainnet: a LayerZero OFT, 9 decimals, the same contract
- * and address as on Ethereum (ETHEREUM_BDX). A plain ERC-20 (no transfer fee, no
- * rebasing); Beldex's owner can mint and pause mint and burn, never transfers.
+ * The LayerZero OFT named BELDEX/BDX on Base mainnet, 9 decimals, the same
+ * contract and address as on Ethereum (ETHEREUM_BDX), owner 0x5be3…9D30. Beldex
+ * says it is not theirs: Beldex's BDX exists only on BNB Chain (src/bnb.ts). Its
+ * deposit limit was closed to (0, 0) in the Base and Ethereum vaults on
+ * 20 November 2026, with nothing deposited, so the vault refuses it.
  */
 export const BASE_BDX: Address =
   "0x6ad12E761b438beA3EA09F6C6266556Bb24C2181";
@@ -160,7 +183,7 @@ export const ETHEREUM_PYUSD: Address =
 /** Circle's EURC on Ethereum, 6 decimals. A euro stablecoin, never a dollar. */
 export const ETHEREUM_EURC: Address =
   "0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c";
-/** Beldex's BDX on Ethereum: the same LayerZero OFT and address as on Base (BASE_BDX), 9 decimals. */
+/** The LayerZero OFT named BDX on Ethereum, the same contract as BASE_BDX: not Beldex's, closed in the vault on 20 November 2026. */
 export const ETHEREUM_BDX: Address = BASE_BDX;
 /** Circle's test USDC on Ethereum Sepolia, 6 decimals (faucet.circle.com). */
 export const ETHEREUM_SEPOLIA_USDC: Address =
@@ -210,7 +233,7 @@ export function cashOutFee(amount: bigint, bps: number = CASH_OUT_FEE_BPS): bigi
 export type CeremonyKind = "dev" | "production";
 
 /**
- * Beta deposit limit for one asset, in its base units, as it was at launch.
+ * Deposit limit for one asset, in its base units, as it was at launch.
  * The vault's owner changes limits through its timelock: read the current ones
  * with readDepositLimit (lib limits). The live read wins, and a live value of
  * type(uint128).max means no limit (isNoLimit).
@@ -226,7 +249,7 @@ export interface GloamAsset {
   /** Token address; the zero address (NATIVE_ASSET) for the chain's native coin. */
   address: Address;
   decimals: number;
-  /** Beta deposit limit on the payments pools (mainnet, Base Sepolia); null where none is set (the older testnets). */
+  /** Deposit limit on the payments pools (mainnet, Base Sepolia); null where none is set (the older testnets). */
   depositLimit: DepositLimit | null;
 }
 
@@ -238,10 +261,16 @@ export type GloamNetworkKey =
   | "robinhood-mainnet"
   | "tempo-mainnet"
   | "base-mainnet"
-  | "ethereum-mainnet";
+  | "ethereum-mainnet"
+  | "elysium-mainnet"
+  | "elysium"
+  | "bnb-mainnet";
 
-/** The chain a network runs on, testnet or mainnet. */
-export type GloamChainFamily = "robinhood" | "tempo" | "base" | "ethereum";
+/**
+ * The chain a network runs on, testnet or mainnet. Elysium's testnet is
+ * "elysium", its mainnet "elysium-mainnet". BNB Chain has a mainnet only, "bnb-mainnet".
+ */
+export type GloamChainFamily = "robinhood" | "tempo" | "base" | "ethereum" | "elysium" | "bnb";
 
 /** Robinhood Chain mainnet (4663). */
 export const RH_MAINNET_CHAIN: Chain = defineChain({
@@ -341,31 +370,49 @@ export const ETHEREUM_SEPOLIA_HISTORY_RPC: HistoryRpc = {
 };
 
 const units = (whole: bigint, decimals: number) => whole * 10n ** BigInt(decimals);
+
 /**
- * Each stablecoin's limit on the four mainnet vaults, as read on chain on
- * 2026-11-02 (depositLimit on 0x39E2…0194): 50,000 per deposit and 2,500,000 in
- * total. The limits change through the vault's timelock (a change to no limit
- * is queued for every asset), so readDepositLimit reads the live value.
+ * "No limit": the largest limit the vault can hold (type(uint128).max).
+ * depositLimitsOn is one-way, so this is how a vault takes any amount.
  */
-const stableLimit: DepositLimit = { perDeposit: units(50_000n, 6), total: units(2_500_000n, 6) };
-/** Each stablecoin's limit on the Sepolia vaults: the launch value, still live there. */
+const NO_LIMIT: DepositLimit = { perDeposit: (1n << 128n) - 1n, total: (1n << 128n) - 1n };
+
+/**
+ * A stablecoin's limit of 50,000 per deposit and 2,500,000 in total, in the
+ * token's OWN decimals. Most stablecoins Gloam lists have 6 decimals, but USDT
+ * and USDC on BNB Chain have 18: the same raw number would cap them at a
+ * trillionth of a cent, so the decimals are always passed, never assumed.
+ */
+export function stableLimitFor(decimals: number): DepositLimit {
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) throw new Error(`not a decimals count: ${decimals}`);
+  return { perDeposit: units(50_000n, decimals), total: units(2_500_000n, decimals) };
+}
+
+/**
+ * Each 6-decimal stablecoin's limit on the four older mainnet vaults, as read
+ * on chain on 2026-11-02 (depositLimit on 0x39E2…0194): 50,000 per deposit and
+ * 2,500,000 in total. The limits change through the vault's timelock (a change
+ * to no limit is queued for every asset), so readDepositLimit reads the live value.
+ */
+const stableLimit: DepositLimit = stableLimitFor(6);
+/** Each 6-decimal stablecoin's limit on the Sepolia vaults: the launch value (500 / 25,000), still live there. */
 const sepoliaStableLimit: DepositLimit = { perDeposit: units(500n, 6), total: units(25_000n, 6) };
 
 /**
- * Robinhood Chain mainnet pool assets and their beta deposit limits. USDG,
+ * Robinhood Chain mainnet pool assets and their deposit limits. USDG,
  * GLOAM, PONS and CASHCAT are the limits read on chain on 2026-11-02. GRIFT
  * opens with no limit once its timelocked change lands; 0 on chain until then,
  * so the vault refuses it and assertDepositWithinLiveLimit says so.
  *
  * ETH, AI and ORBIO are the same: about $25,000 per deposit and $250,000 in total
- * at the prices of 2026-10-31, queued through contracts/script/
+ * at the prices of 2026-10-31, queued through contracts/script/archive/
  * QueueRobinhoodAssets.s.sol (ready on 2026-11-03), 0 on chain until each lands.
  * In every case the live read wins.
  */
 export const RH_MAINNET_ASSETS: GloamAsset[] = [
   { symbol: "USDG", address: RH_MAINNET_USDG, decimals: 6, depositLimit: stableLimit },
   { symbol: "GLOAM", address: GLOAM_TOKEN, decimals: 18, depositLimit: { perDeposit: units(2_500_000n, 18), total: units(25_000_000n, 18) } },
-  { symbol: "GRIFT", address: RH_MAINNET_GRIFT, decimals: 18, depositLimit: { perDeposit: (1n << 128n) - 1n, total: (1n << 128n) - 1n } },
+  { symbol: "GRIFT", address: RH_MAINNET_GRIFT, decimals: 18, depositLimit: NO_LIMIT },
   { symbol: "ETH", address: NATIVE_ASSET, decimals: 18, depositLimit: { perDeposit: units(11n, 18), total: units(110n, 18) } },
   { symbol: "PONS", address: RH_MAINNET_PONS, decimals: 18, depositLimit: { perDeposit: units(390_000n, 18), total: units(9_800_000n, 18) } },
   { symbol: "CASHCAT", address: RH_MAINNET_CASHCAT, decimals: 18, depositLimit: { perDeposit: units(960_000n, 18), total: units(24_000_000n, 18) } },
@@ -373,7 +420,7 @@ export const RH_MAINNET_ASSETS: GloamAsset[] = [
   { symbol: "ORBIO", address: RH_MAINNET_ORBIO, decimals: 18, depositLimit: { perDeposit: units(1_000_000n, 18), total: units(10_000_000n, 18) } },
 ];
 
-/** Tempo mainnet pool assets (TIP-20, 6 decimals) and their beta deposit limits. */
+/** Tempo mainnet pool assets (TIP-20, 6 decimals) and their deposit limits. */
 export const TEMPO_MAINNET_ASSETS: GloamAsset[] = [
   { symbol: "USDC.e", address: TEMPO_USDCE, decimals: 6, depositLimit: stableLimit },
   { symbol: "pathUSD", address: TEMPO_PATHUSD, decimals: 6, depositLimit: stableLimit },
@@ -390,15 +437,14 @@ const baseEthLimit: DepositLimit = { perDeposit: units(20n, 18), total: units(1_
 const sepoliaEthLimit: DepositLimit = { perDeposit: 2n * 10n ** 17n, total: units(10n, 18) };
 
 /**
- * BDX on Base and Ethereum: no limit once its timelocked change lands (queued
- * 2026-10-30 through contracts/script/NoDepositLimits.s.sol, ready from
- * 2026-11-02). It reads 0 on chain until then, so the vault refuses BDX
- * deposits before it runs: assertDepositWithinLiveLimit reads the live value
- * and says so.
+ * The BDX OFT on Base and Ethereum. Not Beldex's token: its live limit was closed
+ * to (0, 0) on 20 November 2026, so the vault refuses it and
+ * assertDepositWithinLiveLimit, which reads the live value, says so. The value
+ * here is what it was opened with; the live one governs.
  */
-const bdxLimit: DepositLimit = { perDeposit: (1n << 128n) - 1n, total: (1n << 128n) - 1n };
+const bdxLimit: DepositLimit = NO_LIMIT;
 
-/** Base mainnet pool assets and their beta deposit limits. Native ETH is listed, then BDX. */
+/** Base mainnet pool assets and their deposit limits. Native ETH is listed, then BDX. */
 export const BASE_MAINNET_ASSETS: GloamAsset[] = [
   { symbol: "USDC", address: BASE_USDC, decimals: 6, depositLimit: stableLimit },
   { symbol: "EURC", address: BASE_EURC, decimals: 6, depositLimit: stableLimit },
@@ -407,7 +453,7 @@ export const BASE_MAINNET_ASSETS: GloamAsset[] = [
   { symbol: "BDX", address: BASE_BDX, decimals: 9, depositLimit: bdxLimit },
 ];
 
-/** Ethereum mainnet pool assets and their beta deposit limits: five stablecoins, ETH with Base's limit, then BDX. */
+/** Ethereum mainnet pool assets and their deposit limits: five stablecoins, ETH with Base's limit, then BDX. */
 export const ETHEREUM_MAINNET_ASSETS: GloamAsset[] = [
   { symbol: "USDC", address: ETHEREUM_USDC, decimals: 6, depositLimit: stableLimit },
   { symbol: "USDT", address: ETHEREUM_USDT, decimals: 6, depositLimit: stableLimit },
@@ -417,6 +463,90 @@ export const ETHEREUM_MAINNET_ASSETS: GloamAsset[] = [
   { symbol: "ETH", address: NATIVE_ASSET, decimals: 18, depositLimit: baseEthLimit },
   { symbol: "BDX", address: ETHEREUM_BDX, decimals: 9, depositLimit: bdxLimit },
 ];
+
+/**
+ * Elysium mainnet (Kinetiq's Hyperliquid L2, an Arbitrum Orbit chain, gas in
+ * HYPE), from the values in src/elysium.ts, or null until they are all in.
+ */
+export function elysiumMainnetChain(cfg: ElysiumMainnet | null = elysiumMainnetConfig()): Chain | null {
+  if (!cfg) return null;
+  return defineChain({
+    id: cfg.chainId,
+    name: "Elysium",
+    nativeCurrency: ELYSIUM_NATIVE_CURRENCY,
+    rpcUrls: { default: { http: [cfg.rpcUrl] } },
+    blockExplorers: { default: { name: "Elysium Explorer", url: cfg.explorerUrl } },
+  });
+}
+
+/**
+ * Elysium mainnet pool assets: USDC only at launch, with the launch limits every
+ * mainnet started on (500 per deposit, 25,000 in total), in USDC's own decimals.
+ * HYPE is not listed. readDepositLimit reads the live value.
+ */
+export function elysiumMainnetAssets(cfg: ElysiumMainnet | null = elysiumMainnetConfig()): GloamAsset[] {
+  if (!cfg) return [];
+  return [{ symbol: "USDC", address: cfg.usdc, decimals: cfg.usdcDecimals, depositLimit: { perDeposit: units(500n, cfg.usdcDecimals), total: units(25_000n, cfg.usdcDecimals) } }];
+}
+
+/**
+ * Elysium testnet (99801), from ELYSIUM_TESTNET in src/elysium.ts, or null until
+ * its pool is in. Gas in HYPE, like mainnet.
+ */
+export function elysiumTestnetChain(cfg: ElysiumTestnet | null = elysiumTestnetConfig()): Chain | null {
+  if (!cfg) return null;
+  return defineChain({
+    id: cfg.chainId,
+    name: "Elysium Testnet",
+    nativeCurrency: ELYSIUM_NATIVE_CURRENCY,
+    rpcUrls: { default: { http: [cfg.rpcUrl] } },
+    blockExplorers: { default: { name: "Elysium Testnet Explorer", url: cfg.explorerUrl } },
+    testnet: true,
+  });
+}
+
+/** Elysium testnet pool assets: test USDC only, at Base Sepolia's testnet limits (500 per deposit, 25,000 in total). HYPE is not listed. */
+export function elysiumTestnetAssets(cfg: ElysiumTestnet | null = elysiumTestnetConfig()): GloamAsset[] {
+  if (!cfg) return [];
+  return [{ symbol: "USDC", address: cfg.usdc, decimals: cfg.usdcDecimals, depositLimit: { perDeposit: units(500n, cfg.usdcDecimals), total: units(25_000n, cfg.usdcDecimals) } }];
+}
+
+/**
+ * BNB Chain mainnet (56), from viem's definition, with the public RPCs in
+ * src/bnb.ts: publicnode first (it answers eth_getLogs, recent blocks only),
+ * then BNB Chain's own dataseed (state and sends; it refuses log reads).
+ */
+export const BNB_MAINNET_CHAIN: Chain = defineChain({
+  ...bsc,
+  rpcUrls: { default: { http: [...BNB_MAINNET.rpcUrls] } },
+  blockExplorers: { default: { name: "BscScan", url: BNB_MAINNET.explorerUrl } },
+});
+
+/**
+ * BDX on BNB Chain stays capped while the stablecoins and BNB take any amount:
+ * 100,000 per deposit and 2,000,000 in total, in BDX's own decimals (9), the
+ * cap first set in contracts/script/NoDepositLimits.s.sol.
+ */
+export function bdxCapFor(decimals: number): DepositLimit {
+  return { perDeposit: units(100_000n, decimals), total: units(2_000_000n, decimals) };
+}
+
+/**
+ * BNB Chain mainnet pool assets and the limits the deploy sets
+ * (contracts/bnb-mainnet-env.sh, DEPLOY-BNB.md): USDT and USDC (18 decimals
+ * each) and native BNB with no limit, like the stablecoins and ETH on Base
+ * today, and BDX (9 decimals) capped at 100,000 / 2,000,000. Listed in the
+ * deploy itself, so none of them waits on the timelock. readDepositLimit reads
+ * the live value, which wins.
+ */
+export function bnbMainnetAssets(cfg: Pick<BnbMainnetInput, "usdt" | "usdc" | "bdx"> = BNB_MAINNET): GloamAsset[] {
+  return [
+    { symbol: "USDT", address: cfg.usdt.address, decimals: cfg.usdt.decimals, depositLimit: NO_LIMIT },
+    { symbol: "USDC", address: cfg.usdc.address, decimals: cfg.usdc.decimals, depositLimit: NO_LIMIT },
+    { symbol: "BNB", address: NATIVE_ASSET, decimals: BNB_NATIVE_CURRENCY.decimals, depositLimit: NO_LIMIT },
+    { symbol: "BDX", address: cfg.bdx.address, decimals: cfg.bdx.decimals, depositLimit: bdxCapFor(cfg.bdx.decimals) },
+  ];
+}
 
 /** Base Sepolia pool assets: Circle's test USDC and EURC (500 / 25,000 each), and ETH (0.2 / 10). No USDT there. */
 export const BASE_SEPOLIA_ASSETS: GloamAsset[] = [
@@ -474,8 +604,14 @@ export interface GloamNetwork {
    */
   historyRpc: HistoryRpc | null;
   explorerUrl: string;
-  /** Assets the pool takes, with beta deposit limits on the payments pools. */
+  /** Assets the pool takes, with deposit limits on the payments pools. */
   assets: GloamAsset[];
+  /**
+   * Set where the public RPC keeps only recent logs and answers an EMPTY list
+   * for older blocks (BNB Chain): gloamReadTransport then reads through
+   * guardPrunedLogs, so a pruned answer fails loudly. Unset elsewhere.
+   */
+  logCanary?: LogCanary | null;
 }
 
 /** A testnet entry: always has a payment-message board. */
@@ -575,17 +711,76 @@ function buildMainnet(family: GloamChainFamily): GloamNetwork | null {
   };
 }
 
+/**
+ * Elysium mainnet, or null until every value in src/elysium.ts is in. Its pool
+ * is owned by a VaultOwnerGuard from the deploy, so its proof checkers can never
+ * be replaced. Native HYPE is not listed, so nativeShield is off.
+ */
+function buildElysium(): GloamNetwork | null {
+  const cfg = elysiumMainnetConfig();
+  const chain = elysiumMainnetChain(cfg);
+  if (!cfg || !chain) return null;
+  return {
+    key: "elysium-mainnet",
+    label: "Elysium",
+    chainId: cfg.chainId,
+    pool: cfg.pool,
+    deployBlock: cfg.deployBlock,
+    payMemo: cfg.payMemo?.address ?? null,
+    nativeShield: false,
+    family: "elysium",
+    testnet: false,
+    ceremony: "production",
+    chain,
+    rpcUrl: cfg.rpcUrl,
+    historyRpc: null,
+    explorerUrl: cfg.explorerUrl,
+    assets: elysiumMainnetAssets(cfg),
+  };
+}
+
+/**
+ * BNB Chain mainnet, or null until its pool and deploy block are in src/bnb.ts.
+ * Born guarded like Elysium (its owner is a VaultOwnerGuard), gas in BNB, which
+ * the vault lists. Its public RPCs keep about a day of logs, so it carries a
+ * logCanary: reads through gloamReadTransport fail loudly on a pruned answer.
+ */
+function buildBnb(): GloamNetwork | null {
+  const cfg: BnbMainnet | null = bnbMainnetConfig();
+  if (!cfg) return null;
+  return {
+    key: "bnb-mainnet",
+    label: "BNB Chain",
+    chainId: cfg.chainId,
+    pool: cfg.pool,
+    deployBlock: cfg.deployBlock,
+    payMemo: cfg.payMemo?.address ?? null,
+    nativeShield: true,
+    family: "bnb",
+    testnet: false,
+    ceremony: "production",
+    chain: BNB_MAINNET_CHAIN,
+    rpcUrl: cfg.rpcUrls[0]!,
+    historyRpc: null,
+    explorerUrl: cfg.explorerUrl,
+    assets: bnbMainnetAssets(cfg),
+    logCanary: { ...BNB_LOG_CANARY },
+  };
+}
+
 const MAINNETS: Partial<Record<GloamChainFamily, GloamNetwork | null>> = {
   robinhood: buildMainnet("robinhood"),
   tempo: buildMainnet("tempo"),
   base: buildMainnet("base"),
   ethereum: buildMainnet("ethereum"),
+  elysium: buildElysium(),
+  bnb: buildBnb(),
 };
 
 /**
  * Base Sepolia, or null while BASE_SEPOLIA_POOL is not filled in. A testnet,
  * but on the mainnet pool: ShieldPoolPayments on the final keys, payments only,
- * the same listed assets as Base mainnet, its own beta limits, the cash-out fee.
+ * the same listed assets as Base mainnet, its own deposit limits, the cash-out fee.
  */
 const BASE_TESTNET: GloamNetwork | null = (() => {
   const p = baseSepoliaPool();
@@ -612,7 +807,7 @@ const BASE_TESTNET: GloamNetwork | null = (() => {
 /**
  * Ethereum Sepolia, or null while ETHEREUM_SEPOLIA_POOL is not filled in. A
  * testnet on the mainnet pool: ShieldPoolPayments on the final keys, payments
- * only, beta deposit limits, the cash-out fee, and its payment-message board.
+ * only, deposit limits, the cash-out fee, and its payment-message board.
  */
 const ETHEREUM_TESTNET: GloamNetwork | null = (() => {
   const p = ethereumSepoliaPool();
@@ -637,8 +832,37 @@ const ETHEREUM_TESTNET: GloamNetwork | null = (() => {
 })();
 
 /**
+ * Elysium testnet (99801), or null while ELYSIUM_TESTNET's pool is not filled
+ * in. A testnet on the mainnet pool like Base Sepolia: ShieldPoolPayments born
+ * owned by a VaultOwnerGuard, the final keys, test USDC only, gas in HYPE (not
+ * listed, so nativeShield is off).
+ */
+const ELYSIUM_TESTNET_NETWORK: GloamNetwork | null = (() => {
+  const cfg = elysiumTestnetConfig();
+  const chain = elysiumTestnetChain(cfg);
+  if (!cfg || !chain) return null;
+  return {
+    key: "elysium",
+    label: "Elysium",
+    chainId: cfg.chainId,
+    pool: cfg.pool,
+    deployBlock: cfg.deployBlock,
+    payMemo: cfg.payMemo?.address ?? null,
+    nativeShield: false,
+    family: "elysium",
+    testnet: true,
+    ceremony: "production",
+    chain,
+    rpcUrl: cfg.rpcUrl,
+    historyRpc: null,
+    explorerUrl: cfg.explorerUrl,
+    assets: elysiumTestnetAssets(cfg),
+  };
+})();
+
+/**
  * A chain's MAINNET network, or null while its pool is not in
- * this SDK version. Mainnet pools are ShieldPoolPayments: payments only, beta
+ * this SDK version. Mainnet pools are ShieldPoolPayments: payments only,
  * deposit limits, the ceremony's final keys, a 0.5% cash-out fee.
  */
 export function mainnetNetwork(family: GloamChainFamily): GloamNetwork | null {
@@ -647,10 +871,13 @@ export function mainnetNetwork(family: GloamChainFamily): GloamNetwork | null {
 
 /**
  * A chain's TESTNET network, or null while its pool is not in this
- * SDK version: GLOAM_NETWORKS.robinhood and .tempo, and Base Sepolia and
- * Ethereum Sepolia once each pool is filled in.
+ * SDK version: GLOAM_NETWORKS.robinhood and .tempo, and Base Sepolia,
+ * Ethereum Sepolia and Elysium testnet once each pool is filled in.
  */
 export function testnetNetwork(family: GloamChainFamily): GloamNetwork | null {
+  // BNB Chain has no Gloam testnet.
+  if (family === "bnb") return null;
+  if (family === "elysium") return ELYSIUM_TESTNET_NETWORK;
   if (family === "base") return BASE_TESTNET;
   if (family === "ethereum") return ETHEREUM_TESTNET;
   return GLOAM_NETWORKS[family];
@@ -658,13 +885,14 @@ export function testnetNetwork(family: GloamChainFamily): GloamNetwork | null {
 
 /** Every network Gloam runs on right now: mainnets with a pool first, then the testnets. */
 export function gloamNetworks(): GloamNetwork[] {
-  const live = [MAINNETS.robinhood, MAINNETS.tempo, MAINNETS.base, MAINNETS.ethereum].filter((n): n is GloamNetwork => n !== null);
+  const live = [MAINNETS.robinhood, MAINNETS.tempo, MAINNETS.base, MAINNETS.ethereum, MAINNETS.elysium, MAINNETS.bnb].filter((n): n is GloamNetwork => n !== null);
   return [
     ...live,
     GLOAM_NETWORKS.robinhood,
     GLOAM_NETWORKS.tempo,
     ...(BASE_TESTNET ? [BASE_TESTNET] : []),
     ...(ETHEREUM_TESTNET ? [ETHEREUM_TESTNET] : []),
+    ...(ELYSIUM_TESTNET_NETWORK ? [ELYSIUM_TESTNET_NETWORK] : []),
   ];
 }
 
@@ -678,23 +906,29 @@ export function networkForChainId(chainId: number): GloamNetwork | undefined {
   return gloamNetworks().find((n) => n.chainId === chainId);
 }
 
-/** True for Robinhood Chain (4663), Tempo (4217), Base (8453) and Ethereum (1) mainnet, pool or not. */
+/**
+ * True for Robinhood Chain (4663), Tempo (4217), Base (8453), Ethereum (1) and
+ * BNB Chain (56) mainnet, pool or not, and for Elysium mainnet once its chain
+ * id is filled in. Never for Elysium's testnet (99801).
+ */
 export function isMainnetChainId(chainId: number): boolean {
   return (
     chainId === RH_MAINNET_CHAIN_ID ||
     chainId === TEMPO_MAINNET_CHAIN_ID ||
     chainId === BASE_MAINNET_CHAIN_ID ||
-    chainId === ETHEREUM_MAINNET_CHAIN_ID
+    chainId === ETHEREUM_MAINNET_CHAIN_ID ||
+    chainId === BNB_MAINNET_CHAIN_ID ||
+    (elysiumChainId() !== null && chainId === elysiumChainId())
   );
 }
 
 /**
  * True where the pool is ShieldPoolPayments, pool or not: every mainnet, Base
- * Sepolia and Ethereum Sepolia. Deposits there need a proof, assets are listed
- * with beta limits, a cash out pays the fee and there is no private trading.
+ * Sepolia, Ethereum Sepolia and Elysium testnet. Deposits there need a proof, assets are listed
+ * with deposit limits, a cash out pays the fee and there is no private trading.
  */
 export function isPaymentsPoolChainId(chainId: number): boolean {
-  return isMainnetChainId(chainId) || chainId === BASE_SEPOLIA_CHAIN_ID || chainId === ETHEREUM_SEPOLIA_CHAIN_ID;
+  return isMainnetChainId(chainId) || chainId === BASE_SEPOLIA_CHAIN_ID || chainId === ETHEREUM_SEPOLIA_CHAIN_ID || chainId === ELYSIUM_TESTNET_CHAIN_ID;
 }
 
 /**
@@ -712,10 +946,15 @@ export function networkName(chainId: number): string {
   if (chainId === TEMPO_MAINNET_CHAIN_ID) return "Tempo";
   if (chainId === BASE_MAINNET_CHAIN_ID) return "Base";
   if (chainId === ETHEREUM_MAINNET_CHAIN_ID) return "Ethereum";
+  if (elysiumChainId() !== null && chainId === elysiumChainId()) return "Elysium";
+  if (chainId === BNB_MAINNET_CHAIN_ID) return "BNB Chain";
   if (chainId === RH_TESTNET_CHAIN_ID) return "Robinhood Chain testnet";
   if (chainId === TEMPO_TESTNET_CHAIN_ID) return "Tempo testnet";
   if (chainId === BASE_SEPOLIA_CHAIN_ID) return "Base testnet";
   if (chainId === ETHEREUM_SEPOLIA_CHAIN_ID) return "Ethereum Sepolia";
+  if (chainId === ELYSIUM_TESTNET_CHAIN_ID) return "Elysium testnet";
+  if (chainId === SOLANA_MAINNET_CHAIN_ID) return "Solana";
+  if (chainId === STARKNET_MAINNET_LIST_ID) return "Starknet";
   return `chain ${chainId}`;
 }
 
@@ -742,7 +981,7 @@ export function poolForChainId(chainId: number): Address {
  * explicitly) are not checked, nor are the older testnets, whose pools list
  * nothing.
  *
- * The amount is not checked here: the beta limits change through the vault's
+ * The amount is not checked here: the deposit limits change through the vault's
  * timelock, so the `depositLimit` on each asset is only a snapshot. Read
  * them live with assertDepositWithinLiveLimit (lib limits), which
  * buildShieldBoundIntent does when given a `client`. `amount` is kept so
@@ -776,7 +1015,7 @@ export const CASH_OUT_TO_ZERO_MESSAGE = "That is the zero address, which nobody 
 
 /**
  * Gloam's swap routers, by chain, the newest first. GloamVaultSwapV4c on Robinhood
- * Chain, Base and Ethereum and GloamVaultSwapTempo2 on Tempo land through the CREATE2
+ * Chain, Base, Ethereum and Elysium and GloamVaultSwapTempo2 on Tempo land through the CREATE2
  * factory, so each address is known before it deploys and a cash out is refused from
  * the start (contracts/test/fixtures/router-next.json pins them). The older routers
  * stay listed for good: GloamVaultSwapV4b and GloamVaultSwapV4 on Robinhood Chain,
@@ -787,6 +1026,7 @@ const VAULT_SWAP_ROUTERS: Record<number, readonly Address[]> = {
   [TEMPO_MAINNET_CHAIN_ID]: ["0x991efFC6cA44BD578000d32C1351d78298BdBC0a", "0xfCa1887e77f738ef9C5751974b3f3873d029F2DC"],
   [BASE_MAINNET_CHAIN_ID]: ["0x3A99f461bdbfc86fbd4e84ee80Bfb2fd73f3576a"],
   [ETHEREUM_MAINNET_CHAIN_ID]: ["0x2E0c06Ac42Cc6f0ecC3eDc86bC0d67F3c2DC7E6A"],
+  99901: ["0x06B8b9F610257CF19FdD9Cdbb5663A194B4824B8"], // Elysium mainnet
 };
 
 /**
@@ -800,6 +1040,7 @@ const VAULT_SWAP_ROUTERS: Record<number, readonly Address[]> = {
 const UNLISTED_TOKENS: Record<number, readonly Address[]> = {
   [BASE_MAINNET_CHAIN_ID]: ["0x4200000000000000000000000000000000000006"], // WETH
   [ETHEREUM_MAINNET_CHAIN_ID]: ["0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"], // WETH
+  [BNB_MAINNET_CHAIN_ID]: [BNB_WBNB], // WBNB
   [RH_MAINNET_CHAIN_ID]: [
     "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73", // WETH
     "0x5d3a1Ff2b6BAb83b63cd9AD0787074081a52ef34", // USDe
@@ -912,8 +1153,12 @@ export const GLOAM_ARTIFACTS_URL = "https://www.gloam.trade/circuits";
 /** The pool circuits: deposit, private send, cash out. */
 export type PoolCircuit = "shield" | "transfer" | "unshield";
 
-/** Every circuit pinned here: the pool's, and the receipt circuit behind a proof of payment, which is checked off chain. */
-export type GloamCircuit = PoolCircuit | "receipt";
+/**
+ * Every circuit pinned here: the pool's, and the ones behind proofs checked off
+ * chain: receipt (a proof of payment), funds (a proof of holdings) and
+ * payroll_total (a payroll run's total, from buildPayrollWitness).
+ */
+export type GloamCircuit = PoolCircuit | "receipt" | "funds" | "payroll_total";
 
 /**
  * SHA-256 of each circuit file, to check a download before proving with it.
@@ -928,6 +1173,8 @@ export const CIRCUIT_SHA256: {
     transfer: "081929509c3477ee264cb2422183018c23122d59952ed4a61c4932c95d360872",
     unshield: "84ac0942b1618c6112a10bfe82ff0a62a80b7a14881565781eb513e9e581c480",
     receipt: "14733e0d4f598d6b392ce8e955eae5624ace80932aa9acdb9298d26c6d1a8fc1",
+    funds: "92107909cf3beed082adfadc26195c450e071a8350632f38ef9f8aca40cac1eb",
+    payroll_total: "0acee042752e3ae22d0e30f64084ba7638467a66bcee7d55d934041512db69f3",
   },
   zkey: {
     dev: {
@@ -935,12 +1182,16 @@ export const CIRCUIT_SHA256: {
       transfer: "f75bc324f12e1f467f5779a7275737aa0fa514a6c317e3d775f1dba8f0234666",
       unshield: "f4b4c5bfa315cef38634eec1b64b8d9ad1d28725f61fde5e169fef1896360b63",
       receipt: "600652865c27f9b1dafa4edfe65da7c4f8b7c9c6099bf0c85da0151d91830a9a",
+      funds: "c4026803fbd091605c4a986d789ffc02ab4c48b3e11642054e6feb20303cacd9",
+      payroll_total: "f8cb1c8ea5ada2e09a07c47ab3d994860e1a71e021ea89ca96cf1c90c4c1c272",
     },
     production: {
       shield: "3054877c35e2e0e9f76c43aa4791ac2b3ac51b8967d51be2215e89c0a5fbb512",
       transfer: "bdbae966705bc85e76571b4945da74a43fc4503a955fd4e3799358bcff749cdb",
       unshield: "5a12073f3f84b52f794feaf862fb1d48301124319db95a9c6d0dc58277fa54ed",
       receipt: "b6b2352ecb393c7f0709177f89168d9d4fef53282fb24a98c1c08d9adb7cdd86",
+      funds: "e3fadcf8ce4aeaf07a6a96c2b74b6774ae0a8ba3c1aa4496a033c69f81b54228",
+      payroll_total: "29f72fea1a93806f9ffa0c7a563645f754d6cf88b028d6337a4aa4c0a000644c",
     },
   },
 };

@@ -16,11 +16,16 @@ const ETHEREUM_SEPOLIA_LIVE = ethereumSepoliaPool() !== null;
 const GOOGLE_SEPOLIA_FAUCET_URL = "https://cloud.google.com/application/web3/faucet/ethereum/sepolia";
 const POW_SEPOLIA_FAUCET_URL = "https://sepolia-faucet.pk910.de/";
 import { ArrowUpRight } from "@/components/ui/ArrowUpRight";
+import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
+import { SHOW_TESTNETS } from "@/lib/showTestnets";
 
 export const metadata: Metadata = {
   title: "Practice on testnet",
   description:
     "Practice with Gloam on testnet before you use mainnet: wallet setup, faucet, shield, private pay, cash out, demo video, and troubleshooting on Robinhood Chain testnet, Tempo Moderato, Base Sepolia and Ethereum Sepolia.",
+  // While the testnets are out of view (lib/showTestnets) the guide stays at its
+  // address, for older links and blog posts, but out of search and the sitemap.
+  ...(SHOW_TESTNETS ? {} : { robots: { index: false } }),
 };
 
 export default function DocsTestnetPage() {
@@ -31,7 +36,7 @@ export default function DocsTestnetPage() {
       glance={[
         { label: "App", value: "/app" },
         { label: "Chain ID", value: "46630" },
-        { label: "Network", value: "RH testnet" },
+        { label: "Network", value: "Robinhood Chain testnet" },
         { label: "Vault", value: "Live, dev keys" },
         { label: "Keys", value: "Dev ceremony" },
         { label: "Value", value: "Test funds only" },
@@ -214,9 +219,9 @@ export default function DocsTestnetPage() {
           ? "Gloam also runs on Base Sepolia (chain ID 84532)."
           : "Base Sepolia (chain ID 84532) is next. It is not in the app yet; this is how it will work."}{" "}
         It is the testnet for Base, and it runs the mainnet vault: the
-        final keys, its own beta deposit limits (500 USDC or EURC
+        final keys, its own deposit limits (500 USDC or EURC
         per deposit and 25,000 in total, 0.2 ETH per deposit and 10 in total)
-        and a 0.25% cash-out fee (Base mainnet&apos;s is 0.5%), all on test funds. It takes test USDC, EURC
+        and a 0.25% cash-out fee (Base mainnet&apos;s is {CASH_OUT_FEE_PERCENT}), all on test funds. It takes test USDC, EURC
         and ETH; there is no USDT on Base Sepolia.
       </p>
       <ul>
@@ -251,9 +256,9 @@ export default function DocsTestnetPage() {
           ? "Gloam also runs on Ethereum Sepolia (chain ID 11155111), Ethereum's testnet."
           : "Ethereum Sepolia (chain ID 11155111), Ethereum's testnet, is next. It is not in the app yet; this is how it will work."}{" "}
         Like Base Sepolia it runs the mainnet vault: the final keys, its
-        own beta deposit limits (500 of each stablecoin per deposit and 25,000
+        own deposit limits (500 of each stablecoin per deposit and 25,000
         in total, 0.2 ETH per deposit and 10 in total) and a 0.25% cash-out
-        fee (mainnet&apos;s is 0.5%). It takes test USDC, USDG, PYUSD, EURC and ETH; Tether issues no
+        fee (mainnet&apos;s is {CASH_OUT_FEE_PERCENT}). It takes test USDC, USDG, PYUSD, EURC and ETH; Tether issues no
         USDT on Sepolia.
       </p>
       <ul>
@@ -331,7 +336,7 @@ export default function DocsTestnetPage() {
       </p>
       <ul>
         <li>
-          <strong>Open wallet</strong>, public balances on RH testnet.
+          <strong>Open wallet</strong>, public balances on Robinhood Chain testnet.
         </li>
         <li>
           <strong>Vault (private)</strong>, notes you control locally after
@@ -405,7 +410,7 @@ export default function DocsTestnetPage() {
         <li>Select a note and confirm.</li>
         <li>Wait for the browser proof, then confirm the wallet tx.</li>
         <li>
-          Funds return to your open wallet on RH testnet. That edge is{" "}
+          Funds return to your open wallet on Robinhood Chain testnet. That edge is{" "}
           <strong>public</strong> (amount and destination appear on explorers).
         </li>
       </ol>
@@ -416,7 +421,7 @@ export default function DocsTestnetPage() {
           <strong>Private swaps</strong>, mainnet only. The testnets have no
           swap router, so there is no Swap tab here. Stock tokens can be held
           and sent privately. The old{" "}
-          <Link href="/docs/sealed-trade">sealed trade</Link> is retired.
+          <Link href="/docs/private-swaps#sealed-trade">sealed trade</Link> is retired.
         </li>
         <li>
           <strong>Wallet</strong>, public swaps / transfers from the open
@@ -463,7 +468,7 @@ export default function DocsTestnetPage() {
         <li>Export note backup (Settings)</li>
         <li>
           Ready for mainnet? Pick one in the network selector and start
-          small. Beta limits cap each deposit (see{" "}
+          small. Deposit limits cap each deposit (see{" "}
           <Link href="/docs/chain#mainnet">Networks</Link>).
         </li>
         <li>

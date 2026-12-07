@@ -4,7 +4,10 @@
  * is one entry here plus its page under app/blog/<slug>.
  */
 
-export type PostCoverId = "acp" | "agents" | "build" | "mainnet" | "operator" | "tempo";
+import { SOLANA_RINGS_ENABLED } from "./solanaRings/config";
+import { STARKNET_ENABLED } from "./starknetPrivacy/config";
+
+export type PostCoverId = "acp" | "agents" | "build" | "mainnet" | "operator" | "quantum" | "solana" | "starknet" | "tempo";
 
 export type Post = {
   slug: string;
@@ -26,10 +29,51 @@ export const AUTHOR = {
   name: "Duke",
   role: "Founder of Gloam",
   href: "https://x.com/dukedotsol",
-  avatar: "/brand/people/memoji/duke.png",
+  avatar: "/brand/people/duke.jpg",
 } as const;
 
+const SOLANA_POST: Post = {
+  slug: "live-on-solana",
+  title: "Gloam is live on Solana",
+  short: "Live on Solana",
+  summary:
+    "Private payments on Solana for people, teams and agents, built on Helius Privacy Rings.",
+  date: "2026-11-23",
+  dateLabel: "November 23, 2026",
+  kind: "Announcement",
+  minutes: 3,
+  cover: "solana",
+};
+
+const STARKNET_POST: Post = {
+  slug: "live-on-starknet",
+  title: "Gloam is live on Starknet",
+  short: "Live on Starknet",
+  summary: "Private payments, payroll and claim links on Starknet, built on STRK20.",
+  date: "2026-12-01",
+  dateLabel: "December 1, 2026",
+  kind: "Announcement",
+  minutes: 2,
+  cover: "starknet",
+};
+
 export const POSTS: Post[] = [
+  {
+    slug: "private-after-quantum",
+    title: "Private money that stays private after quantum computers",
+    short: "Post-quantum",
+    summary:
+      "What a quantum computer could and could not open on Gloam, and our move to post-quantum encryption for every private payment.",
+    date: "2026-12-03",
+    dateLabel: "December 3, 2026",
+    kind: "Announcement",
+    minutes: 3,
+    cover: "quantum",
+  },
+  // Shown once Starknet is on (NEXT_PUBLIC_STARKNET_ENABLED), like the rest of Starknet's copy.
+  ...(STARKNET_ENABLED ? [STARKNET_POST] : []),
+  // Shown once Solana is on (NEXT_PUBLIC_SOLANA_RINGS_ENABLED), like the rest of Solana's copy.
+  ...(SOLANA_RINGS_ENABLED ? [SOLANA_POST] : []),
   {
     slug: "build-with-gloam-at-the-near-hackathon",
     title: "Come build with Gloam at the NEAR hackathon",
@@ -105,6 +149,16 @@ export const postHref = (p: Pick<Post, "slug">) => `/blog/${p.slug}`;
 
 export function getPost(slug: string): Post {
   const post = POSTS.find((p) => p.slug === slug);
+  if (!post) throw new Error(`No post with slug "${slug}" in lib/posts.ts`);
+  return post;
+}
+
+/**
+ * Any post by slug, listed or not, for its link preview card: a post behind a
+ * switch still has its own URL, and its card has to render.
+ */
+export function findPost(slug: string): Post {
+  const post = [...POSTS, STARKNET_POST, SOLANA_POST].find((p) => p.slug === slug);
   if (!post) throw new Error(`No post with slug "${slug}" in lib/posts.ts`);
   return post;
 }

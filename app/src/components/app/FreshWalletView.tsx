@@ -14,7 +14,7 @@ import { useEffect, useMemo, useState } from "react";
 import { formatUnits, getAddress, isAddress, type Address } from "viem";
 import { useReadContract } from "wagmi";
 import { largestTopUpNote, pickTopUpNote } from "@/lib/agentTopUp";
-import { shortAddress } from "@/lib/chain";
+import { formatEth, shortAddress } from "@/lib/chain";
 import type { OwnedCashOutJob } from "@/lib/cashOutLater";
 import { findCashOutLink, linkMessage } from "@/lib/cashOutPlan";
 import { depositWallets, presetAmounts, sameAmountDeposit, sameAmountText } from "@/lib/cashOutPrivacy";
@@ -54,17 +54,12 @@ import { CashOutAmountChips } from "./CashOutPrivacy";
 import { useNetwork } from "./NetworkProvider";
 import { CashOutLinkNote, PLAN_WINDOWS, aboutTime } from "./PrivateCashOut";
 import { WalletMenu } from "./WalletMenu";
+import { amountChars } from "@/lib/amountText";
 
 /** How often the status reads the chain while the tab is showing. */
 const READ_MS = 15_000;
 
 const WHEN: [FundWhen, string][] = [["now", "Now"], ...PLAN_WINDOWS.map(([k, label]): [FundWhen, string] => [k, label])];
-
-function ethLabel(wei: bigint): string {
-  if (wei === 0n) return "0 ETH";
-  const n = Number(wei) / 1e18;
-  return `${n.toLocaleString("en-US", { maximumFractionDigits: 6 })} ETH`;
-}
 
 export function FreshWalletView() {
   const { address, isConnected } = useAppAccount();
@@ -404,7 +399,7 @@ export function FreshWalletView() {
               placeholder="0"
               disabled={busy}
               value={amountInput}
-              onChange={(e) => setAmountInput(e.target.value)}
+              onChange={(e) => setAmountInput(amountChars(e.target.value))}
               className="tnum mt-1 w-full min-w-0 bg-transparent text-[34px] font-light leading-[1.15] tracking-[-0.02em] text-foreground outline-none! placeholder:text-faint"
             />
             <p className={`tnum mt-1 min-h-5 text-[12.5px] ${amountBad ? "text-warn" : "text-mute"}`}>
@@ -433,7 +428,7 @@ export function FreshWalletView() {
                 autoComplete="off"
                 disabled={busy}
                 value={gasInput}
-                onChange={(e) => setGasTyped(e.target.value)}
+                onChange={(e) => setGasTyped(amountChars(e.target.value))}
                 aria-invalid={Boolean(gasBad)}
                 className="gl-input tnum w-24! text-[14px]"
               />
@@ -444,7 +439,7 @@ export function FreshWalletView() {
                   disabled={busy}
                   aria-pressed={gasInput === g}
                   onClick={() => setGasTyped(g)}
-                  className={`gl-chip tnum min-h-10 ${gasInput === g ? "border-foreground! text-foreground!" : ""}`}
+                  className="gl-chip tnum"
                 >
                   {g}
                 </button>
@@ -551,7 +546,7 @@ export function FreshWalletView() {
             {state ? (
               <dl className="mt-3 text-[13.5px]">
                 <SummaryRow label="USDG in the wallet" value={formatAssetLabel(state.walletUsdg, STATION_USDG)} />
-                <SummaryRow label="ETH in the wallet" value={ethLabel(state.walletEth)} />
+                <SummaryRow label="ETH in the wallet" value={`${formatEth(state.walletEth)} ETH`} />
                 <SummaryRow label="USDG at the station" value={formatAssetLabel(state.stationUsdg, STATION_USDG)} />
                 <SummaryRow label="Station" value={state.made ? "Made" : "Not made yet"} />
               </dl>

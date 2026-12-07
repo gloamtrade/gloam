@@ -24,7 +24,7 @@
  * Then the browser side: what each job status means for the note (nextMark),
  * and that a waiting cash out is out of the balance while one that came back
  * is spendable again. A different amount (lib/cashOutSplit): the amount match
- * (now lib/cashOutPlan), Round it, and the rule for keeping the split's notes
+ * (now lib/cashOutPlan) and the rule for keeping the split's notes
  * when the first step may have gone out.
  *
  * fetch is stubbed for the relay's chain calls (an in-process fake node);
@@ -67,7 +67,7 @@ const {
   scheduleJob,
 } = await import("../src/lib/relay/scheduled");
 const { markFor, nextMark, reconcileCashOuts, releaseGoneCashOut } = await import("../src/lib/cashOutLater");
-const { roundDownToWhole, splitMaybeSent, splitNotes } = await import("../src/lib/cashOutSplit");
+const { splitMaybeSent, splitNotes } = await import("../src/lib/cashOutSplit");
 const { findCashOutLink } = await import("../src/lib/cashOutPlan");
 const { activeSpendableNotes, cashOutPending, notesToMove, proofLoose, saveLocalNote } = await import("../src/lib/shield");
 const { getActiveNetwork, getNetwork } = await import("../src/lib/networks");
@@ -543,13 +543,6 @@ await test("a waiting cash out is out of the balance, and one that came back sta
 });
 
 // ---------------------------------------------------------------- a different amount
-
-await test("Round it rounds down to whole units", () => {
-  assert.equal(roundDownToWhole(12_345_678n, 6), 12_000_000n);
-  assert.equal(roundDownToWhole(999_999n, 6), 0n);
-  assert.equal(roundDownToWhole(5_000_000n, 6), 5_000_000n);
-  assert.equal(roundDownToWhole(1_500_000_000_000_000_000n, 18), 1_000_000_000_000_000_000n);
-});
 
 await test("an amount within 1% of money that came in the last 30 days is flagged (lib/cashOutPlan)", () => {
   const now = T0;

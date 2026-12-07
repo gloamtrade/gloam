@@ -3,15 +3,17 @@
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { formatUnits } from "viem";
 import { FUNDS_MAX_NOTES, encodeProof, proveFunds } from "@/lib/proofs";
+import { noteOwnerProblem } from "@/lib/noteVault";
 import {
   assetDecimals,
   assetLabel,
   formatAssetAmount,
+  formatAssetAmountExact,
   parseAssetAmount,
   updateLocalNote,
   type LocalNote,
 } from "@/lib/shield";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
 import { AmountProblem } from "../AmountProblem";
 import { shieldTokensFor } from "@/lib/tokens";
 import { isClaimedNote, isSecuredClaim } from "@/lib/claimSweep";
@@ -147,6 +149,12 @@ export function FundsFlow({ notes, empty }: { notes: LocalNote[]; empty: ReactNo
 
   async function create() {
     if (!canCreate || threshold == null) return;
+    // A proof carries each balance's spend marker: only the signed-in account's own (lib/noteVault).
+    const notYours = selected.map((n) => noteOwnerProblem(n)).find(Boolean);
+    if (notYours) {
+      setErr({ tone: "danger", text: notYours });
+      return;
+    }
     setErr(null);
     setBusy(true);
     const expiresAt = expiresAtFor(expiry);
@@ -205,7 +213,8 @@ export function FundsFlow({ notes, empty }: { notes: LocalNote[]; empty: ReactNo
           token={done.token}
           headline={
             <>
-              Holds at least {formatAssetAmount(done.threshold, done.asset)}{" "}
+              {/* what the proof states, so every unit: the rest of the app shows two places */}
+              Holds at least {formatAssetAmountExact(done.threshold, done.asset)}{" "}
               <span className="text-mute">{assetLabel(done.asset)}</span>
             </>
           }
@@ -269,7 +278,7 @@ export function FundsFlow({ notes, empty }: { notes: LocalNote[]; empty: ReactNo
               autoComplete="off"
               value={amountText}
               onChange={(e) => {
-                setAmountText(e.target.value);
+                setAmountText(amountChars(e.target.value));
                 setManual(null);
               }}
               placeholder="0"
@@ -363,7 +372,7 @@ export function FundsFlow({ notes, empty }: { notes: LocalNote[]; empty: ReactNo
                     }`}
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="tnum block truncate text-[15px] text-foreground">
+                      <span className="tnum block break-words text-[15px] text-foreground">
                         {formatAssetAmount(n.amountWei, n.asset)} <span className="text-mute">{sym}</span>
                       </span>
                       <span className="block truncate text-[12px] text-mute">
@@ -446,7 +455,7 @@ function FundsAside({
             label: "At least",
             value:
               asset && threshold != null && threshold > 0n
-                ? `${formatAssetAmount(threshold, asset)} ${assetLabel(asset)}`
+                ? `${formatAssetAmountExact(threshold, asset)} ${assetLabel(asset)}`
                 : unset,
           },
           { label: "Who it is for", value: verifier.trim() || unset },
@@ -454,13 +463,17 @@ function FundsAside({
         ]}
         never={["Your balance", "Your other balances", "Your wallet", "Your history"]}
         note={
-          <p>
-            One thing to know: the proof carries a spend marker for each balance behind it. If you
-            later spend one of them, whoever has the proof can tell it was spent, and when. Before a
-            cash out or swap, Gloam moves those balances to a fresh one first, so the proof
-            doesn&apos;t lead to where the money went or how much. The move and the cash out land
-            close together, so their timing can still hint at a link.
-          </p>
+          <ul className="space-y-2">
+            <li>
+              The proof carries a spend marker for each balance behind it. If you later spend one,
+              whoever has the proof can tell it was spent, and when.
+            </li>
+            <li>
+              Before a cash out or swap, Gloam moves those balances to a fresh one first, so the proof
+              doesn&apos;t lead to where the money went or how much.
+            </li>
+            <li>The move and the cash out land close together, so their timing can still hint at a link.</li>
+          </ul>
         }
       />
       <SafeToShare />

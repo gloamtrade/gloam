@@ -38,6 +38,77 @@ export const FEE_REVERTED = "The partner fee didn't go through on this try. Your
 export const FEE_NEEDS_RELAY = "This link's partner fee goes through the Gloam relay, which is off right now. Try again shortly.";
 export const FEE_NO_MEMO = "This network has no payment memo board yet, so a partner fee could not reach the partner. Nothing was sent.";
 
+export const FEE_ALREADY_PAID = "This link's partner fee is already paid from this browser, so it isn't sent again.";
+
+// ---------------------------------------------------------------- one fee per flow
+
+/**
+ * Fees this browser sent, or may have sent, for a flow from a partner's link, so
+ * a retry (or the same link after a refresh) never pays the fee twice. Marked
+ * before the fee's transfer goes to the relay, dropped only when it surely did
+ * not go out or reverted; a fee that may have gone out stays marked. Kept a day,
+ * by a hash of network, link code, kind, token and the address the flow pays,
+ * never by amount, so a changed amount on a retry is not a new fee either.
+ */
+const PAID_STORE = "gloam:partnerFeePaid:v1";
+const PAID_TTL_MS = 86_400_000;
+const paidInMemory = new Map<string, number>();
+
+/** FNV-1a 32, hex: the store holds no code or address in the clear. */
+function shortHash(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+}
+
+/** The key for one flow's fee: the same link, kind, token and payee is the same fee. */
+export function feeFlowKey(f: { chainId: number; code: string; kind: FeeKind; asset: string; payee: string }): string {
+  return shortHash([f.chainId, f.code, f.kind, f.asset.toLowerCase(), f.payee.trim().toLowerCase()].join("|"));
+}
+
+function readPaid(now: number): Map<string, number> {
+  const out = new Map<string, number>();
+  try {
+    const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(PAID_STORE);
+    const obj = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    for (const [k, v] of Object.entries(obj)) if (typeof v === "number" && v + PAID_TTL_MS > now) out.set(k, v);
+  } catch {
+    /* unreadable: memory still holds this tab's marks */
+  }
+  for (const [k, v] of paidInMemory) if (v + PAID_TTL_MS > now && !out.has(k)) out.set(k, v);
+  return out;
+}
+
+function writePaid(m: Map<string, number>): void {
+  try {
+    if (typeof localStorage !== "undefined") localStorage.setItem(PAID_STORE, JSON.stringify(Object.fromEntries(m)));
+  } catch {
+    /* full or blocked: memory still holds it for this tab */
+  }
+}
+
+/** Whether this flow's fee was sent (or may have been) from this browser in the last day. */
+export function feeAlreadyPaid(key: string, now = Date.now()): boolean {
+  return readPaid(now).has(key);
+}
+
+export function markFeePaid(key: string, now = Date.now()): void {
+  paidInMemory.set(key, now);
+  const m = readPaid(now);
+  m.set(key, now);
+  writePaid(m);
+}
+
+export function forgetFeePaid(key: string, now = Date.now()): void {
+  paidInMemory.delete(key);
+  const m = readPaid(now);
+  m.delete(key);
+  writePaid(m);
+}
+
 /** "Partner fee to Motion: 0.25 USDG". */
 export function feeLine(name: string, amount: bigint, asset: Address | string): string {
   return `Partner fee to ${name}: ${formatAssetLabel(amount.toString(), asset)}`;
@@ -63,6 +134,8 @@ export type PayFeeArgs = {
   net: GloamNetwork;
   relayAvailable: boolean;
   onStatus: (s: string) => void;
+  /** This flow's key (feeFlowKey): marked paid before the fee goes out, so a retry never sends it again. */
+  paidKey: string;
 };
 
 /**
@@ -71,6 +144,7 @@ export type PayFeeArgs = {
  */
 export async function payPartnerFee(args: PayFeeArgs): Promise<LocalNote> {
   const { note, fee, net } = args;
+  if (feeAlreadyPaid(args.paidKey)) throw new Error(FEE_ALREADY_PAID);
   if (!args.relayAvailable) throw new Error(FEE_NEEDS_RELAY);
   if (!isValidReceiveTag(args.to)) throw new Error("This link's partner fee address is not a Gloam address. Nothing was sent.");
   // the fee note's secret reaches the partner only through its heads-up on the memo board
@@ -127,6 +201,8 @@ export async function payPartnerFee(args: PayFeeArgs): Promise<LocalNote> {
   }
 
   let hash: Hex;
+  // marked before it goes out: from here a retry never sends it again unless it surely didn't go
+  markFeePaid(args.paidKey);
   try {
     args.onStatus("Sending the partner fee through the Gloam relay…");
     hash = await relayTransfer({
@@ -139,6 +215,7 @@ export async function payPartnerFee(args: PayFeeArgs): Promise<LocalNote> {
     });
   } catch (e) {
     if (splitMaybeSent(e, true)) throw new Error(FEE_MAYBE_SENT);
+    forgetFeePaid(args.paidKey);
     dropUnsentNote(rest.id);
     void removeSentLink(feeLink.id).catch(() => undefined);
     throw e;
@@ -151,7 +228,10 @@ export async function payPartnerFee(args: PayFeeArgs): Promise<LocalNote> {
   } catch {
     throw new Error(FEE_MAYBE_SENT);
   }
-  if (outcome === "reverted") throw new Error(FEE_REVERTED);
+  if (outcome === "reverted") {
+    forgetFeePaid(args.paidKey);
+    throw new Error(FEE_REVERTED);
+  }
 
   updateLocalNote(note.id, { status: "recovered", txHash: hash });
   const at = await freshPath(rest.commitment, net);

@@ -39,8 +39,24 @@ export function readAmountText(input: string, decimals?: number): AmountText {
   return { ok: true, text: t };
 }
 
+/**
+ * What an amount field keeps of what was typed or pasted: digits, dots and
+ * commas. Letters, symbols, spaces and minus signs never reach the field, so
+ * "&&" can't be typed and a pasted "$1,250.00" lands as "1,250.00".
+ */
+export function amountChars(input: string): string {
+  return input.replace(/[^\d.,]/g, "");
+}
+
 /** The message to show under an amount field, or null when it reads fine. */
 export function amountTextError(input: string, decimals?: number): string | null {
   const r = readAmountText(input, decimals);
   return r.ok ? null : r.error;
+}
+
+/** "1250.5" → "1,250.5" without losing any decimals. */
+export function formatRequestAmount(amount: string): string {
+  const [int, frac] = amount.split(".");
+  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return frac ? `${grouped}.${frac}` : grouped;
 }

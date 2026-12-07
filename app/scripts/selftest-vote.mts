@@ -576,9 +576,17 @@ await test("routes: /api/vote lists every published vote, /api/vote/me gives one
   assert.deepEqual(lj.data.votes.map((v) => v.id).sort(), VOTES.filter((v) => v.published).map((v) => v.id).sort());
   for (const v of lj.data.votes) assert.equal(v.details.length, VOTES.find((x) => x.id === v.id)!.options.length);
 
-  const meReq = (q: string) => new Request(`http://localhost/api/vote/me${q}`, { headers: { "x-forwarded-for": "203.0.113.9" } });
-  assert.equal((await meRoute.GET(meReq("?address=nope"))).status, 400);
-  assert.equal((await meRoute.GET(meReq(""))).status, 400);
+  // the wallet goes in a POST body, never the URL (access logs keep URLs next to IPs)
+  const meReq = (body: unknown) =>
+    new Request("http://localhost/api/vote/me", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers: { "x-forwarded-for": "203.0.113.9", "content-type": "application/json" } });
+  const meGet = meRoute.GET();
+  assert.equal(meGet.status, 405);
+  assert.equal(meGet.headers.get("allow"), "POST");
+  assert.equal((await meRoute.POST(meReq({ address: "nope" }))).status, 400);
+  assert.equal((await meRoute.POST(meReq({}))).status, 400);
+  assert.equal((await meRoute.POST(meReq("not json"))).status, 400);
+  assert.equal((await meRoute.POST(meReq(["0x1111111111111111111111111111111111111111"]))).status, 400, "an array is not the body");
+  assert.equal((await meRoute.POST(meReq({ address: "0x1111111111111111111111111111111111111111", pad: "x".repeat(300) }))).status, 413);
   // the largest eligible holder in the snapshot: weight, share, nothing cast yet
   const pub = VOTES.find((v) => v.published)!;
   const snap = registry.snapshotFor(pub)!;
@@ -587,12 +595,12 @@ await test("routes: /api/vote lists every published vote, /api/vote/me gives one
   const closeWeighted = core.weightingOf(pub) === "close";
   // a close-weighted vote reads the wallet's GLOAM now: with no chain it says so instead of guessing
   if (closeWeighted) {
-    assert.equal((await meRoute.GET(meReq(`?address=${top![0]}`))).status, 503);
+    assert.equal((await meRoute.POST(meReq({ address: top![0] }))).status, 503);
     // the wallet now holds a little less than at the snapshot: that is its weight
     chainReads.setVoteChain(fakeChain({ [top![0]]: BigInt(top![1]) - 1n }));
     top![1] = (BigInt(top![1]) - 1n).toString();
   }
-  const res = await meRoute.GET(meReq(`?address=${top![0]}`));
+  const res = await meRoute.POST(meReq({ address: top![0] }));
   assert.equal(res.status, 200);
   const mj = (await res.json()) as { data: { name: string | null; votes: Record<string, { weight: string; eligibleWallets: number; ballot: unknown; excluded: string | null }> } };
   assert.equal(mj.data.name, null);
@@ -604,7 +612,7 @@ await test("routes: /api/vote lists every published vote, /api/vote/me gives one
     if (!closeWeighted) assert.equal(st.eligibleWallets, core.eligibleTotal(snap, ex).wallets);
   }
   // a team wallet comes back excluded with weight 0
-  const team = (await (await meRoute.GET(meReq("?address=0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8"))).json()) as typeof mj;
+  const team = (await (await meRoute.POST(meReq({ address: "0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8" }))).json()) as typeof mj;
   for (const st of Object.values(team.data.votes)) {
     assert.equal(st.weight, "0");
     assert.match(st.excluded ?? "", /Team/);
@@ -680,26 +688,47 @@ await test("connected holders: the signed votes are noted, and stay noted", asyn
   assert.ok(csv.includes(getAddress(topHolder)) && csv.includes(topWei) && csv.includes('"yes"'));
 });
 
+await test("holder records: only a wallet with $GLOAM, a signed vote or a team listing is stored new", () => {
+  const none = { address: carol.address, snapshot: "0", eligible: false, excluded: null, signed: [] as string[] };
+  assert.equal(holders.worthRecording(none, null), false);
+  assert.equal(holders.worthRecording(none, 0n), false);
+  assert.equal(holders.worthRecording(none, 1n), true, "holds some now");
+  assert.equal(holders.worthRecording({ ...none, snapshot: "1" }, null), true, "held at a snapshot");
+  assert.equal(holders.worthRecording({ ...none, signed: ["v"] }, null), true, "signed a vote");
+  assert.equal(holders.worthRecording({ ...none, excluded: "Team" }, null), true, "a listed team address");
+});
+
 await test("the seen route: balances from the server only, bad input refused, rate limited", async () => {
   // whatever balance the browser claims is ignored
   const res = await seenRoute.POST(seenReq({ address: carol.address, snapshot: (999n * ONE).toString(), current: (999n * ONE).toString(), eligible: true }));
   assert.equal(res.status, 200);
   const j = (await res.json()) as { data: { current: string | null; recorded: boolean } };
   assert.equal(j.data.current, null, "no chain read in the self-test");
-  assert.equal(j.data.recorded, true);
-  const rec = await holders.getHolder(carol.address);
-  assert.equal(rec!.snapshot, "0");
-  assert.equal(rec!.current, null);
-  assert.equal(rec!.eligible, false);
+  // nothing at the snapshot, nothing read now, no vote signed: answered, not stored
+  assert.equal(j.data.recorded, false, "a wallet with no $GLOAM is not stored");
+  assert.equal(await holders.getHolder(carol.address), null);
+  // a flood of made-up addresses stores nothing
+  const stored = (await holders.listHolders()).length;
+  for (let i = 0; i < 10; i++) {
+    const r = await seenRoute.POST(seenReq({ address: privateKeyToAccount(generatePrivateKey()).address }, `198.51.100.${i + 1}`));
+    assert.equal(((await r.json()) as { data: { recorded: boolean } }).data.recorded, false);
+  }
+  assert.equal((await holders.listHolders()).length, stored, "nothing new stored");
   // a team wallet is recorded as excluded
   await seenRoute.POST(seenReq({ address: TEAM_WALLET }));
   const t = await holders.getHolder(TEAM_WALLET);
   assert.equal(t!.eligible, false);
   assert.match(t!.excluded ?? "", /Team/);
-  // twice is still one record
-  await seenRoute.POST(seenReq({ address: carol.address }));
-  assert.equal((await holders.listHolders()).length, 2);
-  assert.equal((await holders.getHolder(carol.address))!.visits, 2);
+  // a holder at the snapshot is recorded, whatever the browser claims; twice is still one record
+  const before = (await holders.getHolder(topHolder))?.visits ?? 0;
+  const h = await seenRoute.POST(seenReq({ address: topHolder, snapshot: "1" }));
+  assert.equal(((await h.json()) as { data: { recorded: boolean } }).data.recorded, true);
+  const rec = await holders.getHolder(topHolder);
+  assert.equal(rec!.snapshot, topWei);
+  assert.equal(rec!.visits, before + 1);
+  await seenRoute.POST(seenReq({ address: topHolder }));
+  assert.equal((await holders.getHolder(topHolder))!.visits, before + 2);
+  assert.equal((await holders.listHolders()).length, stored + 1 + (before === 0 ? 1 : 0), "the team wallet and the holder, once each");
 
   for (const bad of [{}, { address: "nope" }, { address: 42 }, "not json"]) assert.equal((await seenRoute.POST(seenReq(bad))).status, 400);
   assert.equal((await seenRoute.POST(seenReq({ address: `0x${"1".repeat(40)}`, pad: "x".repeat(600) }))).status, 413);
@@ -1033,11 +1062,11 @@ await test("weight at close: the ballots cast before the change still verify, un
 // ---------------------------------------------------------------- display
 
 await test("amounts and shares read plainly", () => {
-  assert.equal(core.formatGloam(0n), "0");
+  assert.equal(core.formatGloam(0n), "0.00");
   assert.equal(core.formatGloam(1n), "<0.01");
-  assert.equal(core.formatGloam(1234n * ONE + ONE / 2n), "1,234.5");
+  assert.equal(core.formatGloam(1234n * ONE + ONE / 2n), "1,234.50");
   assert.equal(core.formatGloam((ONE * 5n) / 100n), "0.05");
-  assert.equal(core.formatGloam((54_550n * ONE).toString()), "54,550");
+  assert.equal(core.formatGloam((54_550n * ONE).toString()), "54,550.00");
   assert.equal(core.percentOf(1n, 3n), 33.3);
   assert.equal(core.percentOf(0n, 0n), 0);
   assert.equal(core.sharePercent(1240n * ONE, 447_743n * ONE), "0.27%");

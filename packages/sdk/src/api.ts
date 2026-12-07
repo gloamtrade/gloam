@@ -27,12 +27,17 @@ import { RELAY_MAYBE_SENT } from "./relay.js";
 import type { SweepSubmitter } from "./sweep.js";
 import { assertSwapSendable, type SwapRelayCall } from "./swapIntent.js";
 
-export const GLOAM_API_URL = "https://gloam.trade";
+/**
+ * The www host on purpose: gloam.trade answers with a 308 to www, and fetch
+ * drops the Authorization header when it follows a redirect to another origin,
+ * so a bare-host request would reach the API without its key.
+ */
+export const GLOAM_API_URL = "https://www.gloam.trade";
 
 export interface GloamApiOptions {
   /** gloam_live_... for the mainnets, gloam_test_... for the testnets. */
   apiKey: string;
-  /** Defaults to https://gloam.trade. */
+  /** Defaults to https://www.gloam.trade. */
   baseUrl?: string;
   /** Custom fetch (tests, edge runtimes). */
   fetch?: typeof fetch;
@@ -102,6 +107,21 @@ export interface ApiProofReport {
   claims: Record<string, unknown>;
   /** The network the proof names, when Gloam runs on it. `testnet: true` means test funds, never mainnet. */
   network?: { chainId: number; key: string; name: string; testnet: boolean } | null;
+  /**
+   * Whether the backing notes were unspent when the check ran: true or false for
+   * a proof of funds, null for the other kinds, which can't show it.
+   */
+  unspent?: boolean | null;
+  /** When the check ran (ISO 8601). */
+  checkedAt?: string;
+  /**
+   * Always false: a passing check is never settlement (as `GLOAM_NOT_FINAL` says
+   * for x402). Until the payee secures a payment in their own balance, the sender
+   * can still move it back. Left out by servers older than this field.
+   */
+  final?: false;
+  /** Why this result is not settlement, in a sentence. */
+  finality?: string;
 }
 
 export interface ApiPaymentRequest {
@@ -309,8 +329,13 @@ export class GloamApiClient {
     };
   }
 
-  /** Attribute a deposit your app made (at most 24 hours old), by its transaction hash. */
-  attributeDeposit(args: { chainId: number; txHash: Hex }) {
+  /**
+   * Attribute a deposit your app made (at most 24 hours old), by its transaction
+   * hash. On Solana pass chainId SOLANA_MAINNET_CHAIN_ID (792703809) and the
+   * add's signature as txHash; @gloamtrade/sdk/solana does this by itself for an
+   * add made with an apiKey.
+   */
+  attributeDeposit(args: { chainId: number; txHash: Hex | string }) {
     return this.request<{ activity: PartnerActivity; charged: boolean }>("POST", "/deposits", args);
   }
 

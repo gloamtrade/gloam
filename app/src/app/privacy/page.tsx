@@ -1,13 +1,17 @@
 import type { Metadata } from "next";
+import { liveMainnetNames } from "@/lib/mainnet";
 import Link from "next/link";
 import { LegalLayout } from "@/components/LegalLayout";
 import { EMBEDDED_WALLETS } from "@/lib/embeddedWallet";
+import { SOLANA_RINGS_ENABLED } from "@/lib/solanaRings/config";
+import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
+import { rpcProxyNetworkNames } from "@/lib/rpcProxy";
 
 export const metadata: Metadata = { title: "Privacy Policy" };
 
 export default function PrivacyPage() {
   return (
-    <LegalLayout title="Privacy Policy" updated="November 5, 2026">
+    <LegalLayout title="Privacy Policy" updated="December 3, 2026">
       <p>
         This Privacy Policy describes what information Gloam (&ldquo;we,&rdquo;
         &ldquo;us&rdquo;) handles when you use gloam.trade, the Gloam app, the
@@ -19,8 +23,8 @@ export default function PrivacyPage() {
       <h2>1. Mainnet and testnet</h2>
       <p>
         Gloam runs on two kinds of network. On mainnet (Robinhood Chain and
-        Tempo, from Gloam&apos;s mainnet launch on 21 October 2026) it is
-        beta software, with deposit limits, and it was
+        Tempo, from Gloam&apos;s mainnet launch on 21 October 2026) it has
+        deposit limits, and it was
         reviewed internally before launch. Kann Audits then reviewed the vault
         contracts (<Link href="/security">report, 1 November 2026</Link>) and
         found no Critical, High or Medium issues. On
@@ -69,7 +73,12 @@ export default function PrivacyPage() {
       <p>
         Your browser talks to each network&apos;s RPC nodes and explorers
         directly. They see your IP address and the addresses you look up, under
-        their own policies. When the app shows your public wallet&apos;s recent
+        their own policies. On the {rpcProxyNetworkNames()} mainnets, if the
+        network&apos;s RPC does not answer your browser, the app sends those
+        reads (balances, your wallet&apos;s history) through our server
+        instead, which passes them on to that network&apos;s RPC. Our server
+        does not log these requests or the addresses in them; it counts them
+        per IP address for rate limits. When the app shows your public wallet&apos;s recent
         activity, our server asks that network&apos;s explorer for that
         address: the Robinhood Chain testnet explorer, or the Robinhood Chain
         mainnet explorer when you are on mainnet.
@@ -197,8 +206,8 @@ export default function PrivacyPage() {
         Beyond the transaction itself, which is public on chain, the relay
         keeps only a hashed rate-limit count and, for up to about three minutes, a
         lock on each spend so the same proof is not sent twice. The relay pays
-        the network fee for what it submits. On mainnet, Gloam takes 0.5% of a
-        cash out, kept by the vault. A private swap pays the same 0.5% on the
+        the network fee for what it submits. On mainnet, Gloam takes {CASH_OUT_FEE_PERCENT} of a
+        cash out, kept by the vault. A private swap pays the same {CASH_OUT_FEE_PERCENT} on the
         amount swapped, and what its price buffer does not use goes to the
         Gloam treasury. Base Sepolia and Ethereum Sepolia keep 0.25% of a cash out;
         the other testnets charge nothing.
@@ -252,7 +261,21 @@ export default function PrivacyPage() {
           before you choose it.
         </p>
       )}
-      <h2>9. Tester applications</h2>
+      {EMBEDDED_WALLETS && SOLANA_RINGS_ENABLED && (
+        <p>
+          A Gloam wallet also has a Solana account, in the same Turnkey wallet,
+          which signs your Solana transactions. Your private account on Solana
+          does not come from its signatures: it opens with your passkey (a key
+          your passkey makes on your device) or, if you sign in with an email,
+          with a backup code made in your browser and shown to you once.
+          Neither Turnkey nor our servers receive either. The backup code is
+          kept in your browser, sealed like your private balance, and in your
+          recovery backup only when that backup uses a passkey. Without your
+          passkey, the code or this browser, the private account can&apos;t be
+          opened, by you or by us.
+        </p>
+      )}
+      <h2>9. Tester applications and contest entries</h2>
       <p>
         If you apply at gloam.trade/testers, we keep what you send: your name,
         Telegram and X handles, the network you want to test, your device and
@@ -264,6 +287,32 @@ export default function PrivacyPage() {
         address is not kept with your application; the rate limit holds a
         hashed copy for up to two hours. We delete applications 90 days after
         the testers program ends, or sooner if you ask at{" "}
+        <a href="mailto:hello@gloam.trade">hello@gloam.trade</a>.
+      </p>
+      <p>
+        If you enter the video contest at gloam.trade/contest, we keep what you
+        send: your name, X handle, the link to your post, the network you
+        used, your note and, if you give it, your email. We also note when you
+        entered, when you last changed your entry, and when you agreed that
+        Gloam may use your video for marketing with credit to you. We use it to
+        judge the contest, to reach and pay winners, and to show we have your
+        permission when we use a video. If you gave an email, we also add it to
+        the Gloam updates list; every update has a link to unsubscribe. Only
+        the Gloam team can read it. Your IP address is not kept with your entry; the
+        rate limit holds a hashed copy for up to two hours. We delete entries
+        90 days after winners are paid, except the name, handle, post link and
+        consent time for a video we use, which we keep while we use it. Ask at{" "}
+        <a href="mailto:hello@gloam.trade">hello@gloam.trade</a> to have yours
+        deleted sooner.
+      </p>
+      <p>
+        If you enter the writing contest at gloam.trade/contest/writers, we keep
+        what you send: your name, X handle, the link to your post, whether it
+        is a thread or an article, its title if you give one and, if you give
+        it, your email. We also note when you entered, when you last changed
+        your entry, and when you agreed that Gloam may share and quote your
+        writing with credit to you. We use it the same way as video contest
+        entries, keep it for the same time, and delete it sooner if you ask at{" "}
         <a href="mailto:hello@gloam.trade">hello@gloam.trade</a>.
       </p>
       <h2>10. Glim, our Telegram helper</h2>
@@ -396,7 +445,59 @@ export default function PrivacyPage() {
         (npx @gloamtrade/mcp) runs on your own machine. Its keys, spending limits
         and encrypted notes stay there, and we never receive them.
       </p>
-      <h2>13. Messages you send us and email updates</h2>
+      <h2>13. The Gloam phone app</h2>
+      <p>
+        The Gloam app for iPhone and Android works like the website, with these
+        differences.
+      </p>
+      <p>
+        <strong>Signing in.</strong>{" "}You sign in with Apple, Google or your
+        email. Turnkey, the service Gloam wallets run on, makes your
+        wallet&apos;s key and keeps it in its secure hardware; it never reaches
+        the app or our servers. With Apple or Google, Turnkey receives the sign-in token
+        they issue, which holds your email address and an account ID from them.
+        Apple may also offer the app your name; the app does not keep it or send
+        it anywhere. With email, Turnkey sends the sign-in code to that address.
+      </p>
+      <p>
+        <strong>What stays on your phone.</strong>{" "}Your private balance&apos;s
+        notes and their secrets are made on the phone and kept there, locked
+        with a key held in the phone&apos;s Keychain (iPhone) or Keystore
+        (Android) that never leaves that phone. Proofs are made on the phone
+        too. Face ID, Touch ID and fingerprint checks are done by the phone:
+        the app only learns whether the check passed. The camera is used only
+        to scan QR codes; no picture is saved or sent. Payment notifications
+        are made on the phone when it sees money arrive, so no push service is
+        used and no notification token is sent to us.
+      </p>
+      <p>
+        <strong>What reaches our servers.</strong>{" "}Private sends and cash
+        outs go through the relay (section 6). Adding money and cashing out are
+        checked by sanctions screening (section 7). Bringing money in from another chain or cashing out to
+        another chain asks our server for a route, as described for Relay in
+        section 16. If you turned on a recovery backup on gloam.trade, the
+        phone adds the notes it makes to that same encrypted backup (section
+        8); the phone never turns a backup on by itself. The app also loads
+        token logos and the files it uses to make proofs from gloam.trade, and
+        none of these requests carry your address. The phone app sends none of
+        the usage counts in section 4.
+      </p>
+      <p>
+        <strong>App updates.</strong>{" "}When it opens, the app asks Expo, the
+        service that delivers its updates, whether a newer version is ready.
+        Expo sees your IP address, the app&apos;s version and your phone&apos;s
+        platform.
+      </p>
+      <p>
+        <strong>Deleting your account.</strong>{" "}In the app, open Settings and
+        tap Delete account. The app first checks that the account holds no
+        money, then deletes your account and wallet at Turnkey, deletes your
+        recovery backup from our servers, and clears the app&apos;s data on
+        that phone. Money already sent and anything recorded on a blockchain
+        cannot be deleted. You can also write to us from the email you signed
+        in with and we will delete it for you.
+      </p>
+      <h2>14. Messages you send us and email updates</h2>
       <p>
         If you write to us by email, on X or on Telegram, we keep your message
         and your contact details so we can reply.
@@ -404,17 +505,24 @@ export default function PrivacyPage() {
       <p>
         If you ask for Gloam updates by email, we keep only that email, the day
         you asked and where (sign-in, Settings or the site), and use it only to
-        send updates. It is stored on its own, apart from any wallet, and you
-        can unsubscribe with the link in any update or in the app under Settings.
+        send updates. It is stored on its own, apart from any wallet. We note
+        which updates went to it, so nobody gets the same one twice, and we
+        don&apos;t track whether you open an update or click its links. Resend
+        delivers the emails for us and tells us whether each one was delivered,
+        bounced or marked as spam; an address that bounces for good or reports
+        spam comes off the list. You can unsubscribe with the link in any
+        update, with your mail app&apos;s Unsubscribe button, or by writing to{" "}
+        <a href="mailto:hello@gloam.trade">hello@gloam.trade</a>. The updates
+        themselves are public at <Link href="/updates">gloam.trade/updates</Link>.
       </p>
-      <h2>14. How we use information</h2>
+      <h2>15. How we use information</h2>
       <p>
         To operate and improve the Services, secure systems, debug issues,
         understand aggregate usage, run the testers program, communicate about
         the product, and comply with law. We do not sell your personal
         information.
       </p>
-      <h2>15. Sharing and service providers</h2>
+      <h2>16. Sharing and service providers</h2>
       <p>
         These providers process data for us, each as described above:
       </p>
@@ -422,16 +530,21 @@ export default function PrivacyPage() {
         <li>Vercel: hosting, request logs and Web Analytics.</li>
         <li>
           Upstash: our database, for tester applications, recovery backups,
-          partner accounts, Glim&apos;s records, usage counts and rate-limit
-          counts.
+          partner accounts, the email updates list, Glim&apos;s records, usage
+          counts and rate-limit counts.
+        </li>
+        <li>
+          Resend: sends the email updates. It receives your email address and
+          each update we send you, and keeps delivery records under its own
+          privacy policy.
         </li>
         <li>Anthropic: writing Glim&apos;s answers and daily summary.</li>
         <li>Raeto: choosing which model writes Glim&apos;s answers in the group.</li>
         <li>Telegram: runs the group and delivers its messages to Glim.</li>
         <li>Chainalysis: sanctions checks, when we turn them on.</li>
         <li>
-          The RPC nodes and explorers of each network Gloam runs on, on
-          Robinhood Chain, Tempo, Base and Ethereum, and Tempo&apos;s fee
+          The RPC nodes and explorers of each network Gloam runs on, on{" "}
+          {liveMainnetNames()}, and Tempo&apos;s fee
           sponsor when you use Tempo Wallet on the testnet.
         </li>
         <li>
@@ -445,8 +558,9 @@ export default function PrivacyPage() {
         {EMBEDDED_WALLETS && (
           <li>
             Turnkey, only when you sign in with your email or a passkey to use
-            a Gloam wallet. Turnkey receives your email address (it sends you
-            the sign-in code), your passkey&apos;s public key and name, the
+            a Gloam wallet, or with Apple, Google or your email in the phone
+            app (section 13). Turnkey receives your email address (it sends you
+            the sign-in code, or reads it from the Apple or Google sign-in), your passkey&apos;s public key and name, the
             account and wallet it makes for you and their addresses, every
             request your wallet signs (messages and transactions, with their
             chain) and the signatures it makes, which Gloam&apos;s Turnkey
@@ -461,48 +575,53 @@ export default function PrivacyPage() {
           relay passes encrypted messages between the page and your wallet app
           and sees your IP address. It does not start otherwise.
         </li>
+        <li>
+          Expo: delivers updates to the phone app (section 13). It sees your IP
+          address, the app&apos;s version and your phone&apos;s platform.
+        </li>
       </ul>
       <p>
         The wallet you connect is run by its maker under its own terms. We may
         also share data with professional advisors, or with authorities when
         the law requires it.
       </p>
-      <h2>16. Retention</h2>
+      <h2>17. Retention</h2>
       <p>
         We keep each kind of data for the time stated above. Where no time is
         stated, such as partner accounts and running totals, we keep it while
         the Services run. On-chain data persists for the life of the network.
       </p>
-      <h2>17. Security</h2>
+      <h2>18. Security</h2>
       <p>
         We use reasonable technical and organizational measures, but no method
         of transmission or storage is fully secure. You are responsible for
         securing your own devices and wallets.
       </p>
-      <h2>18. International transfers</h2>
+      <h2>19. International transfers</h2>
       <p>
         Services may be hosted in multiple regions. By using them, you
         understand information may be processed outside your country.
       </p>
-      <h2>19. Your choices</h2>
+      <h2>20. Your choices</h2>
       <p>
         You can disconnect your wallet, choose &ldquo;Essential only&rdquo; in
         the Cookie Policy, turn the relay off, turn recovery off (which deletes
-        your backup), and clear this site&apos;s data in your browser.
+        your backup), clear this site&apos;s data in your browser, and delete
+        your account in the phone app&apos;s Settings (section 13).
         Depending on your jurisdiction, you may have rights to access, correct,
         or delete personal data we hold off-chain. Contact us to exercise those
         rights. We cannot change or delete data on a blockchain.
       </p>
-      <h2>20. Children</h2>
+      <h2>21. Children</h2>
       <p>
         The Services are not directed to children under 18 (or the age of
         majority where you live). We do not knowingly collect their data.
       </p>
-      <h2>21. Changes</h2>
+      <h2>22. Changes</h2>
       <p>
         We may update this Policy by posting a new version with a revised date.
       </p>
-      <h2>22. Contact</h2>
+      <h2>23. Contact</h2>
       <p>
         Privacy questions: <a href="mailto:hello@gloam.trade">hello@gloam.trade</a>{" "}
         or{" "}

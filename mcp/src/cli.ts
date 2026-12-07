@@ -24,7 +24,7 @@ export { packageVersion };
 type Env = Record<string, string | undefined>;
 
 export const HELP = `gloam-mcp {version}: Gloam's MCP server for AI agents. Private stablecoin payments on Tempo and
-Robinhood Chain (x402 and MPP), with spending limits. Mainnet (beta) and testnet.
+Robinhood Chain (x402 and MPP), with spending limits. Mainnet and testnet.
 
 Usage
   gloam-mcp                         Start the MCP server on stdio. This is what MCP clients run.
@@ -37,12 +37,18 @@ Settings
   Read from the environment, then from ~/.gloam/agent.env (GLOAM_ENV_FILE moves it). The
   environment wins. Only GLOAM_* lines are read from the file.
 
-  GLOAM_NETWORK             The network tools use when the agent names none: tempo-mainnet or
-                            robinhood-mainnet (mainnet), tempo or robinhood (testnet, the default).
-                            base-mainnet, ethereum-mainnet and ethereum (Ethereum Sepolia) work
-                            once a release has their pools; base (Base Sepolia) is live.
+  GLOAM_NETWORK             The network tools use when the agent names none. Mainnet:
+                            tempo-mainnet, robinhood-mainnet, base-mainnet, ethereum-mainnet,
+                            elysium-mainnet (gas in HYPE) and bnb-mainnet (gas in BNB; its
+                            public RPCs keep about a day of logs, so set GLOAM_RPC_URL_56 to
+                            one that keeps them all). Testnet: tempo, robinhood (the default),
+                            base (Base Sepolia) and ethereum (Ethereum Sepolia); elysium
+                            (Elysium testnet) once a release has its pool.
                             A mainnet here also puts the Tempo access key on Tempo mainnet.
   GLOAM_AGENT_PRIVATE_KEY   The agent's key. Without it, tools read and plan but never execute.
+  GLOAM_AGENT_SOLANA_KEY    The agent's Solana keypair (JSON array or base58) for the gloam_solana_* tools.
+  GLOAM_STARKNET_ACCOUNT_INDEX  Which private Starknet account the agent key opens (default 0). Starknet is
+                            not open on Gloam yet; the gloam_starknet_* tools say so until it opens.
   GLOAM_TEMPO_ACCOUNT       Owner's Tempo account. With it, the key is an access key on Tempo and the
                             protocol enforces the owner's limits on it.
   GLOAM_NOTE_KEY            Key for the encrypted note store (openssl rand -hex 32). Back it up.
@@ -50,7 +56,7 @@ Settings
                             GLOAM_LIMIT_NETWORK=tempo-mainnet makes them name mainnet assets.
   GLOAM_RPC_URL_<chainId>   Use another RPC for a network, e.g. GLOAM_RPC_URL_4217 for Tempo mainnet.
 
-Docs: https://github.com/cryptoduke01/gloam/tree/main/mcp#readme
+Docs: https://github.com/gloamtrade/gloam/tree/main/mcp#readme
 `;
 
 export const ACCESS_KEY_HELP = `gloam-mcp authorize-access-key: an access key for the agent on Tempo (mainnet or testnet).

@@ -4,8 +4,9 @@
  */
 
 import { parseEventLogs, type Address, type Hex, type PublicClient } from "viem";
-import { walkLogs, walkTuning } from "./leafIndex";
-import { getActiveNetwork, type PayMemoBoard } from "./networks";
+import { walkLogs, walkTuning, type WalkTuning } from "./leafIndex";
+import { getActiveNetwork, type GloamNetwork, type PayMemoBoard } from "./networks";
+import { archiveLogClientFor } from "./rhClient";
 import { readDemo } from "./demoFlag";
 import { demoPaymentMemos } from "./demo/chain";
 
@@ -50,11 +51,16 @@ export function isPayMemoLive(): boolean {
 
 /**
  * GloamPayMemo.MAX_MEMO: the board rejects a memo longer than this. A sealed
- * ticket (gloam2t) is about 0.85 KB, and the longest private note (80 characters,
- * lib/paymentNote) takes it to 1739 bytes at most, so every ticket fits with
- * room to spare, and well inside MEMO_GAS_LIMIT (about 80k gas at the largest,
- * on Tempo). The Gloam relay posts no more than 2048 bytes
+ * ticket (gloam2t) to a gloamr1 address is 1739 bytes at most; one to a
+ * post-quantum gloamr2 address carries a 1088-byte ML-KEM ciphertext too and is
+ * 3155 at most (the longest private note, 80 characters, lib/paymentNote). Both
+ * fit with room to spare. The Gloam relay posts no more than 3584 bytes
  * (RELAY_MEMO_MAX_BYTES in lib/relay/server, with the arithmetic).
+ *
+ * A memo posted from the wallet has no fixed gas limit: postMemo reads no state,
+ * so a wallet's own estimate is safe right after the payment, and on Robinhood
+ * Chain the L1 data share moves with Ethereum's fees (an 864-byte memo used
+ * 264,596 gas on 3 Dec 2026, 44,923 on most days before), past any fixed limit.
  */
 export const PAY_MEMO_MAX_BYTES = 8192;
 
@@ -75,6 +81,18 @@ export function memoBytesToTicket(data: Hex): string {
   return new TextDecoder().decode(bytes);
 }
 
+/**
+ * On a network whose public RPCs keep little history (BNB Chain, about a day of
+ * logs), the board's blocks older than this are read from the archive directly
+ * (lib/rhClient archiveLogClientFor): about 12.5 hours of BNB Chain blocks, well
+ * inside what publicnode keeps. Newer blocks are read as before. If the public
+ * RPC ever keeps less, the pruned-logs check still sends the gap to the archive.
+ */
+export const PUBLIC_LOG_BLOCKS = 100_000n;
+
+/** The archive's walk: gloam.trade's proxy takes 10,000 blocks a read (a smaller cap splits it). */
+const ARCHIVE_WALK: WalkTuning = { span: 10_000n, parallel: 3, spacingMs: 120 };
+
 export type ScannedMemo = {
   paymentCommitment: Hex;
   poster: Address;
@@ -89,13 +107,15 @@ export type ScannedMemo = {
 export async function fetchPaymentMemos(
   client: PublicClient,
   fromBlockOverride?: bigint,
-  toBlock?: bigint
+  toBlock?: bigint,
+  /** The network to read; the one the app shows when left out. */
+  network?: GloamNetwork
 ): Promise<ScannedMemo[]> {
   // Recording demo: the board holds the one payment waiting for the pretend wallet.
   if (readDemo()) return demoPaymentMemos();
-  const board = activePayMemo();
+  const net = network ?? getActiveNetwork();
+  const board = net.payMemo;
   if (!board) return [];
-  const net = getActiveNetwork();
   // a memo from before the pool existed can't be for one of its notes, so start at whichever came later
   const floor = net.deployBlock != null && net.deployBlock > board.deployBlock ? net.deployBlock : board.deployBlock;
   const fromBlock = fromBlockOverride ?? floor;
@@ -112,7 +132,19 @@ export async function fetchPaymentMemos(
       ] as const);
   const latest = toBlock ?? (await client.getBlockNumber());
   if (latest < fromBlock) return [];
-  const raw = await walkLogs(client, board.address, fromBlock, latest, walkTuning(net.chainId, net.logRange));
+  const tuning = walkTuning(net.chainId, net.logRange);
+  // old blocks straight from the archive where the public RPCs dropped them, the rest as before
+  const archive = net.logCanary ? archiveLogClientFor(net) : null;
+  const split = latest > PUBLIC_LOG_BLOCKS ? latest - PUBLIC_LOG_BLOCKS : 0n;
+  const raw =
+    archive && fromBlock < split
+      ? (
+          await Promise.all([
+            walkLogs(archive, board.address, fromBlock, split - 1n, ARCHIVE_WALK),
+            walkLogs(client, board.address, split, latest, tuning),
+          ])
+        ).flat()
+      : await walkLogs(client, board.address, fromBlock, latest, tuning);
   const logs = parseEventLogs({ abi: [{ type: "event", name: "PaymentMemo", inputs }], logs: raw, strict: false });
   const out: ScannedMemo[] = [];
   for (const log of logs) {
@@ -138,4 +170,3 @@ export async function fetchPaymentMemos(
   return out.reverse(); // newest first
 }
 
-export const MEMO_GAS_LIMIT = 200_000n;

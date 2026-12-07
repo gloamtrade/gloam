@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
+import { liveMainnetNames } from "@/lib/mainnet";
 import Link from "next/link";
 import { LegalLayout } from "@/components/LegalLayout";
+import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 
 export const metadata: Metadata = { title: "Terms of Use" };
 
 export default function TermsPage() {
   return (
-    <LegalLayout title="Terms of Use" updated="November 1, 2026">
+    <LegalLayout title="Terms of Use" updated="November 14, 2026">
       <p>
         These Terms of Use (“Terms”) govern access to and use of the websites,
         applications, documentation, and interfaces operated under gloam.trade
@@ -20,8 +22,8 @@ export default function TermsPage() {
       <p>
         Gloam runs on mainnet and on testnets. On mainnet (Robinhood Chain and
         Tempo, from Gloam&apos;s mainnet launch on 21 October 2026) you use
-        real assets, and you can lose them. Mainnet is beta software: deposits
-        have limits, a cash out costs 0.5% of its amount, and the contracts
+        real assets, and you can lose them. On mainnet, deposits
+        have limits, a cash out costs {CASH_OUT_FEE_PERCENT} of its amount, and the contracts
         were reviewed internally before launch. Kann Audits then reviewed the
         vault contracts (<Link href="/security">report, 1 November 2026</Link>)
         and found no Critical, High or Medium issues. That review did not cover
@@ -44,11 +46,13 @@ export default function TermsPage() {
       </p>
       <h2>2. Experimental software</h2>
       <p>
-        Gloam is early-stage, beta software for interacting with blockchain
-        networks, including Robinhood Chain, Tempo, Base and Ethereum. Features
+        Gloam is early-stage software for interacting with blockchain
+        networks, including {liveMainnetNames()}. Features
         such as private balances, private payments, payroll, proofs and
-        private swaps may be incomplete, unavailable, or change without notice. Stock tokens are on
-        testnet only. A private swap trades on a public exchange, so its tokens
+        private swaps may be incomplete, unavailable, or change without notice. Stock tokens
+        are issued by third parties, not by Gloam: they track a share&apos;s price, they are
+        not shares, and their issuers may limit who can hold them. A private swap trades on a
+        public exchange, so its tokens
         and amounts are public. There is no guarantee of uptime, correctness,
         or fitness for any purpose.
       </p>

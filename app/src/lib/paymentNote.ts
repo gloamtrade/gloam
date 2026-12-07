@@ -13,18 +13,31 @@
 
 export const PAYMENT_NOTE_MAX = 80;
 
-/** Drops control and direction-override characters, squeezes spaces, caps length. */
+/**
+ * Drops control characters and every invisible format character (Unicode Cf: direction
+ * overrides, zero-width marks, soft hyphens, word joiners, tag characters), squeezes
+ * spaces, caps length.
+ */
 export function cleanText(raw: unknown, max: number): string {
   if (typeof raw !== "string" || !raw) return "";
   return Array.from(
     raw
-      .replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/g, " ")
+      .replace(/[\u0000-\u001f\u007f-\u009f\p{Cf}]/gu, " ")
       .replace(/\s+/g, " ")
       .trim()
   )
     .slice(0, max)
     .join("")
     .trim();
+}
+
+/**
+ * Whether a name reads as Gloam's own, look-alikes included ("GIoam" with a capital I,
+ * "Gl0am", "G l o a m"): a link or a partner can't speak as Gloam.
+ */
+export function looksLikeGloam(text: string): boolean {
+  const plain = text.toLowerCase().replace(/[1|!]/g, "l").replace(/0/g, "o").replace(/[^a-z]/g, "");
+  return plain.includes("gloam") || plain.replace(/i/g, "l").includes("gloam");
 }
 
 /** A payment note as it is sent and stored: cleaned, at most 80 characters. */

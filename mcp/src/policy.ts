@@ -25,9 +25,11 @@
  * starts approving mainnet assets by itself. Mainnet-only symbols (USDC.e,
  * USDT0, GLOAM, USDT, BDX, PONS, CASHCAT, AI, ORBIO) and mainnet-only addresses
  * (USDG on Robinhood Chain mainnet, USDC on Base, every Ethereum token) name the
- * mainnet asset directly. A symbol on two mainnets (USDT and BDX on Base and Ethereum) names
- * the first listed, Base; name "ethereum-mainnet" for Ethereum's. BDX sits at
- * the same address on both, so its address alone names Base's too.
+ * mainnet asset directly. A symbol on two mainnets (USDT on Base and Ethereum) names
+ * the first listed, Base; name "ethereum-mainnet" for Ethereum's. BDX on Base and
+ * Ethereum is a LayerZero OFT that is not Beldex's, closed in both vaults on
+ * 20 November 2026, so a limit naming it there never spends; Beldex's BDX is on
+ * BNB Chain.
  */
 import { formatUnits, isAddress, parseUnits, type Address } from "viem";
 import { z } from "zod";
@@ -58,7 +60,6 @@ import {
   RH_MAINNET_CHAIN_ID,
   RH_MAINNET_AI,
   RH_MAINNET_CASHCAT,
-  RH_MAINNET_GRIFT,
   RH_MAINNET_ORBIO,
   RH_MAINNET_PONS,
   RH_MAINNET_USDG,
@@ -69,8 +70,27 @@ import {
   TEMPO_USDCE,
   TEMPO_USDT0,
   networkName as sdkNetworkName,
+  testnetNetwork,
+  mainnetNetwork,
+  isSolanaAddress,
+  SOLANA_ASSETS,
+  SOLANA_MAINNET_CHAIN_ID,
+  SOLANA_RINGS_SOL_MINT,
+  STARKNET_ASSETS,
+  STARKNET_MAINNET_LIST_ID,
+  isStarknetAddress,
+  starknetAddressHex,
 } from "@gloamtrade/sdk";
 import type { NetworkKey } from "./networks.js";
+
+/**
+ * A network a limit can name: Gloam's EVM networks, "solana-mainnet"
+ * (src/solana.ts), keyed by SOLANA_MAINNET_CHAIN_ID, and "starknet-mainnet"
+ * (src/starknet.ts), keyed by STARKNET_MAINNET_LIST_ID. Solana's assets are
+ * named by their mint (base58, matched exactly); SOL by the Rings SDK's SOL
+ * mint. Starknet's by their address (0x and 64 hex digits, any case or padding).
+ */
+export type LimitNetworkKey = NetworkKey | "solana-mainnet" | "starknet-mainnet";
 
 export type SpendTool = "pay" | "send" | "shield" | "swap";
 /**
@@ -82,16 +102,16 @@ export const SPEND_TOOLS: SpendTool[] = ["pay", "send", "shield"];
 export const ALL_SPEND_TOOLS: SpendTool[] = ["pay", "send", "shield", "swap"];
 
 const TOOL_WORDS: Record<SpendTool, string> = {
-  pay: "pay privately (gloam_execute_private_pay)",
+  pay: "pay privately (gloam_execute_private_pay, on Solana gloam_solana_pay and gloam_solana_cash_out, on Starknet gloam_starknet_pay and gloam_starknet_cash_out)",
   send: "send publicly (gloam_execute_transfer)",
-  shield: "shield into a private balance (gloam_execute_shield)",
+  shield: "shield into a private balance (gloam_execute_shield, on Solana gloam_solana_add, on Starknet gloam_starknet_add)",
   swap: 'swap privately (gloam_execute_private_swap; the owner lists "swap" in tools to allow it)',
 };
 
 /** One money-moving action an agent asked for, before it is signed. */
 export type Spend = {
   tool: SpendTool;
-  network: NetworkKey;
+  network: LimitNetworkKey;
   chainId: number;
   asset: Address;
   amountWei: bigint;
@@ -146,6 +166,8 @@ export type Refusal = { code: string; message: string };
 type KnownAsset = { symbol: string; chainId: number; address: Address; decimals: number; stable: boolean };
 
 const RH = GLOAM_NETWORKS.robinhood.chainId;
+/** The dollar stablecoins BNB Chain's vault lists. BNB and BDX are not stablecoins. */
+const BNB_STABLES = new Set(["USDT", "USDC"]);
 const TEMPO = GLOAM_NETWORKS.tempo.chainId;
 
 /** Chain id of each network a limit can name, mainnet or testnet (whether or not this build has its pool). */
@@ -158,7 +180,22 @@ export const NETWORK_CHAIN_IDS: Record<NetworkKey, number> = {
   "tempo-mainnet": TEMPO_MAINNET_CHAIN_ID,
   "base-mainnet": BASE_MAINNET_CHAIN_ID,
   "ethereum-mainnet": ETHEREUM_MAINNET_CHAIN_ID,
+  // 0 until the SDK has every Elysium value (src/elysium.ts): a limit naming it is refused then.
+  "elysium-mainnet": mainnetNetwork("elysium")?.chainId ?? 0,
+  // Elysium testnet (99801): 0 until the SDK has its pool.
+  elysium: testnetNetwork("elysium")?.chainId ?? 0,
+  // BNB Chain (56): 0 until the SDK has its pool (src/bnb.ts), so a limit naming it is refused before.
+  "bnb-mainnet": mainnetNetwork("bnb")?.chainId ?? 0,
 };
+
+/** The chain id a limit's network names; refuses Elysium and BNB Chain while the SDK has no pool for them. */
+function networkChainId(key: LimitNetworkKey): number {
+  if (key === "solana-mainnet") return SOLANA_MAINNET_CHAIN_ID;
+  if (key === "starknet-mainnet") return STARKNET_MAINNET_LIST_ID;
+  const id = NETWORK_CHAIN_IDS[key];
+  if (!id) throw new Error(`${key} is not available in this version of @gloamtrade/mcp yet. Update the package.`);
+  return id;
+}
 
 // Testnet assets first: a symbol on both sides resolves to the testnet unless a network is named.
 export const KNOWN_ASSETS: KnownAsset[] = [
@@ -179,10 +216,11 @@ export const KNOWN_ASSETS: KnownAsset[] = [
   { symbol: "PYUSD", chainId: ETHEREUM_SEPOLIA_CHAIN_ID, address: ETHEREUM_SEPOLIA_PYUSD, decimals: 6, stable: true },
   { symbol: "EURC", chainId: ETHEREUM_SEPOLIA_CHAIN_ID, address: ETHEREUM_SEPOLIA_EURC, decimals: 6, stable: true },
   { symbol: "ETH", chainId: ETHEREUM_SEPOLIA_CHAIN_ID, address: NATIVE_ASSET, decimals: 18, stable: false },
+  // Elysium testnet, once the SDK has its pool: test USDC only, after the other testnets so a bare "USDC" keeps its old meaning.
+  ...(testnetNetwork("elysium")?.assets ?? []).map((a) => ({ symbol: a.symbol, chainId: testnetNetwork("elysium")!.chainId, address: a.address, decimals: a.decimals, stable: true })),
   // Mainnet: exactly what the mainnet pools list.
   { symbol: "USDG", chainId: RH_MAINNET_CHAIN_ID, address: RH_MAINNET_USDG, decimals: 6, stable: true },
   { symbol: "GLOAM", chainId: RH_MAINNET_CHAIN_ID, address: GLOAM_TOKEN, decimals: 18, stable: false },
-  { symbol: "GRIFT", chainId: RH_MAINNET_CHAIN_ID, address: RH_MAINNET_GRIFT, decimals: 18, stable: false },
   { symbol: "ETH", chainId: RH_MAINNET_CHAIN_ID, address: NATIVE_ASSET, decimals: 18, stable: false },
   { symbol: "PONS", chainId: RH_MAINNET_CHAIN_ID, address: RH_MAINNET_PONS, decimals: 18, stable: false },
   { symbol: "CASHCAT", chainId: RH_MAINNET_CHAIN_ID, address: RH_MAINNET_CASHCAT, decimals: 18, stable: false },
@@ -205,7 +243,40 @@ export const KNOWN_ASSETS: KnownAsset[] = [
   { symbol: "EURC", chainId: ETHEREUM_MAINNET_CHAIN_ID, address: ETHEREUM_EURC, decimals: 6, stable: true },
   { symbol: "ETH", chainId: ETHEREUM_MAINNET_CHAIN_ID, address: NATIVE_ASSET, decimals: 18, stable: false },
   { symbol: "BDX", chainId: ETHEREUM_MAINNET_CHAIN_ID, address: ETHEREUM_BDX, decimals: 9, stable: false },
+  // Elysium, once the SDK has its values: USDC only, after the others so a bare "USDC" keeps its old meaning.
+  ...(mainnetNetwork("elysium")?.assets ?? []).map((a) => ({ symbol: a.symbol, chainId: mainnetNetwork("elysium")!.chainId, address: a.address, decimals: a.decimals, stable: true })),
+  // BNB Chain, once the SDK has its pool: USDT and USDC with 18 decimals (not 6), BNB, and BDX with 9,
+  // each with the decimals the SDK read on chain. Last, so a bare "USDT" or "USDC" keeps naming the
+  // one it named before; name the network (bnb-mainnet) for BNB Chain's, and a limit then counts in 18 decimals.
+  ...bnbKnownAssets(),
+  // Solana mainnet (gloam_solana_* tools): SOL, USDC, USDT and ZEC by mint. Last, so a bare "USDC" or "USDT"
+  // keeps naming the one it named before; name the network (solana-mainnet) for Solana's. "SOL" and "ZEC"
+  // (Zcash bridged by NEAR's Omni Bridge, 8 decimals, not a stablecoin) are only here.
+  ...SOLANA_ASSETS.mainnet.map((a) => ({
+    symbol: a.symbol,
+    chainId: SOLANA_MAINNET_CHAIN_ID,
+    address: (a.mint ?? SOLANA_RINGS_SOL_MINT) as Address,
+    decimals: a.decimals,
+    stable: a.stable === true,
+  })),
+  // Starknet mainnet (gloam_starknet_* tools): USDC, by its address in one form (0x and 64 lowercase hex
+  // digits). Last, so a bare "USDC" keeps naming the one it named before; name the network
+  // (starknet-mainnet) for Starknet's.
+  ...STARKNET_ASSETS.mainnet.map((a) => ({
+    symbol: a.symbol,
+    chainId: STARKNET_MAINNET_LIST_ID,
+    address: starknetAddressHex(a.address) as Address,
+    decimals: a.decimals,
+    stable: a.stable,
+  })),
 ];
+
+/** BNB Chain's listed assets as KnownAsset rows, or none while the SDK has no pool for it. */
+function bnbKnownAssets(): KnownAsset[] {
+  const n = mainnetNetwork("bnb");
+  if (!n) return [];
+  return n.assets.map((a) => ({ symbol: a.symbol, chainId: n.chainId, address: a.address, decimals: a.decimals, stable: BNB_STABLES.has(a.symbol) }));
+}
 
 /** "Robinhood Chain", "Tempo testnet" and so on; "any network" for a limit that names none. */
 export function networkName(chainId: number | null): string {
@@ -221,7 +292,7 @@ export function assetLabel(chainId: number, asset: Address): string {
 // ------------------------------------------------------------------ config shape
 
 const amount = z.union([z.string(), z.number()]).transform((v) => String(v).trim());
-const network = z.enum(["robinhood", "tempo", "base", "ethereum", "robinhood-mainnet", "tempo-mainnet", "base-mainnet", "ethereum-mainnet"]);
+const network = z.enum(["robinhood", "tempo", "base", "ethereum", "robinhood-mainnet", "tempo-mainnet", "base-mainnet", "ethereum-mainnet", "elysium-mainnet", "elysium", "bnb-mainnet", "solana-mainnet", "starknet-mainnet"]);
 
 const assetEntry = z
   .object({
@@ -288,7 +359,10 @@ function unitOf(known: KnownAsset | undefined, symbol: string, address: Address)
 
 function normalizeRecipient(r: string): string {
   const s = r.trim();
-  return /^0x[0-9a-fA-F]{40}$/.test(s) ? s.toLowerCase() : s;
+  if (/^0x[0-9a-fA-F]{40}$/.test(s)) return s.toLowerCase();
+  // A Starknet address (more than 40 hex digits): one form, 0x and 64 lowercase hex digits.
+  if (/^0x[0-9a-fA-F]{41,64}$/.test(s) && isStarknetAddress(s)) return starknetAddressHex(s);
+  return s;
 }
 
 /** Turn one agent's raw config into an enforceable policy (throws with a plain message). */
@@ -317,7 +391,7 @@ export function resolveAgent(agent: string, raw: AgentConfig, source: string): A
     let chainId: number | null;
     let decimals: number;
     let symbol: string;
-    const wantChain = entry.network ? NETWORK_CHAIN_IDS[entry.network] : null;
+    const wantChain = entry.network ? networkChainId(entry.network) : null;
     if (isAddress(k)) {
       known = KNOWN_ASSETS.find(
         (a) => a.address.toLowerCase() === k.toLowerCase() && (wantChain == null || a.chainId === wantChain)
@@ -327,6 +401,20 @@ export function resolveAgent(agent: string, raw: AgentConfig, source: string): A
       decimals = known?.decimals ?? entry.decimals ?? -1;
       if (decimals < 0) throw new Error(`Asset ${k} is not one Gloam knows; add "decimals" for it.`);
       symbol = known?.symbol ?? `${k.slice(0, 6)}…${k.slice(-4)}`;
+    } else if (/^0x[0-9a-fA-F]{41,64}$/.test(k) && isStarknetAddress(k)) {
+      // a Starknet token: only one Gloam lists on Starknet (any case or padding)
+      known = KNOWN_ASSETS.find((a) => a.chainId === STARKNET_MAINNET_LIST_ID && BigInt(a.address) === BigInt(k));
+      if (!known || (wantChain != null && wantChain !== STARKNET_MAINNET_LIST_ID)) {
+        throw new Error(`Asset ${k} is not one Gloam lists on Starknet (${STARKNET_ASSETS.mainnet.map((a) => a.symbol).join(", ")}).`);
+      }
+      ({ address, chainId, decimals, symbol } = known);
+    } else if (isSolanaAddress(k)) {
+      // a Solana mint: only one Gloam lists on Solana (exact match, base58 is case-sensitive)
+      known = KNOWN_ASSETS.find((a) => a.chainId === SOLANA_MAINNET_CHAIN_ID && a.address === k);
+      if (!known || (wantChain != null && wantChain !== SOLANA_MAINNET_CHAIN_ID)) {
+        throw new Error(`Asset ${k} is not one Gloam lists on Solana (${SOLANA_ASSETS.mainnet.map((a) => a.symbol).join(", ")}).`);
+      }
+      ({ address, chainId, decimals, symbol } = known);
     } else {
       known = KNOWN_ASSETS.find(
         (a) => a.symbol.toLowerCase() === k.toLowerCase() && (wantChain == null || a.chainId === wantChain)
@@ -382,7 +470,7 @@ function resolveSwapTargets(raw: string[] | Record<string, { network?: z.infer<t
   const entries: [string, { network?: z.infer<typeof network> }][] = Array.isArray(raw) ? raw.map((k) => [k, {}]) : Object.entries(raw);
   return entries.map(([key, entry]) => {
     const k = key.trim();
-    const wantChain = entry.network ? NETWORK_CHAIN_IDS[entry.network] : null;
+    const wantChain = entry.network ? networkChainId(entry.network) : null;
     if (isAddress(k)) {
       const known = KNOWN_ASSETS.find((a) => a.address.toLowerCase() === k.toLowerCase() && (wantChain == null || a.chainId === wantChain));
       return { symbol: known?.symbol ?? `${k.slice(0, 6)}…${k.slice(-4)}`, address: k, chainId: wantChain ?? known?.chainId ?? null };
@@ -481,7 +569,7 @@ export function loadPolicy(env: Record<string, string | undefined>, readFile: (p
         mode: "invalid",
         agent,
         source,
-        error: `GLOAM_LIMIT_NETWORK "${limitNetwork}" is not a Gloam network. Use robinhood-mainnet, tempo-mainnet, base-mainnet, ethereum-mainnet, robinhood, tempo, base or ethereum.`,
+        error: `GLOAM_LIMIT_NETWORK "${limitNetwork}" is not a Gloam network. Use robinhood-mainnet, tempo-mainnet, base-mainnet, ethereum-mainnet, solana-mainnet, starknet-mainnet, ${mainnetNetwork("elysium") ? "elysium-mainnet, " : ""}${mainnetNetwork("bnb") ? "bnb-mainnet, " : ""}robinhood, tempo, base${testnetNetwork("elysium") ? ", ethereum or elysium" : " or ethereum"}.`,
       };
     }
     const assetKeys = list(env.GLOAM_LIMIT_ASSETS ?? "");

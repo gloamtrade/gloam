@@ -10,11 +10,13 @@ import { SealedField } from "@/components/ui/SealedField";
 import { SealDots } from "@/components/ui/SealDots";
 import { TokenLogo } from "@/components/app/TokenLogo";
 import {
+  FIRST_PAINT_NETWORK_KEY,
   NETWORK_KEYS,
+  SHOWN_NETWORK_KEYS,
   defaultNetworkKey,
   getNetwork,
-  isNetworkKey,
   networkName,
+  shownKeyOrDefault,
   type NetworkKey,
 } from "@/lib/networks";
 import {
@@ -28,6 +30,7 @@ import { NetworkPicker } from "./NetworkPicker";
 import { ArrowUpRight } from "@/components/ui/ArrowUpRight";
 import { swapTokenPrice } from "@/lib/vaultAssets";
 import { vaultSwapRouter } from "@/lib/vaultSwap";
+import { displayAmountNumber } from "@/lib/amountShort";
 
 /* ---------------------------------------------------------------- data */
 
@@ -72,8 +75,8 @@ function useLedger(key: NetworkKey | null) {
         const again = ledger.incomplete && tries < RESUME_AFTER_MS.length;
         patch({ ledger, error: null, refreshing: false, progress: 1, resuming: Boolean(again) });
         if (again && live) resumeTimer = window.setTimeout(() => setNonce((x) => x + 1), RESUME_AFTER_MS[tries]);
-        // the other chain on the same side (testnet or mainnet)
-        const other = NETWORK_KEYS.find((k) => k !== key && getNetwork(k).testnet === getNetwork(key).testnet);
+        // the other chain on the same side (testnet or mainnet), of those the picker offers
+        const other = SHOWN_NETWORK_KEYS.find((k) => k !== key && getNetwork(k).testnet === getNetwork(key).testnet);
         if (other) {
           void loadLedger(other).catch(() => {
             /* read again when opened */
@@ -103,14 +106,18 @@ function useLedger(key: NetworkKey | null) {
 type Market = { id: string; source: string; mark: number; address?: string };
 type Prices = {
   ethUsd: number | null;
+  /** HYPE's price: the Elysium vault's native coin, never valued at ETH's. */
+  hypeUsd: number | null;
+  /** BNB's price: the BNB Chain vault's native coin, never valued at ETH's. */
+  bnbUsd: number | null;
   /** Live marks by token address (the markets feed); for a stock this is a share price, not a token price. */
   byAddress: Map<string, number>;
   markets: Market[];
   /**
    * The server's USD by token address (/api/token-marks): $GLOAM, the tokens a
    * private swap lands in on Robinhood Chain (cbBTC and the rest; a stock falls
-   * back to it when its live mark or multiplier is missing), and BDX on Base and
-   * Ethereum (stablecoins there are $1, and EURC stays unpriced).
+   * back to it when its live mark or multiplier is missing), and BDX on BNB Chain
+   * (dollar stablecoins are $1, and EURC stays unpriced).
    */
   tokenMarks: Map<string, number>;
 };
@@ -132,7 +139,7 @@ function usePrices(): { prices: Prices | null; waiting: boolean } {
     let live = true;
     const markets = fetch("/api/markets", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null) as Promise<{ ethUsd?: number | null; markets?: Partial<Market>[] } | null>;
+      .catch(() => null) as Promise<{ ethUsd?: number | null; hypeUsd?: number | null; bnbUsd?: number | null; markets?: Partial<Market>[] } | null>;
     // display only: a slow price read never holds the other prices back
     const tokenPrices = fetch("/api/token-marks", { signal: AbortSignal.timeout(5_000) })
       .then((r) => (r.ok ? r.json() : null))
@@ -152,7 +159,14 @@ function usePrices(): { prices: Prices | null; waiting: boolean } {
       for (const [address, usd] of Object.entries(t?.marks ?? {})) {
         if (typeof usd === "number" && usd > 0) tokenMarks.set(address.toLowerCase(), usd);
       }
-      setPrices({ ethUsd: typeof d?.ethUsd === "number" ? d.ethUsd : null, byAddress, markets: list, tokenMarks });
+      setPrices({
+        ethUsd: typeof d?.ethUsd === "number" ? d.ethUsd : null,
+        hypeUsd: typeof d?.hypeUsd === "number" ? d.hypeUsd : null,
+        bnbUsd: typeof d?.bnbUsd === "number" ? d.bnbUsd : null,
+        byAddress,
+        markets: list,
+        tokenMarks,
+      });
     });
     return () => {
       live = false;
@@ -171,10 +185,9 @@ function units(raw: string, decimals: number): number {
   }
 }
 
-function fmtAmount(n: number, stable: boolean): string {
-  if (n === 0) return "0";
-  if (n > 0 && n < 0.0001) return "<0.0001";
-  return n.toLocaleString("en-US", { maximumFractionDigits: stable ? 2 : 4 });
+/** A token amount, two places, cut down (lib/amountShort). */
+function fmtAmount(n: number): string {
+  return displayAmountNumber(n);
 }
 
 const usdFmt = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
@@ -186,7 +199,7 @@ function fmtUsd(n: number): string {
 
 /**
  * A holding's dollar value, priced as the server's figures price it
- * (lib/onchainMetrics usdOf): stablecoins $1, ETH and WETH at ETH's price, a
+ * (lib/onchainMetrics usdOf): stablecoins $1, ETH and WETH at ETH's price, HYPE at HYPE's, BNB at BNB's, a
  * Robinhood Chain stock at its share price times uiMultiplier / 1e18 (never the
  * share price alone), anything else at its live mark or the server's price. Null
  * means no price: left out of the total and named, never counted as $0.
@@ -195,6 +208,9 @@ function usdFor(h: VaultHolding, chainId: number, prices: Prices | null): number
   const amount = units(h.raw, h.decimals);
   if (h.stable) return amount;
   if (!prices) return null;
+  // the native coin: HYPE on Elysium at HYPE's price, BNB on BNB Chain at BNB's, ETH everywhere else
+  if (!h.address && h.symbol === "HYPE") return prices.hypeUsd != null ? amount * prices.hypeUsd : null;
+  if (!h.address && h.symbol === "BNB") return prices.bnbUsd != null ? amount * prices.bnbUsd : null;
   if (!h.address || h.id === "weth") return prices.ethUsd != null ? amount * prices.ethUsd : null;
   if (chainId === 4663 && h.kind === "stock") {
     const mult = h.uiMultiplier ? BigInt(h.uiMultiplier) : null;
@@ -350,7 +366,7 @@ function HoldingsCard({ ledger, prices, waiting }: { ledger: Ledger; prices: Pri
       <div className="relative">
         <div className="flex items-center justify-between gap-3">
           <p className="text-[13px] text-mute">Held in the vault</p>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-surface px-2.5 py-0.5 text-[12px] text-mute">
+          <span className="inline-flex items-center gap-1.5 text-[12.5px] text-mute">
             <EyeIcon size={12} />
             Public
           </span>
@@ -373,10 +389,16 @@ function HoldingsCard({ ledger, prices, waiting }: { ledger: Ledger; prices: Pri
           <ul className="mt-5 divide-y divide-line border-y border-line">
             {held.map(({ h, amount, usd }) => (
               <li key={h.id} className="flex min-h-[56px] items-center gap-3 py-2">
-                {h.address ? <TokenLogo id={h.id} symbol={h.symbol} size={30} /> : <EthGlyph size={30} />}
+                {h.address ? (
+                  <TokenLogo id={h.id} symbol={h.symbol} size={30} />
+                ) : h.symbol === "HYPE" ? (
+                  <TokenLogo id="hype" symbol="HYPE" size={30} />
+                ) : (
+                  <EthGlyph size={30} />
+                )}
                 <span className="min-w-0 flex-1">
-                  <span className="tnum block truncate text-[15px] text-foreground">
-                    {fmtAmount(amount, h.stable)} <span className="text-mute">{h.symbol}</span>
+                  <span className="tnum block break-words text-[15px] text-foreground">
+                    {fmtAmount(amount)} <span className="text-mute">{h.symbol}</span>
                   </span>
                 </span>
                 <span className="tnum shrink-0 text-right text-[14px] text-soft">
@@ -433,8 +455,8 @@ function CountTiles({ ledger }: { ledger: Ledger }) {
           <div className="flex items-center justify-between gap-2">
             <p className="text-[13px] text-mute">{c.label}</p>
             {c.sealed && (
-              <span className="grid h-6 w-6 place-items-center rounded-full bg-sealed-soft text-sealed" aria-label="Sealed">
-                <LockIcon size={11} />
+              <span className="text-sealed" role="img" aria-label="Sealed">
+                <LockIcon size={13} />
               </span>
             )}
           </div>
@@ -499,7 +521,7 @@ function ActivityCard({ ledger }: { ledger: Ledger }) {
                 <span className="tnum shrink-0 text-right text-[14px]">
                   {a && e.amount != null ? (
                     <span className="text-foreground">
-                      {fmtAmount(units(e.amount, a.decimals), a.stable)} <span className="text-mute">{a.symbol}</span>
+                      {fmtAmount(units(e.amount, a.decimals))} <span className="text-mute">{a.symbol}</span>
                     </span>
                   ) : (
                     <span className="inline-flex flex-col items-end gap-1">
@@ -634,18 +656,19 @@ const PRIVATE_FACTS = [
 
 export function TransparencyView() {
   const [active, setActive] = useState<NetworkKey | null>(null);
-  const shown: NetworkKey = active ?? "robinhood";
+  const shown: NetworkKey = active ?? FIRST_PAINT_NETWORK_KEY;
   const net = getNetwork(shown);
   const { ledger, error, progress, refreshing, resuming, refresh } = useLedger(active);
   const { prices, waiting } = usePrices();
 
   // ?chain=tempo opens on Tempo; read after mount so server and client match.
   // With no ?chain it opens where the app does: Robinhood Chain testnet until
-  // mainnet is live, a mainnet after.
+  // mainnet is live, a mainnet after. A ?chain= naming a testnet while the
+  // testnets are hidden (lib/showTestnets) opens on that same default, quietly.
   useEffect(() => {
     const t = window.setTimeout(() => {
       const q = new URLSearchParams(window.location.search).get("chain");
-      const first = isNetworkKey(q) ? q : defaultNetworkKey();
+      const first = shownKeyOrDefault(q);
       setActive(first);
       // A public page view: counted only with analytics consent, like pageviews.
       void import("@/lib/track").then(({ track }) => {
@@ -725,13 +748,8 @@ export function TransparencyView() {
                     <li key={k} className="flex min-h-[52px] items-center justify-between gap-4 py-2 text-[14px] lg:block lg:min-h-0 lg:px-6 lg:py-3">
                       <span className="text-mute lg:block">{k}</span>
                       <span className="inline-flex items-center gap-2 text-right text-foreground lg:mt-1.5 lg:text-left lg:text-[17px]">
-                        <span
-                          aria-hidden
-                          className={`grid h-5 w-5 shrink-0 place-items-center rounded-full max-lg:order-2 ${
-                            sealed ? "bg-sealed-soft text-sealed" : "bg-surface text-soft"
-                          }`}
-                        >
-                          {sealed ? <LockIcon size={10} /> : <EyeIcon size={11} />}
+                        <span aria-hidden className={`shrink-0 max-lg:order-2 ${sealed ? "text-sealed" : "text-mute"}`}>
+                          {sealed ? <LockIcon size={13} /> : <EyeIcon size={14} />}
                         </span>
                         {v}
                       </span>
@@ -744,15 +762,25 @@ export function TransparencyView() {
         </section>
 
         {/* the vault, live */}
-        <section id="ledger" className="mx-auto max-w-[1240px] scroll-mt-20 px-4 py-20 sm:px-6 sm:py-28">
+        <section id="ledger" className="mx-auto max-w-[1400px] scroll-mt-20 px-4 py-20 sm:px-7 sm:py-28">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-[640px]">
               <h2 className="t-display-l">The vault, live</h2>
-              <p className="mt-5 max-w-[54ch] text-[16px] leading-relaxed text-mute">
-                Read straight from public nodes
-                {since ? `, from ${since} when this vault went live` : ""}. No
-                Gloam server sits in between, and you do not need a wallet.
-              </p>
+              {net.family === "bnb" ? (
+                <p className="mt-5 max-w-[54ch] text-[16px] leading-relaxed text-mute">
+                  Read from public nodes
+                  {since ? `, from ${since} when this vault went live` : ""}. BNB
+                  Chain&apos;s public nodes keep about a day of history, so older
+                  blocks come through Gloam&apos;s own server, which passes the
+                  read on to a node that keeps them. You do not need a wallet.
+                </p>
+              ) : (
+                <p className="mt-5 max-w-[54ch] text-[16px] leading-relaxed text-mute">
+                  Read straight from public nodes
+                  {since ? `, from ${since} when this vault went live` : ""}. No
+                  Gloam server sits in between, and you do not need a wallet.
+                </p>
+              )}
             </div>
             <NetworkPicker value={shown} onChange={choose} />
           </div>
@@ -839,12 +867,7 @@ export function TransparencyView() {
               <div className="grid grid-cols-1 gap-10 sm:grid-cols-2">
                 {PRIVATE_FACTS.map((f) => (
                   <div key={f.title} className="border-t border-foreground pt-5">
-                    <p className="flex items-center gap-2.5 text-[18px] leading-snug tracking-[-0.01em]">
-                      <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-sealed-soft text-sealed">
-                        <LockIcon size={10} />
-                      </span>
-                      {f.title}
-                    </p>
+                    <p className="text-[18px] leading-snug tracking-[-0.01em]">{f.title}</p>
                     <p className="mt-3 text-[14px] leading-relaxed text-mute">{f.body}</p>
                   </div>
                 ))}

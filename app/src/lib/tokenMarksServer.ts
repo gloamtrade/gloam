@@ -16,7 +16,7 @@ const SNAPSHOT_KEY = "gloam:token-marks:v1";
 const UPSTREAM_TIMEOUT_MS = 6_000;
 /** Thinner pools are left unpriced: their price is too easy to push around. */
 const MIN_LIQUIDITY_USD = 5_000;
-const DEX_CHAIN: Record<number, string> = { 4663: "robinhood", 8453: "base", 1: "ethereum" };
+const DEX_CHAIN: Record<number, string> = { 4663: "robinhood", 8453: "base", 1: "ethereum", 99901: "elysium" };
 
 type Mark = { usd: number; at: number };
 type Snapshot = { at: number; marks: Record<string, Mark> };

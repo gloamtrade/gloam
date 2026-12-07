@@ -446,14 +446,14 @@ body {
     .gl-arrowlink::after,
     .btn-sm::after,
     .gloam-app footer a::after {
+      /* centred on the link, so a short one ("X") grows to both sides and never past the screen's edge */
       content: "";
       position: absolute;
-      left: 0;
-      right: 0;
+      left: 50%;
       top: 50%;
+      width: max(100%, 40px);
       height: 40px;
-      min-width: 40px;
-      transform: translateY(-50%);
+      transform: translate(-50%, -50%);
     }
   }
 }
@@ -500,6 +500,37 @@ main:focus {
   border: 1px solid var(--line);
   border-radius: 18px;
   box-shadow: var(--shadow-card);
+}
+/* A Gloam API key as an object (components/partners/KeyText): the /partners
+   hero and the portal's keys. Its one green glint is the edge and the glow
+   under it; everything inside stays monochrome. */
+.gl-key {
+  position: relative;
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--sealed) 30%, var(--line));
+  border-radius: 22px;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--foreground) 7%, transparent),
+    0 1px 2px rgba(11, 12, 14, 0.05),
+    0 0 0 6px color-mix(in srgb, var(--sealed) 6%, transparent),
+    0 40px 100px -40px color-mix(in srgb, var(--sealed) 85%, transparent);
+}
+.gl-key-row {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.gl-key-row[data-live="true"] {
+  border-color: color-mix(in srgb, var(--sealed) 32%, var(--line));
+  background: color-mix(in srgb, var(--sealed) 5%, var(--surface));
+}
+/* The /partners headline: bigger than any other on the site, on purpose. */
+.t-display-hero {
+  font-weight: 300;
+  font-size: clamp(44px, 6.4vw, 112px);
+  line-height: 0.98;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
 }
 .gl-tile {
   background: var(--surface);
@@ -694,32 +725,79 @@ html.gl-lite .gl-field.gl-drift {
   transition: font-size 0.2s var(--ease-out);
 }
 
-/* Small pill choices (25%, 50%, Max), and anything pressable. */
+/* Small pill choices: 25%, 50%, Max, a contact, a day of the month, a filter.
+   One look everywhere: 28px tall, filled, no outline, and the picked one
+   inverts (aria-pressed, aria-checked or aria-current). On a touch screen the
+   tap box grows to 40px around it, so it stays easy to hit while it looks
+   small and nothing beside it moves. On a grey surface (an input card) the
+   fill turns white, or the chip would vanish into it. */
 .gl-chip {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 2.25rem;
-  padding: 0 0.85rem;
+  gap: 0.375rem;
+  height: 1.75rem;
+  padding: 0 0.625rem;
   border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--panel);
+  border: 0;
+  background: var(--surface);
   font-size: 12.5px;
   font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
   color: var(--soft);
   transition:
     background-color 0.18s var(--ease-out),
-    border-color 0.18s var(--ease-out),
     color 0.18s var(--ease-out),
     transform 0.18s var(--ease-out);
 }
+.gl-chip-raised,
+:where(.bg-surface, .gl-inputcard) .gl-chip {
+  background: var(--panel);
+}
+/* a panel inside a grey surface: back to the grey fill */
+:where(.bg-surface, .gl-inputcard) :where(.bg-panel, .gl-card) .gl-chip {
+  background: var(--surface);
+}
+/* A chip led by a token or network mark. */
+.gl-chip-icon {
+  height: 2rem;
+  gap: 0.5rem;
+  padding: 0 0.75rem 0 0.25rem;
+  font-size: 13px;
+}
 .gl-chip:hover:not(:disabled) {
-  border-color: var(--line-strong);
+  background: var(--surface-2);
   color: var(--foreground);
+}
+.gl-chip[aria-pressed="true"],
+.gl-chip[aria-checked="true"],
+.gl-chip[aria-current]:not([aria-current="false"]),
+.gl-chip[aria-pressed="true"]:hover:not(:disabled),
+.gl-chip[aria-checked="true"]:hover:not(:disabled),
+.gl-chip[aria-current]:not([aria-current="false"]):hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.gl-chip:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
 }
 .gl-chip:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+@media (pointer: coarse), (max-width: 639px) {
+  .gl-chip::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 40px);
+    height: 40px;
+    transform: translate(-50%, -50%);
+  }
 }
 .gl-press {
   transition:
@@ -825,6 +903,24 @@ html.gl-lite .gl-field.gl-drift {
   animation: gl-fade-out 0.17s ease-in both;
 }
 
+/* The sign-in and new-wallet sheets (GloamSignInSheet, EmbeddedWalletFlow): the
+   panel rises 16px into place on the spring it always had (stiffness 420, damping
+   36, from rest), written out as a linear() curve, and the backdrop fades in over
+   0.2s. Browsers without linear() keep the ease-out before it. */
+@keyframes gl-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+.gl-rise-sheet {
+  animation: gl-rise-in 0.36s var(--ease-out) both;
+  animation-timing-function: linear(0, 0.039 4.2%, 0.132 8.3%, 0.249 12.5%, 0.371 16.7%, 0.488 20.8%, 0.594 25%, 0.684 29.2%, 0.76 33.3%, 0.822 37.5%, 0.87 41.7%, 0.908 45.8%, 0.937 50%, 0.958 54.2%, 0.974 58.3%, 0.985 62.5%, 0.992 66.7%, 0.997 70.8%, 1 75%, 1.002 79.2%, 1.003 87.5%, 1);
+}
+.gl-rise-scrim {
+  animation: gl-fade-in 0.2s ease-in-out both;
+}
+
 /* Dropdown lists (components/ui/Select) settle in from the button's edge. */
 @keyframes gl-pop-in {
   from {
@@ -862,10 +958,297 @@ html.gl-lite .gl-field.gl-drift {
   .gl-sheet[data-leaving="true"],
   .gl-backdrop,
   .gl-backdrop[data-leaving="true"],
+  .gl-rise-sheet,
+  .gl-rise-scrim,
   .gl-pop {
     animation: none;
   }
 }
+}
+
+/* Whitepaper: one reading column at 18px, a numbered head per section, and
+   shapes in place of run-on bullets (components/whitepaper). Theme tokens only. */
+.wp {
+  font-size: 18px;
+  line-height: 1.75;
+  color: var(--soft);
+}
+.wp-section {
+  padding-top: 4.5rem;
+  margin-top: 4.5rem;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 6.5rem;
+}
+.wp-note + .wp-section {
+  margin-top: 3.5rem;
+}
+.wp-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+.wp-num {
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  color: var(--sealed);
+}
+.wp-head h2 {
+  font-size: clamp(2rem, 1.4rem + 1.6vw, 2.75rem);
+  font-weight: 300;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  color: var(--foreground);
+  text-wrap: balance;
+}
+.wp-body {
+  margin-top: 2.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+.wp-body > p {
+  max-width: 64ch;
+  text-wrap: pretty;
+}
+.wp h3 {
+  margin-top: 1.75rem;
+  font-size: 1.25rem;
+  font-weight: 400;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--foreground);
+}
+.wp strong,
+.wp em {
+  color: var(--foreground);
+}
+.wp strong {
+  font-weight: 500;
+}
+.wp a {
+  color: var(--foreground);
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  text-decoration-color: color-mix(in srgb, var(--foreground) 30%, transparent);
+  transition: text-decoration-color 0.15s ease;
+}
+.wp a:hover {
+  text-decoration-color: var(--foreground);
+}
+.wp :not(pre) > code {
+  font-size: 0.86em;
+  font-weight: 500;
+  color: var(--foreground);
+  background: var(--surface);
+  padding: 0.12em 0.4em;
+  border-radius: 6px;
+}
+.wp-body > ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding-left: 0;
+}
+.wp-body > ul > li {
+  position: relative;
+  padding-left: 1.5rem;
+  max-width: 64ch;
+}
+.wp-body > ul > li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.85em;
+  width: 0.6rem;
+  height: 1px;
+  background: var(--line-strong);
+}
+.wp-note {
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--mute);
+  border-left: 1px solid var(--line-strong);
+  padding-left: 1.25rem;
+  max-width: 62ch;
+}
+.wp-pull {
+  margin-block: 0.75rem;
+  font-size: clamp(1.6rem, 1.2rem + 1.2vw, 2.15rem);
+  font-weight: 300;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  color: var(--foreground);
+  text-wrap: balance;
+}
+.wp-terms {
+  border-top: 1px solid var(--line);
+}
+.wp-term {
+  display: grid;
+  gap: 0.4rem;
+  padding-block: 1.35rem;
+  border-bottom: 1px solid var(--line);
+}
+.wp-term dt {
+  display: flex;
+  align-items: baseline;
+  gap: 0.85rem;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--foreground);
+}
+.wp-term-n {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--sealed);
+}
+.wp-term dd {
+  font-size: 16.5px;
+  line-height: 1.7;
+  color: var(--soft);
+  text-wrap: pretty;
+}
+@media (min-width: 768px) {
+  .wp-term {
+    grid-template-columns: 13rem minmax(0, 1fr);
+    gap: 2rem;
+  }
+}
+.wp-cols {
+  display: grid;
+  gap: 1rem;
+  margin-block: 0.5rem;
+}
+@media (min-width: 768px) {
+  .wp-cols {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.wp-col {
+  border-radius: 18px;
+  background: var(--surface);
+  padding: 1.5rem 1.4rem 1.6rem;
+}
+.wp-col.is-sealed {
+  background: var(--sealed-soft);
+}
+.wp-col-title {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--foreground);
+}
+.wp-col.is-sealed .wp-col-title {
+  color: var(--sealed);
+}
+.wp-col ul {
+  margin-top: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+.wp-col li {
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--soft);
+}
+.wp-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.wp-table th {
+  padding: 0 1.25rem 0.85rem 0;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--mute);
+  border-bottom: 1px solid var(--foreground);
+}
+.wp-table td {
+  padding: 1.1rem 1.25rem 1.1rem 0;
+  vertical-align: top;
+  color: var(--soft);
+  border-bottom: 1px solid var(--line);
+}
+.wp-table td:first-child {
+  color: var(--foreground);
+  white-space: nowrap;
+}
+.wp-table tr.is-us td {
+  color: var(--foreground);
+}
+.wp-table tr.is-us td:first-child {
+  color: var(--sealed);
+  font-weight: 500;
+}
+.wp-road {
+  border-top: 1px solid var(--line);
+}
+.wp-road-row {
+  display: grid;
+  gap: 0.5rem;
+  padding-block: 1.35rem;
+  border-bottom: 1px solid var(--line);
+}
+@media (min-width: 768px) {
+  .wp-road-row {
+    grid-template-columns: 8rem minmax(0, 1fr);
+    gap: 2rem;
+  }
+}
+.wp-road-k {
+  font-size: 15px;
+  color: var(--mute);
+}
+.wp-road-k.is-on {
+  color: var(--sealed);
+}
+.wp-road-row p {
+  font-size: 16.5px;
+  line-height: 1.7;
+  color: var(--soft);
+}
+.wp-risks {
+  display: grid !important;
+  gap: 0 2.5rem;
+}
+@media (min-width: 768px) {
+  .wp-risks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.wp-body > .wp-risks > li {
+  padding-block: 1rem;
+  border-top: 1px solid var(--line);
+  font-size: 16px;
+  line-height: 1.6;
+}
+.wp-body > .wp-risks > li::before {
+  display: none;
+}
+.wp-body > .wp-risks > li {
+  padding-left: 0;
+}
+.wp-sign {
+  margin-top: 1.5rem;
+  font-size: 14px;
+  color: var(--mute);
+}
+.wp-sign a {
+  color: var(--mute);
+}
+@media (max-width: 767px) {
+  .wp {
+    font-size: 17px;
+  }
+  .wp-section {
+    padding-top: 3.25rem;
+    margin-top: 3.25rem;
+  }
 }
 
 /* Docs prose: the reading column. 16/26 body, Aeonik throughout, theme tokens
@@ -875,19 +1258,28 @@ html.gl-lite .gl-field.gl-drift {
 }
 
 .docs-prose h2 {
-  margin-top: 3.5rem;
-  font-size: 1.875rem;
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
+  margin-top: 4.5rem;
+  padding-top: 2.75rem;
+  border-top: 1px solid var(--line);
+  font-size: 2rem;
+  font-weight: 300;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
   color: var(--foreground);
   text-wrap: balance;
   scroll-margin-top: 8.5rem;
 }
+.docs-prose > h2:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.docs-prose h2 + * {
+  margin-top: 1.5rem !important;
+}
 
 .docs-prose h3 {
-  margin-top: 2.25rem;
-  margin-bottom: 0.75rem;
+  margin-top: 2.75rem;
+  margin-bottom: 0.85rem;
   font-size: 1.25rem;
   font-weight: 500;
   line-height: 1.35;
@@ -900,7 +1292,11 @@ html.gl-lite .gl-field.gl-drift {
 .docs-prose p,
 .docs-prose li {
   color: var(--soft);
-  line-height: 1.625;
+  line-height: 1.75;
+  text-wrap: pretty;
+}
+.docs-prose > p {
+  max-width: 68ch;
 }
 
 .docs-prose strong {
@@ -924,7 +1320,7 @@ html.gl-lite .gl-field.gl-drift {
 .docs-prose li + li,
 .docs-prose li > ul,
 .docs-prose li > ol {
-  margin-top: 0.5rem;
+  margin-top: 0.75rem;
 }
 .docs-prose li::marker {
   color: var(--faint);
@@ -1020,7 +1416,7 @@ html.gl-lite .gl-field.gl-drift {
 }
 .docs-prose th,
 .docs-prose td {
-  padding: 0.7rem 1rem;
+  padding: 0.9rem 1.1rem;
   text-align: left;
   vertical-align: top;
 }
@@ -1155,29 +1551,10 @@ html.gl-lite .gl-field.gl-drift {
   }
 }
 
-/* Post thumbnails on /research: the post's cover artifact, drawn at its stage
-   size (--sw x --sh, set by PostCover) and scaled to fit the card. tan(atan2())
-   turns the two lengths into a plain ratio; browsers without it keep the
-   fixed fallback scale. */
+/* Post thumbnails on /research: the post's cover in the shape of a card. */
 .post-thumb {
   aspect-ratio: 16 / 10;
   border-radius: 20px;
-  container-type: size;
-}
-.post-thumb-stage {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: calc(var(--sw) * 1px);
-  transform: translate(-50%, -50%) scale(0.4);
-  transform: translate(-50%, -50%)
-    scale(
-      min(
-        tan(atan2(calc(100cqw * 0.88), calc(var(--sw) * 1px))),
-        tan(atan2(calc(100cqh * 0.8), calc(var(--sh) * 1px)))
-      )
-    );
-  transition: transform 0.5s var(--ease-out);
 }
 /* The latest post on /research: the cover at full size, in a fixed shape. */
 .post-feature {
@@ -1193,21 +1570,150 @@ html.gl-lite .gl-field.gl-drift {
     display: none;
   }
   .post-feature-small {
+    display: flex;
+  }
+}
+/* Post covers (components/blog/PostCover): a figure drawn in characters on a
+   plain surface. The type scales with the cover, so the figure keeps the same
+   share of the box at any size: 61 columns of a 0.6em-wide monospace across
+   half the width. :where() keeps these weaker than the show/hide rules for
+   the latest post above. */
+:where(.ascii-cover) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  container-type: inline-size;
+}
+.ascii-art {
+  margin: 0;
+  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: calc(100cqw * 0.5 / (61 * 0.6));
+  line-height: 1.2;
+  letter-spacing: 0;
+  white-space: pre;
+  color: var(--mute);
+  user-select: none;
+}
+/* In the small rows the figure takes more of the box, so it still reads. */
+.post-thumb .ascii-art {
+  font-size: calc(100cqw * 0.64 / (61 * 0.6));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ascii-art {
+    transition: transform 0.6s var(--ease-out);
+  }
+  :is(.post-card, .post-row):hover .ascii-art {
+    transform: scale(1.04);
+  }
+}
+
+/* /research and the posts: a faint wash of the surface tone at the top. */
+.post-ground {
+  background:
+    radial-gradient(1100px 420px at 50% -160px, var(--surface), transparent 72%),
+    var(--background);
+}
+/* Covers in the post lists: the shape of a link preview. */
+.post-thumb-wide {
+  aspect-ratio: 1.91 / 1;
+}
+
+/* The kind filter on /research. The rows stay in the page; the filter hides
+   the ones of the other kind. */
+.post-filter {
+  min-height: 40px;
+  padding: 0 15px;
+  border-radius: 999px;
+  font-size: 14px;
+  color: var(--soft);
+  background: var(--surface);
+  transition:
+    background-color 0.2s var(--ease-out),
+    color 0.2s var(--ease-out);
+}
+.post-filter:hover {
+  color: var(--foreground);
+  background: var(--surface-2);
+}
+.post-filter-on,
+.post-filter-on:hover {
+  color: var(--background);
+  background: var(--foreground);
+}
+.post-filter:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+.post-list[data-filter="Announcement"] > li:not([data-kind="Announcement"]),
+.post-list[data-filter="Research"] > li:not([data-kind="Research"]) {
+  display: none;
+}
+
+/* A post: contents on the left from 1024px, the reading column beside it. */
+.post-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.post-aside {
+  display: none;
+}
+@media (min-width: 1024px) {
+  .post-columns {
+    grid-template-columns: 180px minmax(0, 1fr);
+    column-gap: 64px;
+  }
+  .post-aside {
     display: block;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .post-card:hover :is(.post-thumb, .post-feature) .gl-field {
-    transform: scale(1.05);
+.post-toc {
+  position: sticky;
+  top: 104px;
+}
+.post-toc-link {
+  display: block;
+  padding: 5px 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--mute);
+  transition: color 0.2s var(--ease-out);
+}
+.post-toc-link:hover,
+.post-toc-link[aria-current="true"] {
+  color: var(--foreground);
+}
+#post-body > h2 {
+  scroll-margin-top: 104px;
+}
+
+/* Opening a post: its cover moves from the list into place (React
+   ViewTransition, share="post-morph"), and the rest of the page crossfades. */
+::view-transition-group(.post-morph) {
+  border-radius: 24px;
+  overflow: clip;
+  animation-duration: 440ms;
+  animation-timing-function: var(--ease-out);
+}
+::view-transition-old(.post-morph),
+::view-transition-new(.post-morph) {
+  height: 100%;
+  object-fit: cover;
+}
+::view-transition-image-pair(.post-morph) {
+  animation-name: post-morph-soften;
+}
+@keyframes post-morph-soften {
+  30% {
+    filter: blur(3px);
   }
-  .post-feature .gl-field {
-    transition: transform 0.8s var(--ease-out);
-  }
-  .post-card:hover .post-thumb .gl-field {
-    transform: scale(1.05);
-  }
-  .post-thumb .gl-field {
-    transition: transform 0.8s var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }
 
@@ -1230,6 +1736,7 @@ html.gl-lite .gl-field.gl-drift {
   }
 }
 
+
 /* The Vault overview's row of actions: phones only (components/app/VaultHome). */
 .vault-quickrow {
   display: block;
@@ -1250,10 +1757,20 @@ html.gl-lite .gl-field.gl-drift {
 .gl-tabbar-space {
   padding-bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px));
 }
-/* In the app the cookie banner sits above the tab bar, not over it. */
+/* In the app the cookie banner sits above the tab bar, not over it. Focus,
+   Tab and a phone keyboard's Next scroll a field or button into view: the
+   scroll stops clear of the sticky top bar and the tab bar, not under them. */
 @media (max-width: 1023.98px) {
   html.gloam-app-ctx .gl-cookie {
     bottom: calc(4.25rem + env(safe-area-inset-bottom, 0px));
+  }
+  html.gloam-app-ctx {
+    scroll-padding-top: 4rem;
+    scroll-padding-bottom: calc(4rem + env(safe-area-inset-bottom, 0px));
+  }
+  /* The phone menu fills the screen; the notice comes back when it closes. */
+  html.gl-menu-open .gl-cookie {
+    display: none;
   }
 }
 @media (min-width: 1024px) {
@@ -1276,6 +1793,20 @@ html.gl-lite .gl-field.gl-drift {
     flex-direction: row;
     align-items: flex-end;
     justify-content: space-between;
+  }
+}
+/* A quiet action in the page head has no edge of its own, so its words, not
+   its padding, line up with the title on a phone and with the cards' right
+   edge from a tablet up. On a phone the whole group steps left, so a second
+   line (large text) lines up with the first. */
+@media (max-width: 639.98px) {
+  .gl-pagehead > :last-child:has(> .btn-quiet.btn-sm:first-child) {
+    margin-left: -1rem;
+  }
+}
+@media (min-width: 640px) {
+  .gl-pagehead > :last-child > .btn-quiet.btn-sm:last-child {
+    margin-right: -1rem;
   }
 }
 
@@ -1431,6 +1962,78 @@ html[data-theme="dark"],
   
 }
 
+/* ---------- Admin (components/admin) ---------- */
+/* Chart parts ease between rest and lit; still under reduced motion. */
+.adm-t {
+  transition:
+    stroke 0.22s var(--ease-out),
+    fill 0.22s var(--ease-out),
+    opacity 0.22s var(--ease-out),
+    stroke-width 0.22s var(--ease-out),
+    fill-opacity 0.22s var(--ease-out),
+    left 0.18s var(--ease-out),
+    top 0.18s var(--ease-out),
+    y1 0.22s var(--ease-out),
+    y2 0.22s var(--ease-out),
+    cy 0.22s var(--ease-out),
+    r 0.22s var(--ease-out);
+}
+/* A run card's row: label, marks, figure in one line; a phone stacks the label
+   and figure over the marks. */
+.adm-tickrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "label right" "marks marks";
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 6px;
+}
+.adm-tickrow-label {
+  grid-area: label;
+}
+.adm-tickrow-marks {
+  grid-area: marks;
+}
+.adm-tickrow-right {
+  grid-area: right;
+}
+@media (min-width: 640px) {
+  .adm-tickrow {
+    grid-template-columns: minmax(0, 10.5rem) minmax(0, 1fr) 5.5rem;
+    grid-template-areas: "label marks right";
+    column-gap: 16px;
+  }
+}
+/* The section list: a column on the left from 1024px, a row of tabs above. */
+.adm-side {
+  display: none;
+}
+.adm-tabs {
+  display: block;
+}
+.adm-shell {
+  display: block;
+}
+@media (min-width: 1024px) {
+  .adm-shell {
+    display: grid;
+    grid-template-columns: 224px minmax(0, 1fr);
+    column-gap: 40px;
+  }
+  .adm-side {
+    display: block;
+  }
+  .adm-tabs {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .adm-t {
+    transition: none !important;
+    transition-delay: 0s !important;
+  }
+}
+
 /* Phones: iOS zooms the page into any text field under 16px when it is
    focused, and leaves it zoomed. App fields are 16px there. Unlayered, so it
    beats the smaller text-[..] sizes some fields keep on desktop. */
@@ -1468,9 +2071,343 @@ html[data-theme="dark"],
   }
 }
 
-/* Turnkey's sign-in sheet sets its width inline to its content's width and pads
-   the box; under our border-box reset that padding sat inside the width, so the
-   email field and buttons ran into the sheet's edges. */
-.tk-modal > div.relative[class*="bg-modal-background"] {
-  box-sizing: content-box;
+/* Cash out to another chain: the dot that travels the route until it lands. */
+@keyframes gl-route {
+  0% { left: 0; opacity: 0; }
+  15% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { left: calc(100% - 8px); opacity: 0; }
+}
+.gl-route-dot { animation: gl-route 1.6s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
+@media (prefers-reduced-motion: reduce) { .gl-route-dot { animation: none; } }
+
+/* The claim link sheet (SuccessModal compact): no scrollbar, and on a short
+   window (a laptop with the browser's bars, a phone on its side) it tightens so
+   it fits without scrolling. Unlayered, so it beats the utilities it adjusts. */
+.gl-sheet-compact {
+  scrollbar-width: none;
+}
+.gl-sheet-compact::-webkit-scrollbar {
+  display: none;
+}
+@media (max-height: 760px) {
+  .gl-sheet-compact {
+    padding-top: 1.25rem;
+    padding-bottom: 1.25rem;
+  }
+  .gl-sheet-compact .gl-sheet-qr:not(.gl-qr-dense) {
+    width: 112px;
+    height: 112px;
+  }
+  .gl-sheet-compact .gl-sheet-amount {
+    font-size: 30px;
+  }
+}
+@media (max-height: 640px) {
+  .gl-sheet-compact .gl-sheet-mark {
+    display: none;
+  }
+  .gl-sheet-compact .gl-sheet-mark + * {
+    margin-top: 0;
+  }
+}
+
+/* The /partners hero (app/partners/page SealStage): the key, glass, in front of
+   a seal of two green-glass rings turning slowly, with what it counted
+   drifting round it. Green is the only colour; the rings are drawn, no image. */
+.gl-fade-text {
+  background: linear-gradient(180deg, var(--mute) 25%, color-mix(in srgb, var(--mute) 40%, transparent) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.gl-seal {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: min(620px, 100%);
+  height: 420px;
+  translate: -50% 0;
+  perspective: 1100px;
+  pointer-events: none;
+  z-index: 1;
+}
+.gl-seal-glow {
+  position: absolute;
+  inset: 4% 10%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--sealed) 52%, transparent), transparent 74%);
+  filter: blur(38px);
+  opacity: 0.8;
+}
+/* a soft light where the key sits, as if the seal lit it from behind */
+.gl-seal-core {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 360px;
+  height: 120px;
+  translate: -50% -30%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--sealed) 70%, white 10%), transparent);
+  filter: blur(28px);
+  opacity: 0.55;
+}
+/* each ring: the wrapper turns and glows (a mask would clip a glow on the same
+   element), the band inside is the green glass, lit on one side */
+.gl-seal-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  filter: drop-shadow(0 0 18px color-mix(in srgb, var(--sealed) 65%, transparent))
+    drop-shadow(0 0 3px color-mix(in srgb, var(--sealed) 40%, white));
+}
+.gl-seal-ring > i {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 210deg,
+    color-mix(in srgb, var(--sealed) 55%, black) 0%,
+    var(--sealed) 10%,
+    color-mix(in srgb, var(--sealed) 35%, white) 17%,
+    color-mix(in srgb, var(--sealed) 85%, white) 22%,
+    var(--sealed) 32%,
+    color-mix(in srgb, var(--sealed) 50%, black) 48%,
+    color-mix(in srgb, var(--sealed) 70%, transparent) 60%,
+    color-mix(in srgb, var(--sealed) 40%, white) 72%,
+    var(--sealed) 84%,
+    color-mix(in srgb, var(--sealed) 55%, black) 100%
+  );
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--band, 30px)), #000 calc(100% - var(--band, 30px) + 1px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - var(--band, 30px)), #000 calc(100% - var(--band, 30px) + 1px));
+}
+.gl-seal-ring-a {
+  width: 520px;
+  height: 520px;
+  --band: 34px;
+  transform: translate(-50%, -50%) rotateX(72deg) rotateZ(0deg);
+}
+.gl-seal-ring-b {
+  width: 390px;
+  height: 390px;
+  --band: 26px;
+  transform: translate(-50%, -50%) rotateY(66deg) rotateX(16deg) rotateZ(0deg);
+}
+.gl-key-glass {
+  background: color-mix(in srgb, var(--panel) 70%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  backdrop-filter: blur(16px) saturate(1.15);
+}
+.gl-float {
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--foreground) 6%, transparent),
+    0 24px 60px -30px rgba(11, 12, 14, 0.45);
+}
+@media (max-width: 1023px) {
+  .gl-seal {
+    height: 300px;
+  }
+  .gl-seal-ring-a {
+    width: 360px;
+    height: 360px;
+    --band: 26px;
+  }
+  .gl-seal-ring-b {
+    width: 270px;
+    height: 270px;
+    --band: 20px;
+  }
+}
+@media (max-width: 639px) {
+  .gl-seal {
+    height: 240px;
+  }
+  .gl-seal-ring-a {
+    width: 280px;
+    height: 280px;
+  }
+  .gl-seal-ring-b {
+    width: 200px;
+    height: 200px;
+  }
+  .gl-seal-ring-a {
+    --band: 20px;
+  }
+  .gl-seal-ring-b {
+    --band: 16px;
+  }
+  .gl-seal-core {
+    width: 240px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gl-seal-ring-a {
+    animation: gl-seal-turn-a 38s linear infinite;
+  }
+  .gl-seal-ring-b {
+    animation: gl-seal-turn-b 52s linear infinite reverse;
+  }
+  .gl-drift-a {
+    animation: gl-float-bob 6.5s ease-in-out infinite alternate;
+  }
+  .gl-drift-b {
+    animation: gl-float-bob 8s ease-in-out -3s infinite alternate;
+  }
+  @keyframes gl-seal-turn-a {
+    to {
+      transform: translate(-50%, -50%) rotateX(74deg) rotateZ(360deg);
+    }
+  }
+  @keyframes gl-seal-turn-b {
+    to {
+      transform: translate(-50%, -50%) rotateY(68deg) rotateX(14deg) rotateZ(360deg);
+    }
+  }
+  @keyframes gl-float-bob {
+    to {
+      transform: translateY(-8px);
+    }
+  }
+}
+html.gl-lite .gl-key-glass,
+html.gl-lite .gl-float {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--panel);
+}
+html.gl-lite .gl-seal-ring,
+html.gl-lite .gl-drift-a,
+html.gl-lite .gl-drift-b {
+  animation: none;
+}
+
+
+/* ---------- /brand ---------- */
+.brand-index {
+  scrollbar-width: none;
+  background: color-mix(in srgb, var(--panel) 84%, transparent);
+  border: 1px solid var(--line);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--foreground) 5%, transparent),
+    0 12px 32px -18px rgba(11, 12, 14, 0.35);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: blur(18px) saturate(1.2);
+}
+html.gl-lite .brand-index {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--panel);
+}
+.brand-index::-webkit-scrollbar {
+  display: none;
+}
+/* The /brand hero (components/brand/BrandHero): an ink panel with the mark's
+   window moving over it. Through the window: the daylight layer. The window's
+   place is --wx / --wy, set by the hero on the panel; --px / --py lean the kit
+   cards toward the pointer, each by its own depth (--d). */
+.brand-hero {
+  background: #0b0c0e;
+  --ws: clamp(170px, 21vw, 330px);
+  --wx: 70%;
+  --wy: 34%;
+}
+.brand-world {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect width='12' height='12' rx='3.5'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect width='12' height='12' rx='3.5'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: var(--ws) var(--ws);
+  mask-size: var(--ws) var(--ws);
+  -webkit-mask-position: calc(var(--wx) - var(--ws) / 2) calc(var(--wy) - var(--ws) / 2);
+  mask-position: calc(var(--wx) - var(--ws) / 2) calc(var(--wy) - var(--ws) / 2);
+}
+.brand-frame {
+  width: var(--ws);
+  height: var(--ws);
+  border-radius: 29.2%;
+  translate: calc(var(--wx) - var(--ws) / 2) calc(var(--wy) - var(--ws) / 2);
+  box-shadow:
+    inset 0 18px 34px -20px rgba(0, 0, 0, 0.7),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.2),
+    0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+.brand-grain {
+  opacity: 0.06;
+  background-size: 180px 180px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+/* The words turn to ink where the window passes under them. */
+.brand-blend {
+  mix-blend-mode: difference;
+}
+.brand-card {
+  rotate: var(--r);
+  translate: calc(var(--px, 0) * var(--d) * 1px) calc(var(--py, 0) * var(--d) * 0.7px);
+}
+.brand-shot {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 2px 6px rgba(0, 0, 0, 0.35),
+    0 40px 80px -28px rgba(0, 0, 0, 0.85);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .brand-card-in {
+    animation: brand-card-in 1.3s var(--ease-out) var(--delay) both;
+  }
+  @keyframes brand-card-in {
+    from {
+      transform: translateY(110px) rotate(calc(var(--r) * -0.8));
+    }
+  }
+  .brand-card-float {
+    animation: brand-card-float 7.5s ease-in-out infinite alternate;
+    animation-delay: calc(var(--delay) * -4);
+  }
+  @keyframes brand-card-float {
+    to {
+      transform: translateY(-12px);
+    }
+  }
+}
+html.gl-lite .brand-card-float {
+  animation: none;
+}
+/* The X profile preview's safe zones (components/brand/XProfilePreview). */
+.x-zone-band {
+  background:
+    repeating-linear-gradient(135deg, color-mix(in srgb, var(--foreground) 24%, transparent) 0 1px, transparent 1px 7px),
+    color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+.x-zone-safe {
+  border: 1px dashed color-mix(in srgb, var(--foreground) 55%, transparent);
+  border-radius: 8px;
+}
+.x-zone-avatar {
+  border: 1.5px dashed color-mix(in srgb, var(--foreground) 60%, transparent);
+}
+.x-zone-tag {
+  font-size: 11px;
+  line-height: 1;
+  padding: 5px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+/* An action page of the Vault is titled by the page header (VaultShell), so a
+   card's own title for the same action steps aside; its one line stays and
+   leads the card. */
+.gl-titled .gl-action-title {
+  display: none;
+}
+.gl-titled .gl-action-title + p {
+  margin-top: 0;
 }

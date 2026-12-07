@@ -19,6 +19,8 @@ export type EmbeddedEnv = {
   enabled?: string | undefined;
   organizationId?: string | undefined;
   authProxyConfigId?: string | undefined;
+  /** Google's OAuth Web client ID. Unset: no Google button. */
+  googleClientId?: string | undefined;
 };
 
 /**
@@ -29,6 +31,7 @@ const BUILD_ENV: EmbeddedEnv = {
   enabled: process.env.NEXT_PUBLIC_TURNKEY_ENABLED,
   organizationId: process.env.NEXT_PUBLIC_TURNKEY_ORGANIZATION_ID,
   authProxyConfigId: process.env.NEXT_PUBLIC_TURNKEY_AUTH_PROXY_CONFIG_ID,
+  googleClientId: process.env.NEXT_PUBLIC_TURNKEY_GOOGLE_CLIENT_ID,
 };
 
 /** Gloam wallets are on: the flag says exactly "true" and both dashboard ids are there. */
@@ -41,6 +44,27 @@ export const TURNKEY_ORGANIZATION_ID = BUILD_ENV.organizationId?.trim() ?? "";
 export const TURNKEY_AUTH_PROXY_CONFIG_ID = BUILD_ENV.authProxyConfigId?.trim() ?? "";
 
 /**
+ * Continue with Google: the Web client ID from Google Cloud (DEPLOY-TURNKEY.md),
+ * or "" to leave the button out. Only a value shaped like a Google client ID counts.
+ */
+export function googleClientIdFrom(env: EmbeddedEnv = BUILD_ENV): string {
+  const id = env.googleClientId?.trim() ?? "";
+  return /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(id) ? id : "";
+}
+export const TURNKEY_GOOGLE_CLIENT_ID = googleClientIdFrom();
+
+/**
+ * Where Google sends the sign-in window back to after Continue with Google: this
+ * origin itself, with no path and no trailing slash, exactly as it is listed under
+ * Authorized redirect URIs in Google Cloud (DEPLOY-TURNKEY.md). The window is never
+ * read as a page: the kit reads the token off its address the moment it is back on
+ * this origin, then closes it.
+ */
+export function oauthRedirectFor(origin: string): string {
+  return origin.replace(/\/+$/, "");
+}
+
+/**
  * The passkey's relying party. On gloam.trade and its subdomains it is the bare
  * domain, so a passkey made on www.gloam.trade (where the apex redirects) also
  * works if the site ever drops the www. WebAuthn lets a page claim its parent
@@ -50,6 +74,63 @@ export const TURNKEY_AUTH_PROXY_CONFIG_ID = BUILD_ENV.authProxyConfigId?.trim() 
 export function embeddedRpId(hostname: string): string {
   const h = hostname.toLowerCase();
   return h === "gloam.trade" || h.endsWith(".gloam.trade") ? "gloam.trade" : h;
+}
+
+/**
+ * Where the Turnkey kit keeps a sign-in in localStorage (@turnkey/core's
+ * WebStorageManager): the list of session keys, the active one, and the default
+ * session's own key. scripts/selftest-embedded-flow.mts checks them against the
+ * installed kit, so an upgrade that moves them fails there first.
+ */
+export const TURNKEY_SESSION_LIST_KEY = "@turnkey/all-session-keys";
+export const TURNKEY_ACTIVE_SESSION_KEY = "@turnkey/active-session-key";
+export const TURNKEY_DEFAULT_SESSION_KEY = "@turnkey/session/v3";
+
+/**
+ * Whether this browser holds a Gloam wallet sign-in that may still be good, read
+ * from storage without the kit. The kit is a large download, so the app starts it
+ * on load only for someone who signed in before (the kit then restores the session
+ * and signs them in) and otherwise waits for a Sign in.
+ *
+ * Cautious on purpose: a stored session counts unless its expiry is known and has
+ * passed (the kit's own test: `expiry` in seconds, still ahead), so someone signed
+ * in is never left signed out. One that turns out stale only costs loading the kit,
+ * which then clears it. Storage that can't be read counts as none: the kit could
+ * not read it either.
+ */
+export function storedTurnkeySession(
+  storage: { getItem(key: string): string | null } | null | undefined,
+  now: number = Date.now(),
+): boolean {
+  if (!storage) return false;
+  try {
+    const read = (key: string): unknown => {
+      const raw = storage.getItem(key);
+      if (raw === null) return undefined;
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return raw;
+      }
+    };
+    const listed = read(TURNKEY_SESSION_LIST_KEY);
+    const active = read(TURNKEY_ACTIVE_SESSION_KEY);
+    const keys = new Set<string>([TURNKEY_DEFAULT_SESSION_KEY]);
+    if (Array.isArray(listed)) for (const k of listed) if (typeof k === "string") keys.add(k);
+    if (typeof active === "string") keys.add(active);
+    for (const key of keys) {
+      const session = read(key);
+      if (session === undefined || session === null) continue;
+      const expiry = typeof session === "object" ? (session as { expiry?: unknown }).expiry : undefined;
+      const seconds = typeof expiry === "number" ? expiry : typeof expiry === "string" && /^\d+$/.test(expiry) ? Number(expiry) : NaN;
+      // a session in a shape this doesn't know: the kit decides
+      if (!Number.isFinite(seconds)) return true;
+      if (seconds * 1000 > now) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 /** The slice of a Turnkey wallet this app reads. */
@@ -167,4 +248,17 @@ export function createWalletErrorText(e: unknown): string {
   if (/network|fetch|timed? ?out/i.test(text)) return "Couldn't reach the wallet service. Check your connection and try again.";
   if (/already has a wallet|wallet list/i.test(text)) return "Couldn't check your wallets, so nothing was made. Try again.";
   return "The wallet wasn't made. Try again.";
+}
+
+/**
+ * The words for getting in, one set app-wide. Where Gloam wallets are on, the
+ * header has one Sign in, and its sheet offers email, Google, Apple, a passkey
+ * and a browser wallet, so every prompt says "Sign in" too. Without them, the
+ * only way in is a wallet.
+ */
+export const SIGN_IN_WORDS = EMBEDDED_WALLETS ? "Sign in" : "Connect a wallet";
+
+/** "Sign in to add money.", or "Connect a wallet to add money." where only a wallet gets you in. */
+export function signInTo(action: string): string {
+  return `${SIGN_IN_WORDS} to ${action}.`;
 }

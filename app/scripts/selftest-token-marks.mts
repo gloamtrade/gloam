@@ -25,11 +25,12 @@ for (const s of ["EURC", "USDC", "USDG", "WETH", "NVDA"]) assert.ok(!symbols.inc
 // Stocks are priced by the markets feed; the server's price is only the swap and transparency pages' fallback.
 assert.ok(STOCK_FALLBACK_MARKED.some((t) => t.symbol === "NVDA"), "a stock has a fallback price");
 assert.ok(STOCK_FALLBACK_MARKED.every((t) => t.kind === "stock"), "only stocks are on the fallback list");
-assert.ok(hasCoingeckoMarks(4663) && hasCoingeckoMarks(8453) && hasCoingeckoMarks(1) && !hasCoingeckoMarks(4217));
+// Base and Ethereum list no token priced here since the BDX OFT (not Beldex's) was closed on 20 Nov 2026.
+assert.ok(hasCoingeckoMarks(4663) && !hasCoingeckoMarks(8453) && !hasCoingeckoMarks(1) && !hasCoingeckoMarks(4217));
 assert.ok(
-  MARKED_BY_CHAIN.find((c) => c.chainId === 8453)!.tokens.some((t) => t.symbol === "BDX") &&
-    MARKED_BY_CHAIN.find((c) => c.chainId === 1)!.tokens.some((t) => t.symbol === "BDX"),
-  "BDX can be looked up on either chain, though it is listed once"
+  !MARKED_BY_CHAIN.find((c) => c.chainId === 8453)!.tokens.some((t) => t.symbol === "BDX") &&
+    !MARKED_BY_CHAIN.find((c) => c.chainId === 1)!.tokens.some((t) => t.symbol === "BDX"),
+  "no BDX on Base or Ethereum"
 );
 
 // ---- DEX Screener: only a pool that has the token as its base prices it.
@@ -89,7 +90,8 @@ globalThis.fetch = (async (input: string | URL) => {
   const m = await loadTokenMarks();
   assert.equal(m[PONS], 2, "CoinGecko first");
   assert.equal(m[addr("GLOAM")], 2);
-  assert.equal(dexCalls.length, 0, "DEX Screener isn't asked what CoinGecko answered");
+  // only Elysium's CLOAK, which CoinGecko doesn't list (dexOnly)
+  assert.deepEqual(dexCalls, ["/tokens/v1/elysium/0x5ded55d1b995088658fd9cd7c4df7d7005a8d877"], "DEX Screener is asked only what CoinGecko can't answer");
   const calls = geckoCalls;
   await loadTokenMarks();
   assert.equal(geckoCalls, calls, "one read serves everyone for a minute");
@@ -115,7 +117,7 @@ delete geckoBody.gloam;
   const m = await loadTokenMarks();
   assert.equal(m[PONS], 2);
   assert.equal(m[addr("GLOAM")], 3);
-  assert.deepEqual(dexCalls, [`/tokens/v1/robinhood/${addr("GLOAM")}`]);
+  assert.deepEqual(dexCalls, [`/tokens/v1/robinhood/${addr("GLOAM")}`, "/tokens/v1/elysium/0x5ded55d1b995088658fd9cd7c4df7d7005a8d877"]);
 }
 
 // Neither answers: the last good price stands in, for a while, then the token goes unpriced.

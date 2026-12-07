@@ -11,10 +11,12 @@ import Link from "next/link";
 import { useMemo, type ReactNode } from "react";
 import { formatUnits } from "viem";
 import { formatEth } from "@/lib/chain";
+import { displayAmount } from "@/lib/amountShort";
 import { useAppAccount, useAppBalance, useAppTokenBalances } from "@/lib/demo";
 import { useLocalShieldNotes } from "@/hooks/useLocalShieldNotes";
-import { assetLabel, formatAssetAmount, formatAssetLabel, isNativeAsset, isShieldDeployed } from "@/lib/shield";
-import { addableTokensFor, isDollarStable, isNativeAddable, knownTokens } from "@/lib/tokens";
+import { useAutoRestoreStatus } from "@/hooks/useAutoRestoreStatus";
+import { assetLabel, formatAssetAmount, formatAssetLabel, isNativeAsset, isShieldDeployed, SIGNED_OUT_BALANCE_MESSAGE } from "@/lib/shield";
+import { addableTokensFor, isDollarStable, isNativeAddable, knownTokens, nativeTokenFor } from "@/lib/tokens";
 import { useOpenGatedTokens } from "@/hooks/useOpenGatedTokens";
 import { faucetFor } from "@/lib/faucet";
 import { bridgeVisible } from "@/lib/bridge";
@@ -33,8 +35,9 @@ import { useNetwork } from "./NetworkProvider";
 import { TokenLogo } from "./TokenLogo";
 import { WalletMenu } from "./WalletMenu";
 import { TempoFaucetButton } from "./TempoFaucetButton";
+import { signInTo } from "@/lib/embeddedWallet";
 
-type Holding = { id: string; symbol: string; logoId: string; text: string; amount: number; dollar: boolean };
+export type Holding = { id: string; symbol: string; logoId: string; text: string; amount: number; dollar: boolean };
 
 const SHOWN = 3;
 
@@ -85,14 +88,14 @@ export function VaultHome({ actions }: { actions: readonly VaultActionInfo[] }) 
       rows.push({
         id: "eth",
         symbol,
-        logoId: "eth",
+        logoId: nativeTokenFor(network.chainId).id,
         text: formatEth(nativeBal.value),
         amount: Number(formatUnits(nativeBal.value, 18)),
         dollar: false,
       });
     }
     return rows.sort(compareHoldings);
-  }, [balancesVisible, tokens, tokenBals, nativeOk, nativeBal, network.primaryAsset.symbol]);
+  }, [balancesVisible, tokens, tokenBals, nativeOk, nativeBal, network.primaryAsset.symbol, network.chainId]);
 
   // The private side: this browser's notes in this vault.
   const known = useMemo(() => knownTokens(network.chainId), [network.chainId]);
@@ -106,14 +109,14 @@ export function VaultHome({ actions }: { actions: readonly VaultActionInfo[] }) 
       rows.push({
         id: asset,
         symbol,
-        logoId: isNativeAsset(asset) ? "eth" : (t?.id ?? symbol.toLowerCase()),
+        logoId: isNativeAsset(asset) ? nativeTokenFor(network.chainId).id : (t?.id ?? symbol.toLowerCase()),
         text: isNativeAsset(asset) ? formatEth(raw) : formatAssetAmount(raw, asset),
-        amount: t ? Number(formatUnits(raw, t.decimals)) : 0,
+        amount: isNativeAsset(asset) ? Number(formatUnits(raw, 18)) : t ? Number(formatUnits(raw, t.decimals)) : 0,
         dollar: Boolean(t && isDollarStable(t)),
       });
     });
     return rows.sort(compareHoldings);
-  }, [balancesVisible, byAsset, known]);
+  }, [balancesVisible, byAsset, known, network.chainId]);
 
   const hasPrivate = privateRows.length > 0;
   // Money set aside for agent top-ups is out of the balance, for months at times: say where it went.
@@ -121,8 +124,11 @@ export function VaultHome({ actions }: { actions: readonly VaultActionInfo[] }) 
     () => [...topUpsSetAside(local)].map(([asset, wei]) => formatAssetLabel(wei, asset)).join(", "),
     [local]
   );
-  const privateLoading = balancesVisible && (!ready || (balanceSyncing && !hasPrivate));
-  const privateKnown = balancesVisible && ready && !balanceSyncing;
+  // A restore from the backup on its way (lib/autoRestore) can still bring the balance in.
+  const autoRestore = useAutoRestoreStatus(address);
+  const restoring = autoRestore.kind === "checking" || autoRestore.kind === "running";
+  const privateLoading = balancesVisible && (!ready || ((balanceSyncing || restoring) && !hasPrivate));
+  const privateKnown = balancesVisible && ready && !balanceSyncing && !restoring;
   const suggest = pickAddAsset(wallet);
   const core = actions.filter((a) => !a.extra);
   const extras = actions.filter((a) => a.extra);
@@ -135,7 +141,7 @@ export function VaultHome({ actions }: { actions: readonly VaultActionInfo[] }) 
         action: null,
       }
     : !isConnected
-      ? { text: "Connect a wallet to see both balances and start.", action: <WalletMenu /> }
+      ? { text: signInTo("see both balances and start"), action: <WalletMenu /> }
       : !onNetwork
         ? {
             text: `Your wallet is on another network. Switch it to ${network.label} to see your balances.`,
@@ -207,6 +213,10 @@ export function VaultHome({ actions }: { actions: readonly VaultActionInfo[] }) 
                     ) : null,
                   };
 
+  // Pay, Swap and Cash out wait for the same thing, so it is said once, not on every tile.
+  const blockedNote =
+    [...core, ...extras].map((a) => vaultActionBlocked(a, { known: privateKnown, hasPrivate })).find(Boolean) ?? null;
+
   return (
     <div className="space-y-6">
       {/* Phones: every money move on the first screen, before the balances. */}
@@ -218,9 +228,7 @@ export function VaultHome({ actions }: { actions: readonly VaultActionInfo[] }) 
           <h2 id="vault-money-title" className="text-[15px] text-foreground">
             Your money on {network.label}
           </h2>
-          <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-surface px-2.5 text-[12px] font-medium text-soft">
-            {network.testnet ? "Testnet" : "Mainnet"}
-          </span>
+          <span className="shrink-0 text-[13px] text-mute">{network.testnet ? "Testnet" : "Mainnet"}</span>
         </div>
 
         <div className="mt-4 grid gap-px border-y border-line bg-line sm:grid-cols-2">
@@ -230,15 +238,19 @@ export function VaultHome({ actions }: { actions: readonly VaultActionInfo[] }) 
             badge="Only you"
             rows={privateRows}
             loading={privateLoading}
-            empty={balancesVisible ? "0" : null}
+            empty={balancesVisible ? displayAmount(BigInt(0), 0) : null}
             note={
-              !balancesVisible
-                ? "Connect to see it. Only this browser can read it."
-                : setAside
-                  ? `${setAside} more is set aside for agent top-ups.`
-                  : hasPrivate
-                    ? "Only this browser can read it."
-                    : "Nothing here yet. Only you will see this number."
+              !isConnected
+                ? SIGNED_OUT_BALANCE_MESSAGE
+                : !balancesVisible
+                  ? `Switch your wallet to ${network.label} to see it.`
+                  : restoring
+                    ? "Syncing your private balance…"
+                    : setAside
+                      ? `${setAside} more is set aside for agent top-ups.`
+                      : hasPrivate
+                        ? "Only you can see it."
+                        : "Nothing here yet. Only you will see this number."
             }
           />
           <BalancePane
@@ -247,12 +259,9 @@ export function VaultHome({ actions }: { actions: readonly VaultActionInfo[] }) 
             badge={null}
             rows={wallet}
             loading={walletLoading}
-            empty={balancesVisible ? "0" : null}
-            note={
-              balancesVisible && !wallet.length && !walletLoading
-                ? `No ${listOr(tokens.map((t) => t.symbol))} in this wallet.`
-                : "Anyone can see this on the explorer."
-            }
+            empty={balancesVisible ? displayAmount(BigInt(0), 0) : null}
+            // what Gloam takes is said once, in the line under both panes
+            note="Anyone can see this on the explorer."
           />
         </div>
 
@@ -264,9 +273,17 @@ export function VaultHome({ actions }: { actions: readonly VaultActionInfo[] }) 
 
       {/* Every action, named, with one line. */}
       <section aria-labelledby="vault-actions-title">
-        <h2 id="vault-actions-title" className="t-eyebrow mb-3 px-1">
-          What you can do
-        </h2>
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-1">
+          <h2 id="vault-actions-title" className="t-eyebrow">
+            What you can do
+          </h2>
+          {blockedNote && (
+            <p className="inline-flex items-center gap-1.5 text-[13px] text-soft">
+              <LockGlyph />
+              {blockedNote}
+            </p>
+          )}
+        </div>
         <ul
           className={`gl-card divide-y divide-line overflow-hidden xl:grid xl:divide-x xl:divide-y-0 ${
             core.length >= 5 ? "xl:grid-cols-5" : "xl:grid-cols-4"
@@ -313,7 +330,8 @@ export function VaultHome({ actions }: { actions: readonly VaultActionInfo[] }) 
   );
 }
 
-function BalancePane({
+/** One side of "Your money on …": the private balance (sealed) or the wallet. Solana's overview uses it too. */
+export function BalancePane({
   sealed,
   title,
   badge,
@@ -360,7 +378,7 @@ function BalancePane({
             </p>
           ) : (
             <p className={`tnum text-[32px] font-light leading-none tracking-[-0.02em] ${empty ? "text-foreground" : "text-faint"}`}>
-              {empty ?? "0"}
+              {empty ?? displayAmount(BigInt(0), 0)}
             </p>
           )}
         </div>
@@ -388,7 +406,7 @@ function BalancePane({
  * shown but quiet; the list below says why. From a tablet up the list is near
  * the top already, so this row is not drawn (globals.css .vault-quickrow).
  */
-function QuickRow({
+export function QuickRow({
   actions,
   blockedFor,
 }: {
@@ -430,7 +448,7 @@ function QuickRow({
   );
 }
 
-function ActionTile({
+export function ActionTile({
   action,
   blocked,
   compact = false,
@@ -441,25 +459,22 @@ function ActionTile({
 }) {
   const body = (
     <>
-      <span
-        className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${
-          blocked ? "bg-surface text-faint" : "bg-surface text-foreground"
-        }`}
-        aria-hidden
-      >
-        <VaultActionIcon id={action.id} />
+      <span className={`grid h-6 w-6 shrink-0 place-items-center ${blocked ? "text-faint" : "text-foreground"}`} aria-hidden>
+        <VaultActionIcon id={action.id} size={20} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className={`block text-[15px] font-medium leading-snug ${blocked ? "text-mute" : "text-foreground"}`}>
+        <span
+          className={`flex items-center gap-1.5 text-[15px] font-medium leading-snug ${blocked ? "text-mute" : "text-foreground"}`}
+        >
           {action.label}
+          {blocked && (
+            <span className="text-faint">
+              <LockGlyph />
+            </span>
+          )}
         </span>
         <span className="mt-1 block text-[13px] leading-relaxed text-mute">{action.line}</span>
-        {blocked && (
-          <span className="mt-2 inline-flex items-center gap-1.5 text-[12.5px] font-medium text-soft">
-            <LockGlyph />
-            {blocked}
-          </span>
-        )}
+        {blocked && <span className="sr-only">{blocked}</span>}
       </span>
       {!blocked && (
         <span className={`shrink-0 text-faint transition-colors group-hover:text-foreground ${compact ? "" : "xl:hidden"}`} aria-hidden>
@@ -526,11 +541,5 @@ function LockGlyph() {
 function listAnd(items: string[]): string {
   if (items.length <= 1) return items[0] ?? "";
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
-}
-
-/** "USDG", "USDG or GLOAM". */
-function listOr(items: string[]): string {
-  if (items.length <= 1) return items[0] ?? "";
-  return `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
 }
 

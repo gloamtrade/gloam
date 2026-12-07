@@ -45,6 +45,9 @@ const SEPOLIA_POOL = "0x39e28cde55cab798874746ac52cb4b5cc99a0194";
 const SEPOLIA_MEMO = "0x01B3172d9900Cb26d57E986429b9b23854c74598";
 
 const mainnet = await import("../src/lib/mainnet");
+/** Elysium mainnet, while NEXT_PUBLIC_ELYSIUM_ENABLED is on (as production builds it): named last, after Base and Ethereum. */
+const { ELYSIUM } = await import("../src/lib/elysium");
+const { BNB } = await import("../src/lib/bnb");
 /** Base mainnet's real vault, once MAINNET_POOLS[8453] is filled in after the deploy. */
 const LIVE = mainnet.mainnetPool(8453);
 const CONFIGURED = process.env.GLOAM_SELFTEST_BASE === "configured" || LIVE !== null;
@@ -133,7 +136,6 @@ check("Base assets as checked on chain, with EURC never counted as a dollar", ()
       ["USDC", "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", 6],
       ["EURC", "0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42", 6],
       ["USDT", "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2", 6],
-      ["BDX", "0x6ad12E761b438beA3EA09F6C6266556Bb24C2181", 9],
     ]
   );
   assert.equal(tokens.supportsNativeShield(84532), true);
@@ -232,13 +234,13 @@ check("Base Sepolia: payment requests and claim codes", () => {
 });
 
 check("Base Sepolia: Glim knows it, with its faucet guide and chain details", () => {
-  const k = knowledgeBlock(false, true);
+  const k = knowledgeBlock();
   assert.match(k, /Base Sepolia \(chain ID 84532\)/);
   assert.match(k, /https:\/\/sepolia\.basescan\.org/);
   const baseSection = k.slice(k.indexOf("\nBASE"), k.indexOf("\n\n", k.indexOf("\nBASE") + 1));
   assert.ok(baseSection.length > 100);
   assert.doesNotMatch(baseSection, /\u2014/);
-  const fix = chainFix("Ada", { wallet: 8453, want: 84532 }, true);
+  const fix = chainFix("Ada", { wallet: 8453, want: 84532 });
   assert.match(fix, /Switch to Base/);
   assert.match(fix, /chain ID 84532/);
 });
@@ -277,7 +279,7 @@ if (!CONFIGURED) {
   });
 
   check("as shipped: Glim never names Base mainnet", () => {
-    const k = knowledgeBlock(false, true);
+    const k = knowledgeBlock();
     assert.doesNotMatch(k, /Base mainnet \(chain ID 8453\)/);
     assert.match(k, /went live on mainnet on Wednesday 21 October 2026 at 13:00 UTC, on Robinhood Chain and Tempo\.( Ethereum mainnet joined after that, on 26 October 2026 \(see ETHEREUM\)\.)? The vault has the same address/);
   });
@@ -303,9 +305,9 @@ if (!CONFIGURED) {
 // ---------------------------------------------------------------- with the pools filled in
 
 if (CONFIGURED) {
-  check("configured: Base mainnet joins, after the other mainnets", () => {
+  check("configured: Base mainnet joins, right after Robinhood Chain", () => {
     const keys = nets.NETWORK_KEYS;
-    assert.ok(keys.indexOf("base-mainnet") > keys.indexOf("tempo-mainnet"));
+    assert.equal(keys.indexOf("base-mainnet"), keys.indexOf("robinhood-mainnet") + 1);
     assert.ok(keys.indexOf("base-mainnet") < keys.indexOf("robinhood"));
     assert.equal(keys.filter((k) => k !== "ethereum").pop(), "base");
     assert.equal(nets.isNetworkKey("base-mainnet"), true);
@@ -313,7 +315,14 @@ if (CONFIGURED) {
     assert.equal(nets.getNetwork("base-mainnet").pool, MAINNET_POOL);
     assert.equal(nets.getNetwork("base-mainnet").deployBlock, MAINNET_BLOCK);
     assert.equal(nets.networkName(nets.getNetwork("base-mainnet")), "Base");
-    assert.match(mainnet.liveMainnetNames(), /^Robinhood Chain, Tempo(, Base and Ethereum| and Base)$/);
+    assert.match(
+      mainnet.liveMainnetNames(),
+      BNB
+        ? /^Robinhood Chain, Tempo, Base(, Ethereum)?(, Elysium)? and BNB Chain$/
+        : ELYSIUM
+          ? /^Robinhood Chain, Tempo, Base(, Ethereum)? and Elysium$/
+          : /^Robinhood Chain, Tempo(, Base and Ethereum| and Base)$/
+    );
   });
 
   check("configured: the relay serves both Base chain ids with the same relay key", () => {
@@ -323,7 +332,7 @@ if (CONFIGURED) {
   });
 
   check("configured: Glim knows Base mainnet, never as part of the 21 October launch", () => {
-    const k = knowledgeBlock(false, true);
+    const k = knowledgeBlock();
     assert.match(k, /Base mainnet \(chain ID 8453\)/);
     assert.match(k, /went live on mainnet on Wednesday 21 October 2026 at 13:00 UTC, on Robinhood Chain and Tempo\. Base( and Ethereum)? mainnet joined after that/);
     assert.doesNotMatch(k, /21 October[^.\n]*Tempo and Base/);

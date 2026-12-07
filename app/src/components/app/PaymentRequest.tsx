@@ -12,12 +12,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { getNetwork, networkName, type NetworkKey } from "@/lib/networks";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
+import { typedAmount } from "@/lib/amountShort";
 import { shortAddress } from "@/lib/chain";
 import {
   REQUEST_NAME_MAX,
   REQUEST_NOTE_MAX,
-  buildPaymentRequestLink,
+  buildShortPaymentRequestLink,
   cleanRequestText,
   formatRequestAmount,
   isWalletRequest,
@@ -29,6 +30,7 @@ import {
 import { isAddableToken, isNativeAddable, shieldTokensFor } from "@/lib/tokens";
 import { useOpenGatedTokens } from "@/hooks/useOpenGatedTokens";
 import { Select } from "@/components/ui/Select";
+import { qrErrorCorrection, qrIsDense } from "@/lib/qrFit";
 import { useNetwork } from "./NetworkProvider";
 import { TokenLogo } from "./TokenLogo";
 
@@ -39,8 +41,10 @@ type Created = {
   url: string;
   net: NetworkKey;
   tag: string;
-  /** "1,250 USDG" or "any amount of USDG" */
+  /** "1,250.5 USDG" or "any amount of USDG": every unit, for the text the link is shared with. */
   label: string;
+  /** The same with the amount to two places ("1,250.50 USDG"), as shown. */
+  shown: string;
   note: string;
 };
 
@@ -77,13 +81,14 @@ export function RequestPaymentCard({ tag }: { tag: string }) {
     }
     setAmountError(null);
     setCreated({
-      url: buildPaymentRequestLink(
+      url: buildShortPaymentRequestLink(
         { to: tag, network: network.key, asset, amount: r.value, note, name },
         window.location.origin
       ),
       net: network.key,
       tag,
       label: r.value ? `${formatRequestAmount(r.value)} ${asset.symbol}` : `any amount of ${asset.symbol}`,
+      shown: r.value ? `${typedAmount(r.value)} ${asset.symbol}` : `any amount of ${asset.symbol}`,
       note: cleanRequestText(note, REQUEST_NOTE_MAX),
     });
     void import("@/lib/track").then(({ track }) => {
@@ -113,7 +118,7 @@ export function RequestPaymentCard({ tag }: { tag: string }) {
               autoComplete="off"
               value={amount}
               onChange={(e) => {
-                setAmount(e.target.value);
+                setAmount(amountChars(e.target.value));
                 setAmountError(null);
                 setCreated(null);
               }}
@@ -239,6 +244,8 @@ function RequestLinkResult({ created }: { created: Created }) {
   const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
   const [shared, setShared] = useState(false);
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  // A request to a post-quantum address is a long link: its code shows larger (lib/qrFit).
+  const dense = qrIsDense(created.url);
 
   useEffect(() => {
     let cancelled = false;
@@ -247,8 +254,8 @@ function RequestLinkResult({ created }: { created: Created }) {
         const QR = await import("qrcode");
         const data = await QR.toDataURL(created.url, {
           margin: 2,
-          width: 336,
-          errorCorrectionLevel: "M",
+          width: qrIsDense(created.url) ? 744 : 336,
+          errorCorrectionLevel: qrErrorCorrection(created.url),
           color: { dark: "#0a0a0a", light: "#ffffff" },
         });
         if (!cancelled) setQr(data);
@@ -293,19 +300,21 @@ function RequestLinkResult({ created }: { created: Created }) {
           <img
             src={qr}
             alt="QR code for this payment request"
-            width={168}
-            height={168}
-            className="h-[168px] w-[168px] shrink-0 rounded-[14px] shadow-card"
+            width={dense ? 248 : 168}
+            height={dense ? 248 : 168}
+            className={`shrink-0 rounded-[14px] shadow-card ${dense ? "h-[248px] w-[248px]" : "h-[168px] w-[168px]"}`}
           />
         ) : (
-          <div className="grid h-[168px] w-[168px] shrink-0 place-items-center rounded-[14px] bg-panel px-3 text-center text-[11px] leading-snug text-mute">
+          <div
+            className={`grid shrink-0 place-items-center rounded-[14px] bg-panel px-3 text-center text-[11px] leading-snug text-mute ${dense ? "h-[248px] w-[248px]" : "h-[168px] w-[168px]"}`}
+          >
             {qrFailed ? "QR code not available. Copy the link instead." : "Making QR…"}
           </div>
         )}
         <div className="min-w-0 flex-1 max-sm:w-full">
           <p className="text-[15px] font-medium text-foreground">
             Request ready
-            <span className="tnum font-normal text-mute">, {created.label}</span>
+            <span className="tnum font-normal text-mute">, {created.shown}</span>
           </p>
           <p className="mt-1 text-[13px] leading-relaxed text-mute">
             Send it any way you like, or let them scan the code. Gloam fills in
@@ -364,7 +373,7 @@ export function PaymentRequestBanner({
 }) {
   const who = contactLabel ?? request.name;
   const amount = request.amount
-    ? `${formatRequestAmount(request.amount)}${request.asset ? ` ${request.asset.symbol}` : ""}`
+    ? `${typedAmount(request.amount)}${request.asset ? ` ${request.asset.symbol}` : ""}`
     : null;
   const wrongNet = request.network && request.network !== currentNetwork ? getNetwork(request.network) : null;
   // A 0x address or an ENS name is paid through Cash out (lib/paymentRequest).
@@ -430,10 +439,12 @@ export function PaymentRequestBanner({
             : "Check the details below, then press Send privately."}
       </p>
 
-      {request.name && !contactLabel && request.to && (
+      {(request.name || partnerName) && !contactLabel && request.to && (
         <p className="mt-2 text-[12.5px] leading-relaxed text-warn">
-          The name comes from the link, not your contacts. Check the{" "}
-          {toWallet ? "address" : "Gloam address"} with them before you pay.
+          {request.name
+            ? "The name comes from the link, not your contacts."
+            : "A partner's code on a link doesn't vouch for who gets paid."}{" "}
+          Check the {toWallet ? "address" : "Gloam address"} with them before you pay.
         </p>
       )}
 
@@ -494,6 +505,9 @@ export function PartnerLine({ name }: { name: string }) {
 
 function AssetGlyph({ asset, size }: { asset: RequestAsset; size: number }) {
   if (!asset.native) return <TokenLogo id={asset.id} symbol={asset.symbol} size={size} />;
+  // Elysium's native coin is HYPE and BNB Chain's is BNB: each its own logo, never the ETH diamond below
+  if (asset.symbol === "HYPE") return <TokenLogo id="hype" symbol="HYPE" size={size} />;
+  if (asset.symbol === "BNB") return <TokenLogo id="bnb" symbol="BNB" size={size} />;
   return (
     <span
       aria-hidden

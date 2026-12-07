@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { formatEther, formatUnits, isAddress } from "viem";
-import { formatEth, shortAddress } from "@/lib/chain";
+import { shortAddress } from "@/lib/chain";
 import {
   useAppAccount,
   useAppBalance,
@@ -20,9 +20,9 @@ import { erc20Abi } from "@/lib/dex";
 import { estimateMaxNativeSend, type MaxNativeSend } from "@/lib/nativeSend";
 import { NATIVE_CHOICE, hasNativeCoin, maxTokenSend, pickedToken, publicSendTargetProblem, publicSendTokens } from "@/lib/publicSend";
 import { getRhPublicClient } from "@/lib/rhClient";
-import { formatAssetAmount } from "@/lib/shield";
+import { displayAmount, typedAmount } from "@/lib/amountShort";
 import { isDollarStable } from "@/lib/tokens";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
 import { hasCoingeckoMarks, useCoingeckoMarks } from "@/hooks/useCoingeckoMarks";
 import { useEthPrice, useLiveMarkets } from "@/hooks/useLiveMarkets";
 import { useTradingSettings } from "@/hooks/useTradingSettings";
@@ -31,12 +31,14 @@ import { Select } from "@/components/ui/Select";
 import { TokenLogo } from "./TokenLogo";
 import { WalletMenu } from "./WalletMenu";
 import { SuccessModal } from "./SuccessModal";
+import { walletErrorForPeople } from "@/lib/walletErrors";
+import { signInTo } from "@/lib/embeddedWallet";
 
 export function SendView() {
   const { address, isConnected, chainId, demo } = useAppAccount();
   const { network } = useNetwork();
   const onProduct = chainId === network.chainId;
-  const { ethUsd } = useEthPrice();
+  const { ethUsd, hypeUsd, bnbUsd } = useEthPrice();
   const { data: marketData } = useLiveMarkets();
   // Tokens the markets feed has no price for, $GLOAM and PONS among them.
   const { marks: geckoMarks } = useCoingeckoMarks(hasCoingeckoMarks(network.chainId));
@@ -109,6 +111,8 @@ export function SendView() {
       return;
     }
     if (settings.confirmSends) setShowSuccess(true);
+    // no pop-up: clear the amount here, so pressing Send again can't repeat the payment by accident
+    else setAmount("");
   }, [isSuccess, hash, receipt, sentSymbol, refetch, refetchToken, settings.confirmSends]);
 
   /** The amount in the asset's base units, or null when it doesn't read as a number. */
@@ -155,7 +159,10 @@ export function SendView() {
       setMaxSend({ ...max, to, chainId: network.chainId });
       setAmount(formatEther(max.value));
     } catch (e) {
-      if (run === maxRun.current) setFormError(e instanceof Error ? e.message : "Could not work out Max. Try again.");
+      // our own words (lib/nativeSend) are shown; an RPC error's text (viem's, with a shortMessage) is not
+      if (run === maxRun.current) {
+        setFormError(e instanceof Error && !("shortMessage" in e) ? e.message : "Could not work out Max. Try again.");
+      }
     } finally {
       // Max is off while it runs, so this is the only estimate in flight
       setEstimatingMax(false);
@@ -179,7 +186,8 @@ export function SendView() {
     tokenSend.reset();
     setShowSuccess(false);
     handledHash.current = null;
-    setSentAmount(amount);
+    // the success dialog's amount: two places, never rounded up
+    setSentAmount(displayAmount(value, decimals));
     setSentSymbol(symbol);
     setSentTo(to);
     if (token) {
@@ -223,13 +231,7 @@ export function SendView() {
   }
 
   // display only: Max reads the raw balance (lib/nativeSend, lib/publicSend), never this text
-  const balanceText = token
-    ? balance !== undefined
-      ? formatAssetAmount(balance, token.address)
-      : "0"
-    : bal
-      ? formatEth(bal.value, 6)
-      : "0";
+  const balanceText = displayAmount(isConnected && onProduct ? (balance ?? BigInt(0)) : BigInt(0), decimals);
   const amtNum = Number(amount);
   // "1,25" or "-1" is refused out loud, never quietly turned into 125 or 1
   const amountProblem = amountTextError(amount, decimals);
@@ -237,7 +239,11 @@ export function SendView() {
     ? isDollarStable(token)
       ? 1
       : (marketData?.markets?.find((m) => m.id === token.id)?.mark ?? geckoMarks.get(token.address.toLowerCase()) ?? null)
-    : ethUsd;
+    : network.family === "elysium"
+      ? hypeUsd
+      : network.family === "bnb"
+        ? bnbUsd
+        : ethUsd;
   const usdHint =
     usdEach && Number.isFinite(amtNum) && amtNum > 0
       ? formatUsd(amtNum * usdEach)
@@ -253,7 +259,7 @@ export function SendView() {
         <form onSubmit={onSubmit} className="gl-card min-w-0 p-5 sm:p-7">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <h2 className="t-title text-foreground">Send from your wallet</h2>
+              <h2 className="gl-action-title t-title text-foreground">Send from your wallet</h2>
               <p className="mt-1 text-[14px] leading-relaxed text-mute">
                 A regular transfer to any 0x address on {network.label}.
               </p>
@@ -277,7 +283,7 @@ export function SendView() {
                 aria-busy={estimatingMax || undefined}
                 className="tnum -my-2 inline-flex min-h-10 items-center gap-1.5 text-mute transition-colors hover:text-foreground disabled:opacity-45"
               >
-                Balance {isConnected && onProduct ? balanceText : "0"} {symbol}
+                Balance {balanceText} {symbol}
                 <span className="font-medium text-foreground">{estimatingMax ? "Max…" : "Max"}</span>
               </button>
             </div>
@@ -290,7 +296,7 @@ export function SendView() {
                 value={amount}
                 onChange={(e) => {
                   maxRun.current++;
-                  setAmount(e.target.value);
+                  setAmount(amountChars(e.target.value));
                 }}
                 className="tnum min-w-0 flex-1 bg-transparent text-[40px] font-light leading-[1.15] tracking-[-0.02em] text-foreground outline-none! placeholder:text-faint sm:text-[46px]"
                 aria-label="Amount to send"
@@ -312,7 +318,13 @@ export function SendView() {
                 }}
                 options={[
                   ...(nativeOk
-                    ? [{ value: NATIVE_CHOICE, label: network.primaryAsset.symbol, description: "Ether", icon: <EthMark /> }]
+                    ? [
+                        network.family === "elysium"
+                          ? { value: NATIVE_CHOICE, label: network.primaryAsset.symbol, description: "Hyperliquid", icon: <TokenLogo id="hype" symbol="HYPE" size={30} /> }
+                          : network.family === "bnb"
+                            ? { value: NATIVE_CHOICE, label: network.primaryAsset.symbol, description: "BNB", icon: <TokenLogo id="bnb" symbol="BNB" size={30} /> }
+                          : { value: NATIVE_CHOICE, label: network.primaryAsset.symbol, description: "Ether", icon: <EthMark /> },
+                      ]
                     : []),
                   ...tokens.map((t) => ({
                     value: t.id,
@@ -351,7 +363,7 @@ export function SendView() {
               <div className="flex min-h-11 items-center justify-between gap-4 py-2">
                 <dt className="text-mute">Sending</dt>
                 <dd className="tnum text-right text-foreground">
-                  {amount} {symbol}
+                  {typedAmount(amount)} {symbol}
                   {usdHint ? <span className="text-mute">, {usdHint}</span> : null}
                 </dd>
               </div>
@@ -363,11 +375,17 @@ export function SendView() {
           )}
 
           <div className="mt-6">
+            {/* Fast send skips the review, never the warning: a public send always says what shows, right by its button */}
+            {connectedOk && settings.fastSend && (
+              <p className="mb-3 text-[12.5px] leading-relaxed text-mute">
+                Public: the amount and both addresses show on the explorer.
+              </p>
+            )}
             {!connectedOk ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] bg-surface px-4 py-3">
                 <p className="text-[14px] text-mute">
                   {!isConnected
-                    ? "Connect a wallet to send."
+                    ? signInTo("send")
                     : `Switch to ${network.label} to send.`}
                 </p>
                 <WalletMenu />
@@ -384,7 +402,7 @@ export function SendView() {
                   : confirming
                     ? "Sending…"
                     : settings.fastSend
-                      ? "Send now"
+                      ? "Send publicly now"
                       : "Review and send"}
               </button>
             )}
@@ -395,7 +413,20 @@ export function SendView() {
               role="alert"
               className="mt-4 break-words rounded-xl bg-danger-soft px-4 py-3 text-[13.5px] leading-relaxed text-danger"
             >
-              {formError || sendError?.message.slice(0, 160)}
+              {formError || walletErrorForPeople(sendError)}
+            </p>
+          )}
+          {hash && isSuccess && !settings.confirmSends && receipt?.status !== "reverted" && (
+            <p className="mt-4 flex items-center justify-center gap-2 text-[13.5px] text-mute" aria-live="polite">
+              Sent.
+              <a
+                href={network.explorerTx(hash)}
+                target="_blank"
+                rel="noreferrer"
+                className="font-medium text-foreground underline-offset-4 hover:underline"
+              >
+                View transaction
+              </a>
             </p>
           )}
           {hash && !isSuccess && (
@@ -438,7 +469,7 @@ export function SendView() {
               <div className="flex h-11 items-center justify-between gap-3">
                 <dt className="text-mute">Amount</dt>
                 <dd className="tnum truncate text-foreground">
-                  {amtNum > 0 ? `${amount} ${symbol}` : "The full amount"}
+                  {amtNum > 0 ? `${typedAmount(amount)} ${symbol}` : "The full amount"}
                 </dd>
               </div>
             </dl>
@@ -491,7 +522,7 @@ export function SendView() {
                 <div className="flex min-h-12 items-center justify-between gap-4 py-2">
                   <dt className="text-mute">Amount</dt>
                   <dd className="tnum text-right text-foreground">
-                    {amount} {symbol}
+                    {typedAmount(amount)} {symbol}
                     {usdHint ? <span className="ml-1 text-mute">({usdHint})</span> : null}
                   </dd>
                 </div>
@@ -536,7 +567,7 @@ export function SendView() {
           <>
             <p>
               <span className="tnum font-medium text-foreground">
-                {sentAmount || "0"} {sentSymbol}
+                {sentAmount || displayAmount(BigInt(0), 0)} {sentSymbol}
               </span>{" "}
               to{" "}
               <span className="tnum text-foreground">

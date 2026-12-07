@@ -1,8 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DocsLayout } from "@/components/DocsLayout";
-import { mainnetPool } from "@/lib/mainnet";
+import { liveMainnetNames, mainnetPool } from "@/lib/mainnet";
+import { ELYSIUM } from "@/lib/elysium";
+import { BNB } from "@/lib/bnb";
+import { PUBLIC_MEMPOOL_CHAINS } from "@/lib/partnerCode";
 import { SWAP_REF_MAX, SWAP_REF_WORDS, swapNetworks } from "@/lib/swapLink";
+import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 
 /** Where a swap link fills in a swap now (lib/swapLink): the docs follow each network's switch. */
 const SWAP_NETWORKS = swapNetworks();
@@ -20,7 +24,11 @@ const ERRORS: [string, number | string, string][] = [
   ["rate_limited", 429, "Over 300 requests in a minute for this key. Retry-After says when to retry."],
   ["invalid_json", 400, "The body is not a JSON object."],
   ["bad_request", 400, "A relay field is malformed (proof, root, nullifier, commitments, asset, to, amount, memo). Relayed memos are capped at 2,048 bytes."],
-  ["network", 400, "chainId is not a network the relay serves (4663 or 4217 on mainnet, 46630 or 42431 on testnet)."],
+  [
+    "network",
+    400,
+    `chainId is not a network the relay serves (${[4663, 4217, 8453, 1, ...(ELYSIUM ? [ELYSIUM.chainId] : []), ...(BNB ? [BNB.chainId] : [])].join(", ").replace(/, (\d+)$/, " or $1")} on mainnet; 46630, 42431, 84532 or 11155111 on testnet).`,
+  ],
   ["bad_action", 400, "action is not transfer, unshield, memo, swap or swapExit."],
   ["no_swap, swap_router, swap_asset, same_asset, BadRoute", 400, "Private swaps are not live on that network, or the router, an asset or the route is not one Gloam knows there."],
   ["SwapExpired, swap_router_old", 409, "The swap's time ran out, or it was made for an earlier router. Get a new quote and prove again."],
@@ -161,7 +169,7 @@ export default function DocsPartnersPage() {
       <p>
         Your fee is an interface fee, like a front end&apos;s own fee. You set it,
         your user pays it on top of their payment, and it reaches you privately.
-        Gloam&apos;s own fees are separate: on mainnet a cash out costs 0.5%, kept by
+        Gloam&apos;s own fees are separate: on mainnet a cash out costs {CASH_OUT_FEE_PERCENT}, kept by
         the vault; direct deposits and private payments are free.
       </p>
       <ul>
@@ -490,6 +498,45 @@ curl https://gloam.trade/api/v1/relay \
         adds no partner fee. Yours is the transfer your app sent.
       </p>
 
+      <h2 id="solana">On Solana</h2>
+      <p>
+        On Solana your app sends through Gloam&apos;s Solana relay with{" "}
+        <code>@gloamtrade/sdk/solana</code>. Pass your key as <code>apiKey</code> when
+        you open the account, and what it does there counts to your account.
+      </p>
+      <pre>
+        <code>{`import { openSolanaAccount, paySolanaPrivately } from "@gloamtrade/sdk/solana";
+
+const account = await openSolanaAccount({ wallet, apiKey: process.env.GLOAM_API_KEY });
+const sent = await paySolanaPrivately(account, { to, asset: "USDC", amount: 1_000_000n });
+sent.attribution; // "on_landing": counted once it lands`}</code>
+      </pre>
+      <ul>
+        <li>
+          A private payment or cash out through the relay counts once it lands, read
+          from the chain: a payment with nothing about it, a cash out with its asset and
+          amount. One that never lands is never counted.
+        </li>
+        <li>
+          An add the user&apos;s wallet sends counts once it lands: the SDK reports its
+          signature to <code>POST /api/v1/deposits</code> with{" "}
+          <code>&quot;chainId&quot;: 792703809</code>. You can report one yourself the
+          same way, within 24 hours.
+        </li>
+        <li>Opening a private account counts as nothing.</li>
+        <li>
+          Use a <code>gloam_live_</code> key. A bad key is refused before anything is
+          sent, so a typo never sends a payment uncounted.
+        </li>
+        <li>
+          Calling the relay without the SDK: send the same{" "}
+          <code>Authorization: Bearer</code> header to{" "}
+          <code>POST /api/solana/relay</code>.
+        </li>
+        <li>A Solana cash out through the SDK pays Gloam no fee, so its vault fee is 0.</li>
+        <li>No partner fee is added on Solana yet.</li>
+      </ul>
+
       <h2>Your volume and fees</h2>
       <p>
         <code>GET /api/v1/activity?limit=50</code> returns what the portal shows:
@@ -558,17 +605,37 @@ curl https://gloam.trade/api/v1/relay \
         the chain the proof was made on; check <code>network.testnet</code> before
         you rely on it, since a testnet proof passes every check with test funds.
       </p>
+      <p>
+        A check is a snapshot. <code>checkedAt</code> says when it ran, and{" "}
+        <code>unspent</code> says whether the backing notes were unspent then:
+        true or false for a proof of funds, null for an exact balance or a
+        payment, which show the note was made, not that it is unspent. A proof of
+        funds lists its <code>claims.nullifiers</code>, so you can see when the
+        same notes back two proofs. Send <code>expectVerifier</code> with the name
+        you asked the holder to use, and a proof made for anyone else fails. No
+        proof holds the money: see{" "}
+        <Link href="/docs/proofs#snapshot">a proof is a snapshot</Link>.
+      </p>
+      <p>
+        Every result also carries <code>final: false</code> and a one-line{" "}
+        <code>finality</code>. A passing check is never settlement: until the
+        payee secures a payment in their own balance, the sender can still move
+        it back, and that goes for each payment in a payroll total too. To rely
+        on money, wait until it shows as secured in your own Gloam balance.
+      </p>
       <pre>
         <code>{`curl https://gloam.trade/api/v1/proofs/verify \\
   -H "Authorization: Bearer $GLOAM_API_KEY" \\
   -H "Content-Type: application/json" \\
-  -d '{ "proof": "gloamfunds1:eyJ2IjoxLCJraW5kIjoi..." }'
+  -d '{ "proof": "gloamfunds1:eyJ2IjoxLCJraW5kIjoi...", "expectVerifier": "Acme Bank" }'
 
 # data: { "format": "gloamfunds1", "kind": "funds", "ok": true, "expired": false,
 #   "checks": [ { "label": "The proof checks out", "state": "pass", ... },
 #               { "label": "Made for \\"Acme Bank\\"", "state": "pass", ... }, ... ],
-#   "claims": { "chainId": 4663, "asset": "0x5fc5...", "threshold": "1000000000", ... },
-#   "network": { "chainId": 4663, "key": "robinhood-mainnet", "name": "Robinhood Chain", "testnet": false } }`}</code>
+#   "claims": { "chainId": 4663, "asset": "0x5fc5...", "threshold": "1000000000", "nullifiers": [ "0x1c3f..." ], ... },
+#   "network": { "chainId": 4663, "key": "robinhood-mainnet", "name": "Robinhood Chain", "testnet": false },
+#   "unspent": true, "checkedAt": "2026-12-01T18:00:00.000Z", "final": false,
+#   "finality": "Not a hold. The holder can spend these funds right after this check." }`}</code>
       </pre>
 
       <h2>Payment request links</h2>
@@ -583,11 +650,11 @@ curl https://gloam.trade/api/v1/relay \
         <code>{`curl https://gloam.trade/api/v1/payment-requests \\
   -H "Authorization: Bearer $GLOAM_API_KEY" \\
   -H "Content-Type: application/json" \\
-  -d '{ "to": "gloamr1.AbC...", "network": "robinhood-mainnet", "asset": "USDG",
+  -d '{ "to": "gloamr2.AbC...", "network": "robinhood-mainnet", "asset": "USDG",
         "amount": "1250", "note": "Invoice 042", "name": "Acme",
         "partnerCode": "<your link code>" }'
 
-# 201: data.url = "https://gloam.trade/app/vault?tab=move&mode=pay#to=gloamr1...&amount=1250&asset=0x5fc5...&p=<your link code>"`}</code>
+# 201: data.url = "https://gloam.trade/app/vault?tab=move&mode=pay#to=gloamr2...&amount=1250&asset=0x5fc5...&p=<your link code>"`}</code>
       </pre>
       <p>
         <code>partnerCode</code> is optional: one of your account&apos;s live link
@@ -742,6 +809,8 @@ https://gloam.trade/app/vault?tab=swap#from=0x5fc5360D0400a0Fd4f2af552ADD042D716
           transaction can&apos;t be read before its block (Robinhood Chain, Tempo
           and their testnets). On Ethereum and Base, where pending transactions
           are public early, only payments sent through the relay count to links.
+          {ELYSIUM ? " Elysium counts the same way for now, until it is checked that its sequencer shows nothing early." : ""}
+          {BNB && PUBLIC_MEMPOOL_CHAINS.includes(BNB.chainId) ? " BNB Chain has public pending transactions too, so it counts the same way." : ""}
         </li>
         <li>
           <strong>What counts:</strong> Gloam reads each transaction on its chain
@@ -755,7 +824,8 @@ https://gloam.trade/app/vault?tab=swap#from=0x5fc5360D0400a0Fd4f2af552ADD042D716
           the transaction. One exception: a payment whose transaction failed on
           chain can be sent again by anyone holding its proof. Sent again through
           the relay, it counts to the first code tied to that payment, which is the
-          resender&apos;s if the failed send had none (on Ethereum and Base, always
+          resender&apos;s if the failed send had none (on Ethereum and Base{ELYSIUM ? " and Elysium" : ""}
+          {BNB && PUBLIC_MEMPOOL_CHAINS.includes(BNB.chainId) ? " and BNB Chain" : ""}, always
           the resender&apos;s).
         </li>
         <li>

@@ -5,16 +5,23 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { WagmiProvider } from "wagmi";
 import { wagmiConfig } from "@/lib/wagmi";
-import { TURNKEY_ENABLED } from "./TurnkeyEmbeddedProvider";
+import { EMBEDDED_WALLETS } from "@/lib/embeddedWallet";
 import { TurnkeyAutoConnect } from "./TurnkeyAutoConnect";
+import { TurnkeyKitGate } from "./TurnkeyKitGate";
 import { NetworkProvider } from "./NetworkProvider";
 import { CashOutProofRefresh } from "./CashOutProofRefresh";
 import { ReconnectWatchdog } from "./ReconnectWatchdog";
 import { PeopleCount } from "./PeopleCount";
 import { RecoverySync } from "./RecoverySync";
+import { AccountScope } from "./AccountScope";
+import { SolanaAccountProvider } from "./SolanaAccount";
+import { GloamSolanaAutoConnect } from "./GloamSolanaAutoConnect";
+import { SOLANA_RINGS_ENABLED } from "@/lib/solanaRings/config";
+import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
+import { StarknetAccountProvider } from "./StarknetAccount";
 
-// The Gloam wallet sheet uses the Turnkey kit: it loads only when Gloam wallets are on.
-const EmbeddedWalletFlow = dynamic(() => import("./EmbeddedWalletFlow"), { ssr: false });
+// Brings the private balance back on a new device after sign-in. Loaded apart from the page.
+const AutoRestore = dynamic(() => import("./AutoRestore"), { ssr: false });
 
 export function Web3Provider({ children }: { children: ReactNode }) {
   const [queryClient] = useState(
@@ -36,18 +43,36 @@ export function Web3Provider({ children }: { children: ReactNode }) {
       <QueryClientProvider client={queryClient}>
         <ReconnectWatchdog />
         <NetworkProvider>
-          {TURNKEY_ENABLED && (
+          {/* Gloam wallets: the Turnkey kit, its sign-in sheet and the create-a-wallet sheet load only when needed (TurnkeyKitGate) */}
+          {EMBEDDED_WALLETS && (
             <>
               <TurnkeyAutoConnect />
-              <EmbeddedWalletFlow />
+              <TurnkeyKitGate />
             </>
           )}
+          {/* Binds the signed-in account's own private account before anything private is read (lib/accountScope) */}
+          <AccountScope />
           <CashOutProofRefresh />
           <RecoverySync />
+          <AutoRestore />
           <PeopleCount />
-          {children}
+          {/* Gloam on Solana: one account for every page while Solana is the network picked;
+              someone signed in with a Gloam wallet is connected to its Solana account (GloamSolanaAutoConnect) */}
+          {SOLANA_RINGS_ENABLED ? (
+            <SolanaAccountProvider>
+              {EMBEDDED_WALLETS && <GloamSolanaAutoConnect />}
+              <StarknetSide>{children}</StarknetSide>
+            </SolanaAccountProvider>
+          ) : (
+            <StarknetSide>{children}</StarknetSide>
+          )}
         </NetworkProvider>
       </QueryClientProvider>
     </WagmiProvider>
   );
+}
+
+/** Gloam on Starknet: one account for every page while Starknet is the network picked (only while it is on). */
+function StarknetSide({ children }: { children: ReactNode }) {
+  return STARKNET_ENABLED ? <StarknetAccountProvider>{children}</StarknetAccountProvider> : <>{children}</>;
 }

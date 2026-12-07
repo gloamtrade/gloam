@@ -58,6 +58,10 @@ const BOARDS = {
   base: deployed("base-sepolia.json").contracts.GloamPayMemo,
   ethereum: deployed("ethereum-sepolia.json").contracts.GloamPayMemo,
 };
+// Elysium mainnet's board (deployed by Cloak from GloamPayMemo, unchanged) is in its own record.
+if (getGloamNetwork("elysium-mainnet")) BOARDS["elysium-mainnet"] = deployed("elysium-mainnet.json").contracts.GloamPayMemo ?? null;
+// BNB Chain mainnet's board, once its pool is in (bnb-mainnet-after-deploy.sh writes both).
+if (getGloamNetwork("bnb-mainnet")) BOARDS["bnb-mainnet"] = deployed("bnb-mainnet.json").contracts.GloamPayMemo ?? null;
 const ROUTERS = { "robinhood-mainnet": [RH_V1, RH_V2], "tempo-mainnet": [TEMPO_ROUTER] };
 
 const nets = gloamNetworks();
@@ -70,7 +74,7 @@ for (const net of nets) {
     for (const to of spellings(a)) is(cashOutTargetProblem(to, net), message, `${what} on ${net.key} (${to})`);
   };
   refuses(net.pool, CASH_OUT_TO_VAULT_MESSAGE, "the vault");
-  refuses(BOARDS[net.key], CASH_OUT_TO_BOARD_MESSAGE, "the board");
+  if (BOARDS[net.key]) refuses(BOARDS[net.key], CASH_OUT_TO_BOARD_MESSAGE, "the board");
   refuses(ZERO, CASH_OUT_TO_ZERO_MESSAGE, "the zero address");
   for (const r of ROUTERS[net.key] ?? []) refuses(r, CASH_OUT_TO_ROUTER_MESSAGE, "a router");
   const tokens = net.assets.filter((a) => a.address !== NATIVE_ASSET);

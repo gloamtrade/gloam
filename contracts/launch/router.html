@@ -29,7 +29,7 @@
 <body>
 <main>
   <h1>Deploy the swap router</h1>
-  <p>Deploys GloamVaultSwapV4c on Robinhood Chain, Base and Ethereum, and GloamVaultSwapTempo2 on Tempo, through the CREATE2 factory. Each card is on its own: deploy them in any order, on any day. Deploying moves no funds, needs no timelock, and changes nothing for anyone, because the app keeps using the routers it uses now until its switch is flipped. Follow <code>DEPLOY-ROUTER.md</code>. Connect <code>0x76b7…D4D8</code>.</p>
+  <p>Deploys GloamVaultSwapV4c on Robinhood Chain, Base, Ethereum and Elysium, and GloamVaultSwapTempo2 on Tempo, through the CREATE2 factory. Each card is on its own: deploy them in any order, on any day. Deploying moves no funds, needs no timelock, and changes nothing for anyone, because the app keeps using the routers it uses now until its switch is flipped. Follow <code>DEPLOY-ROUTER.md</code>. Connect <code>0x76b7…D4D8</code>.</p>
 
   <div class="card">
     <span class="name">What this page signs</span>
@@ -65,7 +65,7 @@ async function readBack(c) {
   const code = await rpc(c, "eth_getCode", [c.address, "latest"]);
   lines.push(["Code matches this compile, byte for byte", code.toLowerCase() === c.runtime]);
   const is = async (label, sel, want) => lines.push([label, addrOf(await read(c, c.address, "0x" + sel)) === want.toLowerCase()]);
-  await is("Vault", SEL.vault, plan.vault);
+  await is("Vault", SEL.vault, c.vault ?? plan.vault);
   await is("Treasury", SEL.treasury, plan.treasury);
   if (c.venue === "tempo") {
     await is("Stablecoin DEX", SEL.dex, c.dex);

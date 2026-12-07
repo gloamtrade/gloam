@@ -31,6 +31,7 @@ import {
   parseGloamChargePayload,
   parseGloamChargeRequest,
   settleGloamCharge,
+  SWEEP_LAND_GRACE_MS,
   toPaymentRequirements,
   fromPaymentRequirements,
   transfersInReceipt,
@@ -232,6 +233,23 @@ test("pull: the server submits the payer's transfer, so the payer never touches 
   assert.equal(receipt.status, "success");
   assert.deepEqual(pool.submitted, ["payee", "payee"], "the payee submitted the payment, then the sweep");
   assert.equal(config.stored[0]!.amountWei, "250");
+  await rejects(settle(ch, paid.credential.payload, config), /already used/);
+});
+
+test("pull: a transfer that lands between validation and settling (someone else sent it) still settles once", async () => {
+  const pool = mockPool();
+  const ch = await challengeFor(250n);
+  const paid = await pay(pool, ch, "pull");
+  const config = serverConfig(pool);
+  const validated = await validateGloamCharge({ challenge: ch, payload: paid.credential.payload, config });
+  assert.equal(validated.landed, false);
+  assert.equal(typeof validated.checkedAt, "number");
+  // The payer's transfer goes out from elsewhere right after the server read the pool.
+  const t = (paid.credential.payload as { transfer: { proof: Hex; root: Hex; nullifier: Hex; newCommitments: [Hex, Hex] } }).transfer;
+  await pool.transfer([t.proof, t.root, t.nullifier, t.newCommitments]);
+  const receipt = await settleGloamCharge({ challenge: ch, payload: paid.credential.payload, config, validated });
+  assert.equal(receipt.status, "success");
+  assert.deepEqual(pool.submitted, ["payee", "payee"], "the server's own submit of it reverts, the pool shows it landed, and the sweep follows");
   await rejects(settle(ch, paid.credential.payload, config), /already used/);
 });
 
@@ -445,8 +463,11 @@ test("a sweep through a smart account that succeeds outside while the transfer i
     },
   });
   await rejects(settle(ch, paid.credential.payload, bundled), /not in the pool|has not confirmed/, true);
-  // The retry sees the payer's spend and refuses for good.
-  await rejects(settle(ch, paid.credential.payload, serverConfig(pool, { replay })), /spent by someone else|do not grant/i);
+  // The retry sees the payer's spend: no fresh note, so no receipt. A lagging node could show the same, so it waits
+  // out the grace first (the bundle's own receipt succeeded, which proves nothing about the transfer inside it).
+  await rejects(settle(ch, paid.credential.payload, serverConfig(pool, { replay })), /has not confirmed/, true);
+  const later = () => Date.now() + SWEEP_LAND_GRACE_MS + 1_000;
+  await rejects(settle(ch, paid.credential.payload, serverConfig(pool, { replay, now: later })), /spent by someone else|do not grant/i);
 });
 
 test("pull: a transfer whose funding note was spent elsewhere is refused, and nothing is paid", async () => {
@@ -689,7 +710,10 @@ test("a retry that reads a sent sweep as it lands serves the payment, and a spen
     chainId: CHAIN_ID,
   });
   await taken.pool.transfer(back.exec.args);
-  await rejects(settle(taken.ch, taken.paid.credential.payload, serverConfig(taken.pool, { replay: taken.replay })), /spent by someone else/);
+  // Within the grace a spend with no fresh note may be a lagging node: retry, never a receipt. After it, refused.
+  await rejects(settle(taken.ch, taken.paid.credential.payload, serverConfig(taken.pool, { replay: taken.replay })), /has not confirmed/, true);
+  const later = () => Date.now() + SWEEP_LAND_GRACE_MS + 1_000;
+  await rejects(settle(taken.ch, taken.paid.credential.payload, serverConfig(taken.pool, { replay: taken.replay, now: later })), /spent by someone else/);
 });
 
 test("a sweep that fails tells the client what to do, never the text of the failure", async () => {

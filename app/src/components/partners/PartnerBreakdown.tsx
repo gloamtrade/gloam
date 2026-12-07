@@ -2,8 +2,9 @@
 
 import { HowItWorks } from "@/components/ui/HowItWorks";
 import type { ReactNode } from "react";
-import { getNetwork, networkName, type NetworkKey } from "@/lib/networks";
+import { partnerNet } from "@/lib/partnerNetworks";
 import type { ActivityKind, ActivitySource, PartnerStats } from "@/lib/partners";
+import { displayAmountText } from "@/lib/amountShort";
 
 /**
  * One partner's figures for one tier (mainnet or testnet, never added together),
@@ -42,9 +43,9 @@ function fmtUsd(n: number | null | undefined): string {
   return usd.format(n);
 }
 
+/** A token amount as text, two places, cut down (lib/amountShort). */
 function fmtTokens(v: string): string {
-  const n = Number(v);
-  return Number.isFinite(n) ? n.toLocaleString("en-US", { maximumFractionDigits: 6 }) : v;
+  return displayAmountText(v);
 }
 
 function fmtDay(day: string): string {
@@ -56,10 +57,10 @@ function Table({ headers, rows, empty, minWidth = 560 }: { headers: string[]; ro
   return (
     <div className="overflow-x-auto">
       <table className="tnum w-full text-left text-[14px]" style={{ minWidth }}>
-        <thead className="border-b border-line bg-surface">
+        <thead className="border-b border-line">
           <tr>
             {headers.map((h, i) => (
-              <th key={`${h}-${i}`} className="whitespace-nowrap px-4 py-3 text-[12.5px] font-medium text-mute first:pl-5 sm:first:pl-6">
+              <th key={`${h}-${i}`} className="whitespace-nowrap px-4 pb-2.5 pt-3.5 text-[12px] font-normal text-mute first:pl-5 sm:first:pl-6">
                 {h}
               </th>
             ))}
@@ -69,7 +70,7 @@ function Table({ headers, rows, empty, minWidth = 560 }: { headers: string[]; ro
           {rows.map((row, i) => (
             <tr key={i} className="border-b border-line last:border-0">
               {row.map((cell, j) => (
-                <td key={j} className={`h-[50px] whitespace-nowrap px-4 py-2 first:pl-5 sm:first:pl-6 ${j === 0 ? "text-foreground" : "text-soft"}`}>
+                <td key={j} className={`h-[54px] whitespace-nowrap px-4 py-2 first:pl-5 sm:first:pl-6 ${j === 0 ? "text-foreground" : "text-foreground/85"}`}>
                   {cell}
                 </td>
               ))}
@@ -208,7 +209,7 @@ export function PartnerBreakdown({
           headers={["Token", "Network", "Cash outs", "Deposits", "Swap inputs", "Vault fee"]}
           rows={stats.byAsset.map((a) => [
             a.symbol,
-            networkName(getNetwork(a.network as NetworkKey)),
+            partnerNet(a.network).name,
             fmtTokens(a.byKind.cash_out),
             fmtTokens(a.byKind.deposit),
             fmtTokens(a.byKind.private_swap),

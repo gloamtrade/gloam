@@ -19,9 +19,10 @@
  * browser.
  */
 import { parseUnits, zeroAddress } from "viem";
+import { displayAmountText } from "./amountShort";
 import { moneyInKind, whenLabel } from "./cashOutPlan";
 import type { LocalNote } from "./shield";
-import { knownTokens } from "./tokens";
+import { knownTokens, nativeTokenFor } from "./tokens";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -32,6 +33,10 @@ export const SAME_AMOUNT_LOOKBACK_MS = 7 * DAY;
 export const STABLE_PRESETS = ["25", "50", "100", "250", "500", "1000"] as const;
 /** Round amounts offered for ETH and WETH. */
 export const ETH_PRESETS = ["0.01", "0.05", "0.1", "0.5"] as const;
+/** Round amounts offered for HYPE, Elysium's native coin (one deposit is up to 12). */
+export const HYPE_PRESETS = ["1", "2", "5", "10"] as const;
+/** Round amounts offered for BNB, BNB Chain's native coin. */
+export const BNB_PRESETS = ["0.05", "0.1", "0.5", "1"] as const;
 
 /** What the checks read of a note. */
 export type PrivacyNote = Pick<LocalNote, "id" | "chainId" | "pool" | "asset" | "amountWei" | "createdAt" | "from" | "source">;
@@ -54,7 +59,7 @@ export function sameScope(n: Pick<PrivacyNote, "chainId" | "pool">, scope: CashO
 // ---------------------------------------------------------------- amounts
 
 export type PresetAmount = {
-  /** "1,000", "0.05". */
+  /** "1,000.00", "0.05": two places, as every amount shows (lib/amountShort). */
   label: string;
   /** What the input field gets: "1000", "0.05". */
   value: string;
@@ -65,7 +70,10 @@ export type PresetAmount = {
 /** Which round amounts suit an asset on a chain, from the app's token list. */
 export function presetsFor(chainId: number, asset: string): { values: readonly string[]; decimals: number } {
   const a = asset.toLowerCase();
-  if (a === zeroAddress) return { values: ETH_PRESETS, decimals: 18 };
+  if (a === zeroAddress) {
+    const id = nativeTokenFor(chainId).id;
+    return { values: id === "hype" ? HYPE_PRESETS : id === "bnb" ? BNB_PRESETS : ETH_PRESETS, decimals: 18 };
+  }
   const t = knownTokens(chainId).find((x) => x.address.toLowerCase() === a);
   if (!t) return { values: [], decimals: 18 };
   if (t.kind === "stablecoin") return { values: STABLE_PRESETS, decimals: t.decimals };
@@ -84,7 +92,7 @@ export function presetAmounts(p: { chainId: number; asset: string; spendable: bi
   for (const value of values) {
     const wei = parseUnits(value, decimals);
     if (wei <= 0n || wei > p.spendable) continue;
-    out.push({ value, wei, label: Number(value).toLocaleString("en-US", { maximumFractionDigits: 6 }) });
+    out.push({ value, wei, label: displayAmountText(value) });
   }
   return out;
 }
@@ -230,3 +238,16 @@ export function cashOutPrivacyWarnings(p: {
   }
   return out;
 }
+
+/**
+ * The one quiet line under Pay's and Cash out's buttons, before the tap: what
+ * stays hidden, and on the vault networks, that this device makes the proof.
+ * What shows of the wallet is said by the Hide my wallet card above.
+ */
+export const PAY_PRIVATE_LINE = {
+  direct: "Who you paid and how much stay hidden. Your device makes the proof.",
+  bearer: "The amount and who claims it stay hidden. Your device makes the proof.",
+} as const;
+
+/** Under Cash out's button: public, and what still stays hidden. */
+export const CASH_OUT_LINE = "Cashing out is public. Which deposit it came from stays hidden.";

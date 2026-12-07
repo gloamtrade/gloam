@@ -5,8 +5,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { XrayLookup, XrayLookupError } from "@/app/api/xray/route";
 import { AppLink } from "@/components/AppLink";
 import { TokenLogo } from "@/components/app/TokenLogo";
+import { chainLogoSrc } from "@/lib/chainLogo";
 import { SealedField } from "@/components/ui/SealedField";
 import { formatUsdCompact } from "@/lib/markets";
+import { displayAmountText } from "@/lib/amountShort";
 import type { XrayBalances, XrayHolding } from "@/lib/xray/balances";
 import { readWalletHistory, type XrayHistory, type XrayProgress } from "@/lib/xray/historyRead";
 import { shortAddress, type XrayQuery } from "@/lib/xray/input";
@@ -37,11 +39,9 @@ function usd(n: number): string {
   return n < 1_000_000 ? usdFmt.format(n) : formatUsdCompact(n);
 }
 
+/** A token amount as text, two places, cut down (lib/amountShort). */
 function amount(text: string): string {
-  const n = Number(text);
-  if (!Number.isFinite(n)) return text;
-  if (n > 0 && n < 0.0001) return "<0.0001";
-  return n.toLocaleString("en-US", { maximumFractionDigits: n < 1 ? 4 : 2 });
+  return displayAmountText(text);
 }
 
 function utcDate(ms: number): string {
@@ -84,9 +84,9 @@ function HoldingRow({ h }: { h: XrayHolding }) {
         <TokenLogo id={h.id} symbol={h.symbol} size={28} />
         <span className="absolute -bottom-1 -right-1 h-4 w-4 overflow-hidden rounded-full border border-surface bg-surface">
           {/* eslint-disable-next-line @next/next/no-img-element -- small local logos */}
-          <img src={`/brand/chains/${h.chainId}.png`} alt="" width={14} height={14} className="h-full w-full object-cover dark:hidden" />
+          <img src={chainLogoSrc(h.chainId)} alt="" width={14} height={14} className="h-full w-full object-cover dark:hidden" />
           {/* eslint-disable-next-line @next/next/no-img-element -- small local logos */}
-          <img src={`/brand/chains/${h.chainId}-dark.png`} alt="" width={14} height={14} className="hidden h-full w-full object-cover dark:block" />
+          <img src={chainLogoSrc(h.chainId, true)} alt="" width={14} height={14} className="hidden h-full w-full object-cover dark:block" />
         </span>
       </span>
       <span className="min-w-0 flex-1">

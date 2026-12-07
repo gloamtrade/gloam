@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { DocsLayout } from "@/components/DocsLayout";
 import { mainnetPool } from "@/lib/mainnet";
+import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 
 export const metadata: Metadata = {
   title: "Virtuals agents",
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/docs/virtuals" },
 };
 
-const REPO = "https://github.com/cryptoduke01/gloam/tree/main";
+const REPO = "https://github.com/gloamtrade/gloam/tree/main";
 const PLUGIN = `${REPO}/packages/game-plugin-gloam`;
 const PROVIDER = `${REPO}/examples/virtuals-acp-provider`;
 
@@ -35,7 +36,7 @@ const FUNCTIONS: { name: string; args: string; does: string; chain: string }[] =
   {
     name: "gloam_pay_privately",
     args: "to, amount?, asset?, note?, seal_to?",
-    does: "Pays a Gloam address (gloamr1.…), a payment request link, or \"claim link\" for someone with no Gloam address. The note is a private line only the payee can read.",
+    does: "Pays a Gloam address (gloamr2.… or gloamr1.…), a payment request link, or \"claim link\" for someone with no Gloam address. The note is a private line only the payee can read.",
     chain: "A private transfer: no amount, no parties",
   },
   {
@@ -47,7 +48,7 @@ const FUNCTIONS: { name: string; args: string; does: string; chain: string }[] =
   {
     name: "gloam_cash_out",
     args: "amount, to, asset?",
-    does: "From the private balance to a public 0x address. The pool keeps 0.5%.",
+    does: `From the private balance to a public 0x address. The pool keeps ${CASH_OUT_FEE_PERCENT}.`,
     chain: "The cash out: asset, amount and recipient",
   },
   {
@@ -359,10 +360,10 @@ GLOAM_LIMITS_FILE=./limits.json
       <pre>
         <code className="language-json">{`{
   "payouts": [
-    { "to": "gloamr1.…", "amount": "7", "note": "march" },
+    { "to": "gloamr2.…", "amount": "7", "note": "march" },
     { "to": "claim-link", "amount": "3" }
   ],
-  "replyTo": "gloamr1.…"
+  "replyTo": "gloamr2.…"
 }`}</code>
       </pre>
       <p>
@@ -371,7 +372,7 @@ GLOAM_LIMITS_FILE=./limits.json
         it:
       </p>
       <pre>
-        <code className="language-json">{`{ "sealedPayouts": "gloam2t.…", "replyTo": "gloamr1.…" }`}</code>
+        <code className="language-json">{`{ "sealedPayouts": "gloam2t.…", "replyTo": "gloamr2.…" }`}</code>
       </pre>
       <p>Rules the provider keeps:</p>
       <ul>
@@ -497,7 +498,7 @@ GLOAM_LIMITS_FILE=./limits.json
                 <code>robinhood-mainnet</code>
               </td>
               <td>Robinhood Chain mainnet</td>
-              <td>Live, beta limits</td>
+              <td>Live, deposit limits</td>
               <td>USDG, GLOAM, PONS, CASHCAT, ETH, AI and ORBIO</td>
             </tr>
             <tr>
@@ -505,7 +506,7 @@ GLOAM_LIMITS_FILE=./limits.json
                 <code>base-mainnet</code>
               </td>
               <td>Base mainnet</td>
-              <td>{BASE_MAINNET_LIVE ? "Live, beta limits" : "Next. Refused until its vault is live"}</td>
+              <td>{BASE_MAINNET_LIVE ? "Live, deposit limits" : "Next. Refused until its vault is live"}</td>
               <td>USDC, EURC, USDT, ETH</td>
             </tr>
             <tr>
@@ -521,7 +522,7 @@ GLOAM_LIMITS_FILE=./limits.json
                 <code>tempo-mainnet</code>
               </td>
               <td>Tempo mainnet</td>
-              <td>Live, beta limits</td>
+              <td>Live, deposit limits</td>
               <td>USDC.e, pathUSD, USDT0, OUSD</td>
             </tr>
           </tbody>
@@ -529,7 +530,7 @@ GLOAM_LIMITS_FILE=./limits.json
       </div>
       <ul>
         <li>
-          <strong>Beta limits on mainnet:</strong> 50,000 of a stablecoin per
+          <strong>Deposit limits on mainnet:</strong> 50,000 of a stablecoin per
           deposit and 2,500,000 in total per stablecoin.
         </li>
         <li>
@@ -580,7 +581,7 @@ GLOAM_LIMITS_FILE=./limits.json
       </p>
       <h3>What does it cost?</h3>
       <p>
-        Adding money directly and paying privately are free. A cash out costs 0.5%. The
+        Adding money directly and paying privately are free. A cash out costs {CASH_OUT_FEE_PERCENT}. The
         payout provider charges 0.5%, at least 0.05, and ACP takes its own fees
         on what is escrowed.
       </p>
@@ -592,7 +593,7 @@ GLOAM_LIMITS_FILE=./limits.json
       </p>
       <h3>Is mainnet ready for my agent?</h3>
       <p>
-        Mainnet is beta software with deposit limits. The code was reviewed
+        Mainnet is live with deposit limits. The code was reviewed
         internally before launch, and Kann Audits reviewed the vault contracts (<Link href="/security">report, 1 November 2026</Link>) and
         found no Critical, High or Medium issues. The plugin, SDK and relay were not part of that
         review. Start an agent on small limits and raise them

@@ -1,18 +1,19 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useReadContracts } from "wagmi";
-import { formatUnits } from "viem";
 import { formatEth } from "@/lib/chain";
+import { displayAmount } from "@/lib/amountShort";
 import { useAppAccount, useAppBalance, useAppTokenBalances } from "@/lib/demo";
 import { useNetwork } from "./NetworkProvider";
 import { faucetFor } from "@/lib/faucet";
 import { useLiveMarkets } from "@/hooks/useLiveMarkets";
 import { useLocalShieldNotes } from "@/hooks/useLocalShieldNotes";
+import { useAutoRestoreStatus } from "@/hooks/useAutoRestoreStatus";
 import { useTradingSettings } from "@/hooks/useTradingSettings";
 import {
   formatTokenAmount,
@@ -30,18 +31,18 @@ import {
   walletDisplayTokensFor,
   type OnchainToken,
 } from "@/lib/tokens";
+import { isElysiumChainId } from "@/lib/elysium";
+import { isBnbChainId } from "@/lib/bnb";
 import { COINGECKO_MARKED, hasCoingeckoMarks, useCoingeckoMarks } from "@/hooks/useCoingeckoMarks";
 import { useOpenGatedTokens } from "@/hooks/useOpenGatedTokens";
 import {
   privateHeadline,
-  tidyAmount,
   splitWalletRows,
   walletRowValue,
   walletTotal,
   type WalletHolding,
 } from "@/lib/portfolioValue";
 import {
-  assetDecimals,
   assetLabel,
   formatAssetAmount,
   isNativeAsset,
@@ -49,8 +50,12 @@ import {
 } from "@/lib/shield";
 import { isClaimedNote, isSecuredClaim, isUnsecuredClaim } from "@/lib/claimSweep";
 import { canExitVaultSwap } from "@/lib/vaultSwap";
+import { canExitMontra } from "@/lib/montra";
 import { SwapExit } from "./SwapExit";
 import { SealedField } from "@/components/ui/SealedField";
+import { SealDots } from "@/components/ui/SealDots";
+import { AmountToggle } from "@/components/ui/AmountToggle";
+import { useHideAmounts } from "@/lib/hideAmounts";
 import { ActivityFeed } from "./ActivityFeed";
 import { AddressChip } from "./AddressChip";
 import { FirstPaymentCard } from "./FirstPaymentCard";
@@ -60,16 +65,17 @@ import { PaymentNoteLine } from "./PaymentNote";
 import { TokenLogo } from "./TokenLogo";
 import { WalletMenu } from "./WalletMenu";
 import { NetworkPulse } from "./NetworkPulse";
-import { Sparkline } from "./Sparkline";
 import { BRIDGE_DESTINATIONS, bridgeVisible } from "@/lib/bridge";
 import { addAssetHref, pickAddAsset } from "@/lib/vaultHub";
+import { SIGN_IN_WORDS } from "@/lib/embeddedWallet";
+import { FitText } from "@/components/ui/FitText";
 
 // The swap sheet is most of the bridge code and brings the animation library;
 // it loads after the page, for the one row that offers it.
 const SwapToStableButton = dynamic(() => import("./BridgeIn").then((m) => m.SwapToStableButton), { ssr: false });
 
 /* Small marks that carry the public / private duality. */
-function LockIcon({ className = "" }: { className?: string }) {
+export function LockIcon({ className = "" }: { className?: string }) {
   return (
     <svg className={className} width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden>
       <rect x="5" y="10.5" width="14" height="10" rx="2.5" stroke="currentColor" strokeWidth="1.8" />
@@ -78,28 +84,28 @@ function LockIcon({ className = "" }: { className?: string }) {
   );
 }
 
-function AddIcon() {
+export function AddIcon() {
   return (
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
       <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
     </svg>
   );
 }
-function SendIcon() {
+export function SendIcon() {
   return (
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
       <path d="M7 17L17 7M9 7h8v8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
-function ReceiveIcon() {
+export function ReceiveIcon() {
   return (
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
       <path d="M17 7L7 17M15 17H7V9" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
-function CashOutIcon() {
+export function CashOutIcon() {
   return (
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
       <path d="M12 4v10m0 0l-4-4m4 4l4-4M5 19h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
@@ -107,12 +113,13 @@ function CashOutIcon() {
   );
 }
 
-function QuickAction({
+export function QuickAction({
   href,
   label,
   short,
   icon,
   primary = false,
+  outline = false,
   disabled = false,
   className = "",
 }: {
@@ -122,10 +129,12 @@ function QuickAction({
   short?: string;
   icon: ReactNode;
   primary?: boolean;
+  /** The second of two: a button in its own right, not a quiet link. */
+  outline?: boolean;
   disabled?: boolean;
   className?: string;
 }) {
-  const cls = `btn ${primary ? "btn-ink" : "btn-quiet"} ${className}`;
+  const cls = `btn ${primary ? "btn-ink" : outline ? "btn-ghost" : "btn-quiet"} ${className}`;
   const text = short ? (
     <>
       <span className="sm:hidden">{short}</span>
@@ -143,10 +152,27 @@ function QuickAction({
     );
   }
   return (
-    <Link href={href} className={cls} aria-label={short ? label : undefined}>
+    <IntentLink href={href} className={cls} aria-label={short ? label : undefined}>
       {icon}
       {text}
-    </Link>
+    </IntentLink>
+  );
+}
+
+/** On a phone the three share one row, as words without their marks. */
+const PHONE_THREE = "btn-lg max-sm:px-1.5 max-sm:[&>svg]:hidden";
+
+/**
+ * The private balance's three moves on Home, on every network: Add funds (the
+ * one primary), Pay and Cash out.
+ */
+export function BalanceActions({ addHref = "/app/vault?tab=shield", disabled = false }: { addHref?: string; disabled?: boolean }) {
+  return (
+    <div className="mt-8 grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3 lg:mt-10">
+      <QuickAction href={addHref} label="Add funds" icon={<AddIcon />} primary disabled={disabled} className={PHONE_THREE} />
+      <QuickAction href="/app/vault?tab=move" label="Pay" icon={<SendIcon />} outline disabled={disabled} className={PHONE_THREE} />
+      <QuickAction href="/app/vault?tab=move&mode=cashout" label="Cash out" icon={<CashOutIcon />} outline disabled={disabled} className={PHONE_THREE} />
+    </div>
   );
 }
 
@@ -163,6 +189,16 @@ type WalletRow = WalletHolding & {
   /** Add takes it (the gas coin and the pool's tokens); a stock or swap token can't be added as it is. */
   addable: boolean;
 };
+
+/** An empty balance as every amount shows: two places (lib/amountShort). */
+const ZERO_SHOWN = displayAmount(BigInt(0), 0);
+
+/** What a held refund came from, for its line: a name claim, a Montra launch or buy, or a swap. */
+function heldRefundWhat(n: { nameClaim?: unknown; montra?: { launch?: unknown } }): string {
+  if (n.nameClaim) return "A name claim with this";
+  if (n.montra) return n.montra.launch ? "A Montra launch with this" : "A Montra buy with this";
+  return "A swap of this";
+}
 
 const uiMultiplierAbi = [
   { type: "function", name: "uiMultiplier", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
@@ -212,8 +248,19 @@ export function PortfolioView() {
   // unit is worth $1, never the ETH price. The wallet card labels it with the
   // chain's own symbol rather than a hardcoded "ETH".
   const nativeSymbol = network.primaryAsset.symbol;
-  const nativeUsdRate: number | null = isTempo ? 1 : ethUsd;
-  // $GLOAM and the swap tokens on Robinhood Chain mainnet, and BDX on Base and Ethereum, priced like Transparency does.
+  const isElysium = isElysiumChainId(network.chainId);
+  const isBnb = isBnbChainId(network.chainId);
+  // The gas coin's own price: HYPE on Elysium, BNB on BNB Chain, never ETH's.
+  const nativeUsdRate: number | null = isTempo
+    ? 1
+    : isElysium
+      ? (marketData?.hypeUsd ?? null)
+      : isBnb
+        ? (marketData?.bnbUsd ?? null)
+        : ethUsd;
+  const nativeId = isElysium ? "hype" : isBnb ? "bnb" : "eth";
+  const nativeName = isElysium ? "Hyperliquid" : isBnb ? "BNB" : "Ether";
+  // $GLOAM and the swap tokens on Robinhood Chain mainnet, and BDX on BNB Chain, priced like Transparency does.
   const { marks: geckoMarks, pending: geckoPending } = useCoingeckoMarks(hasCoingeckoMarks(network.chainId));
   // BDX, or ETH on Robinhood Chain, is offered to Add only once the vault's live limit for it is open.
   const openGated = useOpenGatedTokens();
@@ -289,6 +336,9 @@ export function PortfolioView() {
   // Claimed payments the vault hasn't shown yet are listed after the balance, never counted in it.
   // Swap refunds held outside the vault too, and those first, as only six rows show.
   const vaultRows = useMemo(() => [...heldRefunds, ...shieldNotes, ...waitingClaims], [heldRefunds, shieldNotes, waitingClaims]);
+  // A restore from the backup on its way (lib/autoRestore): the balance is not known yet, so never a 0.
+  const autoRestore = useAutoRestoreStatus(address);
+  const restoring = autoRestore.kind === "checking" || autoRestore.kind === "running";
   const queryClient = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
   // The wallet card's zero balances, folded under "Show N more" until asked for.
@@ -424,6 +474,16 @@ export function PortfolioView() {
   const tokensUnpriced = positions.filter((p) => p.raw > BigInt(0) && !p.priced).map((p) => p.symbol);
   const publicUnpriced = [...(!isTempo && nativeWei > BigInt(0) && nativeUsdRate == null ? [nativeSymbol] : []), ...tokensUnpriced];
   const unpriced = [...new Set([...shieldUnpriced, ...publicUnpriced])];
+  // A price still loading (the markets feed's first read, CoinGecko for $GLOAM and PONS):
+  // the figures wait for it rather than show a total that jumps a second later.
+  const pricesPending =
+    unpricedRows.some((r) => {
+      if (isNativeAsset(r.asset)) return marketsPending;
+      const tok = knownHere.find((t) => t.address.toLowerCase() === r.asset.toLowerCase());
+      return tok ? pricePending(tok) : false;
+    }) ||
+    positions.some((p) => p.raw > BigInt(0) && !p.priced && p.pending) ||
+    (!isTempo && nativeWei > BigInt(0) && nativeUsdRate == null && marketsPending);
 
   // Public (wallet + tokens) vs sealed (vault) split, the whole point.
   const publicUsd = nativeHeldUsd + stocksUsd;
@@ -440,6 +500,8 @@ export function PortfolioView() {
   // chain (and can be absurdly large), so hold everything at zero until the
   // wallet is switched, which is exactly what the wrong-network banner says.
   const balancesVisible = isConnected && onProduct;
+  // The eye: hides every amount on screen (this browser only, nothing on chain).
+  const [amountsHidden] = useHideAmounts();
 
   // The wallet card: the gas coin (never on Tempo) and every token the vault
   // takes, in one list and one order, the zero balances folded after the rest.
@@ -466,9 +528,9 @@ export function PortfolioView() {
       rows.push({
         key: "native",
         native: true,
-        id: "eth",
+        id: nativeId,
         symbol: nativeSymbol,
-        name: "Ether",
+        name: nativeName,
         raw: nativeWei,
         decimals: 18,
         amount,
@@ -482,7 +544,7 @@ export function PortfolioView() {
       });
     }
     return rows;
-  }, [network.chainId, positions, nativeWei, nativeSymbol, nativeUsdRate, marketsPending, openGated]);
+  }, [network.chainId, positions, nativeWei, nativeSymbol, nativeId, nativeName, nativeUsdRate, marketsPending, openGated]);
   const walletSplit = useMemo(() => splitWalletRows(walletRows), [walletRows]);
   const foldEmpty = walletSplit.held.length > 0 && walletSplit.empty.length > 0;
   const walletShown = foldEmpty && !showEmptyRows ? walletSplit.held : [...walletSplit.held, ...walletSplit.empty];
@@ -498,7 +560,7 @@ export function PortfolioView() {
   const totalDisplay = !balancesVisible
     ? settings.showUsd
       ? formatUsd(0)
-      : `0 ${nativeSymbol}`
+      : `${formatEth(BigInt(0))} ${nativeSymbol}`
     : totalUsd != null && settings.showUsd
       ? formatUsdCompact(totalUsd)
       : `${formatEth(nativeWei + shieldedWei)} ${nativeSymbol}`;
@@ -511,14 +573,13 @@ export function PortfolioView() {
       : `${formatEth(balancesVisible ? nativeWei : BigInt(0))} ${nativeSymbol}, ${stockCount} ${stockCount === 1 ? "token" : "tokens"}`;
 
   // The hero number: what sits in the vault, only readable in this browser. What the
-  // dollars leave out is shown by amount: "$100 + 1,000 GLOAM" rather than "2 assets".
-  // A short amount: this is the big number, and the rows below keep every decimal.
-  const amountOfRow = (r: (typeof shieldRows)[number]) =>
-    `${tidyAmount(Number(formatUnits(r.amount, isNativeAsset(r.asset) ? 18 : assetDecimals(r.asset))))} ${r.label}`;
+  // dollars leave out is shown by amount: "$100 + 1,000.00 GLOAM" rather than "2 assets".
+  // Two places, cut down, like every amount (lib/amountShort), from the raw units.
+  const amountOfRow = (r: (typeof shieldRows)[number]) => `${formatAssetAmount(r.amount, r.asset)} ${r.label}`;
   const vaultValue = !balancesVisible
-    ? "0"
+    ? ZERO_SHOWN
     : !hasShield
-      ? "0"
+      ? ZERO_SHOWN
       : shieldRows.length === 1
         ? amountOfRow(shieldRows[0])
         : `${shieldRows.length} assets`;
@@ -526,19 +587,24 @@ export function PortfolioView() {
   const privateDisplay = !balancesVisible
     ? settings.showUsd
       ? formatUsd(0)
-      : "0"
+      : ZERO_SHOWN
     : privateHeadline({
         showUsd: settings.showUsd,
         sealedUsd,
         unpriced: unpricedRows.map(amountOfRow),
+        pending: pricesPending,
         vaultValue,
         formatUsd: formatUsdCompact,
       });
   const privateSub = !isConnected
-    ? "Connect a wallet to see your private balance."
+    ? "Sign in to see your balance."
     : !onProduct
       ? `Switch your wallet to ${network.label} to see balances.`
-      : balanceSyncing
+      : restoring
+        ? autoRestore.kind === "running" && autoRestore.prompt
+          ? "Confirm in your wallet to bring your private balance to this device. It's free and sends nothing."
+          : "Syncing your private balance…"
+        : balanceSyncing
         ? "Syncing your vault…"
         : !hasShield
           ? shieldLive
@@ -548,7 +614,7 @@ export function PortfolioView() {
             : "The private vault is not live on this network yet."
           : settings.showUsd && sealedUsd > 0 && shieldUnpriced.length === 0
             ? `${vaultValue} in your vault. Nobody else can see it.`
-            : "Hidden from the public. Only this browser can read it.";
+            : "Hidden from the public. Only you can see it.";
 
 
   return (
@@ -561,69 +627,93 @@ export function PortfolioView() {
       <section className="gl-card relative overflow-hidden">
         <SealedField tone="soft" />
         <div className="relative z-[1] max-sm:p-6 sm:p-8 lg:p-10">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <span className="text-[14px] text-soft">Private balance</span>
-              <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-sealed-soft px-2.5 text-[12px] font-medium text-sealed">
+          {/* under large text the controls drop to their own line instead of sliding under the badge */}
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+              <span className="whitespace-nowrap text-[14px] text-soft">Private balance</span>
+              {/* on the narrowest phones the lock says it alone, so the row never wraps */}
+              <span className="inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-sealed-soft px-2.5 text-[12px] font-medium text-sealed">
                 <LockIcon />
-                Only you
+                <span className="max-[359px]:sr-only">Only you</span>
               </span>
             </div>
-            <div className="-mr-2 flex items-center gap-0.5">
+            <div className="-mr-2 flex min-h-10 items-center gap-0.5">
               <NetworkPulse />
-              <button
-                type="button"
-                onClick={() => void refreshAll()}
-                disabled={refreshing || !isConnected}
-                aria-label="Refresh balances"
-                title="Refresh balances"
-                className="grid h-10 w-10 place-items-center rounded-full text-mute transition-colors hover:bg-surface hover:text-foreground disabled:opacity-60"
-              >
-                <svg
-                  aria-hidden
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  className={refreshing || syncing ? "animate-spin motion-reduce:animate-none" : undefined}
+              {balancesVisible && <AmountToggle />}
+              {/* Nothing to refresh before a wallet is in: no control then, rather than a dead one. */}
+              {isConnected && (
+                <button
+                  type="button"
+                  onClick={() => void refreshAll()}
+                  disabled={refreshing}
+                  aria-label="Refresh balances"
+                  title="Refresh balances"
+                  className="grid h-10 w-10 place-items-center rounded-full text-mute transition-colors hover:bg-surface hover:text-foreground disabled:opacity-60"
                 >
-                  <path
-                    d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </button>
+                  <svg
+                    aria-hidden
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    className={refreshing || syncing ? "animate-spin motion-reduce:animate-none" : undefined}
+                  >
+                    <path
+                      d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+              )}
             </div>
           </div>
 
-          <p
-            className={`tnum mt-8 truncate max-sm:text-[52px] font-light leading-none tracking-[-0.03em] sm:text-[72px] lg:mt-10 ${
+          <FitText min={28}
+            className={`tnum mt-8 max-sm:text-[52px] font-light leading-none tracking-[-0.03em] sm:text-[72px] lg:mt-10 ${
               balancesVisible && hasShield ? "text-foreground" : "text-foreground/85"
             }`}
           >
-            {privateDisplay}
-          </p>
-          <p className="mt-4 max-w-[64ch] text-[15px] leading-relaxed text-mute">{privateSub}</p>
-
-          {/* One primary action; the other three money moves sit beside it,
-              quiet. The same names as the nav under Vault, so Pay is never a
-              public send. */}
-          <div className="mt-8 flex flex-wrap items-center gap-x-1 gap-y-2 max-sm:grid max-sm:grid-cols-3 lg:mt-10">
-            <QuickAction
-              href={addSuggestion ? addAssetHref(addSuggestion.id) : "/app/vault?tab=shield"}
-              label="Add privately"
-              icon={<AddIcon />}
-              primary
-              disabled={!shieldLive}
-              className="btn-lg mr-3 max-sm:col-span-3 max-sm:mr-0"
+            {/* Signed out there is no balance to show, not a zero (review, 7 Dec 2026): it stays sealed. */}
+            {!isConnected ? (
+              <SealDots n={7} dot={14} label="Sign in to see your balance" className="h-[1em]" />
+            ) : restoring && !hasShield ? (
+              <span className="gl-skeleton inline-block h-[0.85em] w-[min(14rem,60%)] align-baseline" aria-label="Loading your private balance" />
+            ) : amountsHidden && balancesVisible ? (
+              <SealDots n={7} dot={14} label="Private balance hidden" className="h-[1em]" />
+            ) : privateDisplay === null ? (
+              <span className="gl-skeleton inline-block h-[0.85em] w-[min(14rem,60%)] align-baseline" aria-label="Loading your private balance" />
+            ) : (
+              <HeroFigure text={privateDisplay} />
+            )}
+          </FitText>
+          {balancesVisible && hasShield && !amountsHidden && !(restoring && !hasShield) && (
+            <VaultChips
+              rows={shieldRows.map((r) => {
+                const native = isNativeAsset(r.asset);
+                const tok = native ? null : knownHere.find((t) => t.address.toLowerCase() === r.asset.toLowerCase());
+                return {
+                  key: r.asset,
+                  id: native ? nativeId : (tok?.id ?? null),
+                  symbol: r.label,
+                  amount: formatAssetAmount(r.amount, r.asset),
+                };
+              })}
             />
-            <QuickAction href="/app/vault?tab=move" label="Pay privately" short="Pay" icon={<SendIcon />} disabled={!shieldLive} className="max-sm:px-2" />
-            <QuickAction href="/app/vault?tab=move&mode=receive" label="Receive" icon={<ReceiveIcon />} className="max-sm:px-2" />
-            <QuickAction href="/app/vault?tab=move&mode=cashout" label="Cash out" icon={<CashOutIcon />} disabled={!shieldLive} className="max-sm:px-2" />
-          </div>
+          )}
+          <p className="mt-4 max-w-[64ch] text-[15px] leading-relaxed text-mute">
+            {amountsHidden && balancesVisible && hasShield ? "Amounts hidden on this screen. Tap the eye to show them." : privateSub}
+          </p>
+
+          {/* The balance's own moves, always here (review, 7 Dec 2026): money
+              in, paying from it, and money out. The same names as the nav, so
+              Pay is never a public send. */}
+          <BalanceActions
+            addHref={addSuggestion ? addAssetHref(addSuggestion.id) : "/app/vault?tab=shield"}
+            disabled={!shieldLive}
+          />
         </div>
 
         {/* network banner lives in the card footer; the sidebar already
@@ -643,16 +733,24 @@ export function PortfolioView() {
               <dl className="tnum flex min-w-0 flex-wrap items-baseline gap-x-6 gap-y-1 text-[13px]">
                 <div className="flex items-baseline gap-2">
                   <dt className="text-mute">In your wallet</dt>
-                  <dd className="text-foreground">{publicDisplay}</dd>
+                  <dd className="text-foreground">{amountsHidden ? <SealDots n={5} /> : publicDisplay}</dd>
                 </div>
                 <div className="flex items-baseline gap-2">
                   <dt className="text-mute">Total</dt>
                   <dd className="text-foreground">
-                    {totalDisplay}
-                    {sealedPct != null && <span className="text-mute">, {sealedPct}% private</span>}
+                    {amountsHidden ? (
+                      <SealDots n={5} />
+                    ) : pricesPending && settings.showUsd ? (
+                      <span role="status" aria-label="Loading the total" className="inline-block h-3.5 w-12 rounded bg-surface-2 align-middle motion-safe:animate-pulse" />
+                    ) : (
+                      <>
+                        {totalDisplay}
+                        {sealedPct != null && <span className="text-mute">, {sealedPct}% private</span>}
+                      </>
+                    )}
                   </dd>
                 </div>
-                {settings.showUsd && unpriced.length > 0 && (
+                {settings.showUsd && unpriced.length > 0 && !pricesPending && !amountsHidden && (
                   <div className="text-mute">Not in the total: {unpriced.join(", ")}, no dollar price</div>
                 )}
               </dl>
@@ -686,7 +784,7 @@ export function PortfolioView() {
               <header className="flex items-center justify-between gap-3 max-sm:px-5 pb-3 pt-5 sm:px-6">
                 <div>
                   <h2 className="text-[17px] text-foreground">Private balance</h2>
-                  <p className="mt-0.5 text-[13px] text-mute">Only this browser can read these amounts</p>
+                  <p className="mt-0.5 text-[13px] text-mute">Only you can see these amounts</p>
                 </div>
               </header>
               <ul className="divide-y divide-line border-t border-line">
@@ -699,7 +797,7 @@ export function PortfolioView() {
                       <TokenLogo
                         id={
                           isNativeAsset(n.asset)
-                            ? "eth"
+                            ? nativeId
                             : (tokenSet.find((t) => t.address.toLowerCase() === n.asset.toLowerCase())?.id ??
                               assetLabel(n.asset).toLowerCase())
                         }
@@ -707,10 +805,14 @@ export function PortfolioView() {
                         size={34}
                       />
                       <div className="min-w-0">
-                        <p className="tnum truncate text-[15px] text-foreground">
-                          {isNativeAsset(n.asset)
-                            ? formatEth(BigInt(n.amountWei))
-                            : formatAssetAmount(BigInt(n.amountWei), n.asset)}{" "}
+                        <p className="tnum break-words text-[15px] text-foreground">
+                          {amountsHidden ? (
+                            <SealDots n={5} className="text-foreground/60" />
+                          ) : isNativeAsset(n.asset) ? (
+                            formatEth(BigInt(n.amountWei))
+                          ) : (
+                            formatAssetAmount(BigInt(n.amountWei), n.asset)
+                          )}{" "}
                           <span className="text-mute">{assetLabel(n.asset)}</span>
                         </p>
                         <p className="mt-0.5 truncate text-[12.5px] text-mute">
@@ -728,20 +830,20 @@ export function PortfolioView() {
                         {n.refundHeld && (
                           <p className="mt-0.5 text-[12.5px] text-warn">
                             {n.refundHeld === "blocked"
-                              ? "A swap of this couldn't finish, and the vault isn't taking this token back right now. It stays held and comes back once the vault takes it again. Gloam tries each time you open the app."
-                              : "A swap of this couldn't finish, so it's on its way back to your private balance."}
+                              ? `${heldRefundWhat(n)} couldn't finish, and the vault isn't taking this token back right now. It stays held and comes back once the vault takes it again. Gloam tries each time you open the app.`
+                              : `${heldRefundWhat(n)} couldn't finish, so it's on its way back to your private balance.`}
                           </p>
                         )}
-                        {canExitVaultSwap(n) && <SwapExit note={n} onDone={refreshVault} />}
+                        {(canExitVaultSwap(n) || canExitMontra(n)) && <SwapExit note={n} onDone={refreshVault} />}
                         {isUnsecuredClaim(n) && !n.unfunded && (
                           <p className="mt-0.5 text-[12.5px] text-warn">
                             Not secured yet, so the sender can still take it back.{" "}
-                            <Link
+                            <IntentLink
                               href="/app/vault?tab=move"
                               className="font-medium underline underline-offset-4"
                             >
                               Secure it
-                            </Link>
+                            </IntentLink>
                           </p>
                         )}
                         {n.note && (
@@ -765,11 +867,11 @@ export function PortfolioView() {
                         </a>
                       )}
                       {network.stocks && (
-                        <Link
+                        <IntentLink
                           href={
                             isNativeAsset(n.asset)
-                              ? "/app/trade?path=sealed"
-                              : `/app/trade?path=sealed&side=sell&market=${
+                              ? "/app/trade"
+                              : `/app/trade?side=sell&market=${
                                   tokenSet.find(
                                     (t) =>
                                       t.address.toLowerCase() ===
@@ -780,11 +882,11 @@ export function PortfolioView() {
                           className="btn btn-quiet btn-sm h-10"
                         >
                           Trade
-                        </Link>
+                        </IntentLink>
                       )}
-                      <Link href="/app/vault?tab=move" className="btn btn-ghost btn-sm h-10">
+                      <IntentLink href="/app/vault?tab=move" className="btn btn-ghost btn-sm h-10">
                         Pay
-                      </Link>
+                      </IntentLink>
                     </div>
                   </li>
                 ))}
@@ -792,13 +894,14 @@ export function PortfolioView() {
               {/* What a private balance is for, one tap from each. */}
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line py-3 max-sm:px-5 sm:px-6">
                 <p className="text-[13px] text-mute">Pay from it privately, or cash out to any wallet.</p>
-                <div className="flex gap-1">
-                  <Link href="/app/vault?tab=move" className="btn btn-quiet btn-sm h-10">
+                {/* quiet links: their words line up with the text above and the Pay buttons' edge, not their padding */}
+                <div className="-mx-4 flex gap-1">
+                  <IntentLink href="/app/vault?tab=move" className="btn btn-quiet btn-sm h-10">
                     Pay privately
-                  </Link>
-                  <Link href="/app/vault?tab=move&mode=cashout" className="btn btn-quiet btn-sm h-10">
+                  </IntentLink>
+                  <IntentLink href="/app/vault?tab=move&mode=cashout" className="btn btn-quiet btn-sm h-10">
                     Cash out
-                  </Link>
+                  </IntentLink>
                 </div>
               </div>
             </section>
@@ -806,21 +909,34 @@ export function PortfolioView() {
 
           {/* In your wallet: the public side, its total on the right. The rows
               follow the card's own width (a container), not the window's: at
-              1024 the card is narrow beside the activity feed, and fixed 24h
-              and action columns left the asset's name no room at all. */}
+              1024 the card is narrow beside the activity feed, and a fixed
+              action column left the asset's name no room at all. No 24h
+              column: most rows are stablecoins with no price history, so it
+              only ever showed an empty dashed line. */}
           <section className="gl-card @container overflow-hidden">
             <header className="flex items-start justify-between gap-4 max-sm:px-5 pb-3 pt-5 sm:px-6">
               <div className="min-w-0">
                 <h2 className="text-[17px] text-foreground">In your wallet</h2>
                 <p className="mt-0.5 text-[13px] text-mute">Public: anyone can see these on the explorer</p>
+                {/* A public send is a wallet move, so it lives on the wallet's card, not in the nav. */}
+                {balancesVisible && walletRows.length > 0 && (
+                  <IntentLink
+                    href="/app/vault?tab=send"
+                    aria-label="Send from your wallet, publicly"
+                    className="gl-chip mt-3 text-foreground!"
+                  >
+                    <SendIcon />
+                    Send
+                  </IntentLink>
+                )}
               </div>
               {balancesVisible && walletRows.length > 0 && walletSum.state === "ready" && (
                 <div className="shrink-0 text-right">
                   <p className="tnum text-[17px] text-foreground">
                     <span className="sr-only">Total in your wallet: </span>
-                    {walletSum.figure}
+                    {amountsHidden ? <SealDots n={5} /> : walletSum.figure}
                   </p>
-                  {walletSum.extra && (
+                  {walletSum.extra && !amountsHidden && (
                     <p className="tnum mt-0.5 text-[13px] text-mute">
                       {walletSum.extra}
                       <span className="sr-only">, no dollar price</span>
@@ -839,7 +955,7 @@ export function PortfolioView() {
             {!balancesVisible ? (
               <div className="border-t border-line">
                 <EmptyState
-                  title={!isConnected ? "Connect a wallet" : `Switch to ${network.label}`}
+                  title={!isConnected ? SIGN_IN_WORDS : `Switch to ${network.label}`}
                   body={
                     !isConnected
                       ? faucet
@@ -872,9 +988,9 @@ export function PortfolioView() {
                     body={`Gloam takes ${tokenSet.map((t) => t.symbol).join(", ")} on ${network.label}. Once one is in your wallet, you can add it privately.`}
                     action={
                       shieldLive && bridgeVisible(network) ? (
-                        <Link href="/app/vault?tab=shield" className="btn btn-ghost h-10">
+                        <IntentLink href="/app/vault?tab=shield" className="btn btn-ghost h-10">
                           Bring money over
-                        </Link>
+                        </IntentLink>
                       ) : undefined
                     }
                   />
@@ -884,7 +1000,6 @@ export function PortfolioView() {
               <>
                 <div className="flex items-center gap-x-3 border-t border-line py-2.5 max-sm:px-5 sm:px-6">
                   <span className="t-label flex-1">Asset</span>
-                  <span className="t-label hidden w-[88px] text-center @2xl:block">24h</span>
                   <span className="t-label w-28 text-right">Balance</span>
                   <span className="hidden w-[200px] @xl:block" aria-hidden />
                 </div>
@@ -903,33 +1018,26 @@ export function PortfolioView() {
                             <p className="truncate text-[12.5px] text-mute">{r.name}</p>
                           </div>
                         </div>
-                        {r.native ? (
-                          <div className="hidden w-[88px] @2xl:block" aria-hidden />
-                        ) : (
-                          <div className="hidden w-[88px] justify-center @2xl:flex">
-                            <Sparkline
-                              // Real history only: without it the line stays a flat hairline.
-                              points={r.spark.length >= 2 ? r.spark : []}
-                              up={r.change24h >= 0}
-                              width={72}
-                              height={26}
-                            />
-                          </div>
-                        )}
                         <div className="w-28 text-right">
                           <p className="tnum text-[14px] text-foreground">
-                            {r.native ? formatEth(r.raw) : formatTokenAmount(r.raw, r.decimals)}
+                            {amountsHidden ? (
+                              <SealDots n={4} className="text-foreground/60" />
+                            ) : r.native ? (
+                              formatEth(r.raw)
+                            ) : (
+                              formatTokenAmount(r.raw, r.decimals)
+                            )}
                           </p>
-                          {value && <p className="tnum text-[12.5px] text-mute">{value}</p>}
+                          {value && !amountsHidden && <p className="tnum text-[12.5px] text-mute">{value}</p>}
                         </div>
                         <div className="flex gap-1 @max-xl:w-full @max-xl:justify-start @max-xl:pl-[46px] @max-xl:empty:hidden @xl:w-[200px] @xl:justify-end">
                           {r.native ? (
                             // The gas coin. Until the pool takes it (Robinhood Chain mainnet,
                             // before ETH's limit lands), swap it into the stablecoin it does.
                             shieldLive && isNativeAddable(network.chainId, openGated) ? (
-                              <Link href={addAssetHref("eth")} className="btn btn-ghost btn-sm h-10">
+                              <IntentLink href={addAssetHref("eth")} className="btn btn-ghost btn-sm h-10">
                                 Add privately
-                              </Link>
+                              </IntentLink>
                             ) : (
                               <SwapToStableButton recipient={address ?? undefined} onArrived={() => router.push("/app/shield")} />
                             )
@@ -937,9 +1045,9 @@ export function PortfolioView() {
                             <>
                               {shieldLive &&
                                 (r.addable ? (
-                                  <Link href={addAssetHref(r.id)} className="btn btn-ghost btn-sm h-10">
+                                  <IntentLink href={addAssetHref(r.id)} className="btn btn-ghost btn-sm h-10">
                                     Add privately
-                                  </Link>
+                                  </IntentLink>
                                 ) : (
                                   // Add only takes the pool's tokens, so a stock or swap token can't go in as it is.
                                   // The in-app swap sells the gas coin only, so point at the wallet's own swap.
@@ -958,9 +1066,9 @@ export function PortfolioView() {
                                   </div>
                                 ))}
                               {network.stocks && (
-                                <Link href={`/app/trade?market=${r.id}`} className="btn btn-quiet btn-sm h-10">
+                                <IntentLink href={`/app/trade?market=${r.id}`} className="btn btn-quiet btn-sm h-10">
                                   Trade
-                                </Link>
+                                </IntentLink>
                               )}
                             </>
                           )}
@@ -993,5 +1101,54 @@ export function PortfolioView() {
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * The hero number, typeset like a bank balance: "$2.29" as a big "$2" with the
+ * cents quieter, and a lone token amount ("0.00387 BNB") with its symbol small
+ * beside it. Anything else ("$100 + 1,000 GLOAM", "3 assets") shows as is.
+ */
+export function HeroFigure({ text }: { text: string }) {
+  const usd = /^(\$[\d,]+)(\.\d+)$/.exec(text);
+  if (usd) {
+    return (
+      <>
+        {usd[1]}
+        <span className="text-foreground/35">{usd[2]}</span>
+      </>
+    );
+  }
+  const amount = /^([<\d.,]+)\s+([A-Za-z.$][\w.$]*)$/.exec(text);
+  if (amount) {
+    return (
+      <>
+        {amount[1]}
+        <span className="ml-3 align-baseline text-[0.42em] font-normal tracking-normal text-mute">{amount[2]}</span>
+      </>
+    );
+  }
+  return <>{text}</>;
+}
+
+/** What the private balance holds, one quiet chip per asset with its own mark; three at most, then "+2". */
+export function VaultChips({ rows }: { rows: { key: string; id: string | null; symbol: string; amount: string }[] }) {
+  if (rows.length === 0) return null;
+  const shown = rows.slice(0, 3);
+  const more = rows.length - shown.length;
+  return (
+    <ul className="mt-5 flex flex-wrap items-center gap-2" aria-label="In your private balance">
+      {shown.map((r) => (
+        <li
+          key={r.key}
+          className="tnum inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-panel/60 pl-1 pr-3 text-[13px] text-soft"
+        >
+          <TokenLogo id={r.id ?? r.symbol.toLowerCase()} symbol={r.symbol} size={20} />
+          <span className="text-foreground">{r.amount}</span>
+          <span className="text-mute">{r.symbol}</span>
+        </li>
+      ))}
+      {more > 0 && <li className="h-9 px-2 text-[13.5px] leading-9 text-mute">+{more}</li>}
+    </ul>
   );
 }

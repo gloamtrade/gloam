@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "re
 import { SealedField } from "@/components/ui/SealedField";
 import { ArrowUpRight } from "@/components/ui/ArrowUpRight";
 import { liveMainnetNames } from "@/lib/mainnet";
+import { SHOW_TESTNETS } from "@/lib/showTestnets";
 import { publicClientFor } from "@/lib/rhClient";
 import type { ChainFamily, NetworkKey } from "@/lib/networks";
 import {
@@ -25,25 +26,30 @@ import { CheckMark, CopyButton, ExplorerLink } from "./VerifyBits";
  * /verify#contracts: every address behind Gloam, one network at a time, with
  * what its vault says right now and a CSV of the lot. The list is the app's
  * own network data (lib/contractDirectory), so a mainnet joins the moment its
- * pool is filled in; until then it shows as next.
+ * pool is filled in; until then it shows as next. The testnets are listed only
+ * while people see them (lib/showTestnets).
  */
 
-const GITHUB = "https://github.com/cryptoduke01/gloam";
+const GITHUB = "https://github.com/gloamtrade/gloam";
 const ENTRIES = contractDirectory();
 const READ_TIMEOUT_MS = 20_000;
 
 const LOGOS: Record<ChainFamily, string> = {
-  robinhood: "/brand/chains/4663.png",
-  tempo: "/brand/logos/tempo.svg",
-  base: "/brand/chains/8453.png",
-  ethereum: "/brand/chains/1.png",
+  robinhood: "/brand/networks/robinhood.png",
+  tempo: "/brand/networks/tempo.svg",
+  base: "/brand/networks/base.svg",
+  ethereum: "/brand/networks/ethereum.svg",
+  elysium: "/brand/networks/elysium.png",
+  bnb: "/brand/networks/bnb.png",
 };
 
 type Side = "mainnet" | "testnet";
-const SIDES: { side: Side; label: string }[] = [
-  { side: "mainnet", label: "Mainnets" },
-  { side: "testnet", label: "Testnets" },
-];
+const SIDES: { side: Side; label: string }[] = (
+  [
+    { side: "mainnet", label: "Mainnets" },
+    { side: "testnet", label: "Testnets" },
+  ] as const
+).filter((s) => ENTRIES.some((e) => e.kind === s.side));
 
 type ReadState = { status: "done"; read: VaultRead } | { status: "error" };
 
@@ -141,7 +147,7 @@ function SideSwitch({ value, onChange }: { value: Side; onChange: (s: Side) => v
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(s.side)}
             onKeyDown={onKey}
-            className={`h-10 flex-1 rounded-full px-5 text-[14px] font-medium transition-colors duration-200 sm:flex-none ${
+            className={`gl-tap h-8 flex-1 rounded-full px-4 text-[13px] font-medium transition-colors duration-200 sm:flex-none ${
               on ? "bg-foreground text-background" : "text-mute hover:text-foreground"
             }`}
           >
@@ -155,7 +161,7 @@ function SideSwitch({ value, onChange }: { value: Side; onChange: (s: Side) => v
 
 function ChainChoice({ entries, value, onChange }: { entries: DirectoryEntry[]; value: NetworkKey; onChange: (k: NetworkKey) => void }) {
   return (
-    <div role="group" aria-label="Network" className="flex flex-wrap gap-2">
+    <div role="group" aria-label="Network" className="flex flex-wrap gap-1.5">
       {entries.map((e) => {
         const on = e.key === value;
         return (
@@ -164,15 +170,11 @@ function ChainChoice({ entries, value, onChange }: { entries: DirectoryEntry[]; 
             type="button"
             aria-pressed={on}
             onClick={() => onChange(e.key)}
-            className={`inline-flex h-10 items-center gap-2 rounded-full border pl-1.5 pr-3.5 text-[13.5px] font-medium transition-colors duration-200 ${
-              on
-                ? "border-foreground bg-panel text-foreground"
-                : "border-line bg-panel text-soft hover:border-line-strong hover:text-foreground"
-            }`}
+            className="gl-chip gl-chip-icon"
           >
-            <Image src={LOGOS[e.network.family]} alt="" width={28} height={28} className="h-7 w-7 rounded-full ring-1 ring-line" />
+            <Image src={LOGOS[e.network.family]} alt="" width={24} height={24} className="h-6 w-6 rounded-full object-cover outline outline-1 -outline-offset-1 outline-black/5 dark:outline-white/10" />
             {e.network.label}
-            {!e.live && <span className="text-[12px] font-normal text-mute">Next</span>}
+            {!e.live && <span className="text-[12px] font-normal opacity-60">Next</span>}
           </button>
         );
       })}
@@ -292,7 +294,7 @@ function NetworkCard({ entry, state, onRetry }: { entry: DirectoryEntry; state: 
     <div className="gl-card overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
         <div className="flex items-center gap-3">
-          <Image src={LOGOS[n.family]} alt="" width={28} height={28} className="h-7 w-7 rounded-lg ring-1 ring-line" />
+          <Image src={LOGOS[n.family]} alt="" width={28} height={28} className="h-7 w-7 rounded-lg object-cover outline outline-1 -outline-offset-1 outline-black/5 dark:outline-white/10" />
           <div>
             <p className="text-[16px] text-foreground">{entry.name}</p>
             <p className="tnum text-[12.5px] text-mute">
@@ -326,9 +328,13 @@ function NetworkCard({ entry, state, onRetry }: { entry: DirectoryEntry; state: 
 
 /* ---------------------------------------------------------------- the section */
 
-type CsvState = { status: "idle" } | { status: "preparing" } | { status: "done"; missing: string[] } | { status: "failed" };
+type CsvState =
+  | { status: "idle" }
+  | { status: "preparing"; how: "download" | "copy" }
+  | { status: "done"; how: "download" | "copy"; missing: string[] }
+  | { status: "failed"; how: "download" | "copy" };
 
-export function ContractsSection({ live }: { live: boolean }) {
+export function ContractsSection() {
   const [shown, setShown] = useState<NetworkKey>(() => firstOn(ENTRIES.some((e) => e.kind === "mainnet" && e.live) ? "mainnet" : "testnet").key);
   const entry = ENTRIES.find((e) => e.key === shown)!;
   const side: Side = entry.kind;
@@ -364,19 +370,53 @@ export function ContractsSection({ live }: { live: boolean }) {
     return () => window.clearTimeout(t);
   }, [inView, entry, load]);
 
-  async function downloadCsv() {
-    setCsv({ status: "preparing" });
+  /** Every address as CSV, with what each vault reads now; `missing` names the networks that did not answer. */
+  async function buildCsv(): Promise<{ text: string; missing: string[] }> {
+    const liveEntries = ENTRIES.filter((e) => e.live);
+    const got = await Promise.all(liveEntries.map((e) => load(e)));
+    const read: Partial<Record<NetworkKey, VaultRead>> = {};
+    const missing: string[] = [];
+    liveEntries.forEach((e, i) => {
+      const r = got[i];
+      if (r) read[e.key] = r;
+      else missing.push(e.name);
+    });
+    return { text: directoryCsv(ENTRIES, read), missing };
+  }
+
+  /**
+   * The same CSV on the clipboard, for whoever labels these addresses. Safari
+   * only lets the click itself write to the clipboard, and the vault reads take
+   * longer than that, so the clipboard gets the CSV as a promise it waits for.
+   * Where that is not offered, the text is written once it is ready.
+   */
+  async function copyCsv() {
+    setCsv({ status: "preparing", how: "copy" });
+    const built = buildCsv();
     try {
-      const liveEntries = ENTRIES.filter((e) => e.live);
-      const got = await Promise.all(liveEntries.map((e) => load(e)));
-      const read: Partial<Record<NetworkKey, VaultRead>> = {};
-      const missing: string[] = [];
-      liveEntries.forEach((e, i) => {
-        const r = got[i];
-        if (r) read[e.key] = r;
-        else missing.push(e.name);
-      });
-      const blob = new Blob([directoryCsv(ENTRIES, read)], { type: "text/csv;charset=utf-8" });
+      let copied = false;
+      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+        try {
+          const blob = built.then((b) => new Blob([b.text], { type: "text/plain" }));
+          await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+          copied = true;
+        } catch {
+          /* not with a promise here: write the text below */
+        }
+      }
+      const { text, missing } = await built;
+      if (!copied) await navigator.clipboard.writeText(text);
+      setCsv({ status: "done", how: "copy", missing });
+    } catch {
+      setCsv({ status: "failed", how: "copy" });
+    }
+  }
+
+  async function downloadCsv() {
+    setCsv({ status: "preparing", how: "download" });
+    try {
+      const { text, missing } = await buildCsv();
+      const blob = new Blob([text], { type: "text/csv;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -385,9 +425,9 @@ export function ContractsSection({ live }: { live: boolean }) {
       a.click();
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
-      setCsv({ status: "done", missing });
+      setCsv({ status: "done", how: "download", missing });
     } catch {
-      setCsv({ status: "failed" });
+      setCsv({ status: "failed", how: "download" });
     }
   }
 
@@ -400,17 +440,8 @@ export function ContractsSection({ live }: { live: boolean }) {
             <div className="max-w-[640px]">
               <h2 className="t-display-l">The contracts</h2>
               <p className="mt-5 max-w-[54ch] text-[16px] leading-relaxed text-mute">
-                {live ? (
-                  <>
-                    Gloam runs on {liveMainnetNames()} mainnet, and on the testnets. Every address here comes from the
-                    list the app itself uses, and each vault is read on chain as you look. The source is on GitHub.
-                  </>
-                ) : (
-                  <>
-                    Every address here comes from the list the app itself uses, and each vault is read on chain as you
-                    look. The source is on GitHub.
-                  </>
-                )}
+                Gloam runs on {liveMainnetNames()} mainnet{SHOW_TESTNETS ? ", and on the testnets" : ""}. Every address here comes from the
+                list the app itself uses, and each vault is read on chain as you look. The source is on GitHub.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
@@ -420,7 +451,15 @@ export function ContractsSection({ live }: { live: boolean }) {
                 disabled={csv.status === "preparing"}
                 className="btn btn-ghost"
               >
-                {csv.status === "preparing" ? "Reading the vaults…" : "Download CSV"}
+                {csv.status === "preparing" && csv.how === "download" ? "Reading the vaults…" : "Download CSV"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void copyCsv()}
+                disabled={csv.status === "preparing"}
+                className="btn btn-ghost"
+              >
+                {csv.status === "preparing" && csv.how === "copy" ? "Reading the vaults…" : "Copy all as CSV"}
               </button>
               <a href={`${GITHUB}/tree/main/contracts`} target="_blank" rel="noreferrer" className="btn btn-quiet">
                 Read the source <ArrowUpRight />
@@ -430,13 +469,16 @@ export function ContractsSection({ live }: { live: boolean }) {
           <p aria-live="polite" className="mt-3 min-h-[1.25rem] text-[12.5px] text-mute lg:text-right">
             {csv.status === "done" &&
               (csv.missing.length
-                ? `Downloaded. ${csv.missing.join(", ")} did not answer, so the file has their listed addresses but not what their vaults read. Try again for those.`
-                : "Downloaded: every address on every network, with what each vault read just now.")}
-            {csv.status === "failed" && "Could not make the file just now. Try again."}
+                ? `${csv.how === "copy" ? "Copied" : "Downloaded"}. ${csv.missing.join(", ")} did not answer, so the ${csv.how === "copy" ? "list" : "file"} has their listed addresses but not what their vaults read. Try again for those.`
+                : csv.how === "copy"
+                  ? "Copied: every address on every network, with what each vault read just now."
+                  : "Downloaded: every address on every network, with what each vault read just now.")}
+            {csv.status === "failed" &&
+              (csv.how === "copy" ? "Could not copy just now. Use Download CSV instead." : "Could not make the file just now. Try again.")}
           </p>
 
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <SideSwitch value={side} onChange={(s) => setShown(firstOn(s).key)} />
+            {SIDES.length > 1 && <SideSwitch value={side} onChange={(s) => setShown(firstOn(s).key)} />}
             <ChainChoice entries={ENTRIES.filter((e) => e.kind === side)} value={shown} onChange={setShown} />
           </div>
 

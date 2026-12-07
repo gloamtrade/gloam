@@ -10,7 +10,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { claimLinkFor } from "@/lib/claimLink";
+import { claimLinkFor, shortCodeFor } from "@/lib/claimLink";
+import { copyText } from "@/lib/copyText";
 import { isClaimLink } from "@/lib/funnel";
 import { allNetworks } from "@/lib/networks";
 import type { Hex } from "viem";
@@ -35,6 +36,7 @@ import {
   subscribeSentLinks,
 } from "@/lib/sentLinksStore";
 import { useNetwork } from "./NetworkProvider";
+import { useShownAccount } from "./AccountScope";
 import { PaymentNoteLine } from "./PaymentNote";
 import { StatusPill } from "./StatusPill";
 
@@ -77,7 +79,9 @@ export function SentLinks({
   const { network } = useNetwork();
   const pool = network.pool;
   const chainId = network.chainId;
-  const scope = pool ? `${chainId}:${pool.toLowerCase()}` : "";
+  // the signed-in account's own codes (lib/accountScope): read again once it is bound, gone when it isn't
+  const shownAccount = useShownAccount();
+  const scope = pool && shownAccount ? `${chainId}:${pool.toLowerCase()}:${shownAccount}` : "";
 
   const [loaded, setLoaded] = useState<{ scope: string; list: SentLink[] } | null>(null);
   const [openPref, setOpenPref] = useState<boolean | null>(null);
@@ -133,7 +137,7 @@ export function SentLinks({
   );
 
   const reload = useCallback(() => {
-    if (!pool) return;
+    if (!pool || !scope) return;
     const at = scope;
     void loadSentLinks(chainId, pool)
       .then((rows) => {
@@ -152,7 +156,7 @@ export function SentLinks({
     return subscribeSentLinks(reload);
   }, [reload]);
 
-  if (!pool) return null;
+  if (!pool || !scope) return null;
 
   function toggle() {
     const next = !isOpen;
@@ -162,14 +166,14 @@ export function SentLinks({
   }
 
   async function copy(rec: SentLink) {
-    try {
-      // a tappable link for plain claim codes; anything else as the code itself
-      const net = allNetworks().find((n) => n.chainId === rec.chainId)?.key;
-      const text = net && isClaimLink(rec.code) ? claimLinkFor(rec.code, net, window.location.origin) : rec.code;
-      await navigator.clipboard.writeText(text);
+    // a tappable link for plain claim codes; anything else as the code itself,
+    // short (gloam3) when it can be (the stored code stays the full one)
+    const net = allNetworks().find((n) => n.chainId === rec.chainId)?.key;
+    const text = net && isClaimLink(rec.code) ? claimLinkFor(rec.code, net, window.location.origin) : shortCodeFor(rec.code, net);
+    if (await copyText(text)) {
       setCopied(rec.id);
       window.setTimeout(() => setCopied((c) => (c === rec.id ? null : c)), 2000);
-    } catch {
+    } else {
       setMessage({ id: rec.id, text: "Could not copy in this browser.", tone: "error" });
     }
   }
@@ -262,7 +266,7 @@ export function SentLinks({
                   <li key={rec.id} className="px-4 py-3">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="tnum truncate text-[15px] text-foreground">
+                        <p className="tnum break-words text-[15px] text-foreground">
                           {formatAssetAmount(rec.amountWei, rec.asset)}{" "}
                           <span className="text-mute">{rec.symbol}</span>
                         </p>

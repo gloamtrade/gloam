@@ -1,43 +1,70 @@
 /**
  * Gloam receive tags: seal a payment so only its payee can open it.
  *
- * A payee publishes a receive tag, like a shielded address:
+ * A payee publishes a receive tag, like a shielded address. There are two kinds:
  *
+ *   gloamr2.<base64url( P-256 public key, uncompressed (65) | ML-KEM-768 encapsulation key (1184) )>
  *   gloamr1.<base64url SPKI of a P-256 ECDH public key>
  *
- * A payer seals a payment ticket to that tag:
+ * gloamr2 is the post-quantum address: a payment sealed to it is sealed twice,
+ * with ML-KEM-768 (NIST FIPS 203) and with P-256, and opening it takes both
+ * keys. gloamr1 is the classic address, P-256 only; it keeps working, and a
+ * gloamr2 key opens payments sent to its own gloamr1 form too.
  *
- *   gloam2t.<base64url( ephemLen (2 bytes, big endian) | ephemSpki | iv (12) | AES-GCM ciphertext )>
+ * A payer seals a payment ticket to a tag:
  *
- * The AES-256-GCM key is HKDF-SHA256 (empty salt, info "gloam-pay-to-tag-v1")
- * over the ECDH shared secret between a fresh ephemeral key and the tag. Only
- * the holder of the tag's private key can open it. The ticket inside is a
- * compact note package (gloam1.<base64url JSON>).
+ *   gloam2t.<base64url( 0xff 0x02 | ephemeral P-256 key (65) | ML-KEM ciphertext (1088) | iv (12) | AES-GCM ciphertext )>   to a gloamr2 tag
+ *   gloam2t.<base64url( ephemLen (2 bytes, big endian) | ephemSpki | iv (12) | AES-GCM ciphertext )>                         to a gloamr1 tag
+ *
+ * Post-quantum: the AES-256-GCM key is HKDF-SHA256 (empty salt) over the ML-KEM
+ * shared secret followed by the ECDH shared secret, with info
+ * "gloam-pay-to-tag-v2" | ephemeral P-256 key | the tag's P-256 key |
+ * SHA-256(ML-KEM ciphertext). Breaking one of the two is not enough to open it.
+ *
+ * Classic: HKDF-SHA256 (empty salt, info "gloam-pay-to-tag-v1") over the ECDH
+ * shared secret alone.
+ *
+ * A classic ticket starts with its key's length (0x005b), so a reader that
+ * only knows classic tickets refuses a post-quantum one as corrupt rather than
+ * misreading it. The ticket inside is a compact note package (gloam1.<base64url JSON>).
  *
  * Byte-compatible with the Gloam app (app/src/lib/receiveTag.ts and
  * notePackage.ts): a ticket sealed here opens in the app's Receive screen, and a
- * ticket the app seals opens here. Uses WebCrypto, so it runs in the browser
- * and in Node 20+.
+ * ticket the app seals opens here. P-256 and AES-GCM run on WebCrypto, ML-KEM
+ * on @noble/post-quantum, so it runs in the browser and in Node 20+.
  */
 
+import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
 import type { Address, Hex } from "viem";
 import { FIELD_PRIME, NATIVE_ASSET } from "./constants.js";
 import { noteNullifierPoseidon } from "./note.js";
 import { fieldToHex, hexToField } from "./poseidon.js";
 import { cleanPaymentNote } from "./paymentNote.js";
+import { seedMakesSecret } from "./shortLink.js";
 import type { NoteExport } from "./witness.js";
 
+/** A classic Gloam address: a P-256 key. */
 export const RECEIVE_TAG_PREFIX = "gloamr1.";
+/** A post-quantum Gloam address: a P-256 key and an ML-KEM-768 key. */
+export const PQ_RECEIVE_TAG_PREFIX = "gloamr2.";
 export const SEALED_TICKET_PREFIX = "gloam2t.";
 export const NOTE_PACKAGE_PREFIX = "gloam1.";
 
 const HKDF_INFO = "gloam-pay-to-tag-v1";
+const HKDF_INFO_PQ = "gloam-pay-to-tag-v2";
 const ECDH = { name: "ECDH", namedCurve: "P-256" } as const;
-/** DER header of an uncompressed P-256 public key in SPKI form (id-ecPublicKey, prime256v1). */
-const P256_SPKI_HEADER = "3059301306072a8648ce3d020106082a8648ce3d03010703420004";
+/** DER header of an uncompressed P-256 public key in SPKI form (id-ecPublicKey, prime256v1), up to the 0x04. */
+const P256_SPKI_HEADER = "3059301306072a8648ce3d020106082a8648ce3d030107034200";
 const P256_SPKI_LENGTH = 91;
+/** An uncompressed P-256 point: 0x04 | x | y. */
+const P256_POINT_LENGTH = 65;
+const MLKEM_KEY_LENGTH = 1184;
+const MLKEM_CIPHERTEXT_LENGTH = 1088;
+const MLKEM_SEED_LENGTH = 64;
+/** The first two bytes of a post-quantum ticket. */
+const PQ_TICKET_MARK = [0xff, 0x02] as const;
 
-/** The private half of a receive tag, as a JWK (what the app keeps in localStorage). */
+/** The private half of a receive tag's P-256 key, as a JWK (what the app keeps in localStorage). */
 export interface ReceiveKeyJwk {
   kty?: string;
   crv?: string;
@@ -48,10 +75,16 @@ export interface ReceiveKeyJwk {
   key_ops?: string[];
 }
 
-/** A receive identity: the tag to share and the private key that opens tickets sealed to it. */
+/** A receive identity: the tag to share and the private keys that open tickets sealed to it. */
 export interface ReceiveKey {
   tag: string;
   privateJwk: ReceiveKeyJwk;
+  /**
+   * The ML-KEM-768 half of a post-quantum key: its 64-byte seed, base64url.
+   * As secret as `privateJwk`, and kept with it: without it, payments sealed to
+   * the key's gloamr2 tag cannot be opened. Absent on a classic (gloamr1) key.
+   */
+  mlkemSeed?: string;
   createdAt?: number;
 }
 
@@ -80,7 +113,19 @@ function buf(bytes: Uint8Array) {
   return out;
 }
 
+function concat(...parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
 const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+const fromHex = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (b) => parseInt(b, 16));
+const SPKI_HEAD_BYTES = fromHex(P256_SPKI_HEADER);
 
 // P-256 (secp256r1): y^2 = x^3 - 3x + b over the prime field p.
 const P256_P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
@@ -101,28 +146,103 @@ function onP256(xy: Uint8Array): boolean {
   return (y * y) % P256_P === (rhs + P256_P) % P256_P;
 }
 
+/**
+ * The FIPS 203 check on an ML-KEM-768 encapsulation key: 1184 bytes, and each
+ * of its 768 twelve-bit coefficients below q = 3329 (the modulus check). A key
+ * that fails it is refused when the tag is read, not after the payment is proven.
+ */
+function mlkemKeyValid(ek: Uint8Array): boolean {
+  if (ek.length !== MLKEM_KEY_LENGTH) return false;
+  for (let i = 0; i < 1152; i += 3) {
+    const a = ek[i]! | ((ek[i + 1]! & 0x0f) << 8);
+    const b = (ek[i + 1]! >> 4) | (ek[i + 2]! << 4);
+    if (a >= 3329 || b >= 3329) return false;
+  }
+  return true;
+}
+
 // ── tags ──────────────────────────────────────────────────────────────────────
 
-/** The public key bytes inside a receive tag, or null if it is not a well-formed tag. */
-function tagSpki(tag: string): Uint8Array | null {
-  const t = tag.trim();
-  if (!t.startsWith(RECEIVE_TAG_PREFIX)) return null;
-  const body = t.slice(RECEIVE_TAG_PREFIX.length);
+/** The keys inside a receive tag. */
+interface TagKeys {
+  /** The P-256 public key, uncompressed (0x04 | x | y). */
+  point: Uint8Array;
+  /** The ML-KEM-768 encapsulation key, on a post-quantum tag. */
+  mlkem: Uint8Array | null;
+}
+
+function decodeBody(tag: string, prefix: string): Uint8Array | null {
+  const body = tag.slice(prefix.length);
   if (!/^[A-Za-z0-9_-]+$/.test(body)) return null;
-  let spki: Uint8Array;
   try {
-    spki = b64urlDecode(body);
+    return b64urlDecode(body);
   } catch {
     return null;
   }
-  if (spki.length !== P256_SPKI_LENGTH || !hex(spki).startsWith(P256_SPKI_HEADER)) return null;
-  if (!onP256(spki.subarray(P256_SPKI_HEADER.length / 2))) return null;
-  return spki;
 }
 
-/** True for a well-formed Gloam receive tag (gloamr1. plus a P-256 public key that is on the curve). */
+/** The keys inside a well-formed receive tag, or null if it is not one. */
+function tagKeys(tag: string): TagKeys | null {
+  if (typeof tag !== "string") return null;
+  const t = tag.trim();
+  if (t.startsWith(PQ_RECEIVE_TAG_PREFIX)) {
+    const bytes = decodeBody(t, PQ_RECEIVE_TAG_PREFIX);
+    if (!bytes || bytes.length !== P256_POINT_LENGTH + MLKEM_KEY_LENGTH || bytes[0] !== 0x04) return null;
+    const point = bytes.subarray(0, P256_POINT_LENGTH);
+    const mlkem = bytes.subarray(P256_POINT_LENGTH);
+    if (!onP256(point.subarray(1)) || !mlkemKeyValid(mlkem)) return null;
+    return { point, mlkem };
+  }
+  if (t.startsWith(RECEIVE_TAG_PREFIX)) {
+    const spki = decodeBody(t, RECEIVE_TAG_PREFIX);
+    if (!spki || spki.length !== P256_SPKI_LENGTH || !hex(spki).startsWith(`${P256_SPKI_HEADER}04`)) return null;
+    const point = spki.subarray(SPKI_HEAD_BYTES.length);
+    if (!onP256(point.subarray(1))) return null;
+    return { point, mlkem: null };
+  }
+  return null;
+}
+
+const spkiOf = (point: Uint8Array) => concat(SPKI_HEAD_BYTES, point);
+
+/**
+ * True for a well-formed Gloam receive tag: gloamr2. (a P-256 key on the curve
+ * and an ML-KEM-768 key that passes the FIPS 203 check) or gloamr1. (a P-256
+ * key on the curve).
+ */
 export function isReceiveTag(input: string): boolean {
-  return typeof input === "string" && tagSpki(input) !== null;
+  return tagKeys(input) !== null;
+}
+
+/** True for a well-formed post-quantum receive tag (gloamr2.…). Payments to it are sealed with ML-KEM-768 and P-256. */
+export function isPostQuantumReceiveTag(input: string): boolean {
+  return tagKeys(input)?.mlkem != null;
+}
+
+/**
+ * The classic (gloamr1.) form of a receive tag: the same P-256 key without the
+ * ML-KEM half. Payments sealed to it are P-256 only, and the same receive key
+ * opens them. A gloamr1 tag comes back as it is; null when it is no tag.
+ */
+export function classicReceiveTag(tag: string): string | null {
+  const keys = tagKeys(tag);
+  return keys ? RECEIVE_TAG_PREFIX + b64urlEncode(spkiOf(keys.point)) : null;
+}
+
+/**
+ * Whether payments to `tag` open with `key`: its own tag, or the classic
+ * (gloamr1.) form of the same P-256 key, which a payer may still hold from
+ * before the key gained its ML-KEM half. Another gloamr2 tag on the same P-256
+ * key is not the key's: its ML-KEM half belongs to some other key.
+ */
+export function isOwnReceiveTag(tag: string, key: Pick<ReceiveKey, "tag">): boolean {
+  const t = String(tag ?? "").trim();
+  const own = String(key?.tag ?? "").trim();
+  if (!t || !own) return false;
+  if (t === own) return true;
+  if (!t.startsWith(RECEIVE_TAG_PREFIX)) return false;
+  const classic = classicReceiveTag(t);
+  return classic !== null && classic === classicReceiveTag(own);
 }
 
 /** Throw a plain error unless `input` is a receive tag. */
@@ -130,7 +250,7 @@ export function assertReceiveTag(input: string, what = "payTo"): void {
   if (isReceiveTag(input)) return;
   const shown = typeof input === "string" && input.length > 40 ? `${input.slice(0, 24)}…` : String(input);
   throw new Error(
-    `${what} must be a Gloam receive tag (gloamr1.…) so the payment can be sealed to the payee and only the payee can open it. Got "${shown}". A payee makes one with generateReceiveKey(), or copies it from the Gloam app under Receive.`
+    `${what} must be a Gloam receive tag (gloamr2.… or gloamr1.…) so the payment can be sealed to the payee and only the payee can open it. Got "${shown}". A payee makes one with generateReceiveKey(), or copies it from the Gloam app under Receive.`
   );
 }
 
@@ -138,32 +258,141 @@ export function isSealedTicket(input: string): boolean {
   return typeof input === "string" && input.trim().startsWith(SEALED_TICKET_PREFIX);
 }
 
-/** Make a new receive identity. Keep `privateJwk` secret; share `tag`. */
-export async function generateReceiveKey(): Promise<ReceiveKey> {
+/** True for a sealed ticket in the post-quantum layout (sealed to a gloamr2 tag). */
+export function isPostQuantumTicket(input: string): boolean {
+  if (!isSealedTicket(input)) return false;
+  try {
+    const head = b64urlDecode(input.trim().slice(SEALED_TICKET_PREFIX.length, SEALED_TICKET_PREFIX.length + 4));
+    return head[0] === PQ_TICKET_MARK[0] && head[1] === PQ_TICKET_MARK[1];
+  } catch {
+    return false;
+  }
+}
+
+// ── ML-KEM keys ───────────────────────────────────────────────────────────────
+
+const mlkemCache = new Map<string, { publicKey: Uint8Array; secretKey: Uint8Array }>();
+
+/** The ML-KEM-768 key pair a seed makes (FIPS 203 ML-KEM.KeyGen_internal over d | z). */
+function mlkemKeys(seed: string): { publicKey: Uint8Array; secretKey: Uint8Array } {
+  const hit = mlkemCache.get(seed);
+  if (hit) return hit;
+  let bytes: Uint8Array;
+  try {
+    bytes = b64urlDecode(seed);
+  } catch {
+    bytes = new Uint8Array(0);
+  }
+  if (!/^[A-Za-z0-9_-]+$/.test(seed) || bytes.length !== MLKEM_SEED_LENGTH) {
+    throw new Error("The receive key's mlkemSeed is not a 64-byte base64url seed.");
+  }
+  const pair = ml_kem768.keygen(bytes);
+  if (mlkemCache.size > 64) mlkemCache.clear();
+  mlkemCache.set(seed, pair);
+  return pair;
+}
+
+/** A fresh ML-KEM-768 seed (64 random bytes, base64url) for a receive key. */
+export function newMlkemSeed(): string {
+  return b64urlEncode(crypto.getRandomValues(new Uint8Array(MLKEM_SEED_LENGTH)));
+}
+
+/** The P-256 public key behind a private JWK, uncompressed (0x04 | x | y). */
+function jwkPoint(jwk: ReceiveKeyJwk): Uint8Array {
+  const x = jwk.x ? b64urlDecode(jwk.x) : new Uint8Array(0);
+  const y = jwk.y ? b64urlDecode(jwk.y) : new Uint8Array(0);
+  if (x.length !== 32 || y.length !== 32 || !onP256(concat(x, y))) throw new Error("The receive key's P-256 JWK has no valid public point.");
+  return concat(Uint8Array.of(4), x, y);
+}
+
+/**
+ * The tag a receive key answers to: gloamr2 when it has an ML-KEM half,
+ * gloamr1 when it is P-256 only. Computed from the private key, so it can be
+ * checked against a stored tag.
+ */
+export function receiveKeyTag(key: { privateJwk: ReceiveKeyJwk; mlkemSeed?: string }): string {
+  const point = jwkPoint(key.privateJwk);
+  if (!key.mlkemSeed) return RECEIVE_TAG_PREFIX + b64urlEncode(spkiOf(point));
+  return PQ_RECEIVE_TAG_PREFIX + b64urlEncode(concat(point, mlkemKeys(key.mlkemSeed).publicKey));
+}
+
+/**
+ * Make a new receive identity. Keep `privateJwk` and `mlkemSeed` secret; share
+ * `tag`. Post-quantum (gloamr2) by default; `{ postQuantum: false }` makes a
+ * classic gloamr1 key, which payers on SDK 0.11 and older can still pay.
+ */
+export async function generateReceiveKey(opts: { postQuantum?: boolean } = {}): Promise<ReceiveKey> {
   const pair = await crypto.subtle.generateKey(ECDH, true, ["deriveBits"]);
   const privateJwk = (await crypto.subtle.exportKey("jwk", pair.privateKey)) as ReceiveKeyJwk;
-  const spki = new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey));
-  return { tag: RECEIVE_TAG_PREFIX + b64urlEncode(spki), privateJwk, createdAt: Date.now() };
+  if (opts.postQuantum === false) {
+    const spki = new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey));
+    return { tag: RECEIVE_TAG_PREFIX + b64urlEncode(spki), privateJwk, createdAt: Date.now() };
+  }
+  const mlkemSeed = newMlkemSeed();
+  return { tag: receiveKeyTag({ privateJwk, mlkemSeed }), privateJwk, mlkemSeed, createdAt: Date.now() };
 }
+
+/**
+ * A classic receive key made post-quantum: the same P-256 key with a fresh
+ * ML-KEM-768 half, and its new gloamr2 tag. Payments to the old gloamr1 tag
+ * still open with it. A key that already has an ML-KEM half comes back as it
+ * is. Save the result in place of the old key: its mlkemSeed is new.
+ */
+export function upgradeReceiveKey(key: ReceiveKey): ReceiveKey {
+  if (key.mlkemSeed) return { ...key, tag: receiveKeyTag(key) };
+  const mlkemSeed = newMlkemSeed();
+  return { ...key, mlkemSeed, tag: receiveKeyTag({ privateJwk: key.privateJwk, mlkemSeed }) };
+}
+
+// ── sealing ───────────────────────────────────────────────────────────────────
 
 async function importPublic(spki: Uint8Array): Promise<WebCryptoKey> {
   return crypto.subtle.importKey("spki", buf(spki), ECDH, false, []);
+}
+
+async function importPoint(point: Uint8Array): Promise<WebCryptoKey> {
+  return crypto.subtle.importKey("raw", buf(point), ECDH, false, []);
 }
 
 async function importPrivate(jwk: ReceiveKeyJwk): Promise<WebCryptoKey> {
   return crypto.subtle.importKey("jwk", jwk, ECDH, false, ["deriveBits"]);
 }
 
-async function ecdhAesKey(privateKey: WebCryptoKey, publicKey: WebCryptoKey): Promise<WebCryptoKey> {
-  const bits = await crypto.subtle.deriveBits({ name: "ECDH", public: publicKey }, privateKey, 256);
-  const base = await crypto.subtle.importKey("raw", bits, "HKDF", false, ["deriveKey"]);
+async function aesFromHkdf(ikm: Uint8Array, info: Uint8Array): Promise<WebCryptoKey> {
+  const base = await crypto.subtle.importKey("raw", buf(ikm), "HKDF", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
-    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: buf(new TextEncoder().encode(HKDF_INFO)) },
+    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: buf(info) },
     base,
     { name: "AES-GCM", length: 256 },
     false,
     ["encrypt", "decrypt"]
   );
+}
+
+async function ecdhBits(privateKey: WebCryptoKey, publicKey: WebCryptoKey): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: publicKey }, privateKey, 256));
+}
+
+async function ecdhAesKey(privateKey: WebCryptoKey, publicKey: WebCryptoKey): Promise<WebCryptoKey> {
+  return aesFromHkdf(await ecdhBits(privateKey, publicKey), new TextEncoder().encode(HKDF_INFO));
+}
+
+/**
+ * The post-quantum ticket key: HKDF-SHA256 over ML-KEM's shared secret then
+ * ECDH's, bound to both ephemeral values and the payee's P-256 key. The ML-KEM
+ * ciphertext goes in as its SHA-256: WebCrypto in Node takes at most 1024
+ * bytes of HKDF info, and the ciphertext alone is 1088.
+ */
+async function hybridAesKey(
+  mlkemSecret: Uint8Array,
+  ecdhSecret: Uint8Array,
+  ephemPoint: Uint8Array,
+  payeePoint: Uint8Array,
+  ciphertext: Uint8Array
+): Promise<WebCryptoKey> {
+  const ctHash = new Uint8Array(await crypto.subtle.digest("SHA-256", buf(ciphertext)));
+  const info = concat(new TextEncoder().encode(HKDF_INFO_PQ), ephemPoint, payeePoint, ctHash);
+  return aesFromHkdf(concat(mlkemSecret, ecdhSecret), info);
 }
 
 /**
@@ -183,46 +412,94 @@ function padSealed(raw: Uint8Array): Uint8Array {
   return out;
 }
 
-/** Seal a ticket (any string, usually a gloam1. note package) so only `tag`'s owner can open it. */
-export async function sealToReceiveTag(plaintext: string, tag: string): Promise<string> {
-  const theirSpki = tagSpki(tag);
-  if (!theirSpki) assertReceiveTag(tag, "The receive tag");
-  const theirPub = await importPublic(theirSpki!);
-  const ephem = await crypto.subtle.generateKey(ECDH, true, ["deriveBits"]);
-  const ephemSpki = new Uint8Array(await crypto.subtle.exportKey("spki", ephem.publicKey));
-  const aes = await ecdhAesKey(ephem.privateKey, theirPub);
+async function aesSeal(aes: WebCryptoKey, plaintext: string): Promise<{ iv: Uint8Array; cipher: Uint8Array }> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const cipher = new Uint8Array(
     await crypto.subtle.encrypt({ name: "AES-GCM", iv: buf(iv) }, aes, buf(padSealed(new TextEncoder().encode(plaintext))))
   );
-  const out = new Uint8Array(2 + ephemSpki.length + 12 + cipher.length);
-  out[0] = (ephemSpki.length >> 8) & 0xff;
-  out[1] = ephemSpki.length & 0xff;
-  out.set(ephemSpki, 2);
-  out.set(iv, 2 + ephemSpki.length);
-  out.set(cipher, 2 + ephemSpki.length + 12);
-  return SEALED_TICKET_PREFIX + b64urlEncode(out);
+  return { iv, cipher };
 }
 
-/** Open a gloam2t. ticket with the receive key it was sealed to (padding trimmed). Throws if it was sealed to someone else. */
-export async function openSealedTicket(sealed: string, key: ReceiveKey | ReceiveKeyJwk): Promise<string> {
-  const s = sealed.trim();
-  if (!s.startsWith(SEALED_TICKET_PREFIX)) throw new Error("Not a sealed Gloam ticket (gloam2t.…).");
-  const raw = b64urlDecode(s.slice(SEALED_TICKET_PREFIX.length));
-  if (raw.length < 2 + 12 + 16) throw new Error("Corrupt sealed ticket.");
-  const ephemLen = (raw[0]! << 8) | raw[1]!;
-  if (raw.length < 2 + ephemLen + 12 + 1) throw new Error("Corrupt sealed ticket length.");
-  const ephemSpki = raw.slice(2, 2 + ephemLen);
-  const iv = raw.slice(2 + ephemLen, 2 + ephemLen + 12);
-  const cipher = raw.slice(2 + ephemLen + 12);
-  const jwk = "privateJwk" in key ? key.privateJwk : key;
-  const aes = await ecdhAesKey(await importPrivate(jwk), await importPublic(ephemSpki));
+/**
+ * Seal a ticket (any string, usually a gloam1. note package) so only `tag`'s
+ * owner can open it: with ML-KEM-768 and P-256 to a gloamr2 tag, with P-256 to
+ * a gloamr1 tag.
+ */
+export async function sealToReceiveTag(plaintext: string, tag: string): Promise<string> {
+  const keys = tagKeys(tag);
+  if (!keys) {
+    assertReceiveTag(tag, "The receive tag");
+    throw new Error("Not a Gloam receive tag.");
+  }
+  const ephem = await crypto.subtle.generateKey(ECDH, true, ["deriveBits"]);
+  if (keys.mlkem) {
+    const ephemPoint = new Uint8Array(await crypto.subtle.exportKey("raw", ephem.publicKey));
+    const ecdh = await ecdhBits(ephem.privateKey, await importPoint(keys.point));
+    const { cipherText, sharedSecret } = ml_kem768.encapsulate(keys.mlkem);
+    const aes = await hybridAesKey(sharedSecret, ecdh, ephemPoint, keys.point, cipherText);
+    const { iv, cipher } = await aesSeal(aes, plaintext);
+    return SEALED_TICKET_PREFIX + b64urlEncode(concat(Uint8Array.from(PQ_TICKET_MARK), ephemPoint, cipherText, iv, cipher));
+  }
+  const ephemSpki = new Uint8Array(await crypto.subtle.exportKey("spki", ephem.publicKey));
+  const aes = await ecdhAesKey(ephem.privateKey, await importPublic(spkiOf(keys.point)));
+  const { iv, cipher } = await aesSeal(aes, plaintext);
+  const len = Uint8Array.of((ephemSpki.length >> 8) & 0xff, ephemSpki.length & 0xff);
+  return SEALED_TICKET_PREFIX + b64urlEncode(concat(len, ephemSpki, iv, cipher));
+}
+
+async function aesOpen(aes: WebCryptoKey, iv: Uint8Array, cipher: Uint8Array): Promise<string> {
   try {
     const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf(iv) }, aes, buf(cipher));
     return new TextDecoder().decode(new Uint8Array(plain)).trimEnd();
   } catch {
     throw new Error("This ticket was sealed to a different receive tag.");
   }
+}
+
+/**
+ * Open a gloam2t. ticket with the receive key it was sealed to (padding
+ * trimmed). A post-quantum ticket needs the whole key, its mlkemSeed included;
+ * a classic one opens with the P-256 key alone. Throws if it was sealed to
+ * someone else.
+ */
+export async function openSealedTicket(sealed: string, key: ReceiveKey | ReceiveKeyJwk): Promise<string> {
+  const s = sealed.trim();
+  if (!s.startsWith(SEALED_TICKET_PREFIX)) throw new Error("Not a sealed Gloam ticket (gloam2t.…).");
+  let raw: Uint8Array;
+  try {
+    raw = b64urlDecode(s.slice(SEALED_TICKET_PREFIX.length));
+  } catch {
+    throw new Error("Corrupt sealed ticket.");
+  }
+  if (raw.length < 2 + 12 + 16) throw new Error("Corrupt sealed ticket.");
+  const jwk = "privateJwk" in key ? key.privateJwk : key;
+
+  if (raw[0] === PQ_TICKET_MARK[0] && raw[1] === PQ_TICKET_MARK[1]) {
+    const at = 2 + P256_POINT_LENGTH + MLKEM_CIPHERTEXT_LENGTH;
+    if (raw.length < at + 12 + 16 + 1) throw new Error("Corrupt sealed ticket length.");
+    const seed = "privateJwk" in key ? key.mlkemSeed : undefined;
+    if (!seed) throw new Error("This ticket was sealed to a post-quantum receive tag (gloamr2.…), and this key has no ML-KEM half.");
+    const ephemPoint = raw.slice(2, 2 + P256_POINT_LENGTH);
+    const ciphertext = raw.slice(2 + P256_POINT_LENGTH, at);
+    let ephem: WebCryptoKey;
+    try {
+      ephem = await importPoint(ephemPoint);
+    } catch {
+      throw new Error("Corrupt sealed ticket.");
+    }
+    const ecdh = await ecdhBits(await importPrivate(jwk), ephem);
+    const mlkem = ml_kem768.decapsulate(ciphertext, mlkemKeys(seed).secretKey);
+    const aes = await hybridAesKey(mlkem, ecdh, ephemPoint, jwkPoint(jwk), ciphertext);
+    return aesOpen(aes, raw.slice(at, at + 12), raw.slice(at + 12));
+  }
+
+  const ephemLen = (raw[0]! << 8) | raw[1]!;
+  if (raw.length < 2 + ephemLen + 12 + 1) throw new Error("Corrupt sealed ticket length.");
+  const ephemSpki = raw.slice(2, 2 + ephemLen);
+  const iv = raw.slice(2 + ephemLen, 2 + ephemLen + 12);
+  const cipher = raw.slice(2 + ephemLen + 12);
+  const aes = await ecdhAesKey(await importPrivate(jwk), await importPublic(ephemSpki));
+  return aesOpen(aes, iv, cipher);
 }
 
 // ── note packages (the ticket inside a seal) ─────────────────────────────────
@@ -247,6 +524,8 @@ export interface NotePackage {
    * older ones don't, and readers skip a key they don't know.
    */
   chainId?: number;
+  /** The 16-byte seed (hex) the secret was made from, when it was: lets the payment have a short link. */
+  seed?: Hex;
 }
 
 function validChainId(v: unknown): v is number {
@@ -297,6 +576,8 @@ export function encodeNotePackage(pack: Omit<NotePackage, "v" | "type" | "scheme
     ...(validChainId(pack.chainId) ? { ch: pack.chainId } : {}),
     // Only when there is one, so a package without a note keeps the old bytes.
     ...(note ? { n: note } : {}),
+    // The seed, only when it makes the secret (same key as the app's codes).
+    ...(seedMakesSecret(pack.seed, pack.secret) ? { sd: pack.seed } : {}),
   });
   return NOTE_PACKAGE_PREFIX + b64urlEncode(new TextEncoder().encode(json));
 }
@@ -326,6 +607,8 @@ export function decodeNotePackage(input: string): NotePackage {
   if (note) pack.note = note;
   const ch = obj.ch ?? obj.chainId;
   if (validChainId(ch)) pack.chainId = ch;
+  const sd = typeof obj.sd === "string" ? obj.sd : undefined;
+  if (sd && seedMakesSecret(sd, pack.secret)) pack.seed = sd as Hex;
   const problem = noteFieldProblem(pack);
   if (problem) throw new Error(`Not a valid Gloam note package. ${problem}`);
   return pack;

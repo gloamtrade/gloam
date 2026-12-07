@@ -3,6 +3,9 @@ import Link from "next/link";
 import { DocsLayout } from "@/components/DocsLayout";
 import { mainnetPool } from "@/lib/mainnet";
 import { swapMainnets } from "@/lib/vaultSwap";
+import { ELYSIUM } from "@/lib/elysium";
+import { BNB } from "@/lib/bnb";
+import { CASH_OUT_FEE_BPS, CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 
 /** Mainnets whose pool is not in yet (lib/mainnet.ts): "Base mainnet and Ethereum" until their deploys. */
 const NOT_YET = [mainnetPool(8453) ? null : "Base mainnet", mainnetPool(1) ? null : "Ethereum"].filter(Boolean).join(" and ");
@@ -76,7 +79,9 @@ export default function DocsSdkReferencePage() {
               <td>
                 <code>chain</code> is <code>&quot;robinhood&quot;</code>,{" "}
                 <code>&quot;tempo&quot;</code>, <code>&quot;base&quot;</code>{" "}
-                (0.3.0) or <code>&quot;ethereum&quot;</code> (0.4.0). A mainnet{" "}
+                (0.3.0), <code>&quot;ethereum&quot;</code> (0.4.0)
+                {ELYSIUM ? <> or <code>&quot;elysium&quot;</code></> : null}
+                {BNB ? <> or <code>&quot;bnb&quot;</code></> : null}. A mainnet{" "}
                 <code>GloamNetwork</code>, or <code>null</code> until its pool is
                 published{NOT_YET ? ` (${NOT_YET}: not yet)` : ""}
               </td>
@@ -98,6 +103,33 @@ export default function DocsSdkReferencePage() {
               </td>
               <td>Every network Gloam runs on right now: mainnets with a pool first, then the testnets</td>
             </tr>
+            {ELYSIUM && (
+              <tr>
+                <td>
+                  <code>elysiumMainnetConfig()</code>
+                </td>
+                <td>
+                  Elysium mainnet&apos;s values (chain id, RPC, explorer, USDC, pool and deploy block) from{" "}
+                  <code>ELYSIUM_MAINNET</code>, checked, or <code>null</code> while any is missing. Gas is HYPE;
+                  the pool takes USDC only. <code>elysiumChainId()</code> gives the chain id alone
+                </td>
+              </tr>
+            )}
+            {BNB && (
+              <tr>
+                <td>
+                  <code>bnbMainnetConfig()</code>
+                </td>
+                <td>
+                  BNB Chain mainnet&apos;s values (chain id 56, RPCs, explorer, USDT, USDC and BDX with
+                  their decimals, pool and deploy block) from <code>BNB_MAINNET</code>, checked, or{" "}
+                  <code>null</code> while the pool is not in. USDT and USDC have 18 decimals there. Gas is BNB.
+                  Read it through <code>gloamReadTransport(network)</code>: its public RPCs keep about a day of
+                  logs, and the read refuses an empty answer the chain does not back
+                  (<code>PrunedLogsError</code>)
+                </td>
+              </tr>
+            )}
             <tr>
               <td>
                 <code>getGloamNetwork(key)</code>
@@ -105,7 +137,10 @@ export default function DocsSdkReferencePage() {
               <td>
                 One network by key: <code>&quot;robinhood-mainnet&quot;</code>,{" "}
                 <code>&quot;tempo-mainnet&quot;</code>, <code>&quot;base-mainnet&quot;</code>,{" "}
-                <code>&quot;ethereum-mainnet&quot;</code>, <code>&quot;robinhood&quot;</code>,{" "}
+                <code>&quot;ethereum-mainnet&quot;</code>,{" "}
+                {ELYSIUM ? <><code>&quot;elysium-mainnet&quot;</code>, </> : null}
+                {BNB ? <><code>&quot;bnb-mainnet&quot;</code>, </> : null}
+                <code>&quot;robinhood&quot;</code>,{" "}
                 <code>&quot;tempo&quot;</code>, <code>&quot;base&quot;</code> or{" "}
                 <code>&quot;ethereum&quot;</code>; null while its pool is not in
               </td>
@@ -151,7 +186,7 @@ export default function DocsSdkReferencePage() {
                 <code>CASH_OUT_FEE_BPS</code> / <code>cashOutFee(amount)</code>
               </td>
               <td>
-                <code>50</code> (0.5%) / what the pool keeps on a mainnet cash out
+                <code>{CASH_OUT_FEE_BPS}</code> ({CASH_OUT_FEE_PERCENT}) / what the pool keeps on a mainnet cash out
               </td>
             </tr>
             <tr>
@@ -198,9 +233,8 @@ export default function DocsSdkReferencePage() {
                 <code>RH_MAINNET_CASHCAT</code>, <code>RH_MAINNET_AI</code>, <code>RH_MAINNET_ORBIO</code>
               </td>
               <td>
-                Robinhood Chain mainnet pool assets, with <code>RH_MAINNET_GRIFT</code> and native ETH
-                (<code>NATIVE_ASSET</code>). ETH, AI and ORBIO take deposits since 3 November 2026; GRIFT
-                once its timelocked limit lands (0.4.5)
+                Robinhood Chain mainnet pool assets, with native ETH (<code>NATIVE_ASSET</code>). ETH, AI
+                and ORBIO take deposits since 3 November 2026 (0.4.5)
               </td>
             </tr>
             <tr>
@@ -377,7 +411,8 @@ cashOutFee(500_000_000n);                     // what the pool keeps on a 500 US
   agentAddress?: Address | null;
 }
 interface ShieldBoundIntentParams extends ShieldIntentParams {
-  prover: Prover;             // bound to the shield circuit artifacts
+  prove: Prover;              // bound to the shield circuit artifacts
+                              // (\`prover\` works too, the older name)
 }
 interface UnshieldIntentParams {
   secretHex: \`0x\${string}\`;  // the note's spend key
@@ -395,6 +430,7 @@ interface PrivateSendIntentParams {
   asset?: Address;
   path: PoseidonMerklePath;
   prove: Prover;
+  paySeed?: \`0x\${string}\`;     // randomNoteSeed().seed: the payment fits a short claim link
   poolAddress?: Address; chainId?: number; agentAddress?: Address | null;
 }`}</code>
       </pre>
@@ -553,9 +589,13 @@ interface SyncedTree {
         disclosure.
       </p>
       <pre>
-        <code>{`// server, once: a receive key (share the tag, keep privateJwk)
-generateReceiveKey(): Promise<ReceiveKey>        // { tag: "gloamr1.…", privateJwk }
-isReceiveTag(s) / assertReceiveTag(s)
+        <code>{`// server, once: a receive key (share the tag, keep privateJwk and mlkemSeed)
+generateReceiveKey(opts?): Promise<ReceiveKey>   // { tag: "gloamr2.…", privateJwk, mlkemSeed }
+//   opts.postQuantum: false makes a classic gloamr1.… key
+upgradeReceiveKey(key): ReceiveKey               // add the ML-KEM half; the old gloamr1 tag still opens
+classicReceiveTag(tag): string | null            // the gloamr1 form of the same P-256 key
+isOwnReceiveTag(payTo, key): boolean             // the key's tag, or its old gloamr1 form
+isReceiveTag(s) / isPostQuantumReceiveTag(s) / assertReceiveTag(s)
 
 // server: the 402 challenge (payTo must be a receive tag)
 buildGloamPaymentRequirements(p): GloamPaymentRequirements
@@ -619,7 +659,7 @@ paymentReceiptLeaf({ chainId, pool, txHash, publicSignals }): Hex
 verifyPaymentReceiptLeaf(leaf, fields): boolean
 
 // anyone: leaf, fields, context, vault, snark, chain, root, payment
-checkPaymentReceipt(record, { leaf?, verifySnark?, client?, now? }): Promise<ReceiptCheckResult>
+checkPaymentReceipt(record, { leaf?, verifySnark?, client?, now?, allowTestnet? }): Promise<ReceiptCheckResult>  // { ok, expired, network, testnet, checks }; testnet records fail unless allowTestnet
 verifyGroth16(vkey, publicSignals, proof): Promise<boolean>
 paymentProofText(record): string            // gloampay1:… for /verify and the partner API
 
@@ -783,9 +823,11 @@ fieldToBytes32(field: bigint | string): Hex`}</code>
       <p>
         Mainnet (<code>4663</code>, <code>4217</code>
         {mainnetPool(8453) ? <>, <code>8453</code></> : null}
-        {mainnetPool(1) ? <>, <code>1</code></> : null}) is beta software,
-        on the final ceremony keys, with beta deposit limits and a
-        0.5% cash-out fee. The Robinhood Chain and Tempo testnets (
+        {mainnetPool(1) ? <>, <code>1</code></> : null}
+        {ELYSIUM ? <>, <code>{ELYSIUM.chainId}</code> (Elysium)</> : null}
+        {BNB ? <>, <code>{BNB.chainId}</code> (BNB Chain)</> : null}) runs
+        on the final ceremony keys, with deposit limits and a
+        {CASH_OUT_FEE_PERCENT} cash-out fee. The Robinhood Chain and Tempo testnets (
         <code>46630</code>, <code>42431</code>) run on dev-ceremony keys with
         test funds; Base Sepolia (<code>84532</code>) and Ethereum Sepolia (
         <code>11155111</code>) run the final keys with test funds. Real proofs only, never a mock.

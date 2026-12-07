@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { C } from "./docsCard";
-import { MAINNET_CHAINS, mainnetPool } from "./mainnet";
+import { MAINNET_CHAINS, mainnetChainPool } from "./mainnet";
 
 /**
  * The small drawings on the docs link cards, one per page, each built from a
@@ -143,11 +143,13 @@ const CHAIN_PILLS: Record<string, [label: string, mono: string]> = {
   Tempo: ["Tempo", "T"],
   Base: ["Base", "B"],
   Ethereum: ["Ethereum", "E"],
+  Elysium: ["Elysium", "EL"],
+  "BNB Chain": ["BNB Chain", "BNB"],
 };
 
 /** The mainnets with a pool in, as card pills (lib/mainnet.ts). */
 function liveChainPills(): [string, string][] {
-  return MAINNET_CHAINS.filter((c) => mainnetPool(c.chainId)).map((c) => CHAIN_PILLS[c.name] ?? [c.name, c.name.slice(0, 1)]);
+  return MAINNET_CHAINS.filter((c) => mainnetChainPool(c.chainId)).map((c) => CHAIN_PILLS[c.name] ?? [c.name, c.name.slice(0, 1)]);
 }
 
 /**
@@ -530,7 +532,7 @@ export function TimelineArt() {
 export function ChecklistArt() {
   const items: [string, boolean][] = [
     ["Final keys", true],
-    ["Beta limits", true],
+    ["Deposit limits", true],
     ["Internal review", true],
     ["Multisig owner", false],
   ];
@@ -671,30 +673,6 @@ export function ExportsArt() {
         {names.map((n, i) => (
           <Text key={n} size={22} color={i === 0 ? C.paper : C.mute} style={{ whiteSpace: "nowrap" }}>{n}</Text>
         ))}
-      </div>
-    </div>
-  );
-}
-
-/** Sealed trade, retired: a sealed envelope, set aside. */
-export function RetiredArt() {
-  return (
-    <div style={{ ...col, alignItems: "center", gap: 22 }}>
-      <svg width={210} height={140} viewBox="0 0 210 140" style={{ opacity: 0.55 }}>
-        <rect x={4} y={4} width={202} height={132} rx={16} fill={C.surface} stroke={C.mute} strokeWidth={3} />
-        <path d="M8 12 L105 82 L202 12" fill="none" stroke={C.mute} strokeWidth={3} strokeLinejoin="round" />
-        <circle cx={105} cy={82} r={20} fill={C.raised} stroke={C.mute} strokeWidth={3} />
-      </svg>
-      <div
-        style={{
-          ...row,
-          height: 40,
-          padding: "0 18px",
-          borderRadius: 20,
-          border: `1.5px solid ${C.line}`,
-        }}
-      >
-        <Text size={20} color={C.mute}>Retired</Text>
       </div>
     </div>
   );
@@ -865,40 +843,62 @@ export function WorkerArt() {
   );
 }
 
-/** Research, agent commerce: one ACP job on an explorer, the job public and the payouts sealed. */
-export function JobArt() {
-  const line = (label: string, value: ReactNode, sealed = false) => (
-    <div
-      style={{
-        ...row,
-        justifyContent: "space-between",
-        height: 52,
-        padding: "0 16px",
-        borderRadius: 12,
-        border: `1.5px solid ${sealed ? C.tintLine : "transparent"}`,
-        background: sealed ? C.tintSoft : "transparent",
-      }}
-    >
-      <Text size={21} color={sealed ? C.tint : C.faint}>{label}</Text>
-      {value}
+/** Video contest: a video frame with a play mark, and a progress line under it. */
+export function PlayArt() {
+  return (
+    <div style={{ ...col, alignItems: "center" }}>
+      <div
+        style={{
+          ...row,
+          justifyContent: "center",
+          width: 300,
+          height: 172,
+          borderRadius: 22,
+          border: `1.5px solid ${C.line}`,
+          background: C.surface,
+        }}
+      >
+        <div
+          style={{
+            ...row,
+            justifyContent: "center",
+            width: 72,
+            height: 72,
+            borderRadius: 36,
+            background: C.tintSoft,
+            border: `1.5px solid ${C.tintLine}`,
+          }}
+        >
+          <svg width={28} height={28} viewBox="0 0 24 24" style={{ marginLeft: 4 }}>
+            <path d="M7 4.5v15l12-7.5z" fill={C.tint} />
+          </svg>
+        </div>
+      </div>
+      <div style={{ ...row, gap: 10, marginTop: 22 }}>
+        <Bar w={120} h={8} color={C.paper} />
+        <Bar w={168} h={8} />
+      </div>
     </div>
   );
+}
+
+/** Status: a few parts, each with its row of check bars, one bar short of full. */
+export function StatusArt() {
+  const rows = [70, 92, 58];
+  const bars = 14;
   return (
-    <div
-      style={{
-        ...col,
-        gap: 6,
-        width: 330,
-        padding: "12px 10px",
-        borderRadius: 20,
-        border: `1.5px solid ${C.line}`,
-        background: C.surface,
-      }}
-    >
-      {line("Job", <Text size={21}>Client to provider</Text>)}
-      {line("Fee", <Text size={21}>0.05 USDC</Text>)}
-      {line("Payout", <Hidden n={4} d={8} gap={6} />, true)}
-      {line("Payout", <Hidden n={4} d={8} gap={6} />, true)}
-    </div>
+    <svg width={324} height={170} viewBox="0 0 324 170">
+      {rows.map((label, i) => {
+        const y = 10 + i * 56;
+        return (
+          <g key={i}>
+            <rect x={4} y={y} width={label} height={12} rx={6} fill={C.line} />
+            {Array.from({ length: bars }, (_, b) => (
+              <rect key={b} x={4 + b * 23} y={y + 22} width={15} height={22} rx={4} fill={i === 1 && b === 9 ? C.faint : C.paper} />
+            ))}
+          </g>
+        );
+      })}
+    </svg>
   );
 }

@@ -1,12 +1,16 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "@/components/IntentLink";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { useNetwork } from "./NetworkProvider";
 import { useAppAccount } from "@/lib/demo";
+import { FRESH_WALLET_PATH, GAS_STATION_CHAIN_ID } from "@/lib/gasStation";
+import { FRESH_WALLET_ENABLED } from "@/lib/freshWalletFlag";
 import { swapOpenTo, vaultSwapRouter } from "@/lib/vaultSwap";
-import { vaultActionFromParams, vaultActionsFor, type VaultActionId } from "@/lib/vaultNav";
+import { vaultActionFromParams, vaultActionsFor, type VaultAction, type VaultActionId } from "@/lib/vaultNav";
+import { SOLANA_VAULT_ACTIONS } from "@/lib/solanaRings/vaultActions";
+import { STARKNET_VAULT_ACTIONS } from "@/lib/starknetPrivacy/vaultActions";
 
 /**
  * The fill that marks the current page. The sidebar is a panel, so a surface
@@ -16,97 +20,103 @@ export function navActiveFill(size: "desktop" | "sheet") {
   return size === "sheet" ? "bg-panel" : "bg-surface";
 }
 
+export type VaultTopId = VaultActionId | "fresh-wallet";
+
 /**
- * Vault in the app nav, with its actions listed under it: Add privately, Pay
- * privately, Receive, Swap and Cash out (plus Trade and Public send where the
- * network has them). Each is a link to that part of the Vault, and the one on
- * screen is marked, so every money move is one look away.
+ * The actions this network has, by the same rules the Vault page uses. Until
+ * the network is known, only the ones every network has, so a Swap or Trade
+ * entry never flashes in and out. Solana and Starknet have their own sets.
  */
-export function VaultNavGroup({
-  icon,
-  onNavigate,
-  size = "desktop",
-}: {
-  icon: ReactNode;
-  onNavigate?: () => void;
-  size?: "desktop" | "sheet";
-}) {
-  const pathname = usePathname();
-  const sp = useSearchParams();
-  return <VaultNavList icon={icon} onNavigate={onNavigate} size={size} pathname={pathname} tab={sp.get("tab")} mode={sp.get("mode")} />;
-}
-
-/** The same list before the URL's query is known (server render): nothing marked yet. */
-export function VaultNavGroupStatic(props: { icon: ReactNode; size?: "desktop" | "sheet" }) {
-  return <VaultNavList {...props} pathname={null} tab={null} mode={null} />;
-}
-
-function VaultNavList({
-  icon,
-  onNavigate,
-  size = "desktop",
-  pathname,
-  tab,
-  mode,
-}: {
-  icon: ReactNode;
-  onNavigate?: () => void;
-  size?: "desktop" | "sheet";
-  pathname: string | null;
-  tab: string | null;
-  mode: string | null;
-}) {
-  const { network, settled } = useNetwork();
+function useNavActions(): readonly VaultAction[] {
+  const { network, settled, solana, starknet } = useNetwork();
   const { address } = useAppAccount();
-  // Until this browser's network is known, only the actions every network has,
-  // so a Swap or Trade entry never flashes in and out.
-  const actions = vaultActionsFor({
+  if (solana) return SOLANA_VAULT_ACTIONS;
+  if (starknet) return STARKNET_VAULT_ACTIONS;
+  return vaultActionsFor({
     swap: settled && vaultSwapRouter(network.chainId) !== null && swapOpenTo(address),
     stocks: settled && Boolean(network.stocks),
   });
-  const inVault = pathname === "/app/vault";
-  const current: VaultActionId | null = inVault ? vaultActionFromParams(tab, mode, actions) : null;
-  // The Vault's overview (no action in the URL) is the Vault row itself.
-  const onOverview = inVault && current === null;
-  const rowH = size === "sheet" ? "h-10" : "h-9";
+}
 
-  return (
-    <div role="group" aria-labelledby={`nav-vault-${size}`}>
-      <Link
-        id={`nav-vault-${size}`}
-        href="/app/vault"
-        onClick={onNavigate}
-        aria-current={onOverview ? "page" : undefined}
-        className={`flex h-10 items-center gap-3 rounded-xl px-3 text-[14px] transition-colors ${
-          onOverview
-            ? `${navActiveFill(size)} font-medium text-foreground`
-            : inVault
-              ? "font-medium text-foreground"
-              : "text-mute hover:bg-surface/70 hover:text-foreground"
+/**
+ * A Vault action as a place of its own in the nav (Pay, Receive, Add funds,
+ * Cash out, then Swap, Trade, Agents, and Fresh wallet on Robinhood Chain
+ * mainnet while that flow is on). It shows only where the network has it and
+ * is marked while its page is on screen. `look="tab"` is the phone tab bar's
+ * cell: the mark over a short name.
+ */
+export function VaultTopLink(props: VaultTopProps) {
+  const pathname = usePathname();
+  const sp = useSearchParams();
+  return <VaultTopRow {...props} pathname={pathname} tab={sp.get("tab")} mode={sp.get("mode")} />;
+}
+
+/** The same link before the URL's query is known (server render): nothing marked yet. */
+export function VaultTopLinkStatic(props: VaultTopProps) {
+  const pathname = usePathname();
+  return <VaultTopRow {...props} onNavigate={undefined} pathname={pathname} tab={null} mode={null} />;
+}
+
+type VaultTopProps = {
+  id: VaultTopId;
+  label: string;
+  icon: ReactNode;
+  size?: "desktop" | "sheet";
+  look?: "row" | "tab";
+  onNavigate?: () => void;
+};
+
+function VaultTopRow({
+  id,
+  label,
+  icon,
+  size = "desktop",
+  look = "row",
+  onNavigate,
+  pathname,
+  tab,
+  mode,
+}: VaultTopProps & { pathname: string | null; tab: string | null; mode: string | null }) {
+  const { network, settled, solana, starknet } = useNetwork();
+  const actions = useNavActions();
+  let href: string;
+  let active: boolean;
+  if (id === "fresh-wallet") {
+    // Only while the flow is on (lib/freshWalletFlag), on Robinhood Chain mainnet.
+    if (solana || starknet || !(FRESH_WALLET_ENABLED && settled && network.chainId === GAS_STATION_CHAIN_ID)) return null;
+    href = FRESH_WALLET_PATH;
+    active = pathname === FRESH_WALLET_PATH;
+  } else {
+    const action = actions.find((a) => a.id === id);
+    if (!action) return null;
+    href = action.href;
+    active = pathname === "/app/vault" && vaultActionFromParams(tab, mode, actions) === id;
+  }
+  if (look === "tab") {
+    return (
+      <IntentLink
+        href={href}
+        aria-current={active ? "page" : undefined}
+        className={`flex h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] leading-none transition-colors ${
+          active ? "font-medium text-foreground" : "text-mute hover:text-foreground"
         }`}
       >
         {icon}
-        Vault
-      </Link>
-      <ul className="mt-0.5 flex flex-col gap-0.5">
-        {actions.map((a) => {
-          const active = current === a.id;
-          return (
-            <li key={a.id}>
-              <Link
-                href={a.href}
-                onClick={onNavigate}
-                aria-current={active ? "page" : undefined}
-                className={`flex ${rowH} items-center rounded-xl pl-[42px] pr-3 text-[13.5px] transition-colors ${
-                  active ? `${navActiveFill(size)} font-medium text-foreground` : "text-mute hover:bg-surface/70 hover:text-foreground"
-                }`}
-              >
-                {a.label}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
+        <span className="max-w-full truncate">{label}</span>
+      </IntentLink>
+    );
+  }
+  return (
+    <IntentLink
+      href={href}
+      onClick={onNavigate}
+      aria-current={active ? "page" : undefined}
+      className={`flex h-10 items-center gap-3 rounded-xl px-3 text-[14px] transition-colors ${
+        active ? `${navActiveFill(size)} font-medium text-foreground` : "text-mute hover:bg-surface/70 hover:text-foreground"
+      }`}
+    >
+      {icon}
+      {label}
+    </IntentLink>
   );
 }
