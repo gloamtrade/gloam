@@ -38,7 +38,8 @@ export type PqVault = { pool: Address; deployBlock: bigint; router: Address | nu
 
 /**
  * The new (post-quantum) vault per chain id. Empty until each one is deployed
- * (contracts/deployments/*-pq.json has the values the deploy writes).
+ * (contracts/script/DeployPQVault.s.sol, settings in contracts/deployments/pq-plan.json:
+ * each deploy prints the vault, its first block and the move router).
  */
 export const PQ_VAULTS: Record<number, PqVaultInput> = {
   // Robinhood Chain mainnet
@@ -57,6 +58,10 @@ export const PQ_VAULTS: Record<number, PqVaultInput> = {
   84532: { pool: null, deployBlock: null, router: null },
   // Ethereum Sepolia (testnet)
   11155111: { pool: null, deployBlock: null, router: null },
+  // Robinhood Chain testnet
+  46630: { pool: null, deployBlock: null, router: null },
+  // Tempo Moderato (testnet)
+  42431: { pool: null, deployBlock: null, router: null },
 };
 
 function checkedVault(input: PqVaultInput | undefined, where: string): PqVault | null {

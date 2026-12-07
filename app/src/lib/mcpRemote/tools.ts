@@ -423,6 +423,16 @@ function networkView(key: NetworkKey, origin: string) {
     pool: n.pool,
     poolExplorer: n.pool ? n.explorerAddress(n.pool) : null,
     deployBlock: n.deployBlock?.toString() ?? null,
+    // groth16, or pq: a post-quantum vault (hash-based proofs, lib/pqVaults)
+    proofSystem: n.proofSystem,
+    // A network that moved to its post-quantum vault: the vault before it, where notes wait
+    // to move (or cash out) with Groth16 proofs, and the router that moves them across.
+    ...(n.legacyVault
+      ? {
+          oldVault: { pool: n.legacyVault.pool, deployBlock: n.legacyVault.deployBlock.toString(), proofSystem: n.legacyVault.proofSystem },
+          moveRouter: n.moveRouter,
+        }
+      : {}),
     paymentMessageBoard: n.payMemo?.address ?? null,
     // BNB Chain only: its public RPCs keep about a day of logs (lib/bnb)
     ...(n.logCanary
@@ -713,7 +723,7 @@ function planDeposit(args: Args, ctx: ToolContext): CallToolResult {
         : `Open ${ctx.origin}/app/vault?tab=shield, connect a wallet, and choose ${n.label} mainnet in the network menu.`,
     `Pick ${asset.symbol} and enter ${amount.value ? amount.value : "the amount"}.`,
     ...(asset.native ? [] : [`Approve ${asset.symbol} for the Gloam vault: one signature in your wallet.`]),
-    `Your browser makes a zero-knowledge proof that the deposit matches a new private note, then you sign one transaction to the vault (${n.pool}).`,
+    `Your browser makes a ${n.proofSystem === "pq" ? "post-quantum " : ""}zero-knowledge proof that the deposit matches a new private note, then you sign one transaction to the vault (${n.pool}).`,
     `The note's secret is made in your browser and kept there, encrypted. Back it up from Settings (${ctx.origin}/app/settings): Gloam cannot recover it for you.`,
   ];
   return ok({
@@ -724,6 +734,7 @@ function planDeposit(args: Args, ctx: ToolContext): CallToolResult {
     amount: amount.value || null,
     vault: n.pool,
     vaultExplorer: n.pool ? n.explorerAddress(n.pool) : null,
+    proofSystem: n.proofSystem,
     signing: "This server does not sign or send anything. You sign in your own wallet, in the app.",
     steps: steps.map((s, i) => `${i + 1}. ${s}`),
     appLink: `${ctx.origin}/app/vault?tab=shield`,
