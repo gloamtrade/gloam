@@ -79,3 +79,44 @@ export function searchWithMoveMode(search: string, mode: MoveMode): string | nul
   const s = params.toString();
   return s ? `?${s}` : "";
 }
+
+/**
+ * How the app nav lists the actions (review, 7 Dec 2026: with the money moves
+ * folded under Vault, everything hung off one word and Cash out sat a tap too
+ * deep). Each move is now a place of its own, by what you came to do: paying
+ * and getting paid first, then money in and out. Swap, Trade and Agent top-ups
+ * follow as tools. Vault stays the name of the private balance (its overview
+ * page), not a menu to decode. Public send is a public wallet action, so it
+ * lives on Home's "In your wallet" card. The Vault page still keeps every
+ * action (VAULT_ACTIONS keeps its order).
+ */
+export const NAV_MONEY: readonly VaultActionId[] = ["pay", "receive", "shield", "cashout"];
+
+/** The tools after the money moves, where the network has them. */
+export const NAV_TOOLS: readonly VaultActionId[] = ["swap", "trade", "topups"];
+
+/** The name the nav (and the page header) gives each action. */
+export const NAV_LABEL: Readonly<Record<VaultActionId, string>> = {
+  pay: "Pay",
+  receive: "Receive",
+  shield: "Add funds",
+  cashout: "Cash out",
+  swap: "Swap",
+  trade: "Trade",
+  topups: "Agents",
+  send: "Public send",
+};
+
+/** The Vault overview's line under its header. */
+export const VAULT_OVERVIEW_LINE = "Your private balance: add to it, pay from it, and cash out to any wallet.";
+
+/**
+ * The Vault page's header for a URL: the action's own name, so Pay reads as
+ * Pay and not as a tab inside something else, or "Vault" for the overview.
+ * Agent top-ups keeps its full name on its page.
+ */
+export function vaultPageTitle(tab: string | null, mode: string | null): string {
+  const id = vaultActionFromParams(tab, mode);
+  if (id === null) return "Vault";
+  return id === "topups" ? "Agent top-ups" : NAV_LABEL[id];
+}

@@ -16,10 +16,12 @@ import { STARKNET_NETWORK, type StarknetToken } from "@/lib/starknetPrivacy/conf
 import { STARKNET_PRIVACY_NOTE } from "@/lib/starknetPrivacy/vaultActions";
 import { CashOutPercentChips } from "./CashOutPrivacy";
 import { SolanaSteps } from "./SolanaParts";
+import { RouteStream } from "./RouteStream";
 import { TokenLogo } from "./TokenLogo";
 import { WalletMenu } from "./WalletMenu";
 import { GloamRootOpen, type GloamRootCodes } from "./GloamAccountParts";
 import { parseStarkAmount, plainStarkAmount, shortStark, useStarknet, type StarknetTask, type StarknetTaskKind } from "./StarknetAccount";
+import { amountChars } from "@/lib/amountText";
 
 /** "Starknet", "Starknet Sepolia" or "Starknet devnet". */
 export const STARKNET_NAME = STARKNET_NETWORK === "mainnet" ? "Starknet" : STARKNET_NETWORK === "sepolia" ? "Starknet Sepolia" : "Starknet devnet";
@@ -29,8 +31,12 @@ export function starkAmount(v: bigint, token: Pick<StarknetToken, "decimals">): 
   return displayAmount(v, token.decimals);
 }
 
-/** The wait, step by step. */
+/** The wait: a move between networks as its route (RouteStream), anything else step by step. */
 export function StarknetSteps({ task, className = "" }: { task: StarknetTask | null; className?: string }) {
+  if (task?.route) {
+    const { stops, where } = task.route;
+    return <RouteStream key={task.kind} stops={stops} where={where[task.at] ?? 0} step={task.steps[task.at] ?? ""} detail={task.detail} className={className} />;
+  }
   // SolanaSteps draws only the steps; Starknet's own kinds (restore) don't matter to it.
   return <SolanaSteps task={task ? { ...task, kind: "setup" } : null} className={className} />;
 }
@@ -256,7 +262,7 @@ export function StarknetAmountCard({
           placeholder="0"
           value={amount}
           disabled={disabled}
-          onChange={(e) => onAmount(e.target.value)}
+          onChange={(e) => onAmount(amountChars(e.target.value))}
           className="tnum min-w-0 flex-1 bg-transparent text-[40px] font-light leading-[1.15] tracking-[-0.02em] text-foreground outline-none! placeholder:text-faint sm:text-[46px]"
         />
         <span className="flex h-11 shrink-0 items-center gap-2 rounded-full bg-surface pl-1.5 pr-4 text-[15px] text-foreground">

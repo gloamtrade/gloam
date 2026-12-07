@@ -43,6 +43,8 @@ import {
   checkGloamPaymentBinding,
   gloamPaymentBinding,
   receiptInsertsCommitment,
+  classicReceiveTag,
+  upgradeReceiveKey,
 } from "../dist/index.js";
 import { keccak256, toBytes } from "viem";
 
@@ -293,8 +295,12 @@ const stranger = await generateReceiveKey();
 // ── 5. wrong key, wrong tag, lying note ───────────────────────────────────────
 {
   const { pool, req, built } = await paidPool(payee);
-  const wrongKey = await settleGloamPayment({ requirements: req, payload: built.payload, receiveKey: stranger.privateJwk, prove: stubProve, chain: pool.chain, submit: submitTo(pool) });
+  // another key, handed over without its tag so the up-front check cannot catch it
+  const wrongKey = await settleGloamPayment({ requirements: req, payload: built.payload, receiveKey: { privateJwk: stranger.privateJwk, mlkemSeed: stranger.mlkemSeed }, prove: stubProve, chain: pool.chain, submit: submitTo(pool) });
   assert(wrongKey.status === "rejected" && /different receive tag/.test(wrongKey.reason), "another key cannot settle the payment");
+  // the payee's own P-256 key alone cannot open a payment sealed to its post-quantum tag
+  const halfKey = await settleGloamPayment({ requirements: req, payload: built.payload, receiveKey: payee.privateJwk, prove: stubProve, chain: pool.chain, submit: submitTo(pool) });
+  assert(halfKey.status === "rejected" && /ML-KEM/.test(halfKey.reason), "the P-256 half alone is refused, and says why");
   const wrongTag = await settleGloamPayment({ requirements: req, payload: built.payload, receiveKey: stranger, prove: stubProve, chain: pool.chain, submit: submitTo(pool) });
   assert(wrongTag.status === "rejected" && /different receive tag/.test(wrongTag.reason), "a key for another tag is refused up front");
 
@@ -311,6 +317,21 @@ const stranger = await generateReceiveKey();
   });
   assert(alias.status === "bad_note" && !alias.final && alias.freshNote === null, "a note claiming amount + p is refused");
   assert(sent.length === 0, "nothing is submitted for it");
+}
+
+// ── 5b. a key that gained its ML-KEM half still settles payments to its old tag ─
+{
+  const classic = await generateReceiveKey({ postQuantum: false });
+  const upgraded = upgradeReceiveKey(classic);
+  assert(classicReceiveTag(upgraded.tag) === classic.tag, "the upgrade keeps the P-256 key");
+  const { pool, req, built } = await paidPool(classic);
+  const r = await settleGloamPayment({ requirements: req, payload: built.payload, receiveKey: upgraded, prove: stubProve, chain: pool.chain, submit: submitTo(pool) });
+  assert(r.grantAccess === true && r.status === "swept", `a payment priced to the old gloamr1 tag settles with the upgraded key (${r.reason})`);
+  // a post-quantum tag of another key on the same P-256 key is not this key's
+  const twin = upgradeReceiveKey(classic);
+  const other = await paidPool(twin);
+  const no = await settleGloamPayment({ requirements: other.req, payload: other.built.payload, receiveKey: upgraded, prove: stubProve, chain: other.pool.chain, submit: submitTo(other.pool) });
+  assert(no.status === "rejected" && /different receive tag/.test(no.reason), "another gloamr2 tag on the same P-256 key is refused up front");
 }
 
 // ── 6. submit failures ────────────────────────────────────────────────────────

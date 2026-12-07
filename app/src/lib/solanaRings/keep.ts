@@ -12,9 +12,11 @@
  *    non-extractable key made for it. Both sit in IndexedDB; nothing secret
  *    touches localStorage. The record is bound to its network, main wallet and
  *    account index (they are the cipher's additional data, so a record moved to
- *    another wallet fails to open), and it ends KEEP_DAYS after the signature
- *    that made it. Signing out, disconnecting or switching wallets removes the
- *    record and the key that sealed it.
+ *    another wallet fails to open), and it ends KEEP_DAYS after it was last
+ *    opened (each reopen seals it again, so an account in use stays open). Each
+ *    wallet's account has its own record, so switching accounts in the wallet
+ *    keeps every one; signing out removes them all, and the keys that sealed
+ *    them.
  *
  * Like the EVM device key, this keeps the account from a storage dump or a
  * backup (the key can't be exported, so the ciphertext opens only inside this
@@ -27,14 +29,16 @@ import type { RingsNetwork } from "./config";
 /** localStorage: the main wallet to reconnect, { name, address }. */
 export const WALLET_KEY = "gloam:solana-wallet:v1";
 
-/** How long a signature keeps the private account open on this device. */
-export const KEEP_DAYS = 7;
+/** How long a kept account stays open on this device after it was last opened. */
+export const KEEP_DAYS = 30;
 const KEEP_MS = KEEP_DAYS * 24 * 60 * 60 * 1000;
 
 const DB_NAME = "gloam-solana-keep";
 const STORE = "keep";
-const WRAP_ID = "wrap";
-const ACCOUNT_ID = "account";
+/** The list of kept slots, so signing out finds every one. */
+const SLOTS_ID = "slots";
+/** Before one record per wallet: the single record and its key. Read once, then moved to its slot. */
+const LEGACY = { account: "account", wrap: "wrap" };
 
 /** What keeps the sealed account: IndexedDB in the browser, a Map in tests. */
 export type KeepDb = {
@@ -42,6 +46,9 @@ export type KeepDb = {
   put(id: string, value: unknown): Promise<void>;
   del(id: string): Promise<void>;
 };
+
+/** Whose account a record is: its network, main wallet and account index. */
+export type KeepSlot = { network: RingsNetwork; owner: string; index: number };
 
 type Sealed = { v: 1; network: RingsNetwork; owner: string; index: number; expires: number; iv: Uint8Array; data: ArrayBuffer };
 
@@ -84,15 +91,24 @@ export function forgetWallet(storage: Partial<Pick<Storage, "removeItem">> | nul
 
 const scope = (network: RingsNetwork, owner: string, index: number) => new TextEncoder().encode(`gloam/solana-keep/v1:${network}:${owner}:${index}`);
 const buf = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+const slotKey = (s: KeepSlot) => `${s.network}:${s.owner}:${s.index}`;
+const idsOf = (key: string) => ({ account: `account:${key}`, wrap: `wrap:${key}` });
+const sameSlot = (r: Sealed, s: KeepSlot) => r.v === 1 && r.network === s.network && r.owner === s.owner && r.index === s.index;
+
+async function slotList(db: KeepDb): Promise<string[]> {
+  try {
+    const v = await db.get(SLOTS_ID);
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 /**
  * Keep the open account's seed on this device for KEEP_DAYS: sealed under a
- * fresh non-extractable key, replacing whatever was kept before.
+ * fresh non-extractable key, replacing what this wallet's slot held.
  */
-export async function keepAccount(
-  db: KeepDb,
-  input: { network: RingsNetwork; owner: string; index: number; seed: Uint8Array; now?: number }
-): Promise<void> {
+export async function keepAccount(db: KeepDb, input: KeepSlot & { seed: Uint8Array; now?: number }): Promise<void> {
   if (input.seed.length !== 32 || !SOLANA_ADDRESS.test(input.owner)) throw new Error("Nothing to keep.");
   const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -110,34 +126,48 @@ export async function keepAccount(
     iv,
     data,
   };
-  // The old record goes first: a half-written pair never opens (the new key can't open the old data).
-  await forgetAccount(db);
-  await db.put(WRAP_ID, key);
-  await db.put(ACCOUNT_ID, sealed);
+  const k = slotKey(input);
+  const ids = idsOf(k);
+  // Listed first, so a sign out always finds it; the slot's old pair goes before the new one
+  // is written (a half-written pair never opens: the new key can't open the old data).
+  const list = await slotList(db);
+  if (!list.includes(k)) await db.put(SLOTS_ID, [...list, k]);
+  await db.del(ids.account);
+  await db.del(ids.wrap);
+  await db.put(ids.wrap, key);
+  await db.put(ids.account, sealed);
+  await dropLegacy(db, input);
 }
 
 /**
- * The kept seed of `owner`'s account `index` on `network`, or null: none kept,
- * kept for another wallet, account or network, ended, or unreadable. Anything
- * but a match for this wallet is removed.
+ * The kept seed of `owner`'s account `index` on `network`, or null: none kept
+ * for it, ended, or unreadable. Only this slot's record is read, and only an
+ * ended or unreadable one is removed; other wallets' records stay.
  */
-export async function keptAccount(
-  db: KeepDb,
-  input: { network: RingsNetwork; owner: string; index: number; now?: number }
-): Promise<Uint8Array | null> {
+export async function keptAccount(db: KeepDb, input: KeepSlot & { now?: number }): Promise<Uint8Array | null> {
+  let ids = idsOf(slotKey(input));
   let sealed: Sealed | null = null;
   let key: CryptoKey | null = null;
   try {
-    sealed = ((await db.get(ACCOUNT_ID)) as Sealed | undefined) ?? null;
-    key = ((await db.get(WRAP_ID)) as CryptoKey | undefined) ?? null;
+    sealed = ((await db.get(ids.account)) as Sealed | undefined) ?? null;
+    key = ((await db.get(ids.wrap)) as CryptoKey | undefined) ?? null;
+    if (!sealed) {
+      const old = ((await db.get(LEGACY.account)) as Sealed | undefined) ?? null;
+      if (!old || !sameSlot(old, input)) return null;
+      ids = LEGACY;
+      sealed = old;
+      key = ((await db.get(LEGACY.wrap)) as CryptoKey | undefined) ?? null;
+    }
   } catch {
     return null;
   }
-  if (!sealed) return null;
   const now = input.now ?? Date.now();
-  const mine = sealed.v === 1 && sealed.network === input.network && sealed.owner === input.owner && sealed.index === input.index;
-  if (!mine || !key || !(sealed.expires > now) || sealed.expires > now + KEEP_MS) {
-    await forgetAccount(db).catch(() => {});
+  const drop = async () => {
+    await db.del(ids.account).catch(() => {});
+    await db.del(ids.wrap).catch(() => {});
+  };
+  if (!sameSlot(sealed, input) || !key || !(sealed.expires > now) || sealed.expires > now + KEEP_MS) {
+    await drop();
     return null;
   }
   try {
@@ -152,14 +182,37 @@ export async function keptAccount(
   } catch {
     /* tampered or from another key */
   }
-  await forgetAccount(db).catch(() => {});
+  await drop();
   return null;
 }
 
-/** Remove the kept account and the key that sealed it. */
-export async function forgetAccount(db: KeepDb): Promise<void> {
-  await db.del(ACCOUNT_ID);
-  await db.del(WRAP_ID);
+async function dropLegacy(db: KeepDb, slot?: KeepSlot): Promise<void> {
+  if (slot) {
+    const old = ((await db.get(LEGACY.account).catch(() => undefined)) as Sealed | undefined) ?? null;
+    if (!old || !sameSlot(old, slot)) return;
+  }
+  await db.del(LEGACY.account);
+  await db.del(LEGACY.wrap);
+}
+
+/**
+ * Remove a kept account and the key that sealed it: `slot`'s only, or with no
+ * slot every one kept on this device (signing out).
+ */
+export async function forgetAccount(db: KeepDb, slot?: KeepSlot): Promise<void> {
+  const list = await slotList(db);
+  const gone = slot ? [slotKey(slot)] : list;
+  for (const k of gone) {
+    const ids = idsOf(k);
+    await db.del(ids.account);
+    await db.del(ids.wrap);
+  }
+  if (slot) {
+    if (list.includes(gone[0]!)) await db.put(SLOTS_ID, list.filter((k) => k !== gone[0]));
+  } else {
+    await db.del(SLOTS_ID);
+  }
+  await dropLegacy(db, slot);
 }
 
 // ---------------------------------------------------------------- IndexedDB

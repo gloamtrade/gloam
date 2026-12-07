@@ -42,7 +42,7 @@ import {
   SIGNED_OUT_BALANCE_MESSAGE,
   summaryDecimals,
 } from "@/lib/shield";
-import { MEMO_GAS_LIMIT, isPayMemoLive, payMemoAbi, payMemoAddress } from "@/lib/payMemo";
+import { isPayMemoLive, payMemoAbi, payMemoAddress } from "@/lib/payMemo";
 import {
   relayFor,
   relayMemo,
@@ -88,6 +88,7 @@ import {
   sortSchedules,
   type PayrollSchedule,
 } from "@/lib/payrollSchedule";
+import { signInTo } from "@/lib/embeddedWallet";
 
 // ------------------------------------------------------------------ bits
 
@@ -554,7 +555,7 @@ export function PayrollView() {
 
   const walletOnChain = walletChainId === network.chainId;
   const blocker = !isConnected
-    ? "Connect your wallet to pay."
+    ? signInTo("pay")
     : !pool
       ? "Payroll is not available on this network."
       : validRows.length === 0
@@ -625,7 +626,6 @@ export function PayrollView() {
                   abi: payMemoAbi,
                   functionName: "postMemo",
                   args: [m.paymentCommitment, m.memo],
-                  gas: gasFor(network.chainId, MEMO_GAS_LIMIT),
                   chainId: network.chainId,
                 });
               // Heads-ups go through the relay whenever it is up: no wallet prompt per person. A run sent

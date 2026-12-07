@@ -26,6 +26,19 @@ export function heliusRpcUrl(network: RingsNetwork = SOLANA_RINGS_NETWORK): stri
   return key ? `${heliusHost(network)}/?api-key=${encodeURIComponent(key)}` : null;
 }
 
+/**
+ * Where repeat sends of a transaction already sent go: a public Solana RPC, so
+ * Helius's sendTransaction allowance (1 a second on its free plan) is kept for
+ * first sends. Sending the same signed transaction through a second RPC can
+ * only help it land; it lands once at most and pays its fee once.
+ * GLOAM_SOLANA_REBROADCAST_RPC (an https URL with no key in it) overrides.
+ */
+export function rebroadcastRpcUrl(network: RingsNetwork = SOLANA_RINGS_NETWORK): string {
+  const o = process.env.GLOAM_SOLANA_REBROADCAST_RPC?.trim();
+  if (o && /^https:\/\/\S+$/.test(o)) return o;
+  return network === "devnet" ? "https://api.devnet.solana.com" : "https://api.mainnet-beta.solana.com";
+}
+
 /** A /v1/spr route URL, with the key. Server only. */
 export function heliusSprUrl(route: string, query: URLSearchParams, network: RingsNetwork = SOLANA_RINGS_NETWORK): string | null {
   const key = heliusKey();

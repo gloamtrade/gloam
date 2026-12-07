@@ -446,6 +446,44 @@ curl https://gloam.trade/api/v1/relay \
 # 201: { "v": 1, "ok": true, "data": { "activity": { "kind": "deposit", "symbol": "USDG", "amount": "250000000", ... }, "charged": false } }`}</code>
       </pre>
 
+      <h2 id="solana">On Solana</h2>
+      <p>
+        On Solana your app sends through Gloam&apos;s Solana relay with{" "}
+        <code>@gloamtrade/sdk/solana</code>. Pass your key as <code>apiKey</code> when
+        you open the account, and what it does there counts to your account.
+      </p>
+      <pre>
+        <code>{`import { openSolanaAccount, paySolanaPrivately } from "@gloamtrade/sdk/solana";
+
+const account = await openSolanaAccount({ wallet, apiKey: process.env.GLOAM_API_KEY });
+const sent = await paySolanaPrivately(account, { to, asset: "USDC", amount: 1_000_000n });
+sent.attribution; // "on_landing": counted once it lands`}</code>
+      </pre>
+      <ul>
+        <li>
+          A private payment or cash out through the relay counts once it lands, read
+          from the chain: a payment with nothing about it, a cash out with its asset and
+          amount. One that never lands is never counted.
+        </li>
+        <li>
+          An add the user&apos;s wallet sends counts once it lands: the SDK reports its
+          signature to <code>POST /api/v1/deposits</code> with{" "}
+          <code>&quot;chainId&quot;: 792703809</code>. You can report one yourself the
+          same way, within 24 hours.
+        </li>
+        <li>Opening a private account counts as nothing.</li>
+        <li>
+          Use a <code>gloam_live_</code> key. A bad key is refused before anything is
+          sent, so a typo never sends a payment uncounted.
+        </li>
+        <li>
+          Calling the relay without the SDK: send the same{" "}
+          <code>Authorization: Bearer</code> header to{" "}
+          <code>POST /api/solana/relay</code>.
+        </li>
+        <li>A Solana cash out through the SDK pays Gloam no fee, so its vault fee is 0.</li>
+      </ul>
+
       <h2>Your volume and fees</h2>
       <p>
         <code>GET /api/v1/activity?limit=50</code> returns what the portal shows:
@@ -509,17 +547,37 @@ curl https://gloam.trade/api/v1/relay \
         the chain the proof was made on; check <code>network.testnet</code> before
         you rely on it, since a testnet proof passes every check with test funds.
       </p>
+      <p>
+        A check is a snapshot. <code>checkedAt</code> says when it ran, and{" "}
+        <code>unspent</code> says whether the backing notes were unspent then:
+        true or false for a proof of funds, null for an exact balance or a
+        payment, which show the note was made, not that it is unspent. A proof of
+        funds lists its <code>claims.nullifiers</code>, so you can see when the
+        same notes back two proofs. Send <code>expectVerifier</code> with the name
+        you asked the holder to use, and a proof made for anyone else fails. No
+        proof holds the money: see{" "}
+        <Link href="/docs/proofs#snapshot">a proof is a snapshot</Link>.
+      </p>
+      <p>
+        Every result also carries <code>final: false</code> and a one-line{" "}
+        <code>finality</code>. A passing check is never settlement: until the
+        payee secures a payment in their own balance, the sender can still move
+        it back, and that goes for each payment in a payroll total too. To rely
+        on money, wait until it shows as secured in your own Gloam balance.
+      </p>
       <pre>
         <code>{`curl https://gloam.trade/api/v1/proofs/verify \\
   -H "Authorization: Bearer $GLOAM_API_KEY" \\
   -H "Content-Type: application/json" \\
-  -d '{ "proof": "gloamfunds1:eyJ2IjoxLCJraW5kIjoi..." }'
+  -d '{ "proof": "gloamfunds1:eyJ2IjoxLCJraW5kIjoi...", "expectVerifier": "Acme Bank" }'
 
 # data: { "format": "gloamfunds1", "kind": "funds", "ok": true, "expired": false,
 #   "checks": [ { "label": "The proof checks out", "state": "pass", ... },
 #               { "label": "Made for \\"Acme Bank\\"", "state": "pass", ... }, ... ],
-#   "claims": { "chainId": 4663, "asset": "0x5fc5...", "threshold": "1000000000", ... },
-#   "network": { "chainId": 4663, "key": "robinhood-mainnet", "name": "Robinhood Chain", "testnet": false } }`}</code>
+#   "claims": { "chainId": 4663, "asset": "0x5fc5...", "threshold": "1000000000", "nullifiers": [ "0x1c3f..." ], ... },
+#   "network": { "chainId": 4663, "key": "robinhood-mainnet", "name": "Robinhood Chain", "testnet": false },
+#   "unspent": true, "checkedAt": "2026-12-01T18:00:00.000Z", "final": false,
+#   "finality": "Not a hold. The holder can spend these funds right after this check." }`}</code>
       </pre>
 
       <h2>Payment request links</h2>
@@ -534,11 +592,11 @@ curl https://gloam.trade/api/v1/relay \
         <code>{`curl https://gloam.trade/api/v1/payment-requests \\
   -H "Authorization: Bearer $GLOAM_API_KEY" \\
   -H "Content-Type: application/json" \\
-  -d '{ "to": "gloamr1.AbC...", "network": "robinhood-mainnet", "asset": "USDG",
+  -d '{ "to": "gloamr2.AbC...", "network": "robinhood-mainnet", "asset": "USDG",
         "amount": "1250", "note": "Invoice 042", "name": "Acme",
         "partnerCode": "<your link code>" }'
 
-# 201: data.url = "https://gloam.trade/app/vault?tab=move&mode=pay#to=gloamr1...&amount=1250&asset=0x5fc5...&p=<your link code>"`}</code>
+# 201: data.url = "https://gloam.trade/app/vault?tab=move&mode=pay#to=gloamr2...&amount=1250&asset=0x5fc5...&p=<your link code>"`}</code>
       </pre>
       <p>
         <code>partnerCode</code> is optional: one of your account&apos;s live link

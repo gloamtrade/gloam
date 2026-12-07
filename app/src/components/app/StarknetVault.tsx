@@ -28,6 +28,7 @@ import { StarknetRequestBanner, StarknetRequestCard, StarknetRequestLead, useSta
 import { requestAmountText, type StarknetRequest, type StarknetRequestOnPay } from "@/lib/starknetPrivacy/requestLink";
 import { StarknetCashOutNetPicker, StarknetCashOutTo, cashOutDestinations, type StarknetCashOutNet } from "./StarknetCashOutTo";
 import { StarknetBringInSolana } from "./StarknetBringInSolana";
+import { STARKNET_QUEST_ON, StarknetQuestCard } from "./StarknetQuest";
 import { StarknetAddFromPicker, StarknetBringIn, StarknetBringInPending, StarknetBringInRelay, bringInRelaySources, bringInSources, type StarknetAddFrom } from "./StarknetBringIn";
 import {
   STARKNET_NAME,
@@ -177,6 +178,7 @@ export function StarknetVaultPanel({ id, onReceive }: { id: VaultActionId; onRec
       <div className="space-y-6">
         {link && <StarknetClaimCard link={link} />}
         <StarknetReceiveView token={sn.token} />
+        {STARKNET_QUEST_ON && <StarknetQuestCard />}
       </div>
     );
   return null;
@@ -237,7 +239,11 @@ function StarknetAddView({ token }: { token: StarknetToken }) {
   const balance = sn.publicBalance;
   const problem = starkAmountProblem(amount, token, balance);
   const value = parseStarkAmount(amount, token.decimals);
-  const tooSmall = value !== null && sn.fee > 0n && value <= sn.fee ? `More than Gloam's fee of ${starkAmount(sn.fee, token)} ${token.symbol}` : null;
+  // The account's first deposit is on Gloam (no fee) once it moves at least the relay's minimum.
+  const firstFree = sn.firstAdd?.free === true;
+  const isFree = firstFree && value !== null && value >= sn.firstAdd!.min;
+  const addFee = isFree ? 0n : sn.fee;
+  const tooSmall = value !== null && addFee > 0n && value <= addFee ? `More than Gloam's fee of ${starkAmount(addFee, token)} ${token.symbol}` : null;
   // The relay approves at most this much for one add, and refuses more before anything moves.
   const tooBig = value !== null && sn.maxAdd > 0n && value > sn.maxAdd ? `One add moves at most ${starkAmount(sn.maxAdd, token)} ${token.symbol}` : null;
   const working = sn.task?.kind === "add";
@@ -247,7 +253,7 @@ function StarknetAddView({ token }: { token: StarknetToken }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <section className="gl-card p-5 sm:p-7">
-        <h2 className="t-title text-foreground">Add privately</h2>
+        <h2 className="gl-action-title t-title text-foreground">Add privately</h2>
         <p className="mt-1.5 max-w-[56ch] text-[14px] leading-relaxed text-mute">
           {relaySource
             ? `Bring ${relaySource.tokens.map((t) => t.symbol).join(" or ")} in from ${relaySource.name} as ${token.symbol} and add it to your private balance. The transfers and the add show your Starknet account and the amount.`
@@ -301,7 +307,21 @@ function StarknetAddView({ token }: { token: StarknetToken }) {
                 disabled={working}
               />
             </div>
-            <FeeLine fee={sn.fee} token={token} from="taken from what you add" />
+            {isFree ? (
+              <div className="mt-3">
+                <p className="text-[13px] text-mute">Gloam&apos;s fee: Free</p>
+                <p className="mt-1 text-[13px] text-sealed">Your first private deposit on {STARKNET_NAME} is on us.</p>
+              </div>
+            ) : (
+              <>
+                <FeeLine fee={sn.fee} token={token} from="taken from what you add" />
+                {firstFree && (
+                  <p className="tnum mt-1 text-[13px] text-sealed">
+                    Add {starkAmount(sn.firstAdd!.min, token)} {token.symbol} or more and your first private deposit is on us.
+                  </p>
+                )}
+              </>
+            )}
             {!sn.relay?.funded && <RelayPaused />}
             <StarknetActionButton
               kind="add"
@@ -310,8 +330,8 @@ function StarknetAddView({ token }: { token: StarknetToken }) {
               className="mt-5"
               onClick={() => {
                 // The fee comes out of what is added (inside the proof): the private balance grows by the rest.
-                const fee = sn.fee;
-                void sn.add(value!).then((hash) => {
+                const fee = addFee;
+                void sn.add(value!, { free: isFree }).then((hash) => {
                   if (!hash) return;
                   setAmount("");
                   show({ title: "Added privately", body: "It's in your private balance now.", amount: value! - fee, hash });
@@ -333,7 +353,7 @@ function StarknetAddView({ token }: { token: StarknetToken }) {
         </div>
         <p className="mt-4 text-[12.5px] leading-relaxed text-mute">
           {sources.length > 0
-            ? `Or pick another network under From: Gloam brings ${token.symbol} in through Circle, with no Starknet wallet or STRK.`
+            ? `Or pick another network under From: Gloam brings ${token.symbol} in, with no Starknet wallet or STRK.`
             : "Bringing money in from other networks is coming."}
         </p>
       </aside>
@@ -391,7 +411,7 @@ function StarknetSpendView({ kind, token, onReceive, fromUrl = null }: { kind: "
     // A move that spent the whole balance lands here: its success shows over the empty state.
     return (
       <section className="gl-card p-5 sm:p-7">
-        <h2 className="t-title text-foreground">{pay ? "Pay privately" : "Cash out"}</h2>
+        <h2 className="gl-action-title t-title text-foreground">{pay ? "Pay privately" : "Cash out"}</h2>
         {asked}
         <StarknetEmptyBalance onReceive={onReceive} />
         {modal}
@@ -401,12 +421,12 @@ function StarknetSpendView({ kind, token, onReceive, fromUrl = null }: { kind: "
 
   return (
     <section className="gl-card max-w-[720px] p-5 sm:p-7">
-      <h2 className="t-title text-foreground">{pay ? "Pay privately" : "Cash out"}</h2>
+      <h2 className="gl-action-title t-title text-foreground">{pay ? "Pay privately" : "Cash out"}</h2>
       <p className="mt-1.5 max-w-[56ch] text-[14px] leading-relaxed text-mute">
         {pay
           ? "Pay another private account on Starknet. The first payment to someone shows their private account; after that, nothing about a payment shows."
           : dest
-            ? `Send from your private balance to any address on ${dest.name}. Circle delivers it there, so nothing is needed on ${dest.name}.`
+            ? `Send from your private balance to any address on ${dest.name}. Nothing is needed on ${dest.name}.`
             : `Send from your private balance to any ${STARKNET_NAME} address. A cash out shows where it went and how much, never which account it came from.`}
       </p>
       {asked}
@@ -424,7 +444,7 @@ function StarknetSpendView({ kind, token, onReceive, fromUrl = null }: { kind: "
             onDone={(r) =>
               show({
                 title: "Cashed out",
-                body: r.delivered ? `It arrived at that address on ${dest.name}.` : `It's on its way to that address on ${dest.name}. Circle delivers it in a few minutes.`,
+                body: r.delivered ? `It arrived at that address on ${dest.name}.` : `It's on its way to that address on ${dest.name}. It lands in a few minutes.`,
                 amount: r.arrives,
                 hash: r.hash,
               })
@@ -487,7 +507,7 @@ function StarknetReceiveView({ token }: { token: StarknetToken }) {
   const sn = useStarknet()!;
   return (
     <section className="gl-card max-w-[720px] p-5 sm:p-7">
-      <h2 className="t-title text-foreground">Receive</h2>
+      <h2 className="gl-action-title t-title text-foreground">Receive</h2>
       <p className="mt-1.5 max-w-[56ch] text-[14px] leading-relaxed text-mute">
         Share your private account to get paid privately on Starknet. The first payment to it shows this address; after that, nothing about a payment shows.
       </p>

@@ -47,10 +47,10 @@ import {
   formatAssetAmount,
   isNativeAsset,
   isShieldDeployed,
-  SIGNED_OUT_BALANCE_MESSAGE,
 } from "@/lib/shield";
 import { isClaimedNote, isSecuredClaim, isUnsecuredClaim } from "@/lib/claimSweep";
 import { canExitVaultSwap } from "@/lib/vaultSwap";
+import { canExitMontra } from "@/lib/montra";
 import { SwapExit } from "./SwapExit";
 import { SealedField } from "@/components/ui/SealedField";
 import { SealDots } from "@/components/ui/SealDots";
@@ -67,6 +67,7 @@ import { WalletMenu } from "./WalletMenu";
 import { NetworkPulse } from "./NetworkPulse";
 import { BRIDGE_DESTINATIONS, bridgeVisible } from "@/lib/bridge";
 import { addAssetHref, pickAddAsset } from "@/lib/vaultHub";
+import { SIGN_IN_WORDS } from "@/lib/embeddedWallet";
 
 // The swap sheet is most of the bridge code and brings the animation library;
 // it loads after the page, for the one row that offers it.
@@ -117,6 +118,7 @@ export function QuickAction({
   short,
   icon,
   primary = false,
+  outline = false,
   disabled = false,
   className = "",
 }: {
@@ -126,10 +128,12 @@ export function QuickAction({
   short?: string;
   icon: ReactNode;
   primary?: boolean;
+  /** The second of two: a button in its own right, not a quiet link. */
+  outline?: boolean;
   disabled?: boolean;
   className?: string;
 }) {
-  const cls = `btn ${primary ? "btn-ink" : "btn-quiet"} ${className}`;
+  const cls = `btn ${primary ? "btn-ink" : outline ? "btn-ghost" : "btn-quiet"} ${className}`;
   const text = short ? (
     <>
       <span className="sm:hidden">{short}</span>
@@ -154,6 +158,23 @@ export function QuickAction({
   );
 }
 
+/** On a phone the three share one row, as words without their marks. */
+const PHONE_THREE = "btn-lg max-sm:px-1.5 max-sm:[&>svg]:hidden";
+
+/**
+ * The private balance's three moves on Home, on every network: Add funds (the
+ * one primary), Pay and Cash out.
+ */
+export function BalanceActions({ addHref = "/app/vault?tab=shield", disabled = false }: { addHref?: string; disabled?: boolean }) {
+  return (
+    <div className="mt-8 grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3 lg:mt-10">
+      <QuickAction href={addHref} label="Add funds" icon={<AddIcon />} primary disabled={disabled} className={PHONE_THREE} />
+      <QuickAction href="/app/vault?tab=move" label="Pay" icon={<SendIcon />} outline disabled={disabled} className={PHONE_THREE} />
+      <QuickAction href="/app/vault?tab=move&mode=cashout" label="Cash out" icon={<CashOutIcon />} outline disabled={disabled} className={PHONE_THREE} />
+    </div>
+  );
+}
+
 /** A row of the wallet card: the gas coin or a token the vault takes. */
 type WalletRow = WalletHolding & {
   key: string;
@@ -170,6 +191,13 @@ type WalletRow = WalletHolding & {
 
 /** An empty balance as every amount shows: two places (lib/amountShort). */
 const ZERO_SHOWN = displayAmount(BigInt(0), 0);
+
+/** What a held refund came from, for its line: a name claim, a Montra launch or buy, or a swap. */
+function heldRefundWhat(n: { nameClaim?: unknown; montra?: { launch?: unknown } }): string {
+  if (n.nameClaim) return "A name claim with this";
+  if (n.montra) return n.montra.launch ? "A Montra launch with this" : "A Montra buy with this";
+  return "A swap of this";
+}
 
 const uiMultiplierAbi = [
   { type: "function", name: "uiMultiplier", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
@@ -568,7 +596,7 @@ export function PortfolioView() {
         formatUsd: formatUsdCompact,
       });
   const privateSub = !isConnected
-    ? SIGNED_OUT_BALANCE_MESSAGE
+    ? "Sign in to see your balance."
     : !onProduct
       ? `Switch your wallet to ${network.label} to see balances.`
       : restoring
@@ -645,7 +673,10 @@ export function PortfolioView() {
               balancesVisible && hasShield ? "text-foreground" : "text-foreground/85"
             }`}
           >
-            {restoring && !hasShield ? (
+            {/* Signed out there is no balance to show, not a zero (review, 7 Dec 2026): it stays sealed. */}
+            {!isConnected ? (
+              <SealDots n={7} dot={14} label="Sign in to see your balance" className="h-[1em]" />
+            ) : restoring && !hasShield ? (
               <span className="gl-skeleton inline-block h-[0.85em] w-[min(14rem,60%)] align-baseline" aria-label="Loading your private balance" />
             ) : amountsHidden && balancesVisible ? (
               <SealDots n={7} dot={14} label="Private balance hidden" className="h-[1em]" />
@@ -673,22 +704,13 @@ export function PortfolioView() {
             {amountsHidden && balancesVisible && hasShield ? "Amounts hidden on this screen. Tap the eye to show them." : privateSub}
           </p>
 
-          {/* One primary action; the other three money moves sit beside it,
-              quiet. The same names as the nav under Vault, so Pay is never a
-              public send. */}
-          <div className="mt-8 flex flex-wrap items-center gap-x-1 gap-y-2 max-sm:grid max-sm:grid-cols-3 lg:mt-10">
-            <QuickAction
-              href={addSuggestion ? addAssetHref(addSuggestion.id) : "/app/vault?tab=shield"}
-              label="Add privately"
-              icon={<AddIcon />}
-              primary
-              disabled={!shieldLive}
-              className="btn-lg mr-3 max-sm:col-span-3 max-sm:mr-0"
-            />
-            <QuickAction href="/app/vault?tab=move" label="Pay privately" short="Pay" icon={<SendIcon />} disabled={!shieldLive} className="max-sm:px-2" />
-            <QuickAction href="/app/vault?tab=move&mode=receive" label="Receive" icon={<ReceiveIcon />} className="max-sm:px-2" />
-            <QuickAction href="/app/vault?tab=move&mode=cashout" label="Cash out" icon={<CashOutIcon />} disabled={!shieldLive} className="max-sm:px-2" />
-          </div>
+          {/* The balance's own moves, always here (review, 7 Dec 2026): money
+              in, paying from it, and money out. The same names as the nav, so
+              Pay is never a public send. */}
+          <BalanceActions
+            addHref={addSuggestion ? addAssetHref(addSuggestion.id) : "/app/vault?tab=shield"}
+            disabled={!shieldLive}
+          />
         </div>
 
         {/* network banner lives in the card footer; the sidebar already
@@ -805,11 +827,11 @@ export function PortfolioView() {
                         {n.refundHeld && (
                           <p className="mt-0.5 text-[12.5px] text-warn">
                             {n.refundHeld === "blocked"
-                              ? `${n.nameClaim ? "A name claim with this" : "A swap of this"} couldn't finish, and the vault isn't taking this token back right now. It stays held and comes back once the vault takes it again. Gloam tries each time you open the app.`
-                              : `${n.nameClaim ? "A name claim with this" : "A swap of this"} couldn't finish, so it's on its way back to your private balance.`}
+                              ? `${heldRefundWhat(n)} couldn't finish, and the vault isn't taking this token back right now. It stays held and comes back once the vault takes it again. Gloam tries each time you open the app.`
+                              : `${heldRefundWhat(n)} couldn't finish, so it's on its way back to your private balance.`}
                           </p>
                         )}
-                        {canExitVaultSwap(n) && <SwapExit note={n} onDone={refreshVault} />}
+                        {(canExitVaultSwap(n) || canExitMontra(n)) && <SwapExit note={n} onDone={refreshVault} />}
                         {isUnsecuredClaim(n) && !n.unfunded && (
                           <p className="mt-0.5 text-[12.5px] text-warn">
                             Not secured yet, so the sender can still take it back.{" "}
@@ -893,6 +915,17 @@ export function PortfolioView() {
               <div className="min-w-0">
                 <h2 className="text-[17px] text-foreground">In your wallet</h2>
                 <p className="mt-0.5 text-[13px] text-mute">Public: anyone can see these on the explorer</p>
+                {/* A public send is a wallet move, so it lives on the wallet's card, not in the nav. */}
+                {balancesVisible && walletRows.length > 0 && (
+                  <IntentLink
+                    href="/app/vault?tab=send"
+                    aria-label="Send from your wallet, publicly"
+                    className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-full border border-line px-3.5 text-[13px] text-foreground transition-colors hover:bg-surface"
+                  >
+                    <SendIcon />
+                    Send
+                  </IntentLink>
+                )}
               </div>
               {balancesVisible && walletRows.length > 0 && walletSum.state === "ready" && (
                 <div className="shrink-0 text-right">
@@ -919,7 +952,7 @@ export function PortfolioView() {
             {!balancesVisible ? (
               <div className="border-t border-line">
                 <EmptyState
-                  title={!isConnected ? "Connect a wallet" : `Switch to ${network.label}`}
+                  title={!isConnected ? SIGN_IN_WORDS : `Switch to ${network.label}`}
                   body={
                     !isConnected
                       ? faucet

@@ -36,7 +36,7 @@ const FUNCTIONS: { name: string; args: string; does: string; chain: string }[] =
   {
     name: "gloam_pay_privately",
     args: "to, amount?, asset?, note?, seal_to?",
-    does: "Pays a Gloam address (gloamr1.…), a payment request link, or \"claim link\" for someone with no Gloam address. The note is a private line only the payee can read.",
+    does: "Pays a Gloam address (gloamr2.… or gloamr1.…), a payment request link, or \"claim link\" for someone with no Gloam address. The note is a private line only the payee can read.",
     chain: "A private transfer: no amount, no parties",
   },
   {
@@ -360,10 +360,10 @@ GLOAM_LIMITS_FILE=./limits.json
       <pre>
         <code className="language-json">{`{
   "payouts": [
-    { "to": "gloamr1.…", "amount": "7", "note": "march" },
+    { "to": "gloamr2.…", "amount": "7", "note": "march" },
     { "to": "claim-link", "amount": "3" }
   ],
-  "replyTo": "gloamr1.…"
+  "replyTo": "gloamr2.…"
 }`}</code>
       </pre>
       <p>
@@ -372,7 +372,7 @@ GLOAM_LIMITS_FILE=./limits.json
         it:
       </p>
       <pre>
-        <code className="language-json">{`{ "sealedPayouts": "gloam2t.…", "replyTo": "gloamr1.…" }`}</code>
+        <code className="language-json">{`{ "sealedPayouts": "gloam2t.…", "replyTo": "gloamr2.…" }`}</code>
       </pre>
       <p>Rules the provider keeps:</p>
       <ul>

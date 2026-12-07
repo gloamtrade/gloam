@@ -54,9 +54,9 @@ async function call<T>(url: string, init?: { method: string; body: unknown }): P
 
 function Box({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <section className="rounded-xl border border-line p-4 sm:p-5">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-[15px] text-foreground">{title}</h3>
+    <section className="min-w-0 rounded-[18px] border border-line bg-panel p-4 shadow-card sm:p-6">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[15px] font-medium text-foreground">{title}</h3>
         {action}
       </div>
       {children}
@@ -186,12 +186,19 @@ function Codes({ id, codes, onChanged }: { id: string; codes: CodeView[]; onChan
       {codes.length === 0 ? (
         <p className="mt-3 text-[13.5px] text-mute">No codes yet.</p>
       ) : (
-        <ul className="mt-3 divide-y divide-line rounded-xl border border-line">
+        <ul className="mt-4 space-y-2">
           {codes.map((c) => (
-            <li key={c.code} className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2.5 text-[13px] ${c.state === "live" ? "" : "opacity-60"}`}>
+            <li
+              key={c.code}
+              data-live={c.state === "live"}
+              className={`gl-key-row flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3.5 text-[13px] ${c.state === "live" ? "" : "opacity-60"}`}
+            >
               <span className="min-w-0 flex-1">
-                <span className="tnum block select-all text-foreground [overflow-wrap:anywhere]">{c.code}</span>
-                <span className="block text-mute">
+                <span className="tnum block select-all text-[17px] font-light leading-tight tracking-[-0.01em] text-foreground [overflow-wrap:anywhere]">
+                  <span className="text-mute">p=</span>
+                  {c.code}
+                </span>
+                <span className="mt-1 block text-mute">
                   {c.label || "No label"} · {c.state === "live" ? "Live" : c.state === "revoked" ? "Revoked" : "Expired"} ·{" "}
                   {c.createdBy === "admin" ? "by Gloam" : "by partner"} · expires {when(c.expiresAt)}
                 </span>
@@ -201,7 +208,7 @@ function Codes({ id, codes, onChanged }: { id: string; codes: CodeView[]; onChan
                   type="button"
                   disabled={busy !== null}
                   onClick={() => void run(c.code, { action: "revokeCode", code: c.code })}
-                  className="rounded-full border border-line px-3 py-1 text-[12.5px] text-danger hover:border-line-strong disabled:opacity-50"
+                  className="rounded-full border border-line bg-panel px-3 py-1 text-[12.5px] text-danger hover:border-line-strong disabled:opacity-50"
                 >
                   {busy === c.code ? "Revoking" : "Revoke"}
                 </button>

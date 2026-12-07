@@ -96,6 +96,8 @@ const SPECIAL_LOGOS: Record<string, string> = {
   // BNB, BNB Chain's gas coin (the mark the bridge list already uses)
   bnb: "/brand/tokens/bnb.png",
   kntq: "/brand/tokens/kntq.png",
+  // Cloak's CLOAK (Elysium): the logo its token contract points at (logo(), on IPFS)
+  cloak: "/brand/tokens/cloak.png",
   // Circle's USDC, Tether's USDT and PayPal's PYUSD, the marks the bridge list uses
   usdc: "/brand/tokens/usdc.png",
   // Circle's EURC, on Base and Ethereum (from the Trust Wallet assets list)

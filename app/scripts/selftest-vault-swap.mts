@@ -57,6 +57,7 @@ import { RelayError, relayVaultSwap, relayVaultSwapExit } from "../src/lib/relay
 import { cashOutTargetProblem as appCashOutTargetProblem } from "../src/lib/cashOutTarget";
 import {
   BASE_SWAP_POOLS,
+  ELYSIUM_SWAP_POOLS,
   ETHEREUM_SWAP_POOLS,
   SWAP_DEADLINE_SECONDS,
   SWAP_ESCROW2_CODE_HASH,
@@ -72,6 +73,7 @@ import {
   swapRoutersOn,
 } from "../src/lib/vaultSwap";
 import { knownTokens } from "../src/lib/tokens";
+import { ELYSIUM_ENABLED } from "../src/lib/elysium";
 
 let n = 0;
 const USDG = "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168" as Address;
@@ -442,15 +444,17 @@ n += 4;
     chains: Record<string, { address: Address; poolIds?: string[] }>;
   };
   // nothing is deployed: every switch off, and Ethereum has a switch of its own
-  assert.deepEqual({ ...VAULT_SWAP_V3_LIVE }, { 4663: null, 8453: null, 1: null, 4217: null }, "no router address is filled in, so no chain is on");
+  assert.deepEqual({ ...VAULT_SWAP_V3_LIVE }, { 4663: null, 8453: null, 1: null, 4217: null, 99901: null }, "no router address is filled in, so no chain is on");
   assert.equal(vaultSwapRouter(8453), null, "no swaps on Base yet");
   assert.equal(vaultSwapRouter(1), null, "no swaps on Ethereum yet");
+  assert.equal(vaultSwapRouter(99901), null, "no swaps on Elysium yet");
   assert.deepEqual(swapRoutersOn(8453), [], "nothing on /verify that isn't deployed");
-  n += 4;
+  n += 5;
 
   for (const [id, c] of Object.entries(pinned.chains)) {
     assert.equal(VAULT_SWAP_V3_ADDRESS[Number(id)]!.toLowerCase(), c.address.toLowerCase(), `v3's address on ${id}`);
-    const net = getNetwork(({ 4663: "robinhood-mainnet", 8453: "base-mainnet", 1: "ethereum-mainnet", 4217: "tempo-mainnet" } as const)[Number(id) as 4663]);
+    if (id === "99901" && !ELYSIUM_ENABLED) { n += 1; continue; } // Elysium off: no network there to cash out on
+    const net = getNetwork(({ 4663: "robinhood-mainnet", 8453: "base-mainnet", 1: "ethereum-mainnet", 4217: "tempo-mainnet", 99901: "elysium-mainnet" } as const)[Number(id) as 4663]);
     assert.ok(appCashOutTargetProblem(c.address, net)?.includes("swap router"), `a cash out to v3 is refused on ${id}, before it deploys`);
     n += 2;
   }
@@ -459,8 +463,9 @@ n += 4;
   assert.deepEqual(BASE_SWAP_POOLS.map(poolId), pinned.chains["8453"]!.poolIds, "Base: the deploy script's list");
   assert.deepEqual(ETHEREUM_SWAP_POOLS.map(poolId), pinned.chains["1"]!.poolIds, "Ethereum: the deploy script's list");
   assert.deepEqual([...RH_SWAP_POOLS_V2, ...RH_SWAP_POOLS_V2_QUEUED].map(poolId), pinned.chains["4663"]!.poolIds, "Robinhood Chain: v2's and the queued");
-  for (const k of [...BASE_SWAP_POOLS, ...ETHEREUM_SWAP_POOLS]) assert.equal(BigInt(k.hooks), 0n, "hookless only on Base and Ethereum");
-  n += 5;
+  assert.deepEqual(ELYSIUM_SWAP_POOLS.map(poolId), pinned.chains["99901"]!.poolIds, "Elysium: the deploy script's list");
+  for (const k of [...BASE_SWAP_POOLS, ...ETHEREUM_SWAP_POOLS, ...ELYSIUM_SWAP_POOLS]) assert.equal(BigInt(k.hooks), 0n, "hookless only on Base, Ethereum and Elysium");
+  n += 6;
 
   // the switch: a router address filled in, v3 is what new swaps use; a wrong address is still off
   const ETH: Address = "0x0000000000000000000000000000000000000000";
@@ -488,6 +493,22 @@ n += 4;
   n += 12;
   VAULT_SWAP_V3_LIVE[8453] = null;
   VAULT_SWAP_ROUTERS[8453] = null;
+
+  // Elysium: HYPE notes against USDC and KNTQ, WHYPE only inside the router
+  const [EU, EK] = ["0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65", "0xe45a355d9e9cAd2aD85F2d03E3eE3102A036acF0"] as Address[];
+  VAULT_SWAP_V3_LIVE[99901] = VAULT_SWAP_V3_ADDRESS[99901]!;
+  VAULT_SWAP_ROUTERS[99901] = VAULT_SWAP_V3_ADDRESS[99901]!;
+  const ely = swapRouterFor(99901)!;
+  assert.equal(ely.version, 3);
+  assert.equal(ely.quoter?.toLowerCase(), "0x379f556c5a748bd7cc9baf0f7a344094ac1814f5");
+  assert.equal(ely.weth?.toLowerCase(), "0xba876237b0f021a6c6d852d6c26e107997cc5e81", "WHYPE");
+  assert.ok(isSwapAsset(99901, ETH), "a HYPE note swaps on Elysium");
+  assert.deepEqual(routesBetween(ETH, EU, ely).map((r) => r.length), [1, 1], "both HYPE / USDC pools");
+  assert.ok(routesBetween(EK, EU, ely).length > 0 && routesBetween(EK, EU, ely).every((r) => r.length === 2), "KNTQ to USDC goes through HYPE");
+  assert.equal(swapBufferBps(99901, ETH, EU), 50, "HYPE moves");
+  n += 7;
+  VAULT_SWAP_V3_LIVE[99901] = null;
+  VAULT_SWAP_ROUTERS[99901] = null;
 
   // Robinhood Chain: the same rules as GloamVaultSwapV4c._walk, ETH and WETH both
   VAULT_SWAP_V2_ROUTER[4663] = RH_V2;

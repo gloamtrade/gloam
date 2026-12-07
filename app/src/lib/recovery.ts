@@ -32,7 +32,7 @@ import { dataKeyLocked, getAllNotes, onNotesSaved, openJson, sealJson, setAllNot
 import { PROMPT_DID_NOT_OPEN } from "./passkey";
 import type { PayrollBatch } from "./payroll";
 import { PAYROLL_SAVED_EVENT, pendingPayrollRuns, restorePayrollRuns } from "./payrollStore";
-import { RECEIVE_IDENTITY_EVENT, exportReceiveKeys, importReceiveKeys } from "./receiveTag";
+import { RECEIVE_IDENTITY_EVENT, exportReceiveKeys, importReceiveKeys, receiveKeyIds } from "./receiveTag";
 import { NEWER_KEY, VERSION1_SAVES_UNTIL } from "./recoveryEnd";
 import type { SentLink } from "./sentLinks";
 import { openSentLinks, restoreSentLinks, subscribeSentLinks } from "./sentLinksStore";
@@ -384,8 +384,9 @@ function restorable(n: LocalNote): boolean {
 
 const noteKey = (n: LocalNote) => `${n.chainId}:${n.commitment.toLowerCase()}`;
 
-function receiveIds(r: ReceiveKeys | undefined): string[] {
-  return [r?.current, ...(r?.previous ?? [])].flatMap((k) => (k ? [k.publicSpkiB64] : []));
+/** A backup's receive keys by id (lib/receiveTag receiveKeyIds); `held` also counts a post-quantum key's P-256-only form. */
+function receiveIds(r: ReceiveKeys | undefined, held = false): string[] {
+  return receiveKeyIds([r?.current, ...(r?.previous ?? [])], held);
 }
 
 /**
@@ -395,7 +396,7 @@ function receiveIds(r: ReceiveKeys | undefined): string[] {
  */
 function carriedOver(old: Payload, next: Payload): boolean {
   const notes = new Set([...next.notes, ...getAllNotes().filter((n) => n.status === "recovered")].filter((n) => n.commitment).map(noteKey));
-  const receive = new Set(receiveIds(next.receive));
+  const receive = new Set(receiveIds(next.receive, true));
   return old.notes.filter(restorable).every((n) => notes.has(noteKey(n))) && receiveIds(old.receive).every((k) => receive.has(k));
 }
 

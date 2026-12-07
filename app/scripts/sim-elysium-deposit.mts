@@ -14,8 +14,8 @@
  *
  * Run from app/:
  *   ../mcp/node_modules/.bin/tsx scripts/sim-elysium-deposit.mts
- * SIM_ASSET=usdc|hype|kntq (default usdc), SIM_AMOUNT in whole units (default
- * 0.4 USDC, 0.5 HYPE, 10 KNTQ), SIM_FROM (default the wallet that made the
+ * SIM_ASSET=usdc|hype|kntq|cloak (default usdc), SIM_AMOUNT in whole units (default
+ * 0.4 USDC, 0.5 HYPE, 10 KNTQ, 100,000 CLOAK), SIM_FROM (default the wallet that made the
  * first app deposit after the fixed gas limits, 10 Nov 2026), SIM_RPC.
  *
  * Before Thursday 12 Nov HYPE and KNTQ read 0/0 and the call reverts with
@@ -64,7 +64,7 @@ if (!native && !token) throw new Error(`no ${which} on Elysium`);
 const asset: Address = native ? NATIVE_ASSET : token!.address;
 const decimals = native ? 18 : token!.decimals;
 const symbol = native ? "HYPE" : token!.symbol;
-const amount = parseUnits(process.env.SIM_AMOUNT ?? (native ? "0.5" : which === "kntq" ? "10" : "0.4"), decimals);
+const amount = parseUnits(process.env.SIM_AMOUNT ?? (native ? "0.5" : which === "kntq" ? "10" : which === "cloak" ? "100000" : "0.4"), decimals);
 
 const client = createPublicClient({ transport: http(RPC) });
 const erc20 = parseAbi([
@@ -222,6 +222,8 @@ const mapSlot = (key: Address, base: bigint) => keccak256(encodeAbiParameters([{
 const QUEUED: Record<string, readonly [bigint, bigint]> = {
   hype: [parseUnits("12", 18), parseUnits("600", 18)],
   kntq: [parseUnits("1400", 18), parseUnits("70000", 18)],
+  // to be queued 2 Dec 2026
+  cloak: [parseUnits("10000000", 18), parseUnits("100000000", 18)],
 };
 const queued = QUEUED[which];
 const openNow = limit[0] > BigInt(0) && limit[1] > BigInt(0);

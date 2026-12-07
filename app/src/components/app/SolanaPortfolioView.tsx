@@ -17,7 +17,7 @@ import { AmountToggle } from "@/components/ui/AmountToggle";
 import { CopyButton } from "@/components/ui/CodeBlock";
 import { AddressChip } from "./AddressChip";
 import { TokenLogo } from "./TokenLogo";
-import { AddIcon, CashOutIcon, HeroFigure, LockIcon, QuickAction, ReceiveIcon, SendIcon, VaultChips } from "./PortfolioView";
+import { BalanceActions, HeroFigure, LockIcon, VaultChips } from "./PortfolioView";
 import { formatSolAmount, useSolana } from "./SolanaAccount";
 import { SolanaError, SolanaGate, useShownAssets, useSolanaUsd, usd } from "./SolanaParts";
 import { SolanaNotPrivateYet } from "./SolanaVault";
@@ -142,18 +142,7 @@ export function SolanaPortfolioView() {
           </p>
           <SolanaError kind="refresh" className="mt-4" />
 
-          <div className="mt-8 flex flex-wrap items-center gap-x-1 gap-y-2 max-sm:grid max-sm:grid-cols-3 lg:mt-10">
-            <QuickAction
-              href={firstInWallet ? addAssetHref(firstInWallet.id) : "/app/vault?tab=shield"}
-              label="Add privately"
-              icon={<AddIcon />}
-              primary
-              className="btn-lg mr-3 max-sm:col-span-3 max-sm:mr-0"
-            />
-            <QuickAction href="/app/vault?tab=move" label="Pay privately" short="Pay" icon={<SendIcon />} className="max-sm:px-2" />
-            <QuickAction href="/app/vault?tab=move&mode=receive" label="Receive" icon={<ReceiveIcon />} className="max-sm:px-2" />
-            <QuickAction href="/app/vault?tab=move&mode=cashout" label="Cash out" icon={<CashOutIcon />} className="max-sm:px-2" />
-          </div>
+          <BalanceActions addHref={firstInWallet ? addAssetHref(firstInWallet.id) : undefined} />
         </div>
 
         {sol.main && (

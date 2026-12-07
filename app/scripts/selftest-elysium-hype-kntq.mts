@@ -71,10 +71,11 @@ function offered(reads: Record<string, readonly [bigint, bigint] | undefined>, l
   ];
 }
 const k = KNTQ.toLowerCase();
+const CLOAK = "0x5ded55d1b995088658fd9cd7c4df7d7005a8d877";
 
 await check("the live reads cover HYPE (address(0), how the vault keeps native) and KNTQ", () => {
   const gated = tokens.limitGatedAssetsFor(CHAIN).map((a) => a.address.toLowerCase());
-  assert.deepEqual(gated, [ZERO, k]);
+  assert.deepEqual(gated, [ZERO, k, CLOAK]);
   assert.equal(NATIVE_ASSET, ZERO);
   assert.equal(tokens.supportsNativeShield(CHAIN), true, "the vault lists HYPE, so balances and holdings read it");
 });
@@ -93,6 +94,12 @@ await check("HYPE's change runs (12 / 600): HYPE joins with no deploy", () => {
 await check("KNTQ's change runs too (1,400 / 70,000): USDC, KNTQ and HYPE", () => {
   assert.deepEqual(offered({ [ZERO]: [12n * E18, 600n * E18], [k]: [1_400n * E18, 70_000n * E18] }), ["USDC", "KNTQ", "HYPE"]);
   assert.deepEqual(offered({ [ZERO]: [0n, 0n], [k]: [1_400n * E18, 70_000n * E18] }), ["USDC", "KNTQ"], "KNTQ alone");
+});
+
+await check("CLOAK's change runs (10,000,000 / 100,000,000): it joins with no deploy", () => {
+  const live = { [ZERO]: [12n * E18, 600n * E18], [k]: [1_400n * E18, 70_000n * E18] } as const;
+  assert.deepEqual(offered({ ...live, [CLOAK]: [0n, 0n] }), ["USDC", "KNTQ", "HYPE"], "queued, not run yet");
+  assert.deepEqual(offered({ ...live, [CLOAK]: [10_000_000n * E18, 100_000_000n * E18] }), ["USDC", "KNTQ", "CLOAK", "HYPE"]);
 });
 
 await check("a failed read, a half-open limit or one lowered back to 0 closes it again", () => {
@@ -143,7 +150,7 @@ await check("cash-out round amounts for HYPE are HYPE-sized", () => {
 await check("HYPE can be asked for, and a HYPE claim link is good on Elysium", () => {
   const net = getNetwork("elysium-mainnet");
   const assets = requestAssetsFor("elysium-mainnet");
-  assert.deepEqual(assets.map((a) => a.symbol), ["USDC", "HYPE", "KNTQ"]);
+  assert.deepEqual(assets.map((a) => a.symbol), ["USDC", "HYPE", "KNTQ", "CLOAK"]);
   const hype = assets.find((a) => a.native)!;
   assert.equal(hype.address, ZERO);
   assert.equal(hype.decimals, 18);

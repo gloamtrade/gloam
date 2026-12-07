@@ -13,12 +13,14 @@ const V3_RH = swapV3Live(4663);
 const V3_TEMPO = swapV3Live(4217);
 const V3_BASE = swapV3Live(8453);
 const V3_ETHEREUM = swapV3Live(1);
-const V3 = V3_RH || V3_TEMPO || V3_BASE || V3_ETHEREUM;
+/** Elysium: HYPE, USDC and KNTQ. One dollar there, so it joins none of the stablecoin sentences. */
+const V3_ELYSIUM = ELYSIUM_ENABLED && swapV3Live(99901);
+const V3 = V3_RH || V3_TEMPO || V3_BASE || V3_ETHEREUM || V3_ELYSIUM;
 /** The chains that joined with v3, and every chain with swaps, for the sentences that name them. */
 const NEW_CHAINS = [...(V3_BASE ? ["Base"] : []), ...(V3_ETHEREUM ? ["Ethereum"] : [])];
 const and = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
-const WHERE = and(["Robinhood Chain", "Tempo", ...NEW_CHAINS]);
-const V4_WHERE = and(["Robinhood Chain", ...NEW_CHAINS]);
+const WHERE = and(["Robinhood Chain", "Tempo", ...NEW_CHAINS, ...(V3_ELYSIUM ? ["Elysium"] : [])]);
+const V4_WHERE = and(["Robinhood Chain", ...NEW_CHAINS, ...(V3_ELYSIUM ? ["Elysium"] : [])]);
 
 export const metadata: Metadata = {
   title: "Private swaps",
@@ -26,6 +28,7 @@ export const metadata: Metadata = {
 };
 
 const VAULT = "0x39e28cde55cab798874746ac52cb4b5cc99a0194";
+const ELYSIUM_VAULT = "0x89d3042390204f57b8b4f8949d3c2203e4002164";
 const TREASURY = "0xB3900ac9350903218e4c7597bAb0f008F01B30B8";
 const RH_V1_ROUTER = "0x34AB06208586A737Bf1607fa996Bc9162271c52d";
 /** Private swaps v2 on Robinhood Chain (lib/vaultSwap VAULT_SWAP_V2_ROUTER): the page follows the switch. */
@@ -74,7 +77,7 @@ export default function DocsPrivateSwapsPage() {
         the relay. Sending one from your own wallet would put your wallet right
         next to the swap, so the app does not offer it.
       </p>
-      {ELYSIUM_ENABLED && <p>Private swaps are not on Elysium yet: there is no swap router there.</p>}
+      {ELYSIUM_ENABLED && !V3_ELYSIUM && <p>Private swaps are not on Elysium yet: there is no swap router there.</p>}
       {BNB_ENABLED && <p>Private swaps are not on BNB Chain yet: there is no swap router there.</p>}
 
       <h2 id="pairs">What you can swap</h2>
@@ -130,6 +133,13 @@ export default function DocsPrivateSwapsPage() {
                 <td>Ethereum</td>
                 <td>USDC, USDT, USDG, EURC and ETH, any one for another</td>
                 <td>Uniswap v4, in up to three hops over hookless pools, whichever route pays the most</td>
+              </tr>
+            )}
+            {V3_ELYSIUM && (
+              <tr>
+                <td>Elysium</td>
+                <td>HYPE, USDC and KNTQ, any one for another</td>
+                <td>Uniswap v4, over hookless pools, KNTQ and USDC through HYPE</td>
               </tr>
             )}
           </tbody>
@@ -480,10 +490,20 @@ export default function DocsPrivateSwapsPage() {
             <strong>Ethereum router</strong> (GloamVaultSwapV4c), <code>{VAULT_SWAP_V3_ADDRESS[1]}</code>
           </li>
         )}
+        {V3_ELYSIUM && (
+          <li>
+            <strong>Elysium router</strong> (GloamVaultSwapV4c), <code>{VAULT_SWAP_V3_ADDRESS[99901]}</code>
+          </li>
+        )}
         <li>
-          <strong>Vault</strong>, the same address on every mainnet,{" "}
+          <strong>Vault</strong>, the same address on {V3_ELYSIUM ? "the other swap chains" : "every mainnet"},{" "}
           <code>{VAULT}</code>
         </li>
+        {V3_ELYSIUM && (
+          <li>
+            <strong>Elysium vault</strong>, its own address, <code>{ELYSIUM_VAULT}</code>
+          </li>
+        )}
         <li>
           <strong>Treasury</strong>, where unused input goes, fixed in each
           router, <code>{TREASURY}</code>

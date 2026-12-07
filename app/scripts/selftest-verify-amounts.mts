@@ -66,7 +66,7 @@ test("an expired proof whose checks all ran says it checked out", () => {
     expired: true,
     checks: [
       { label: "The proof checks out", state: "pass" },
-      { label: "Balance is in the vault", state: "pass" },
+      { label: "Balance was in the vault", state: "pass" },
       { label: "Expired", state: "fail" },
     ],
   } as VerifyResult);
@@ -82,7 +82,7 @@ test("an expired proof with a check that could not run does not say it checked o
     expired: true,
     checks: [
       { label: "The proof checks out", state: "pass" },
-      { label: "Balance is in the vault", state: "unknown", detail: "Could not reach the network." },
+      { label: "Balance was in the vault", state: "unknown", detail: "Could not reach the network." },
       { label: "Expired", state: "fail" },
     ],
   } as VerifyResult);

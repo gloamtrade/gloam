@@ -5,9 +5,17 @@ import { STARKNET_PRIVACY } from "@gloamtrade/sdk";
 import { AppLink } from "@/components/AppLink";
 import { DocsLayout } from "@/components/DocsLayout";
 import { BNB_ENABLED } from "@/lib/bnb";
-import { STARKNET_ENABLED, starknetConfig } from "@/lib/starknetPrivacy/config";
+import { ELYSIUM } from "@/lib/elysium";
+import { STARKNET_CASHOUT_SOLANA, STARKNET_ENABLED, starknetConfig } from "@/lib/starknetPrivacy/config";
 import { PAYROLL_MAX_ROWS, PAYROLL_PROOF_MAX } from "@/lib/starknetPrivacy/payroll";
 import { STARKNET_DOCS_NAME } from "./starknetDocs";
+
+/** "A, B and C". */
+const listOf = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+
+/** The relay's free first add (lib/starknetPrivacy/server firstAddRule): shown only while it is on. */
+const FIRST_ADD_FREE = Number(process.env.STARKNET_FIRST_ADD_FREE_PER_DAY ?? 0) > 0;
+const FIRST_ADD_MIN = /^\d+(\.\d+)?$/.test((process.env.STARKNET_FIRST_ADD_MIN_USDC ?? "").trim()) ? process.env.STARKNET_FIRST_ADD_MIN_USDC!.trim() : "5";
 
 export const metadata: Metadata = {
   title: "Starknet",
@@ -148,6 +156,14 @@ export default function DocsStarknetPage() {
           nothing is sent and the app asks again.
         </li>
         <li>Opening an account is free, with a daily cap.</li>
+        {FIRST_ADD_FREE ? (
+          <li>
+            Your first private deposit on Starknet is on us: an account&apos;s
+            first add pays no relay fee when it moves at least {FIRST_ADD_MIN}{" "}
+            USDC, while the day&apos;s free deposits last. The add screen shows
+            Free when it applies.
+          </li>
+        ) : null}
         <li>
           Bringing USDC in from another network adds Gloam&apos;s fee for
           receiving it on Starknet, shown before you sign. Cashing out to
@@ -214,7 +230,7 @@ export default function DocsStarknetPage() {
           Starknet and adds it.
         </li>
         <li>
-          {BNB_ENABLED ? "From Robinhood Chain, Tempo, BNB Chain and Elysium" : "From Robinhood Chain, Tempo and Elysium"}, one
+          {`From ${listOf(["Robinhood Chain", "Tempo", ...(BNB_ENABLED ? ["BNB Chain"] : []), ...(ELYSIUM ? ["Elysium"] : [])])}`}, one
           Relay order takes the USDC through Base first. You still sign once.
         </li>
         <li>From a Solana wallet.</li>
@@ -226,9 +242,12 @@ export default function DocsStarknetPage() {
       <p>
         Bringing money in is public, like funding the account from any wallet:
         the send on the other network, the arrival on Starknet and the add can
-        all be seen. Cash out can send to any of the CCTP networks above. The
-        money leaves through a one-time account, so the cash out never names
-        your private account, and Circle delivers it on the other network.
+        all be seen. Cash out can send to any of the CCTP networks above
+        {STARKNET_CASHOUT_SOLANA ? ", or to a Solana wallet" : ""}. The money
+        leaves through a one-time account, so the cash out never names your
+        private account, and Circle delivers it on the other network.
+        {STARKNET_CASHOUT_SOLANA &&
+          " On Solana it lands in the wallet's USDC account; when the wallet has none yet, Circle opens it, for a slightly higher fee shown before you cash out."}
       </p>
 
       <h2 id="not-yet">Not on Starknet</h2>

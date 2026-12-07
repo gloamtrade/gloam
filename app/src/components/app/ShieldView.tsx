@@ -24,7 +24,7 @@ import { useNetwork } from "./NetworkProvider";
 import { useAccountScope } from "./AccountScope";
 import { getActiveNetwork } from "@/lib/networks";
 import { safeParseEther, safeParseUnits } from "@/lib/amount";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
 import { erc20Abi } from "@/lib/dex";
 import { useEthPrice, useLiveMarkets } from "@/hooks/useLiveMarkets";
 import { useLocalShieldNotes } from "@/hooks/useLocalShieldNotes";
@@ -57,6 +57,7 @@ import { faucetFor } from "@/lib/faucet";
 import { TempoFaucetButton } from "./TempoFaucetButton";
 import { BackupStep, useBackupGate } from "./RecoveryPanel";
 import { keepStorage } from "@/lib/backupGate";
+import { signInTo } from "@/lib/embeddedWallet";
 
 type TxKind = "shield" | "approve" | "pull" | null;
 type AssetChoice = "eth" | string; // eth | token id
@@ -1126,7 +1127,7 @@ export function ShieldView() {
           <DevKeysBanner compact />
 
           <div className="min-w-0">
-            <h2 className="t-title text-foreground">Add privately</h2>
+            <h2 className="gl-action-title t-title text-foreground">Add privately</h2>
             <p className="mt-1 text-[14px] leading-relaxed text-mute">
               Move money from your wallet into your private balance.
             </p>
@@ -1166,7 +1167,7 @@ export function ShieldView() {
                   autoComplete="off"
                   placeholder="0"
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onChange={(e) => setAmount(amountChars(e.target.value))}
                   className="tnum min-w-0 flex-1 bg-transparent text-[40px] font-light leading-[1.15] tracking-[-0.02em] text-foreground outline-none! placeholder:text-faint sm:text-[46px]"
                   aria-label="Amount to add"
                 />
@@ -1260,7 +1261,7 @@ export function ShieldView() {
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] bg-surface px-4 py-3">
                 <p className="text-[14px] text-mute">
                   {!isConnected
-                    ? "Connect a wallet to add money."
+                    ? signInTo("add money")
                     : `Switch to ${network.label} to add money.`}
                 </p>
                 <WalletMenu />

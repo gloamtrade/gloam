@@ -14,6 +14,7 @@ import { accountScopeOn, boundAccount, SIGNED_OUT_MESSAGE } from "./accountSlot"
 import { readDemo } from "./demoFlag";
 import type { VaultSwapRefundInfo } from "./vaultSwap";
 import type { NameClaimRefundInfo } from "./nameClaim";
+import { montraInfoOf, type MontraRefundInfo } from "./montra";
 import type { DelayWindow } from "./relay/scheduled";
 import { scanDeposits } from "./depositScan";
 import { isElysiumFamilyChainId } from "./elysium";
@@ -649,6 +650,13 @@ export type LocalNote = {
    */
   secured?: boolean;
   /**
+   * A claimed payment found spent before it was secured, by no move of this
+   * browser's: most often the sender moved it back (lib/claimSweep). It can't
+   * back a payment proof. The payee's own spend of a payment not secured yet
+   * clears it, so that payment stays provable.
+   */
+  movedBack?: boolean;
+  /**
    * A claimed payment the vault has not shown yet (its commitment is not in the
    * pool): someone may have made the code without paying it, or the payment is
    * still on its way. Kept, out of the balance until the vault shows it;
@@ -716,6 +724,12 @@ export type LocalNote = {
    * pending, and a sync sends the claim again to put it back.
    */
   nameClaim?: NameClaimRefundInfo;
+  /**
+   * On a private Montra launch's or buy's refund note (lib/montraRun): the launch or buy
+   * it was made for, the same way: while the money waits at its escrow the note stays
+   * pending, and a sync sends it again to put the money back.
+   */
+  montra?: MontraRefundInfo;
   /**
    * On a private swap's (or name claim's) refund note, once a sync has found its money at the
    * swap's escrow: "returning" while the refund is on its way, "blocked" while
@@ -1089,6 +1103,7 @@ async function restoredNote(
   }
   const swap = linked ? swapInfoOf(n.vaultSwap) : undefined;
   const nameClaim = linked ? nameClaimInfoOf(n.nameClaim) : undefined;
+  const montra = linked ? montraInfoOf(n.montra) : undefined;
   const memo = typeof n.note === "string" && n.note.trim() ? n.note.slice(0, 500) : undefined;
   const marks = {
     ...(timeOrNone(n.fundsProofAt) ? { fundsProofAt: n.fundsProofAt } : {}),
@@ -1115,7 +1130,7 @@ async function restoredNote(
     ...(state.waiting ? { unfunded: true } : {}),
     ...(memo ? { note: memo } : {}),
     ...marks,
-    ...(linked ? { sweptFrom: linked, ...(n.sweepPending === true ? { sweepPending: true } : {}), ...(swap ? { vaultSwap: swap } : {}), ...(nameClaim ? { nameClaim } : {}) } : {}),
+    ...(linked ? { sweptFrom: linked, ...(n.sweepPending === true ? { sweepPending: true } : {}), ...(swap ? { vaultSwap: swap } : {}), ...(nameClaim ? { nameClaim } : {}), ...(montra ? { montra } : {}) } : {}),
   };
 }
 
@@ -1361,6 +1376,7 @@ export function updateLocalNote(
       | "txHash"
       | "status"
       | "secured"
+      | "movedBack"
       | "sweepPending"
       | "unfunded"
       | "cashOut"
@@ -1371,6 +1387,7 @@ export function updateLocalNote(
       | "handoverUntil"
       | "vaultSwap"
       | "nameClaim"
+      | "montra"
       | "refundHeld"
     >
   >

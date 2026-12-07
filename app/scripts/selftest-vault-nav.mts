@@ -8,15 +8,24 @@
  * a nav link that only changed ?mode= left the old mode on screen; MoveView now
  * follows the URL both ways, through the helpers checked here.
  *
+ * Review, 7 Dec 2026: with every move folded under Vault, everything hung off
+ * one word and Cash out sat a tap too deep. Each move is now a place of its
+ * own in the nav (NAV_MONEY, then NAV_TOOLS), and the Vault page is titled by
+ * the action on screen.
+ *
  * Run from app/:  ../mcp/node_modules/.bin/tsx scripts/selftest-vault-nav.mts
  */
 import assert from "node:assert/strict";
 import {
+  NAV_LABEL,
+  NAV_MONEY,
+  NAV_TOOLS,
   VAULT_ACTIONS,
   moveModeFromParam,
   searchWithMoveMode,
   vaultActionFromParams,
   vaultActionsFor,
+  vaultPageTitle,
 } from "../src/lib/vaultNav";
 
 let passed = 0;
@@ -102,6 +111,38 @@ test("no write when the URL already says that mode, so the two never chase each 
 
 test("an empty query stays empty when Send is written", () => {
   assert.equal(searchWithMoveMode("?mode=receive", "send"), "");
+});
+
+test("the money moves are places of their own: pay and get paid, then money in and out", () => {
+  assert.deepEqual([...NAV_MONEY], ["pay", "receive", "shield", "cashout"]);
+  assert.deepEqual(
+    NAV_MONEY.map((id) => NAV_LABEL[id]),
+    ["Pay", "Receive", "Add funds", "Cash out"]
+  );
+});
+
+test("Swap, Trade and Agent top-ups follow as tools; Public send leaves the nav", () => {
+  assert.deepEqual([...NAV_TOOLS], ["swap", "trade", "topups"]);
+  assert.equal(NAV_LABEL.topups, "Agents");
+  const inNav = new Set<string>([...NAV_MONEY, ...NAV_TOOLS]);
+  assert.ok(!inNav.has("send"), "Public send is on Home's wallet card, not the nav");
+  for (const a of VAULT_ACTIONS) if (a.id !== "send") assert.ok(inNav.has(a.id), `${a.id} still has a nav entry`);
+});
+
+test("the Vault page is titled by the action on screen, Vault only for the overview", () => {
+  assert.equal(vaultPageTitle(null, null), "Vault");
+  assert.equal(vaultPageTitle("nope", null), "Vault");
+  assert.equal(vaultPageTitle("move", null), "Pay");
+  assert.equal(vaultPageTitle("move", "pay"), "Pay", "a payment request opens Pay");
+  assert.equal(vaultPageTitle("move", "receive"), "Receive");
+  assert.equal(vaultPageTitle("move", "cashout"), "Cash out");
+  assert.equal(vaultPageTitle("shield", null), "Add funds");
+  assert.equal(vaultPageTitle("topups", null), "Agent top-ups");
+  assert.equal(vaultPageTitle("send", null), "Public send");
+});
+
+test("the Vault page keeps every action in its own order", () => {
+  assert.deepEqual(ids(vaultActionsFor({ swap: true, stocks: true })), ["shield", "pay", "receive", "swap", "cashout", "topups", "trade", "send"]);
 });
 
 console.log(`\n${passed} passed`);

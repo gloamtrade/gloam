@@ -20,6 +20,9 @@ import { homedir } from "node:os";
 
 // The same constants as script/DeployVaultSwapV4c.s.sol.
 const VAULT = "0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194";
+/** Elysium's vault: a new deployer, so its own address (vaultOf in the script). */
+const ELYSIUM_VAULT = "0x89d3042390204f57b8b4F8949D3c2203E4002164";
+const vaultOf = (id) => (Number(id) === 99901 ? ELYSIUM_VAULT : VAULT);
 const TREASURY = "0xB3900ac9350903218e4c7597bAb0f008F01B30B8";
 const OWNER = "0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8";
 const FACTORY = "0x4e59b44847b379578588920cA78FbF26c0B4956C";
@@ -30,6 +33,7 @@ const NETWORKS = {
   8453: { chainName: "Base", rpc: "https://mainnet.base.org", explorer: "https://basescan.org", symbol: "ETH", native: "Ether" },
   1: { chainName: "Ethereum", rpc: "https://ethereum-rpc.publicnode.com", explorer: "https://etherscan.io", symbol: "ETH", native: "Ether" },
   4217: { chainName: "Tempo", rpc: "https://rpc.tempo.xyz", explorer: "https://explore.tempo.xyz", symbol: "USD", native: "US Dollar" },
+  99901: { chainName: "Elysium", rpc: "https://rpc.elysium.kinetiq.xyz", explorer: "https://elysium.kinetiq.xyz/explorer", symbol: "HYPE", native: "HYPE" },
 };
 
 const page = new URL("./router.html", import.meta.url);
@@ -84,13 +88,14 @@ async function expected() {
   const chains = {};
   for (const [id, c] of Object.entries(fixture.chains)) {
     let args, runtime;
+    const vault = vaultOf(id);
     if (c.venue === "tempo") {
       args = cast(["abi-encode", "constructor(address,address,address)", VAULT, TREASURY, TEMPO_DEX]);
       runtime = runtimeOf(tempo.deployedBytecode, [VAULT, TREASURY, TEMPO_DEX]);
     } else {
       const list = "[" + c.pools.map((p) => `(${p.currency0},${p.currency1},${p.fee},${p.tickSpacing},${p.hooks})`).join(",") + "]";
-      args = cast(["abi-encode", "constructor(address,address,address,address,address,(address,address,uint24,int24,address)[])", VAULT, TREASURY, c.poolManager, c.weth, OWNER, list]);
-      runtime = runtimeOf(v4.deployedBytecode, [VAULT, TREASURY, c.poolManager, c.weth]);
+      args = cast(["abi-encode", "constructor(address,address,address,address,address,(address,address,uint24,int24,address)[])", vault, TREASURY, c.poolManager, c.weth, OWNER, list]);
+      runtime = runtimeOf(v4.deployedBytecode, [vault, TREASURY, c.poolManager, c.weth]);
     }
     const initCode = strip((c.venue === "tempo" ? tempo : v4).bytecode.object) + strip(args);
     const initHash = keccak("0x" + initCode);
@@ -105,6 +110,7 @@ async function expected() {
       rpc: override ?? net.rpc,
       rehearsal: Boolean(override),
       venue: c.venue,
+      vault: vault.toLowerCase(),
       address: address.toLowerCase(),
       factory: FACTORY.toLowerCase(),
       data: "0x" + strip(salt) + initCode,

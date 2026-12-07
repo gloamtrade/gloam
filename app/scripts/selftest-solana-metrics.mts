@@ -306,7 +306,7 @@ ok(sol.depositors === 3 && sol.cashoutWallets === 1 && sol.activeWallets === 4, 
 const moneyIn = 28.624356 + 300 + 2;
 ok(Math.abs(sol.revenue.depositVolume.all - moneyIn) < 1e-9 && Math.abs(sol.revenue.cashoutVolume.all - 5) < 1e-9, "money in at the time (1.5 SOL at $200) and out (5 USDC)");
 ok(Math.abs(sol.netInUsd - (moneyIn - 5)) < 1e-9, "net in is in less out");
-ok(sol.revenue.fees.all === 0 && sol.revenue.feeBps === 0 && sol.revenue.feeRows.length === 0, "no fees: Gloam charges none on Solana yet");
+ok(sol.revenue.fees.all === 0 && sol.revenue.feeBps === 0 && sol.revenue.feeRows.length === 0, "no fees while no fee address is set");
 ok(sol.revenue.depositVolume.d1 === 28.624356 && Math.abs(sol.revenue.depositVolume.d7 - moneyIn) < 1e-9, "the windows: the adds are two and three days old");
 ok(sol.assets.map((a) => `${a.symbol}:${a.added}/${a.broughtIn}/${a.cashedOut}`).join() === "SOL:1.5/0/0,USDC:2/28.624356/5", "per asset, SOL first as listed, in whole units");
 {
@@ -335,6 +335,24 @@ ok(sol.assets.map((a) => `${a.symbol}:${a.added}/${a.broughtIn}/${a.cashedOut}`)
 }
 ok(sol.recent.every((r) => r.network === "solana") && !sol.recent.some((r) => r.tx === "m1" || r.tx === "f1"), "the feed has no merges, failures or the relay's funding");
 ok(sol.recent.find((r) => r.tx === "p1")?.detail === "Private payment" && sol.recent.find((r) => r.tx === "c1")?.detail === "5 USDC", "a payment shows no amount; a cash-out shows its own");
+{
+  // a cash out with its fee to Gloam's fee address right after: one cash out, the fee is revenue
+  const FEE_TO = randomKey();
+  const withFee = [...events, { sig: "c1f", k: "cashout" as const, ts: NOW - 190, slot: 11, acct: acctA, w: FEE_TO, m: USDC, v: "25125", d: 6 }];
+  const feeSol = metrics.solanaFigures({ relays: [RELAY], pool: SHIELDED_POOL_PROGRAM, events: withFee, adds, price, days, revenueDays, launchDays, addsSince: NOW - 10 * DAY, lastSlot: 13, readMs: 5, error: null, nowSec: NOW, feeRecipient: FEE_TO, feeSince: NOW - DAY });
+  ok(feeSol.cashouts === 1 && feeSol.cashoutWallets === 1 && feeSol.activeWallets === 4, "the fee is not another cash out, wallet or user");
+  ok(Math.abs(feeSol.revenue.cashoutVolume.all - 5) < 1e-9 && Math.abs(feeSol.revenue.fees.all - 0.025125) < 1e-9 && Math.abs(feeSol.revenue.fees.d1 - 0.025125) < 1e-9, "money out stays 5 USDC; the fee is revenue, in its windows");
+  ok(feeSol.revenue.feeBps === 50 && feeSol.revenue.feeRecipient === FEE_TO, "the fee shows as 0.5% to Gloam's fee address");
+  const fr = feeSol.revenue.feeRows;
+  ok(fr.length === 1 && fr[0]!.symbol === "USDC" && fr[0]!.earned === "0.025125" && fr[0]!.count === 1 && fr[0]!.owed === "0", "one fee row, nothing waiting to be collected");
+  ok(Math.abs((feeSol.revenue.daily.find((d) => d.day === today)?.feesUsd ?? 0) - 0.025125) < 1e-9, "today's revenue row has the fee");
+  ok(!feeSol.recent.some((r) => r.tx === "c1f") && feeSol.daily.find((d) => d.day === today)!.cashouts === 1, "the fee is not in the feed or the day's cash-outs");
+  const noFee = metrics.solanaFigures({ relays: [RELAY], pool: SHIELDED_POOL_PROGRAM, events: withFee, adds, price, days, revenueDays, launchDays, addsSince: NOW - 10 * DAY, lastSlot: 13, readMs: 5, error: null, nowSec: NOW });
+  ok(noFee.cashouts === 2 && noFee.revenue.fees.all === 0, "with no fee address, a cash out to that wallet is a cash out like any other");
+  const before = metrics.solanaFigures({ relays: [RELAY], pool: SHIELDED_POOL_PROGRAM, events: [...events, { sig: "old", k: "cashout" as const, ts: NOW - 2 * DAY, slot: 3, acct: acctA, w: FEE_TO, m: USDC, v: "1000000", d: 6 }], adds, price, days, revenueDays, launchDays, addsSince: NOW - 10 * DAY, lastSlot: 13, readMs: 5, error: null, nowSec: NOW, feeRecipient: FEE_TO, feeSince: NOW - DAY });
+  ok(before.cashouts === 2 && before.revenue.fees.all === 0, "a cash out to the fee address before the fee began stays a cash out");
+  ok(metrics.isFeeEvent({ sig: "x", k: "cashout", ts: Date.UTC(2026, 10, 30) / 1000, slot: 1, w: FEE_TO }, FEE_TO) === false && metrics.isFeeEvent({ sig: "x", k: "cashout", ts: Date.UTC(2026, 11, 5) / 1000, slot: 1, w: FEE_TO }, FEE_TO), "by default the fee began on 4 December 2026");
+}
 {
   const unpriced = metrics.solanaFigures({ relays: [RELAY], pool: "", events: [], adds: [{ sig: "z", k: "add", ts: NOW, slot: 1, w: walletB, m: ZEC, v: "100000000", d: 8 }], price: () => ({ usd: null, atToday: false }), days, revenueDays, launchDays, addsSince: null, lastSlot: null, readMs: 0, error: null, nowSec: NOW });
   ok(unpriced.revenue.unpriced?.join() === "ZEC" && unpriced.revenue.depositVolume.all === 0 && unpriced.deposits === 1, "ZEC with no price is named, left out of the dollars, still counted");
@@ -577,7 +595,7 @@ console.log("The page");
   ok(/const at = solana \? solanaSlot\(nets\.map\(\(m\) => m\.key\)\) : nets\.length;/.test(charts), "Solana's card goes where the network menu puts it");
   ok(nets.solanaSlot(["robinhood-mainnet", "base-mainnet", "bnb-mainnet", "tempo-mainnet"]) === 2, "right after Robinhood Chain and Base, before BNB Chain");
   ok(/\["Net in", money\(sol\.netInUsd\)/.test(charts) && !/\["In the vault", money\(sol/.test(charts), "the card says Net in, never In the vault");
-  ok(/\["Fees earned", money\(0\)/.test(charts), "fees earned shows $0.00, not hidden");
+  ok(/"Fees earned",\s*money\(sol\.revenue\.fees\.all\)/.test(charts), "fees earned shows what the fee brought in, $0.00 while it is off, never hidden");
   ok(/Relay \{shortAddress\(relay, 4\)\}/.test(charts) && /solscan\.io\/account\//.test(src("lib/solanaRings/metrics.ts")), "the link is the relay, labelled as one");
   ok(/solCell/.test(overview) && /"Accounts opened"/.test(overview) && /Net in \$\{fmtUsd\(x\.netInUsd\)\}/.test(overview), "the by-network table has a Solana column, accounts opened and net in");
   ok(
@@ -585,7 +603,7 @@ console.log("The page");
     "the page says adds a wallet paid for itself count from the day this shipped"
   );
   ok(/withSolana\(evmAgg, solana\)/.test(side) && /solana\?\.recent/.test(side), "the mainnet totals and the feed have Solana in");
-  ok(/SolanaTicks/.test(streams), "the vault activity card has a Solana row");
+  ok(/<SideTicks key="solana" net=\{sol\} \/>/.test(streams), "the vault activity card has a Solana row");
   const add = client.slice(client.indexOf("export async function addToPrivate"), client.indexOf("export type SendOptions"));
   ok(/if \(r\.state === "landed"\) \{\n\s*noteWalletAdd\(signature\);/.test(add) && (add.match(/noteWalletAdd/g) ?? []).length === 1, "addToPrivate reports an add once it lands, wallet-paid or relay-paid, and only then");
   ok(/void fetch\([\s\S]{0,300}keepalive: true[\s\S]{0,40}\.catch\(\(\) => \{\}\)/.test(report) && !/await/.test(report), "without waiting on it, and a failure changes nothing");

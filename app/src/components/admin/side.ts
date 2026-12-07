@@ -9,7 +9,8 @@ import { getNetwork } from "@/lib/networks";
 import type { CreatorFees } from "@/lib/creatorFees";
 import type { CombinedMetrics, CombinedRevenue, DayRow, NetworkMetrics, OnchainMetrics } from "@/lib/onchainMetrics";
 import type { RelayVolume } from "@/lib/relayVolume";
-import { withSolana, type FeedRow, type SolanaMetrics } from "@/lib/solanaRings/metrics";
+import { withSolana, type SolanaMetrics } from "@/lib/solanaRings/metrics";
+import { STARKNET_ADMIN_ON, withStarknet, type AdminFeedRow, type StarknetMetrics } from "@/lib/starknetPrivacy/metrics";
 import {
   MAINNET_DAY,
   NEW_EVENTS,
@@ -39,7 +40,7 @@ export type Side = {
   data: MetricsPayload | null;
   oc: OnchainMetrics | null;
   ocError: string | null;
-  /** This side's totals, Solana's in on mainnet; undefined on a snapshot cached before the split. */
+  /** This side's totals, Solana's and Starknet's in on mainnet; undefined on a snapshot cached before the split. */
   agg: CombinedMetrics | undefined;
   rev: CombinedRevenue | undefined;
   revenue: RevenueTotals | null;
@@ -47,6 +48,8 @@ export type Side = {
   nets: NetworkMetrics[];
   /** Gloam on Solana, on mainnet while it is on: kept apart from `nets`, added into `agg`. */
   solana: SolanaMetrics | null;
+  /** Gloam on Starknet, on mainnet while it is on: kept apart from `nets`, added into `agg`. */
+  starknet: StarknetMetrics | null;
   nameOf: (m: NetworkMetrics) => string;
   prod: SideProduct;
   claim: {
@@ -65,8 +68,8 @@ export type Side = {
   creator: CreatorFees | null;
   relay: MetricsPayload["relay"];
   liveRelay: LiveRelay | null;
-  /** This side's newest vault transactions, Solana's included, newest first. */
-  recentTx: FeedRow[];
+  /** This side's newest vault transactions, Solana's and Starknet's included, newest first. */
+  recentTx: AdminFeedRow[];
   /** Assets moved with no dollar price, named next to the dollar figures. */
   noPrice: string;
   heldNoPrice: string;
@@ -79,9 +82,13 @@ export function useSide(data: MetricsPayload | null, env: Env): Side {
   const ocError = data?.onchain && !("networks" in data.onchain) ? data.onchain.error : null;
   const isMain = env === "mainnet";
   const solana = isMain && oc?.solana ? oc.solana : null;
+  const starknet = isMain && STARKNET_ADMIN_ON && oc?.starknet ? oc.starknet : null;
   const evmAgg = oc ? (isMain ? oc.mainnet : oc.testnet) : undefined;
-  // Solana is one more mainnet: its money, counts, wallets and days go into the totals.
-  const agg = useMemo(() => (evmAgg && solana ? withSolana(evmAgg, solana) : evmAgg), [evmAgg, solana]);
+  // Solana and Starknet are two more mainnets: their money, counts, wallets, fees and days go into the totals.
+  const agg = useMemo(() => {
+    const sol = evmAgg && solana ? withSolana(evmAgg, solana) : evmAgg;
+    return sol && starknet ? withStarknet(sol, starknet) : sol;
+  }, [evmAgg, solana, starknet]);
   const counters = prod.counters;
 
   const funnel = useMemo(() => {
@@ -192,7 +199,7 @@ export function useSide(data: MetricsPayload | null, env: Env): Side {
   const liveRelay = relay && "enabled" in relay && relay.enabled ? relay : null;
   // This side's own newest rows: the combined list keeps only the newest few
   // across every network, so a busy side would push the other one out of it.
-  const recentTx: FeedRow[] = [...nets.flatMap((m) => m.recent), ...(solana?.recent ?? [])]
+  const recentTx: AdminFeedRow[] = [...nets.flatMap((m) => m.recent), ...(solana?.recent ?? []), ...(starknet?.recent ?? [])]
     .sort((a, b) => b.ts - a.ts || Number(b.block) - Number(a.block))
     .slice(0, 25);
 
@@ -208,6 +215,7 @@ export function useSide(data: MetricsPayload | null, env: Env): Side {
     revenue: rev ? revenueTotals(rev) : null,
     nets,
     solana,
+    starknet,
     nameOf,
     prod,
     claim,
@@ -220,7 +228,13 @@ export function useSide(data: MetricsPayload | null, env: Env): Side {
     relay,
     liveRelay,
     recentTx,
-    noPrice: [notInDollars(nets, nameOf), ...(solana?.revenue.unpriced ?? []).map((sym) => `${sym} (${solana!.label})`)].filter(Boolean).join(", "),
+    noPrice: [
+      notInDollars(nets, nameOf),
+      ...(solana?.revenue.unpriced ?? []).map((sym) => `${sym} (${solana!.label})`),
+      ...(starknet?.revenue.unpriced ?? []).map((sym) => `${sym} (${starknet!.label})`),
+    ]
+      .filter(Boolean)
+      .join(", "),
     heldNoPrice: [...new Set(nets.flatMap((m) => (m.unpriced ?? []).map((sym) => `${sym} (${nameOf(m)})`)))].join(", "),
   };
 }

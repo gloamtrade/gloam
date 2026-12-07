@@ -16,6 +16,8 @@ export type OnchainToken = {
   kind: "stock" | "stablecoin" | "token";
   /** CoinGecko's id, for a live USD price where the markets feed has none. */
   coingecko?: string;
+  /** No CoinGecko listing yet: priced by DEX Screener alone, from its deepest pool (lib/tokenMarksServer). */
+  dexOnly?: true;
   /** A stablecoin pegged to another currency (EURC: the euro), so never counted as $1. */
   peg?: "EUR";
   /**
@@ -341,11 +343,18 @@ export const BNB_MAINNET_TOKENS: OnchainToken[] = BNB
  * (1,400 per deposit, 70,000 in total; queued 9 Nov 2026, executable 12 Nov
  * 15:06 UTC). HYPE, the gas coin, is the vault's native asset (supportsNativeShield),
  * opened the same way (12 per deposit, 600 in total; executable 12 Nov 14:19 UTC).
+ *
+ * CLOAK (Cloak, "the primal privacy protocol on Elysium"), launched 1 Dec 2026: an
+ * 18-decimal token whose Uniswap v4 hook taxes pool trades 2% and streams HYPE to
+ * holders; plain transfers are not taxed. Opens once its queued limit lands
+ * (10,000,000 per deposit, 100,000,000 in total, a tenth of the supply). No
+ * CoinGecko listing yet, so DEX Screener prices it.
  */
 export const ELYSIUM_MAINNET_TOKENS: OnchainToken[] = ELYSIUM
   ? [
       { id: "usdc", symbol: "USDC", name: "USD Coin", address: ELYSIUM.usdc, decimals: ELYSIUM.usdcDecimals, yahoo: "", kind: "stablecoin" },
       { id: "kntq", symbol: "KNTQ", name: "Kinetiq", address: "0xe45a355d9e9cAd2aD85F2d03E3eE3102A036acF0", decimals: 18, yahoo: "", kind: "token", coingecko: "kinetiq", opensWithLimit: true },
+      { id: "cloak", symbol: "CLOAK", name: "Cloak", address: "0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877", decimals: 18, yahoo: "", kind: "token", dexOnly: true, opensWithLimit: true },
     ]
   : [];
 

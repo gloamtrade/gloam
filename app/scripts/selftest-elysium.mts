@@ -177,8 +177,9 @@ if (MODE === "off" || MODE === "coming") {
   ok(nets.isNetworkWritable(e), "on: writable");
   ok(nets.ceremonyForChain(CHAIN_ID) === "production", "on: proofs use the final keys");
   const usdc = tokens.shieldTokensFor(CHAIN_ID);
-  ok(usdc.length === 2 && usdc[0]!.symbol === "USDC" && usdc[0]!.address === want.usdc && usdc[0]!.decimals === 6 && !usdc[0]!.opensWithLimit, "on: USDC open from launch");
+  ok(usdc.length === 3 && usdc[0]!.symbol === "USDC" && usdc[0]!.address === want.usdc && usdc[0]!.decimals === 6 && !usdc[0]!.opensWithLimit, "on: USDC open from launch");
   ok(usdc[1]!.symbol === "KNTQ" && usdc[1]!.decimals === 18 && usdc[1]!.opensWithLimit === true && usdc[1]!.address === "0xe45a355d9e9cAd2aD85F2d03E3eE3102A036acF0", "on: KNTQ listed, open only once its queued limit lands");
+  ok(usdc[2]!.symbol === "CLOAK" && usdc[2]!.decimals === 18 && usdc[2]!.opensWithLimit === true && usdc[2]!.dexOnly === true && usdc[2]!.address === "0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877", "on: CLOAK listed, priced by DEX Screener, open only once its queued limit lands");
   // HYPE is the vault's native asset there, offered only once its queued limit lands (selftest-elysium-hype-kntq).
   ok(tokens.supportsNativeShield(CHAIN_ID) && !tokens.isNativeAddable(CHAIN_ID), "on: HYPE listed, not offered while its limit is unread");
   ok(tokens.nativeTokenFor(CHAIN_ID).symbol === "HYPE", "on: the native coin is named HYPE");

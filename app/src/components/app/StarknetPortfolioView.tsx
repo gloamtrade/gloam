@@ -14,7 +14,7 @@ import { SealDots } from "@/components/ui/SealDots";
 import { AmountToggle } from "@/components/ui/AmountToggle";
 import { CopyButton } from "@/components/ui/CodeBlock";
 import { TokenLogo } from "./TokenLogo";
-import { AddIcon, CashOutIcon, HeroFigure, LockIcon, QuickAction, ReceiveIcon, SendIcon } from "./PortfolioView";
+import { BalanceActions, HeroFigure, LockIcon } from "./PortfolioView";
 import { useStarknet } from "./StarknetAccount";
 import { STARKNET_NAME, StarknetError, StarknetGate, StarknetPrivacyNote, starkAmount } from "./StarknetParts";
 
@@ -80,12 +80,7 @@ export function StarknetPortfolioView() {
           </p>
           <StarknetError kind="refresh" className="mt-4" />
 
-          <div className="mt-8 flex flex-wrap items-center gap-x-1 gap-y-2 max-sm:grid max-sm:grid-cols-3 lg:mt-10">
-            <QuickAction href="/app/vault?tab=shield" label="Add privately" icon={<AddIcon />} primary className="btn-lg mr-3 max-sm:col-span-3 max-sm:mr-0" />
-            <QuickAction href="/app/vault?tab=move" label="Pay privately" short="Pay" icon={<SendIcon />} className="max-sm:px-2" />
-            <QuickAction href="/app/vault?tab=move&mode=receive" label="Receive" icon={<ReceiveIcon />} className="max-sm:px-2" />
-            <QuickAction href="/app/vault?tab=move&mode=cashout" label="Cash out" icon={<CashOutIcon />} className="max-sm:px-2" />
-          </div>
+          <BalanceActions />
         </div>
       </section>
 

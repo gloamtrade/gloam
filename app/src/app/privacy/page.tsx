@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Privacy Policy" };
 
 export default function PrivacyPage() {
   return (
-    <LegalLayout title="Privacy Policy" updated="November 23, 2026">
+    <LegalLayout title="Privacy Policy" updated="December 3, 2026">
       <p>
         This Privacy Policy describes what information Gloam (&ldquo;we,&rdquo;
         &ldquo;us&rdquo;) handles when you use gloam.trade, the Gloam app, the
@@ -445,7 +445,59 @@ export default function PrivacyPage() {
         (npx @gloamtrade/mcp) runs on your own machine. Its keys, spending limits
         and encrypted notes stay there, and we never receive them.
       </p>
-      <h2>13. Messages you send us and email updates</h2>
+      <h2>13. The Gloam phone app</h2>
+      <p>
+        The Gloam app for iPhone and Android works like the website, with these
+        differences.
+      </p>
+      <p>
+        <strong>Signing in.</strong>{" "}You sign in with Apple, Google or your
+        email. Turnkey, the service Gloam wallets run on, makes your
+        wallet&apos;s key and keeps it in its secure hardware; it never reaches
+        the app or our servers. With Apple or Google, Turnkey receives the sign-in token
+        they issue, which holds your email address and an account ID from them.
+        Apple may also offer the app your name; the app does not keep it or send
+        it anywhere. With email, Turnkey sends the sign-in code to that address.
+      </p>
+      <p>
+        <strong>What stays on your phone.</strong>{" "}Your private balance&apos;s
+        notes and their secrets are made on the phone and kept there, locked
+        with a key held in the phone&apos;s Keychain (iPhone) or Keystore
+        (Android) that never leaves that phone. Proofs are made on the phone
+        too. Face ID, Touch ID and fingerprint checks are done by the phone:
+        the app only learns whether the check passed. The camera is used only
+        to scan QR codes; no picture is saved or sent. Payment notifications
+        are made on the phone when it sees money arrive, so no push service is
+        used and no notification token is sent to us.
+      </p>
+      <p>
+        <strong>What reaches our servers.</strong>{" "}Private sends and cash
+        outs go through the relay (section 6). Adding money and cashing out are
+        checked by sanctions screening (section 7). Bringing money in from another chain or cashing out to
+        another chain asks our server for a route, as described for Relay in
+        section 16. If you turned on a recovery backup on gloam.trade, the
+        phone adds the notes it makes to that same encrypted backup (section
+        8); the phone never turns a backup on by itself. The app also loads
+        token logos and the files it uses to make proofs from gloam.trade, and
+        none of these requests carry your address. The phone app sends none of
+        the usage counts in section 4.
+      </p>
+      <p>
+        <strong>App updates.</strong>{" "}When it opens, the app asks Expo, the
+        service that delivers its updates, whether a newer version is ready.
+        Expo sees your IP address, the app&apos;s version and your phone&apos;s
+        platform.
+      </p>
+      <p>
+        <strong>Deleting your account.</strong>{" "}In the app, open Settings and
+        tap Delete account. The app first checks that the account holds no
+        money, then deletes your account and wallet at Turnkey, deletes your
+        recovery backup from our servers, and clears the app&apos;s data on
+        that phone. Money already sent and anything recorded on a blockchain
+        cannot be deleted. You can also write to us from the email you signed
+        in with and we will delete it for you.
+      </p>
+      <h2>14. Messages you send us and email updates</h2>
       <p>
         If you write to us by email, on X or on Telegram, we keep your message
         and your contact details so we can reply.
@@ -463,14 +515,14 @@ export default function PrivacyPage() {
         <a href="mailto:hello@gloam.trade">hello@gloam.trade</a>. The updates
         themselves are public at <Link href="/updates">gloam.trade/updates</Link>.
       </p>
-      <h2>14. How we use information</h2>
+      <h2>15. How we use information</h2>
       <p>
         To operate and improve the Services, secure systems, debug issues,
         understand aggregate usage, run the testers program, communicate about
         the product, and comply with law. We do not sell your personal
         information.
       </p>
-      <h2>15. Sharing and service providers</h2>
+      <h2>16. Sharing and service providers</h2>
       <p>
         These providers process data for us, each as described above:
       </p>
@@ -506,8 +558,9 @@ export default function PrivacyPage() {
         {EMBEDDED_WALLETS && (
           <li>
             Turnkey, only when you sign in with your email or a passkey to use
-            a Gloam wallet. Turnkey receives your email address (it sends you
-            the sign-in code), your passkey&apos;s public key and name, the
+            a Gloam wallet, or with Apple, Google or your email in the phone
+            app (section 13). Turnkey receives your email address (it sends you
+            the sign-in code, or reads it from the Apple or Google sign-in), your passkey&apos;s public key and name, the
             account and wallet it makes for you and their addresses, every
             request your wallet signs (messages and transactions, with their
             chain) and the signatures it makes, which Gloam&apos;s Turnkey
@@ -522,48 +575,53 @@ export default function PrivacyPage() {
           relay passes encrypted messages between the page and your wallet app
           and sees your IP address. It does not start otherwise.
         </li>
+        <li>
+          Expo: delivers updates to the phone app (section 13). It sees your IP
+          address, the app&apos;s version and your phone&apos;s platform.
+        </li>
       </ul>
       <p>
         The wallet you connect is run by its maker under its own terms. We may
         also share data with professional advisors, or with authorities when
         the law requires it.
       </p>
-      <h2>16. Retention</h2>
+      <h2>17. Retention</h2>
       <p>
         We keep each kind of data for the time stated above. Where no time is
         stated, such as partner accounts and running totals, we keep it while
         the Services run. On-chain data persists for the life of the network.
       </p>
-      <h2>17. Security</h2>
+      <h2>18. Security</h2>
       <p>
         We use reasonable technical and organizational measures, but no method
         of transmission or storage is fully secure. You are responsible for
         securing your own devices and wallets.
       </p>
-      <h2>18. International transfers</h2>
+      <h2>19. International transfers</h2>
       <p>
         Services may be hosted in multiple regions. By using them, you
         understand information may be processed outside your country.
       </p>
-      <h2>19. Your choices</h2>
+      <h2>20. Your choices</h2>
       <p>
         You can disconnect your wallet, choose &ldquo;Essential only&rdquo; in
         the Cookie Policy, turn the relay off, turn recovery off (which deletes
-        your backup), and clear this site&apos;s data in your browser.
+        your backup), clear this site&apos;s data in your browser, and delete
+        your account in the phone app&apos;s Settings (section 13).
         Depending on your jurisdiction, you may have rights to access, correct,
         or delete personal data we hold off-chain. Contact us to exercise those
         rights. We cannot change or delete data on a blockchain.
       </p>
-      <h2>20. Children</h2>
+      <h2>21. Children</h2>
       <p>
         The Services are not directed to children under 18 (or the age of
         majority where you live). We do not knowingly collect their data.
       </p>
-      <h2>21. Changes</h2>
+      <h2>22. Changes</h2>
       <p>
         We may update this Policy by posting a new version with a revised date.
       </p>
-      <h2>22. Contact</h2>
+      <h2>23. Contact</h2>
       <p>
         Privacy questions: <a href="mailto:hello@gloam.trade">hello@gloam.trade</a>{" "}
         or{" "}

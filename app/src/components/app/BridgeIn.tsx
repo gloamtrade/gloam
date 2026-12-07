@@ -40,7 +40,7 @@ import { connectSolana, paySolana, preferredSolanaWallet, readSolanaBalance, rec
 import { track } from "@/lib/track";
 import type { TrackEvent } from "@/lib/trackEvents";
 import { failedBeforeSend, solanaDeclined, solanaSurelyNotSent, surelyNotSent, walletDeclined, walletErrorText } from "@/lib/walletErrors";
-import { payRelayTxs, wagmiPayActions } from "@/lib/relayWalletPay";
+import { approvalIn, approvedTooLittle, fittedApproval, payRelayTxs, wagmiPayActions } from "@/lib/relayWalletPay";
 import { SealedField } from "@/components/ui/SealedField";
 import { Select } from "@/components/ui/Select";
 import { useModalFocus } from "@/hooks/useModalFocus";
@@ -51,6 +51,8 @@ import { BackupStep, useBackupGate } from "./RecoveryPanel";
 import { keepStorage } from "@/lib/backupGate";
 import { SuccessReceipt } from "./SuccessModal";
 import { displayAmount, displayAmountNumber, displayAmountText, typedAmount } from "@/lib/amountShort";
+import { amountChars } from "@/lib/amountText";
+import { SIGN_IN_WORDS } from "@/lib/embeddedWallet";
 
 const noopSubscribe = () => () => {};
 const noop = () => {};
@@ -201,7 +203,7 @@ export function BridgeInCard({
           : `It lands in your wallet on ${dest.chain}, then you add it here privately.`}
       </p>
       <button type="button" disabled={!recipient} onClick={() => setOpen(true)} className="btn btn-ghost btn-sm mt-4">
-        {recipient ? "Bring money over" : "Connect a wallet first"}
+        {recipient ? "Bring money over" : `${SIGN_IN_WORDS} first`}
       </button>
       {recipient && (
         <BridgeSheet
@@ -534,6 +536,63 @@ function BridgeSheet({
     return () => ctrl.abort();
   }, [pricingMax, swapMaxWei, chain.id, token.symbol, token.decimals, network.key, recipient]);
 
+  // Paying privately in a coin that isn't a dollar (ETH, SOL, BNB…), the amount is the
+  // stablecoin that lands but the wallet holds the coin. Price the balance once, gas kept
+  // back, so the form can say what it is worth in dollars, offer Max and turn the typed
+  // amount into "about X ETH". A balance past the bridge's per-transfer cap is priced
+  // on a twentieth of it and scaled.
+  const coinPays = nativeToken || (chain.kind === "svm" && token.address === "11111111111111111111111111111111");
+  const coinReserve = !coinPays
+    ? BigInt(0)
+    : chain.kind === "svm"
+      ? BigInt(10_000_000) // 0.01 SOL for fees and rent
+      : chain.id === 1
+        ? SWAP_GAS_RESERVE_WEI * BigInt(10) // Ethereum's gas costs more
+        : SWAP_GAS_RESERVE_WEI;
+  const worthWei =
+    open && privately && !swapping && !token.stable && stage.kind === "form" && srcBalance != null && srcBalance > coinReserve
+      ? srcBalance - coinReserve
+      : BigInt(0);
+  const worthKey = `${network.key}:${chain.id}:${token.symbol}:${worthWei}`;
+  const [worth, setWorth] = useState<{ key: string; wei: bigint; out: number; usdEach: number | null } | null>(null);
+  useEffect(() => {
+    if (worthWei <= BigInt(0)) return;
+    const ctrl = new AbortController();
+    void (async () => {
+      for (const part of [1, 20]) {
+        const wei = worthWei / BigInt(part);
+        if (wei <= BigInt(0)) return;
+        try {
+          const res = await fetch("/api/bridge/quote", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              chainId: chain.id,
+              symbol: token.symbol,
+              network: network.key,
+              amount: formatUnits(wei, token.decimals),
+              recipient,
+              ...(chain.kind === "svm" && solOwner ? { refundTo: solOwner } : {}),
+            }),
+            signal: ctrl.signal,
+          });
+          const json = (await res.json()) as { ok: boolean; data?: BridgeQuote };
+          const out = json.ok && json.data ? Number(json.data.receive.minimum) : NaN;
+          if (Number.isFinite(out) && out > 0) {
+            const usd = json.data!.send.usd;
+            const coins = Number(formatUnits(wei, token.decimals));
+            setWorth({ key: worthKey, wei: worthWei, out: out * part, usdEach: usd != null && coins > 0 ? usd / coins : null });
+            return;
+          }
+        } catch {
+          if (ctrl.signal.aborted) return;
+        }
+      }
+      // no price: no dollar figure and no Max, the form still works
+    })();
+    return () => ctrl.abort();
+  }, [worthKey, worthWei, chain.id, chain.kind, token.symbol, token.decimals, network.key, recipient, solOwner]);
+  const worthNow = worth && worth.key === worthKey ? worth : null;
 
   useEffect(() => {
     if (!open) return;
@@ -923,6 +982,15 @@ function BridgeSheet({
         const tx = txs[i]!;
         const last = i === txs.length - 1;
         const chainId = tx.chainId as GloamChainId;
+        const approval = last ? null : approvalIn(tx.data);
+        const tokenDecimals = approvedDecimals(quote.send.chainId, tx.to as Address, quote.send.symbol);
+        const allowanceNow = (spender: Address) =>
+          readContract(config, { address: tx.to as Address, abi: erc20Abi, functionName: "allowance", args: [getAccount(config).address as Address, spender], chainId }).catch(() => null);
+        // Already approved enough (an earlier try, or the rounded-up approve): no prompt for it.
+        if (approval && ((await allowanceNow(approval.spender)) ?? -1n) >= approval.amount) {
+          approved = true;
+          continue;
+        }
         setPriv({
           ...r,
           quote,
@@ -936,7 +1004,10 @@ function BridgeSheet({
           await switchChain(config, { chainId });
         }
         paying = last;
-        const sent = await sendTransaction(config, { to: tx.to as Address, data: tx.data as Hex, value: BigInt(tx.value), chainId });
+        // Rounded up only for a token known by its address (its decimals are sure).
+        const known = bridgeChain(tx.chainId)?.tokens.find((t) => t.address.toLowerCase() === tx.to.toLowerCase());
+        const data = approval && known ? fittedApproval(tx.data as Hex, known.decimals, known.symbol) : (tx.data as Hex);
+        const sent = await sendTransaction(config, { to: tx.to as Address, data, value: BigInt(tx.value), chainId });
         if (last) {
           hash = sent;
         } else {
@@ -947,16 +1018,12 @@ function BridgeSheet({
             throw e;
           });
           if (rec.status !== "success") throw new Error("The approval didn't go through.");
-          // Some wallets (OKX among them) let the approval be edited down. A payment
-          // above what was approved fails in the wallet's own check, so stop here and
-          // say so instead of handing over a payment that cannot go through.
-          if (tx.data.slice(0, 10).toLowerCase() === "0x095ea7b3") {
-            const spender = `0x${tx.data.slice(34, 74)}` as Address;
-            const needed = BigInt(`0x${tx.data.slice(74, 138)}`);
-            const allowed = await readContract(config, { address: tx.to as Address, abi: erc20Abi, functionName: "allowance", args: [getAccount(config).address as Address, spender], chainId }).catch(() => null);
-            if (allowed !== null && allowed < needed) {
-              throw new Error(`Your wallet approved less than this payment needs (${formatUnits(allowed, approvedDecimals(quote.send.chainId, tx.to as Address, quote.send.symbol))} of ${quote.send.amount} ${quote.send.symbol}). Try again and approve the amount shown, without editing it.`);
-            }
+          // A wallet can still let the approval be edited down. A payment above what
+          // was approved fails in the wallet's own check, so stop here and say so
+          // instead of handing over a payment that cannot go through.
+          if (approval) {
+            const allowed = await allowanceNow(approval.spender);
+            if (allowed !== null && allowed < approval.amount) throw new Error(approvedTooLittle(allowed, approval.amount, tokenDecimals, quote.send.symbol));
           }
           approved = true;
           // Some wallets check the payment against a node that hasn't seen the approval yet
@@ -1132,6 +1199,13 @@ function BridgeSheet({
   // the amount is what lands, so it is compared only for a stablecoin.
   const overSource =
     srcBalance != null && amountNum > 0 && (!privately || token.stable) && amountNum > Number(formatUnits(srcBalance, token.decimals));
+  // Privately in a coin: the typed stablecoin against what the balance buys, and what it costs in the coin.
+  const coinWorth = privately && !swapping && !token.stable ? worthNow : null;
+  const overWorth = coinWorth != null && amountNum > coinWorth.out;
+  const coinCost =
+    coinWorth && amountNum > 0 && /^\d+(\.\d+)?$/.test(amount)
+      ? (coinWorth.wei * BigInt(Math.round(amountNum * 100))) / BigInt(Math.max(1, Math.round(coinWorth.out * 100)))
+      : null;
   const amountOk = privately
     ? /^\d+(\.\d{1,2})?$/.test(amount) && amountNum >= BRIDGE_MIN_USD
     : (token.stable ? amountNum >= BRIDGE_MIN_USD && amountNum <= BRIDGE_MAX_USD : amountNum > 0) && !overBalance;
@@ -1354,7 +1428,7 @@ function BridgeSheet({
                     autoComplete="off"
                     placeholder="0.00"
                     value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
+                    onChange={(e) => setAmount(amountChars(e.target.value))}
                     className="tnum min-w-0 flex-1 bg-transparent text-[16px] text-foreground outline-none! placeholder:text-faint"
                   />
                   <TokenMark src={dest.token.logo} size={20} />
@@ -1367,9 +1441,17 @@ function BridgeSheet({
                     loading={srcLoading}
                     decimals={token.decimals}
                     symbol={token.symbol}
-                    over={overSource ? chain.name : null}
-                    // The amount here is what lands, so Max leaves room for Relay's fee.
-                    onMax={token.stable && srcBalance != null ? () => void privateMax(srcBalance) : null}
+                    over={overSource || overWorth ? chain.name : null}
+                    usd={coinWorth?.usdEach != null && srcBalance != null ? coinWorth.usdEach * Number(formatUnits(srcBalance, token.decimals)) : null}
+                    // The amount here is what lands, so Max leaves room for Relay's fee. In a
+                    // coin, Max is what the balance buys, a hair under the quoted minimum.
+                    onMax={
+                      token.stable && srcBalance != null
+                        ? () => void privateMax(srcBalance)
+                        : coinWorth
+                          ? () => setAmount(String(Math.floor(Math.min(coinWorth.out * 0.997, BRIDGE_MAX_USD * 0.99) * 100) / 100))
+                          : null
+                    }
                   />
                 )}
                 {swapping && maxOut && (
@@ -1391,6 +1473,11 @@ function BridgeSheet({
                 )}
                 <p className="mt-1.5 text-[12px] text-mute">
                   {swapping && `Type the ${dest.token.symbol} you want to add, not the ${token.symbol}. `}
+                  {!swapping &&
+                    !token.stable &&
+                    (coinCost != null
+                      ? `That's about ${displayAmount(coinCost, token.decimals)} ${token.symbol}. `
+                      : `Type the ${dest.token.symbol} you want to add, not the ${token.symbol}. `)}
                   Paid in {token.symbol}{" "}
                   {solWallet ? `from ${solWallet.name}` : swapping ? "from this wallet" : `from this wallet on ${chain.name}`}.
                   {swapping && gasCoin != null && ` You hold ${displayAmount(gasCoin.value, token.decimals)} ${token.symbol}.`} You
@@ -1409,7 +1496,7 @@ function BridgeSheet({
                   autoComplete="off"
                   placeholder="0"
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onChange={(e) => setAmount(amountChars(e.target.value))}
                   className="tnum min-w-0 flex-1 bg-transparent text-[16px] text-foreground outline-none! placeholder:text-faint"
                 />
                 {swapping && live?.quote?.send.usd != null && (
@@ -2224,11 +2311,14 @@ export function SourceBalance({
   symbol,
   over,
   onMax,
+  usd = null,
 }: {
   value: bigint | null;
   loading: boolean;
   decimals: number;
   symbol: string;
+  /** What the balance is worth in dollars, when it isn't a stablecoin and has a price. */
+  usd?: number | null;
   /** The source chain's name when the amount is more than the balance there. */
   over: string | null;
   onMax: (() => void) | null;
@@ -2246,6 +2336,7 @@ export function SourceBalance({
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <span className="tnum text-[12px] text-mute">
           Balance {formatBridgeBalance(value, decimals)} {symbol}
+          {usd != null && usd >= 0.01 && `, about $${fmtMoney(usd)}`}
         </span>
         {onMax && (
           <button

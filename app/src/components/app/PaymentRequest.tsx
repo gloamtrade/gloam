@@ -12,7 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { getNetwork, networkName, type NetworkKey } from "@/lib/networks";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
 import { typedAmount } from "@/lib/amountShort";
 import { shortAddress } from "@/lib/chain";
 import {
@@ -30,6 +30,7 @@ import {
 import { isAddableToken, isNativeAddable, shieldTokensFor } from "@/lib/tokens";
 import { useOpenGatedTokens } from "@/hooks/useOpenGatedTokens";
 import { Select } from "@/components/ui/Select";
+import { qrErrorCorrection, qrIsDense } from "@/lib/qrFit";
 import { useNetwork } from "./NetworkProvider";
 import { TokenLogo } from "./TokenLogo";
 
@@ -117,7 +118,7 @@ export function RequestPaymentCard({ tag }: { tag: string }) {
               autoComplete="off"
               value={amount}
               onChange={(e) => {
-                setAmount(e.target.value);
+                setAmount(amountChars(e.target.value));
                 setAmountError(null);
                 setCreated(null);
               }}
@@ -243,6 +244,8 @@ function RequestLinkResult({ created }: { created: Created }) {
   const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
   const [shared, setShared] = useState(false);
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  // A request to a post-quantum address is a long link: its code shows larger (lib/qrFit).
+  const dense = qrIsDense(created.url);
 
   useEffect(() => {
     let cancelled = false;
@@ -251,8 +254,8 @@ function RequestLinkResult({ created }: { created: Created }) {
         const QR = await import("qrcode");
         const data = await QR.toDataURL(created.url, {
           margin: 2,
-          width: 336,
-          errorCorrectionLevel: "M",
+          width: qrIsDense(created.url) ? 744 : 336,
+          errorCorrectionLevel: qrErrorCorrection(created.url),
           color: { dark: "#0a0a0a", light: "#ffffff" },
         });
         if (!cancelled) setQr(data);
@@ -297,12 +300,14 @@ function RequestLinkResult({ created }: { created: Created }) {
           <img
             src={qr}
             alt="QR code for this payment request"
-            width={168}
-            height={168}
-            className="h-[168px] w-[168px] shrink-0 rounded-[14px] shadow-card"
+            width={dense ? 248 : 168}
+            height={dense ? 248 : 168}
+            className={`shrink-0 rounded-[14px] shadow-card ${dense ? "h-[248px] w-[248px]" : "h-[168px] w-[168px]"}`}
           />
         ) : (
-          <div className="grid h-[168px] w-[168px] shrink-0 place-items-center rounded-[14px] bg-panel px-3 text-center text-[11px] leading-snug text-mute">
+          <div
+            className={`grid shrink-0 place-items-center rounded-[14px] bg-panel px-3 text-center text-[11px] leading-snug text-mute ${dense ? "h-[248px] w-[248px]" : "h-[168px] w-[168px]"}`}
+          >
             {qrFailed ? "QR code not available. Copy the link instead." : "Making QR…"}
           </div>
         )}
@@ -434,10 +439,12 @@ export function PaymentRequestBanner({
             : "Check the details below, then press Send privately."}
       </p>
 
-      {request.name && !contactLabel && request.to && (
+      {(request.name || partnerName) && !contactLabel && request.to && (
         <p className="mt-2 text-[12.5px] leading-relaxed text-warn">
-          The name comes from the link, not your contacts. Check the{" "}
-          {toWallet ? "address" : "Gloam address"} with them before you pay.
+          {request.name
+            ? "The name comes from the link, not your contacts."
+            : "A partner's code on a link doesn't vouch for who gets paid."}{" "}
+          Check the {toWallet ? "address" : "Gloam address"} with them before you pay.
         </p>
       )}
 

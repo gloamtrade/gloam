@@ -25,6 +25,7 @@ import { claimMessage, linkStanding, type ClaimResult, type LinkHolding } from "
 import { newRun, runOpen, runPayroll, type PayrollRun } from "@/lib/starknetPrivacy/payroll";
 import { isLockedLink, sentLinkUrl, type StarknetSentLink } from "@/lib/starknetPrivacy/sentLinks";
 import type { StarknetToken } from "@/lib/starknetPrivacy/config";
+import { copyText } from "@/lib/copyText";
 import { Spinner } from "@/components/ui/Spinner";
 import { SolanaSteps } from "./SolanaParts";
 import { parseStarkAmount, useStarknet, type StarknetLinksEngine, type StarknetPayrollEngine } from "./StarknetAccount";
@@ -54,36 +55,45 @@ function linkRun(engine: StarknetPayrollEngine, name: string, amount: bigint, lo
 /** A run whose link is to be locked and isn't made yet: it needs the phrase again (Gloam never kept it). */
 const needsPhrase = (run: PayrollRun) => Boolean(run.rows[0]?.link?.lock && !run.rows[0]?.link?.id);
 
-function CopyButton({ text, label = "Copy link", className = "" }: { text: string; label?: string; className?: string }) {
-  const [copied, setCopied] = useState(false);
+/** Copy, saying Copied only once the clipboard holds the text (lib/copyText), and saying so when it could not. */
+function CopyButton({ text, label = "Copy link", className = "", onFailed }: { text: string; label?: string; className?: string; onFailed?: (failed: boolean) => void }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   return (
     <button
       type="button"
       className={`btn btn-quiet btn-sm h-10 shrink-0 ${className}`}
+      aria-live="polite"
       onClick={() => {
-        void navigator.clipboard
-          ?.writeText(text)
-          .then(() => {
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1600);
-          })
-          .catch(() => {});
+        void copyText(text).then((ok) => {
+          onFailed?.(!ok);
+          // With no line of its own to say it, the button says it.
+          const next = ok ? "copied" : onFailed ? "idle" : "failed";
+          setState(next);
+          if (next !== "idle") window.setTimeout(() => setState("idle"), 1600);
+        });
       }}
     >
-      {copied ? "Copied" : label}
+      {state === "copied" ? "Copied" : state === "failed" ? "Not copied" : label}
     </button>
   );
 }
 
 /** A link, shown whole, with Copy: it is a bearer secret, and the line under it says so (or that it is locked). */
 export function LinkBox({ url, locked = false }: { url: string; locked?: boolean }) {
+  const [failed, setFailed] = useState(false);
   return (
     <div className="rounded-[16px] border border-line px-4 py-3.5">
       <div className="flex items-center gap-3">
-        <span className="tnum min-w-0 flex-1 break-all text-[13.5px] leading-relaxed text-foreground">{url}</span>
-        <CopyButton text={url} label="Copy" />
+        <span className="tnum min-w-0 flex-1 select-all break-all text-[13.5px] leading-relaxed text-foreground">{url}</span>
+        <CopyButton text={url} label="Copy" onFailed={setFailed} />
       </div>
-      <p className="mt-2 text-[12.5px] leading-relaxed text-mute">{locked ? LOCKED_SHARE_LINE : "Anyone with this link can claim it. Send it to them privately."}</p>
+      {failed ? (
+        <p role="alert" className="mt-2 text-[12.5px] leading-relaxed text-danger">
+          Could not copy. Select the link and copy it.
+        </p>
+      ) : (
+        <p className="mt-2 text-[12.5px] leading-relaxed text-mute">{locked ? LOCKED_SHARE_LINE : "Anyone with this link can claim it. Send it to them privately."}</p>
+      )}
     </div>
   );
 }

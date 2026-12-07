@@ -296,7 +296,7 @@ export async function splitNote(args: SplitArgs): Promise<{ part: LocalNote; cha
     if (!landed) await new Promise((r) => setTimeout(r, 1_250));
   }
   const fresh = await freshPath(part.commitment, net);
-  updateLocalNote(note.id, { status: "recovered", txHash: hash });
+  updateLocalNote(note.id, { status: "recovered", movedBack: false, txHash: hash });
   let landedChange: LocalNote | null = null;
   if (change) {
     const changeAt = await freshPath(change.commitment, net);

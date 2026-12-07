@@ -705,7 +705,12 @@ ok(!/\u2014/.test(bridgeIn.SOLANA_BRIDGE_PRIVACY_NOTE) && /public/.test(bridgeIn
     log: string[];
     fail?: Partial<Record<"switch" | "approve" | "deposit", unknown>>;
     reverted?: boolean;
+    /** What the wallet left approved after its approve (default: what it was asked). */
     allowance?: bigint | null;
+    /** Approved before anything is sent (default: nothing). */
+    before?: bigint;
+    sent?: string[];
+    approvedNow?: bigint;
   };
   const wallet = (f: Fake) => ({
     chainId: () => f.chain,
@@ -718,11 +723,13 @@ ok(!/\u2014/.test(bridgeIn.SOLANA_BRIDGE_PRIVACY_NOTE) && /public/.test(bridgeIn
     send: async (tx: { data: string }) => {
       const which = tx.data.startsWith("0x095ea7b3") ? "approve" : "deposit";
       f.log.push(`send ${which}`);
+      (f.sent ??= []).push(tx.data);
       if (f.fail?.[which]) throw f.fail[which];
+      if (which === "approve") f.approvedNow = BigInt(`0x${tx.data.slice(74, 138)}`);
       return (which === "approve" ? `0x${"a".repeat(64)}` : `0x${"d".repeat(64)}`) as `0x${string}`;
     },
     receipt: async () => ({ status: (f.reverted ? "reverted" : "success") as "success" | "reverted" }),
-    allowance: async () => (f.allowance === undefined ? 25_000_000n : f.allowance),
+    allowance: async () => (f.approvedNow === undefined ? (f.before ?? 0n) : f.allowance === undefined ? f.approvedNow : f.allowance),
     wait: async (ms: number) => void f.log.push(`wait ${ms}`),
   });
   const declined = Object.assign(new Error("User rejected the request."), { name: "UserRejectedRequestError", code: 4001 });
@@ -765,7 +772,34 @@ ok(!/\u2014/.test(bridgeIn.SOLANA_BRIDGE_PRIVACY_NOTE) && /public/.test(bridgeIn
   {
     const f: Fake = { chain: RH, log: [], allowance: 10_000_000n };
     const r = await pay.payRelayTxs(txs, send, wallet(f), () => {});
-    ok(!r.sent && /approved less than this payment needs \(10 of 25 USDG\)/.test(r.error) && !f.log.includes("send deposit"), "an approval edited down: stopped before the deposit, with the numbers");
+    ok(
+      !r.sent && r.error === "Your wallet approved 10.00 USDG, and this payment needs 25.00. Try again and keep the amount your wallet fills in." && !f.log.includes("send deposit"),
+      "an approval edited down: stopped before the deposit, with the numbers"
+    );
+  }
+  {
+    // 25.139264 USDG: the approve asks for 26, so a wallet that keeps only whole tokens still covers it.
+    const odd = [{ ...txs[0]!, data: approveData(25_139_264n) }, txs[1]!];
+    const f: Fake = { chain: RH, log: [], allowance: 26_000_000n };
+    const r = await pay.payRelayTxs(odd, send, wallet(f), () => {});
+    ok(r.sent && f.sent?.[0] === approveData(26_000_000n), "a stablecoin approve is rounded up to a whole token");
+    const f2: Fake = { chain: RH, log: [], allowance: 25_000_000n };
+    const r2 = await pay.payRelayTxs(odd, send, wallet(f2), () => {});
+    ok(!r2.sent && /approved 25\.00 USDG, and this payment needs 25\.13\./.test(r2.error), "and one still trimmed below the payment is stopped, two decimals cut down");
+  }
+  {
+    const f: Fake = { chain: RH, log: [], before: 25_000_000n };
+    const r = await pay.payRelayTxs(txs, send, wallet(f), () => {});
+    ok(r.sent && f.log.join(",") === "send deposit", "already approved enough: no approve asked for, straight to the deposit");
+  }
+  {
+    // Not a stablecoin: the exact amount, never a whole token more.
+    const f: Fake = { chain: RH, log: [] };
+    const odd = [{ ...txs[0]!, data: approveData(1_500_000_000_000_000n) }, txs[1]!];
+    await pay.payRelayTxs(odd, { ...send, symbol: "WETH", decimals: 18 }, wallet(f), () => {});
+    ok(f.sent?.[0] === approveData(1_500_000_000_000_000n), "any other token's approve keeps its exact amount");
+    ok(pay.fittedApproval(approveData(25_000_000n) as `0x${string}`, 6, "USDC") === approveData(25_000_000n), "a whole amount is left as it is");
+    ok(pay.approvalIn("0xe8017952") === null, "a deposit is no approve");
   }
   {
     const f: Fake = { chain: RH, log: [], reverted: true };

@@ -124,7 +124,18 @@ assert.throws(() => readShortClaim(body.slice(1)), /cut off or damaged/);
 n += 2;
 
 // requests: the short link reads back as the long one does
-const { tag } = await generateReceiveKey();
+// A short link carries the P-256 point only, so a classic tag is what it shortens.
+const { tag } = await generateReceiveKey({ postQuantum: false });
+{
+  // A post-quantum tag has its ML-KEM key in it too (1.7k characters): the long link it is, so nothing is dropped.
+  const pq = await generateReceiveKey();
+  const net = gloamNetworks()[0];
+  const params = { payTo: pq.tag, network: net, asset: net.assets[0].address, amount: "1" };
+  const link = buildShortPaymentRequestLink(params);
+  assert.equal(link, buildPaymentRequestLink(params), "a gloamr2 request keeps its long link");
+  assert.equal(parsePaymentRequestLink(link).payTo, pq.tag);
+  n += 2;
+}
 for (const net of gloamNetworks()) {
   for (const asset of net.assets) {
     const params = { payTo: tag, network: net, asset: asset.address, amount: asset.decimals >= 2 ? "12.5" : "7", note: "Invoice 042", name: "Robin" };

@@ -1015,7 +1015,7 @@ export const CASH_OUT_TO_ZERO_MESSAGE = "That is the zero address, which nobody 
 
 /**
  * Gloam's swap routers, by chain, the newest first. GloamVaultSwapV4c on Robinhood
- * Chain, Base and Ethereum and GloamVaultSwapTempo2 on Tempo land through the CREATE2
+ * Chain, Base, Ethereum and Elysium and GloamVaultSwapTempo2 on Tempo land through the CREATE2
  * factory, so each address is known before it deploys and a cash out is refused from
  * the start (contracts/test/fixtures/router-next.json pins them). The older routers
  * stay listed for good: GloamVaultSwapV4b and GloamVaultSwapV4 on Robinhood Chain,
@@ -1026,6 +1026,7 @@ const VAULT_SWAP_ROUTERS: Record<number, readonly Address[]> = {
   [TEMPO_MAINNET_CHAIN_ID]: ["0x991efFC6cA44BD578000d32C1351d78298BdBC0a", "0xfCa1887e77f738ef9C5751974b3f3873d029F2DC"],
   [BASE_MAINNET_CHAIN_ID]: ["0x3A99f461bdbfc86fbd4e84ee80Bfb2fd73f3576a"],
   [ETHEREUM_MAINNET_CHAIN_ID]: ["0x2E0c06Ac42Cc6f0ecC3eDc86bC0d67F3c2DC7E6A"],
+  99901: ["0x06B8b9F610257CF19FdD9Cdbb5663A194B4824B8"], // Elysium mainnet
 };
 
 /**

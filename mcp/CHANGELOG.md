@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.13.0 (3 December 2026)
+
+**Post-quantum receive tag.** Payments to this server are sealed with ML-KEM-768 and P-256.
+
+- `gloam_receive_tag` gives a `gloamr2.…` tag. A server whose stored key is classic gains the ML-KEM half on its next use: the same P-256 key, so payments priced to its old `gloamr1.…` tag still settle. The seed is kept in the encrypted note store with the rest of the key.
+- x402 and MPP payments to this server accept its tag or the old `gloamr1.…` form of the same key. Another `gloamr2.…` tag, even one on the same P-256 key, is refused before anything is swept.
+- Pays `gloamr2.…` addresses as well as `gloamr1.…` ones.
+- Built with `@gloamtrade/sdk` 0.12.0.
+
+## 0.12.1 (30 November 2026)
+
+- **`gloam_fetch_paid` reads at most 256 KB of an answer.** The body is streamed and cut there, after decoding, so an endpoint the agent is pointed at can't send a small compressed body that inflates into gigabytes and runs the server out of memory (it used to read the whole answer before cutting it to 20,000 characters for the agent). The agent still sees up to 20,000 characters, with a note when the rest was cut.
+- Built with `@gloamtrade/sdk` 0.11.1.
+
 ## 0.12.0 (27 November 2026)
 
 **Starknet**, through Starknet's own privacy pool (STRK20). **Not open yet:** until Starknet opens on Gloam, its routes refuse, and the Starknet tools answer `"status": "not_open"` without sending, reserving or logging anything.

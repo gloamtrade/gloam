@@ -5,6 +5,7 @@ import { isAddress } from "viem";
 import { getNetwork } from "@/lib/networks";
 import { portal, PortalError, type PartnerAccount } from "./client";
 import { Card, Field, fmtUsd, Notice } from "./ui";
+import { amountChars } from "@/lib/amountText";
 
 /** "0.05" dollars -> 5 cents; "0.25" percent -> 25 bps. Null when not a number in range. */
 function toHundredths(raw: string, max: number): number | null {
@@ -78,18 +79,18 @@ export function SettingsPanel({ partner, onSaved }: { partner: PartnerAccount; o
           <Field label="Per private payment" htmlFor="fee-flat" hint="A flat amount, up to $1.00. The payment's amount is hidden, even from us.">
             <div className="relative">
               <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[15px] text-mute">$</span>
-              <input id="fee-flat" inputMode="decimal" className="gl-input tnum pl-8" value={flat} onChange={(e) => setFlat(e.target.value)} />
+              <input id="fee-flat" inputMode="decimal" className="gl-input tnum pl-8" value={flat} onChange={(e) => setFlat(amountChars(e.target.value))} />
             </div>
           </Field>
           <Field label="Per cash out" htmlFor="fee-cashout" hint="A share of the amount, up to 1%. Cash outs are public.">
             <div className="relative">
-              <input id="fee-cashout" inputMode="decimal" className="gl-input tnum pr-9" value={cashout} onChange={(e) => setCashout(e.target.value)} />
+              <input id="fee-cashout" inputMode="decimal" className="gl-input tnum pr-9" value={cashout} onChange={(e) => setCashout(amountChars(e.target.value))} />
               <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[15px] text-mute">%</span>
             </div>
           </Field>
           <Field label="Per deposit" htmlFor="fee-deposit" hint="A share of the amount, up to 1%. Zero keeps adding money free.">
             <div className="relative">
-              <input id="fee-deposit" inputMode="decimal" className="gl-input tnum pr-9" value={deposit} onChange={(e) => setDeposit(e.target.value)} />
+              <input id="fee-deposit" inputMode="decimal" className="gl-input tnum pr-9" value={deposit} onChange={(e) => setDeposit(amountChars(e.target.value))} />
               <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[15px] text-mute">%</span>
             </div>
           </Field>

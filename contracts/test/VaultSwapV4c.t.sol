@@ -357,12 +357,12 @@ contract VaultSwapV4cTest is VaultSwapV4bTest {
     // ═════════════════════════════════════════════════════════════ the deploy
 
     /// The deploy script's lists equal the fixture, in order, sorted as v4 keys must be, with no pool
-    /// twice, and the router takes them all at deploy. Base and Ethereum stay hookless.
+    /// twice, and the router takes them all at deploy. Base, Ethereum and Elysium stay hookless.
     function test_v3_deploy_script_pools_are_pinned() public {
         DeployVaultSwapV4c d = new DeployVaultSwapV4c();
         string memory fx = vm.readFile("test/fixtures/router-next.json");
-        uint256[3] memory chains = [uint256(4663), 8453, 1];
-        for (uint256 c = 0; c < 3; c++) {
+        uint256[4] memory chains = [uint256(4663), 8453, 1, 99901];
+        for (uint256 c = 0; c < 4; c++) {
             (, , PoolKey[] memory p) = d.config(chains[c]);
             bytes32[] memory ids = vm.parseJsonBytes32Array(fx, string.concat(".chains.", vm.toString(chains[c]), ".poolIds"));
             assertEq(p.length, ids.length);
@@ -395,8 +395,8 @@ contract VaultSwapV4cTest is VaultSwapV4bTest {
     function test_v3_predicted_addresses_are_pinned() public {
         DeployVaultSwapV4c d = new DeployVaultSwapV4c();
         string memory fx = vm.readFile("test/fixtures/router-next.json");
-        uint256[4] memory chains = [uint256(4663), 8453, 1, 4217];
-        for (uint256 c = 0; c < 4; c++) {
+        uint256[5] memory chains = [uint256(4663), 8453, 1, 4217, 99901];
+        for (uint256 c = 0; c < 5; c++) {
             address want = vm.parseJsonAddress(fx, string.concat(".chains.", vm.toString(chains[c]), ".address"));
             assertEq(d.predicted(chains[c]), want, "rerun launch/router-fixture.mjs and update the fixture");
         }

@@ -501,6 +501,37 @@ main:focus {
   border-radius: 18px;
   box-shadow: var(--shadow-card);
 }
+/* A Gloam API key as an object (components/partners/KeyText): the /partners
+   hero and the portal's keys. Its one green glint is the edge and the glow
+   under it; everything inside stays monochrome. */
+.gl-key {
+  position: relative;
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--sealed) 30%, var(--line));
+  border-radius: 22px;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--foreground) 7%, transparent),
+    0 1px 2px rgba(11, 12, 14, 0.05),
+    0 0 0 6px color-mix(in srgb, var(--sealed) 6%, transparent),
+    0 40px 100px -40px color-mix(in srgb, var(--sealed) 85%, transparent);
+}
+.gl-key-row {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.gl-key-row[data-live="true"] {
+  border-color: color-mix(in srgb, var(--sealed) 32%, var(--line));
+  background: color-mix(in srgb, var(--sealed) 5%, var(--surface));
+}
+/* The /partners headline: bigger than any other on the site, on purpose. */
+.t-display-hero {
+  font-weight: 300;
+  font-size: clamp(44px, 6.4vw, 112px);
+  line-height: 0.98;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
 .gl-tile {
   background: var(--surface);
   border-radius: 18px;
@@ -1473,29 +1504,10 @@ html.gl-lite .gl-field.gl-drift {
   }
 }
 
-/* Post thumbnails on /research: the post's cover artifact, drawn at its stage
-   size (--sw x --sh, set by PostCover) and scaled to fit the card. tan(atan2())
-   turns the two lengths into a plain ratio; browsers without it keep the
-   fixed fallback scale. */
+/* Post thumbnails on /research: the post's cover in the shape of a card. */
 .post-thumb {
   aspect-ratio: 16 / 10;
   border-radius: 20px;
-  container-type: size;
-}
-.post-thumb-stage {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: calc(var(--sw) * 1px);
-  transform: translate(-50%, -50%) scale(0.4);
-  transform: translate(-50%, -50%)
-    scale(
-      min(
-        tan(atan2(calc(100cqw * 0.88), calc(var(--sw) * 1px))),
-        tan(atan2(calc(100cqh * 0.8), calc(var(--sh) * 1px)))
-      )
-    );
-  transition: transform 0.5s var(--ease-out);
 }
 /* The latest post on /research: the cover at full size, in a fixed shape. */
 .post-feature {
@@ -1511,21 +1523,150 @@ html.gl-lite .gl-field.gl-drift {
     display: none;
   }
   .post-feature-small {
+    display: flex;
+  }
+}
+/* Post covers (components/blog/PostCover): a figure drawn in characters on a
+   plain surface. The type scales with the cover, so the figure keeps the same
+   share of the box at any size: 61 columns of a 0.6em-wide monospace across
+   half the width. :where() keeps these weaker than the show/hide rules for
+   the latest post above. */
+:where(.ascii-cover) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  container-type: inline-size;
+}
+.ascii-art {
+  margin: 0;
+  font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: calc(100cqw * 0.5 / (61 * 0.6));
+  line-height: 1.2;
+  letter-spacing: 0;
+  white-space: pre;
+  color: var(--mute);
+  user-select: none;
+}
+/* In the small rows the figure takes more of the box, so it still reads. */
+.post-thumb .ascii-art {
+  font-size: calc(100cqw * 0.64 / (61 * 0.6));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ascii-art {
+    transition: transform 0.6s var(--ease-out);
+  }
+  :is(.post-card, .post-row):hover .ascii-art {
+    transform: scale(1.04);
+  }
+}
+
+/* /research and the posts: a faint wash of the surface tone at the top. */
+.post-ground {
+  background:
+    radial-gradient(1100px 420px at 50% -160px, var(--surface), transparent 72%),
+    var(--background);
+}
+/* Covers in the post lists: the shape of a link preview. */
+.post-thumb-wide {
+  aspect-ratio: 1.91 / 1;
+}
+
+/* The kind filter on /research. The rows stay in the page; the filter hides
+   the ones of the other kind. */
+.post-filter {
+  min-height: 40px;
+  padding: 0 15px;
+  border-radius: 999px;
+  font-size: 14px;
+  color: var(--soft);
+  background: var(--surface);
+  transition:
+    background-color 0.2s var(--ease-out),
+    color 0.2s var(--ease-out);
+}
+.post-filter:hover {
+  color: var(--foreground);
+  background: var(--surface-2);
+}
+.post-filter-on,
+.post-filter-on:hover {
+  color: var(--background);
+  background: var(--foreground);
+}
+.post-filter:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+.post-list[data-filter="Announcement"] > li:not([data-kind="Announcement"]),
+.post-list[data-filter="Research"] > li:not([data-kind="Research"]) {
+  display: none;
+}
+
+/* A post: contents on the left from 1024px, the reading column beside it. */
+.post-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.post-aside {
+  display: none;
+}
+@media (min-width: 1024px) {
+  .post-columns {
+    grid-template-columns: 180px minmax(0, 1fr);
+    column-gap: 64px;
+  }
+  .post-aside {
     display: block;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .post-card:hover :is(.post-thumb, .post-feature) .gl-field {
-    transform: scale(1.05);
+.post-toc {
+  position: sticky;
+  top: 104px;
+}
+.post-toc-link {
+  display: block;
+  padding: 5px 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--mute);
+  transition: color 0.2s var(--ease-out);
+}
+.post-toc-link:hover,
+.post-toc-link[aria-current="true"] {
+  color: var(--foreground);
+}
+#post-body > h2 {
+  scroll-margin-top: 104px;
+}
+
+/* Opening a post: its cover moves from the list into place (React
+   ViewTransition, share="post-morph"), and the rest of the page crossfades. */
+::view-transition-group(.post-morph) {
+  border-radius: 24px;
+  overflow: clip;
+  animation-duration: 440ms;
+  animation-timing-function: var(--ease-out);
+}
+::view-transition-old(.post-morph),
+::view-transition-new(.post-morph) {
+  height: 100%;
+  object-fit: cover;
+}
+::view-transition-image-pair(.post-morph) {
+  animation-name: post-morph-soften;
+}
+@keyframes post-morph-soften {
+  30% {
+    filter: blur(3px);
   }
-  .post-feature .gl-field {
-    transition: transform 0.8s var(--ease-out);
-  }
-  .post-card:hover .post-thumb .gl-field {
-    transform: scale(1.05);
-  }
-  .post-thumb .gl-field {
-    transition: transform 0.8s var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }
 
@@ -1548,16 +1689,6 @@ html.gl-lite .gl-field.gl-drift {
   }
 }
 
-/* The Vault's action row on an action page (components/app/VaultHub): below
-   1024px only. From there the sidebar lists the same actions. */
-.vault-tabstrip {
-  display: flex;
-}
-@media (min-width: 1024px) {
-  .vault-tabstrip {
-    display: none;
-  }
-}
 
 /* The Vault overview's row of actions: phones only (components/app/VaultHome). */
 .vault-quickrow {
@@ -1891,3 +2022,334 @@ html[data-theme="dark"],
 }
 .gl-route-dot { animation: gl-route 1.6s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
 @media (prefers-reduced-motion: reduce) { .gl-route-dot { animation: none; } }
+
+/* The claim link sheet (SuccessModal compact): no scrollbar, and on a short
+   window (a laptop with the browser's bars, a phone on its side) it tightens so
+   it fits without scrolling. Unlayered, so it beats the utilities it adjusts. */
+.gl-sheet-compact {
+  scrollbar-width: none;
+}
+.gl-sheet-compact::-webkit-scrollbar {
+  display: none;
+}
+@media (max-height: 760px) {
+  .gl-sheet-compact {
+    padding-top: 1.25rem;
+    padding-bottom: 1.25rem;
+  }
+  .gl-sheet-compact .gl-sheet-qr:not(.gl-qr-dense) {
+    width: 112px;
+    height: 112px;
+  }
+  .gl-sheet-compact .gl-sheet-amount {
+    font-size: 30px;
+  }
+}
+@media (max-height: 640px) {
+  .gl-sheet-compact .gl-sheet-mark {
+    display: none;
+  }
+  .gl-sheet-compact .gl-sheet-mark + * {
+    margin-top: 0;
+  }
+}
+
+/* The /partners hero (app/partners/page SealStage): the key, glass, in front of
+   a seal of two green-glass rings turning slowly, with what it counted
+   drifting round it. Green is the only colour; the rings are drawn, no image. */
+.gl-fade-text {
+  background: linear-gradient(180deg, var(--mute) 25%, color-mix(in srgb, var(--mute) 40%, transparent) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.gl-seal {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: min(620px, 100%);
+  height: 420px;
+  translate: -50% 0;
+  perspective: 1100px;
+  pointer-events: none;
+  z-index: 1;
+}
+.gl-seal-glow {
+  position: absolute;
+  inset: 4% 10%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--sealed) 52%, transparent), transparent 74%);
+  filter: blur(38px);
+  opacity: 0.8;
+}
+/* a soft light where the key sits, as if the seal lit it from behind */
+.gl-seal-core {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 360px;
+  height: 120px;
+  translate: -50% -30%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--sealed) 70%, white 10%), transparent);
+  filter: blur(28px);
+  opacity: 0.55;
+}
+/* each ring: the wrapper turns and glows (a mask would clip a glow on the same
+   element), the band inside is the green glass, lit on one side */
+.gl-seal-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  filter: drop-shadow(0 0 18px color-mix(in srgb, var(--sealed) 65%, transparent))
+    drop-shadow(0 0 3px color-mix(in srgb, var(--sealed) 40%, white));
+}
+.gl-seal-ring > i {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 210deg,
+    color-mix(in srgb, var(--sealed) 55%, black) 0%,
+    var(--sealed) 10%,
+    color-mix(in srgb, var(--sealed) 35%, white) 17%,
+    color-mix(in srgb, var(--sealed) 85%, white) 22%,
+    var(--sealed) 32%,
+    color-mix(in srgb, var(--sealed) 50%, black) 48%,
+    color-mix(in srgb, var(--sealed) 70%, transparent) 60%,
+    color-mix(in srgb, var(--sealed) 40%, white) 72%,
+    var(--sealed) 84%,
+    color-mix(in srgb, var(--sealed) 55%, black) 100%
+  );
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--band, 30px)), #000 calc(100% - var(--band, 30px) + 1px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - var(--band, 30px)), #000 calc(100% - var(--band, 30px) + 1px));
+}
+.gl-seal-ring-a {
+  width: 520px;
+  height: 520px;
+  --band: 34px;
+  transform: translate(-50%, -50%) rotateX(72deg) rotateZ(0deg);
+}
+.gl-seal-ring-b {
+  width: 390px;
+  height: 390px;
+  --band: 26px;
+  transform: translate(-50%, -50%) rotateY(66deg) rotateX(16deg) rotateZ(0deg);
+}
+.gl-key-glass {
+  background: color-mix(in srgb, var(--panel) 70%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  backdrop-filter: blur(16px) saturate(1.15);
+}
+.gl-float {
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--foreground) 6%, transparent),
+    0 24px 60px -30px rgba(11, 12, 14, 0.45);
+}
+@media (max-width: 1023px) {
+  .gl-seal {
+    height: 300px;
+  }
+  .gl-seal-ring-a {
+    width: 360px;
+    height: 360px;
+    --band: 26px;
+  }
+  .gl-seal-ring-b {
+    width: 270px;
+    height: 270px;
+    --band: 20px;
+  }
+}
+@media (max-width: 639px) {
+  .gl-seal {
+    height: 240px;
+  }
+  .gl-seal-ring-a {
+    width: 280px;
+    height: 280px;
+  }
+  .gl-seal-ring-b {
+    width: 200px;
+    height: 200px;
+  }
+  .gl-seal-ring-a {
+    --band: 20px;
+  }
+  .gl-seal-ring-b {
+    --band: 16px;
+  }
+  .gl-seal-core {
+    width: 240px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gl-seal-ring-a {
+    animation: gl-seal-turn-a 38s linear infinite;
+  }
+  .gl-seal-ring-b {
+    animation: gl-seal-turn-b 52s linear infinite reverse;
+  }
+  .gl-drift-a {
+    animation: gl-float-bob 6.5s ease-in-out infinite alternate;
+  }
+  .gl-drift-b {
+    animation: gl-float-bob 8s ease-in-out -3s infinite alternate;
+  }
+  @keyframes gl-seal-turn-a {
+    to {
+      transform: translate(-50%, -50%) rotateX(74deg) rotateZ(360deg);
+    }
+  }
+  @keyframes gl-seal-turn-b {
+    to {
+      transform: translate(-50%, -50%) rotateY(68deg) rotateX(14deg) rotateZ(360deg);
+    }
+  }
+  @keyframes gl-float-bob {
+    to {
+      transform: translateY(-8px);
+    }
+  }
+}
+html.gl-lite .gl-key-glass,
+html.gl-lite .gl-float {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--panel);
+}
+html.gl-lite .gl-seal-ring,
+html.gl-lite .gl-drift-a,
+html.gl-lite .gl-drift-b {
+  animation: none;
+}
+
+
+/* ---------- /brand ---------- */
+.brand-index {
+  scrollbar-width: none;
+  background: color-mix(in srgb, var(--panel) 84%, transparent);
+  border: 1px solid var(--line);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--foreground) 5%, transparent),
+    0 12px 32px -18px rgba(11, 12, 14, 0.35);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: blur(18px) saturate(1.2);
+}
+html.gl-lite .brand-index {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--panel);
+}
+.brand-index::-webkit-scrollbar {
+  display: none;
+}
+/* The /brand hero (components/brand/BrandHero): an ink panel with the mark's
+   window moving over it. Through the window: the daylight layer. The window's
+   place is --wx / --wy, set by the hero on the panel; --px / --py lean the kit
+   cards toward the pointer, each by its own depth (--d). */
+.brand-hero {
+  background: #0b0c0e;
+  --ws: clamp(170px, 21vw, 330px);
+  --wx: 70%;
+  --wy: 34%;
+}
+.brand-world {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect width='12' height='12' rx='3.5'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect width='12' height='12' rx='3.5'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: var(--ws) var(--ws);
+  mask-size: var(--ws) var(--ws);
+  -webkit-mask-position: calc(var(--wx) - var(--ws) / 2) calc(var(--wy) - var(--ws) / 2);
+  mask-position: calc(var(--wx) - var(--ws) / 2) calc(var(--wy) - var(--ws) / 2);
+}
+.brand-frame {
+  width: var(--ws);
+  height: var(--ws);
+  border-radius: 29.2%;
+  translate: calc(var(--wx) - var(--ws) / 2) calc(var(--wy) - var(--ws) / 2);
+  box-shadow:
+    inset 0 18px 34px -20px rgba(0, 0, 0, 0.7),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.2),
+    0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+.brand-grain {
+  opacity: 0.06;
+  background-size: 180px 180px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+/* The words turn to ink where the window passes under them. */
+.brand-blend {
+  mix-blend-mode: difference;
+}
+.brand-card {
+  rotate: var(--r);
+  translate: calc(var(--px, 0) * var(--d) * 1px) calc(var(--py, 0) * var(--d) * 0.7px);
+}
+.brand-shot {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 2px 6px rgba(0, 0, 0, 0.35),
+    0 40px 80px -28px rgba(0, 0, 0, 0.85);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .brand-card-in {
+    animation: brand-card-in 1.3s var(--ease-out) var(--delay) both;
+  }
+  @keyframes brand-card-in {
+    from {
+      transform: translateY(110px) rotate(calc(var(--r) * -0.8));
+    }
+  }
+  .brand-card-float {
+    animation: brand-card-float 7.5s ease-in-out infinite alternate;
+    animation-delay: calc(var(--delay) * -4);
+  }
+  @keyframes brand-card-float {
+    to {
+      transform: translateY(-12px);
+    }
+  }
+}
+html.gl-lite .brand-card-float {
+  animation: none;
+}
+/* The X profile preview's safe zones (components/brand/XProfilePreview). */
+.x-zone-band {
+  background:
+    repeating-linear-gradient(135deg, color-mix(in srgb, var(--foreground) 24%, transparent) 0 1px, transparent 1px 7px),
+    color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+.x-zone-safe {
+  border: 1px dashed color-mix(in srgb, var(--foreground) 55%, transparent);
+  border-radius: 8px;
+}
+.x-zone-avatar {
+  border: 1.5px dashed color-mix(in srgb, var(--foreground) 60%, transparent);
+}
+.x-zone-tag {
+  font-size: 11px;
+  line-height: 1;
+  padding: 5px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+/* An action page of the Vault is titled by the page header (VaultShell), so a
+   card's own title for the same action steps aside; its one line stays and
+   leads the card. */
+.gl-titled .gl-action-title {
+  display: none;
+}
+.gl-titled .gl-action-title + p {
+  margin-top: 0;
+}

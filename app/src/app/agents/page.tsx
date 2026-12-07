@@ -117,7 +117,7 @@ const LINK_EXAMPLE =
   "https://gloam.trade/app/vault?tab=move&mode=pay#to=0xYourAgent&amount=25&asset=USDG&chain=robinhood-mainnet";
 
 const PARAMS: [string, string][] = [
-  ["to", "The agent's 0x address, an ENS name, or a Gloam address (gloamr1.…)"],
+  ["to", "The agent's 0x address, an ENS name, or a Gloam address (gloamr2.… or gloamr1.…)"],
   ["amount", "Optional. Whole tokens, like 25 or 12.5. Leave it out to let the payer choose"],
   ["asset", "The token's symbol or address on that network, like USDG"],
   ["chain", "robinhood-mainnet or tempo-mainnet. robinhood and tempo are the testnets"],

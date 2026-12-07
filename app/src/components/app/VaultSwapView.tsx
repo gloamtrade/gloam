@@ -72,7 +72,7 @@ import {
   vaultSwapRouter,
   type SwapPlan,
 } from "@/lib/vaultSwap";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
 import { displayAmount, displayAmountNumber } from "@/lib/amountShort";
 import { SWAP_REFUNDED, runVaultSwap } from "@/lib/vaultSwapRun";
 import type { PoseidonMerklePath } from "@/lib/merklePoseidon";
@@ -775,7 +775,7 @@ export function VaultSwapView() {
     <div className="grid items-start gap-6">
       <div className="gl-card min-w-0 p-5 sm:p-7">
         <div className="min-w-0 pb-6">
-          <h2 className="t-title text-foreground">Swap</h2>
+          <h2 className="gl-action-title t-title text-foreground">Swap</h2>
           <p className="mt-1 text-[14px] leading-relaxed text-mute">
             Who swapped stays private. The tokens and amounts show, like any trade.
           </p>
@@ -826,7 +826,7 @@ export function VaultSwapView() {
                   value={amountInput}
                   disabled={busy}
                   onChange={(e) => {
-                    setAmountInput(e.target.value);
+                    setAmountInput(amountChars(e.target.value));
                     setDone(null);
                     setReceipt(null);
                   }}

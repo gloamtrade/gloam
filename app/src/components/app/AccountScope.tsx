@@ -36,9 +36,10 @@ export function useShownAccount(): string | null {
 
 const noSubscribe = () => () => {};
 
-/** "gloamr1…" and the last 8 characters: the start of every Gloam address is the same. */
+/** "gloamr2…" or "gloamr1…" and the last 8 characters: the rest of the start is the same in every Gloam address. */
 function tagEnd(tag: string): string {
-  return `gloamr1…${tag.trim().slice(-8)}`;
+  const t = tag.trim();
+  return `${t.slice(0, 7)}…${t.slice(-8)}`;
 }
 
 function Question({ scope }: { scope: ScopeState }) {

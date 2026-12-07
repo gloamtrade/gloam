@@ -201,7 +201,7 @@ export default function DocsAgentsPage() {
       <ul>
         <li>
           <code>to</code>: a 0x address, an ENS name, or a Gloam address
-          (<code>gloamr1.…</code>). A 0x address with mixed case must have a
+          (<code>gloamr2.…</code> or <code>gloamr1.…</code>). A 0x address with mixed case must have a
           valid checksum; the zero address is refused.
         </li>
         <li>

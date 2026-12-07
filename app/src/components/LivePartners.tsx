@@ -6,8 +6,9 @@ import Link from "next/link";
  * Raeto, Agent Wormhole, Motion, Killfloor, Autonomo and Blocktronics are drawn inline so they follow the theme:
  * Raeto's ring takes the text colour, the others keep their own grounds.
  * Zedkr's mark and VEYA's wordmark are rendered files, so each ships as a light and a
- * dark PNG and the theme picks one. Oak's medallion is one round PNG that holds on both, and OffRouter's
- * glass mark is their own dark tile, edged in the text colour. Static copies of the first five live in public/brand/partners.
+ * dark PNG and the theme picks one. Oak's medallion is one round PNG that holds on both, as does Oren's bot, whose
+ * bright rim reads on either ground. OffRouter's glass mark and Cloak's hood are their own dark tiles, edged in the
+ * text colour. Static copies of the first five live in public/brand/partners.
  */
 
 /** Raeto's mark: an open ring, a centre dot and the green dot in the gap. */
@@ -147,6 +148,25 @@ export function OffRouterMark({ size = 40 }: { size?: number }) {
   );
 }
 
+/** Oren's mark: their own bot from oren.finance (icon.svg, drawn to a clear PNG); its gradient rim holds on both grounds. */
+export function OrenMark({ size = 40 }: { size?: number }) {
+  return <Image src="/brand/partners/oren-mark.png" alt="" width={size} height={size} className="block" />;
+}
+
+/** Cloak's mark: their hood on their night tile, the logo their CLOAK token contract points at, edged in the text colour so the tile holds on dark grounds. */
+export function CloakMark({ size = 40 }: { size?: number }) {
+  return (
+    <span className="relative block overflow-hidden" style={{ width: size, height: size, borderRadius: size * 0.22 }}>
+      <Image src="/brand/partners/cloak-mark.png" alt="" width={size} height={size} className="block" />
+      <span
+        aria-hidden
+        className="absolute inset-0"
+        style={{ borderRadius: "inherit", boxShadow: "inset 0 0 0 1.5px color-mix(in srgb, currentColor 40%, transparent)" }}
+      />
+    </span>
+  );
+}
+
 type Partner = {
   name: string;
   href: string;
@@ -170,6 +190,8 @@ export const LIVE_PARTNERS: Partner[] = [
   { name: "Oak", href: "https://oakagentkit.org", line: "Private payments from your AI assistant", kind: "Assistants", Mark: OakMark },
   { name: "Blocktronics", href: "https://blocktronics.xyz", line: "Token checks before a private swap", kind: "Token data", Mark: BlocktronicsMark },
   { name: "OffRouter", href: "https://offrouter.org", line: "Agents buy AI inference privately", kind: "AI inference", Mark: OffRouterMark },
+  { name: "Oren", href: "https://oren.finance", line: "A private USDC balance for AI stock trading", kind: "Trading", Mark: OrenMark },
+  { name: "Cloak", href: "https://oncloak.xyz", line: "Private balances and trades on Elysium", kind: "Launchpad", Mark: CloakMark },
 ];
 
 /** "raeto.cc" from "https://raeto.cc": the address as people would type it. */
@@ -179,8 +201,12 @@ function hostOf(href: string): string {
 
 /**
  * One cell of the landing grid: the mark over the name. With a mouse, the line
- * waits under them and rises in on hover or keyboard focus. Touch screens keep
- * the grid to marks and names; the lines are on /partners.
+ * opens under them on hover or keyboard focus. It opens in the flow, so however
+ * many lines it wraps to, it lifts the mark and name by its own height instead
+ * of running into them. With a mouse the cell is tall enough for the open line
+ * (two lines wide, up to four in the narrow five-across columns from 640 to
+ * 1023px), so a row never grows under the pointer. Touch screens keep the grid
+ * to marks and names; the lines are on /partners.
  */
 function PartnerCell({ p }: { p: Partner }) {
   return (
@@ -188,11 +214,9 @@ function PartnerCell({ p }: { p: Partner }) {
       href={p.href}
       target="_blank"
       rel="noopener noreferrer"
-      className="group relative flex h-full min-h-[112px] flex-col items-center justify-center gap-2 px-4 py-6 text-center text-foreground transition-colors duration-200 hover:bg-surface focus-visible:bg-surface focus-visible:outline-none sm:min-h-[152px]"
+      className="group flex h-full min-h-[112px] flex-col items-center justify-center px-4 py-6 text-center text-foreground transition-colors duration-200 hover:bg-surface focus-visible:bg-surface focus-visible:outline-none sm:min-h-[152px] pointer-fine:min-h-[160px] pointer-fine:sm:min-h-[196px] pointer-fine:lg:min-h-[160px]"
     >
-      <span
-        className="flex flex-col items-center gap-2.5 motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out pointer-fine:group-hover:-translate-y-3.5 pointer-fine:group-focus-visible:-translate-y-3.5"
-      >
+      <span className="flex flex-col items-center gap-2.5">
         <span className="flex h-9 items-center">
           <p.Mark size={36} />
         </span>
@@ -202,10 +226,11 @@ function PartnerCell({ p }: { p: Partner }) {
           <span className="text-[16px] leading-tight tracking-[-0.01em]">{p.name}</span>
         )}
       </span>
-      <span
-        className="hidden max-w-[26ch] text-[12.5px] leading-snug text-mute pointer-fine:pointer-events-none pointer-fine:block pointer-fine:absolute pointer-fine:inset-x-4 pointer-fine:bottom-4 pointer-fine:mx-auto pointer-fine:translate-y-1 pointer-fine:opacity-0 motion-safe:transition-[opacity,transform] motion-safe:duration-300 pointer-fine:group-hover:translate-y-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-visible:translate-y-0 pointer-fine:group-focus-visible:opacity-100"
-      >
-        {p.line}
+      {/* closed at a zero-height row; opening the row to its content's height is what moves the name up */}
+      <span className="hidden grid-rows-[0fr] opacity-0 pointer-fine:grid motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-300 motion-safe:ease-out group-hover:grid-rows-[1fr] group-hover:opacity-100 group-focus-visible:grid-rows-[1fr] group-focus-visible:opacity-100">
+        <span className="min-h-0 overflow-hidden">
+          <span className="block max-w-[26ch] pt-2 text-[12.5px] leading-snug text-mute">{p.line}</span>
+        </span>
       </span>
       <span className="sr-only">(opens in a new tab)</span>
     </a>
@@ -244,7 +269,7 @@ export function LivePartnersStrip() {
         <li className={`bg-background ${seat}`}>
           <Link
             href="/partners"
-            className="group flex h-full min-h-[112px] flex-col items-center justify-center gap-2.5 px-4 py-6 text-center text-mute transition-colors duration-200 hover:bg-surface hover:text-foreground focus-visible:bg-surface focus-visible:text-foreground focus-visible:outline-none sm:min-h-[152px]"
+            className="group flex h-full min-h-[112px] flex-col items-center justify-center gap-2.5 px-4 py-6 text-center text-mute transition-colors duration-200 hover:bg-surface hover:text-foreground focus-visible:bg-surface focus-visible:text-foreground focus-visible:outline-none sm:min-h-[152px] pointer-fine:min-h-[160px] pointer-fine:sm:min-h-[196px] pointer-fine:lg:min-h-[160px]"
           >
             <span aria-hidden className="grid h-9 w-9 place-items-center rounded-[10px] border border-dashed border-line-strong text-[18px] leading-none transition-colors group-hover:border-foreground">
               +
@@ -259,32 +284,36 @@ export function LivePartnersStrip() {
   );
 }
 
-/** /partners: a card for each team, with what kind of team it is, what it does with Gloam and where to find it. */
+/**
+ * /partners: who already runs on Gloam, as one ruled grid (the hairlines are
+ * the grid's own gaps): each team's mark, name, what it does with Gloam and
+ * where to find it. Two across on phones and tablets, four across on wide screens, so
+ * every row of twelve fills.
+ */
 export function LivePartnersSection() {
   return (
-    <section aria-labelledby="already-live" className="mx-auto max-w-[1240px] px-6 pt-20 sm:pt-28">
-      <h2 id="already-live" className="t-display-m">
-        Already live with Gloam
-      </h2>
-      {/* ten teams: two across on tablets, five across on wide screens, so every row fills */}
-      <ul className="mt-8 grid grid-cols-1 gap-3 sm:mt-10 sm:grid-cols-2 lg:grid-cols-5">
+    <section aria-labelledby="already-live" className="mx-auto max-w-[1180px] px-6 pt-20 sm:pt-28">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h2 id="already-live" className="text-[15px] text-foreground">
+          Already live with Gloam
+        </h2>
+        <p className="tnum text-[13px] text-mute">{LIVE_PARTNERS.length} teams</p>
+      </div>
+      <ul className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-[18px] border border-line bg-line lg:grid-cols-4">
         {LIVE_PARTNERS.map((p) => (
-          <li key={p.name}>
+          <li key={p.name} className="bg-panel">
             <a
               href={p.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="group flex h-full flex-col rounded-[22px] border border-line p-5 text-foreground transition-colors duration-200 hover:border-line-strong hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 sm:p-6"
+              className="group flex h-full flex-col p-4 text-foreground transition-colors duration-200 hover:bg-surface focus-visible:bg-surface focus-visible:outline-none sm:p-6"
             >
-              <span className="flex items-start justify-between gap-4">
-                <span className="flex h-10 items-center">
-                  <p.Mark size={40} />
-                </span>
-                <span className="rounded-full border border-line px-2.5 py-1 text-[12px] leading-none text-mute">{p.kind}</span>
+              <span className="flex h-9 items-center">
+                <p.Mark size={36} />
               </span>
-              <span className="mt-4 text-[18px] leading-tight sm:mt-6 tracking-[-0.01em]">{p.name}</span>
-              <span className="mt-1.5 text-[14px] leading-relaxed text-mute">{p.line}</span>
-              <span className="mt-auto inline-flex items-center gap-1.5 pt-4 text-[13px] sm:pt-6 text-mute transition-colors group-hover:text-foreground">
+              <span className="mt-5 text-[16px] leading-tight tracking-[-0.01em]">{p.name}</span>
+              <span className="mt-1.5 text-[13.5px] leading-relaxed text-mute">{p.line}</span>
+              <span className="mt-auto inline-flex items-center gap-1.5 pt-5 text-[12.5px] text-mute transition-colors group-hover:text-foreground">
                 {hostOf(p.href)}
                 <span aria-hidden>↗</span>
                 <span className="sr-only">(opens in a new tab)</span>

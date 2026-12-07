@@ -201,7 +201,7 @@ export interface PaymentReceiptPlan {
 }
 
 export interface PrivatePaymentWithReceiptParams {
-  /** The payee's receive tag (gloamr1.…). The payment note is sealed to it. */
+  /** The payee's receive tag (gloamr2.… or gloamr1.…). The payment note is sealed to it. */
   payTo: string;
   chainId: number;
   /** Defaults to Gloam's vault on `chainId`. */

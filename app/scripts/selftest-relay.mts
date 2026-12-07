@@ -80,7 +80,7 @@ const {
   cashOutTargetProblem,
 } = await import("../src/lib/cashOutTarget");
 const { swapRoutersOn } = await import("../src/lib/vaultSwap");
-const { cashOutTargetProblem: sdkCashOutTargetProblem } = await import("@gloamtrade/sdk");
+const { cashOutTargetProblem: sdkCashOutTargetProblem, generateReceiveKey } = await import("@gloamtrade/sdk");
 const { RH_MAINNET_SWAP_TOKENS, RH_MAINNET_TOKENS, TEMPO_MAINNET_TOKENS, shieldTokensFor } = await import("../src/lib/tokens");
 const { POST: relayPost } = await import("../src/app/api/relay/route");
 const partners = await import("../src/lib/partners");
@@ -447,7 +447,16 @@ async function receiveTag(): Promise<string> {
   return "gloamr1." + Buffer.from(spki).toString("base64url");
 }
 
-async function sealedMemo(note: string, amountWei = (2n ** 256n - 1n).toString(), chainId: number | undefined = 11155111): Promise<Hex> {
+async function pqReceiveTag(): Promise<string> {
+  return (await generateReceiveKey()).tag;
+}
+
+async function sealedMemo(
+  note: string,
+  amountWei = (2n ** 256n - 1n).toString(),
+  chainId: number | undefined = 11155111,
+  tag?: string
+): Promise<Hex> {
   const pack = buildNotePackage({
     pool: getAddress(POOL),
     asset: getAddress("0x20c0000000000000000000000000000000000001"),
@@ -458,14 +467,14 @@ async function sealedMemo(note: string, amountWei = (2n ** 256n - 1n).toString()
     // every new code names its chain; the longest id Gloam knows has 8 digits
     chainId,
   });
-  return ticketToMemoBytes(await encryptTicketForTag(encodeNotePackage(pack), await receiveTag()));
+  return ticketToMemoBytes(await encryptTicketForTag(encodeNotePackage(pack), tag ?? (await receiveTag())));
 }
 
 const bytesOf = (memo: Hex) => (memo.length - 2) / 2;
 const memoOf = (bytes: number) => ("0x" + "ab".repeat(bytes)) as Hex;
 
-await test("memo cap is 2048 bytes, under the board's 8192", () => {
-  assert.equal(RELAY_MEMO_MAX_BYTES, 2048);
+await test("memo cap is 3584 bytes, under the board's 8192", () => {
+  assert.equal(RELAY_MEMO_MAX_BYTES, 3584);
   assert.equal(PAY_MEMO_MAX_BYTES, 8192);
 });
 
@@ -502,9 +511,22 @@ await test("sealed messages come in three sizes, whatever the amount and note (L
   assert.ok([...sizes].every((n) => n === 852 || n === 1535 || n === 1739), `sizes ${[...sizes].join(", ")}`);
 });
 
-await test("2048 bytes pass, 2049 and 8192 are refused as too large", () => {
-  assert.equal(asMemo(memoOf(2048)), memoOf(2048));
-  assert.throws(() => asMemo(memoOf(2049)), isRelayError("bad_request", 400, "The payment message is too large."));
+await test("the largest post-quantum sealed ticket is 3155 bytes and fits", async () => {
+  const tag = await pqReceiveTag();
+  const worst = await sealedMemo("\uD800".repeat(80), undefined, undefined, tag);
+  assert.equal(bytesOf(worst), 3155);
+  assert.equal(asMemo(worst), worst);
+  // the same three steps as a classic ticket, each 1088 + 65 - 91 + 2 bytes larger before base64url
+  const sizes = new Set<number>();
+  for (const note of ["", "rent", "x".repeat(80), "\u{1F600}".repeat(80), "\uD800".repeat(80)]) {
+    for (const w of ["1", ((1n << 128n) - 1n).toString()]) sizes.add(bytesOf(await sealedMemo(note, w, 11155111, tag)));
+  }
+  assert.ok([...sizes].every((n) => n === 2268 || n === 2951 || n === 3155), `sizes ${[...sizes].join(", ")}`);
+});
+
+await test("3584 bytes pass, 3585 and 8192 are refused as too large", () => {
+  assert.equal(asMemo(memoOf(3584)), memoOf(3584));
+  assert.throws(() => asMemo(memoOf(3585)), isRelayError("bad_request", 400, "The payment message is too large."));
   assert.throws(() => asMemo(memoOf(8192)), isRelayError("bad_request", 400, "The payment message is too large."));
 });
 
@@ -517,7 +539,7 @@ await test("malformed memos are refused", () => {
 await test("relay refuses an oversize memo before any chain call", async () => {
   reset();
   await assert.rejects(
-    relayMemo(net, { paymentCommitment: H32, memo: memoOf(2049) }),
+    relayMemo(net, { paymentCommitment: H32, memo: memoOf(3585) }),
     isRelayError("bad_request", 400, "The payment message is too large.")
   );
   assert.deepEqual(calls, []);

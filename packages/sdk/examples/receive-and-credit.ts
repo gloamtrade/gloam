@@ -2,7 +2,7 @@
  * Take payments privately, and credit each one by its note.
  *
  * The flow, for a service that tops up accounts or agents:
- *   1. Your server holds a Gloam receive key. Its address (gloamr1.…) is public;
+ *   1. Your server holds a Gloam receive key. Its address (gloamr2.…) is public;
  *      the key never leaves the server.
  *   2. For each agent, you make a payment request link whose note is the
  *      agent's ID.

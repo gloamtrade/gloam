@@ -45,6 +45,23 @@ Thank you for looking. Please report privately; don't open a public issue or pos
 
 ## Advisories
 
+### Balance and payment checks read as if the money was still there (1 December 2026, Low)
+
+- **Affected:** the proof checker at gloam.trade/verify, `POST /api/v1/proofs/verify` and the hosted MCP's `gloam_verify_proof`, for exact balance (`gloambal1`) and payment (`gloampay1`) proofs. No funds in Gloam's vaults were at risk, and no proof can move anyone's money.
+- **What went wrong:** these two proofs show a note was made in the vault. By design they never reveal its nullifier, so they cannot show it is still unspent. The checks still read "Balance is in the vault" and "Payment is in the vault", and the API gave no sign that a check is a snapshot. A reader who lent or shipped against one of them could be paid with money already spent or moved back. The API also left out a proof of funds' nullifiers, so two readers could not see the same notes backing both their proofs.
+- **Fixed:** the checks now read "Balance was in the vault" and "Payment landed in the vault" and say what they don't show. Results carry `unspent` (true or false for a proof of funds, null for the others) and `checkedAt`. A proof of funds returns `claims.nullifiers`. `expectVerifier` fails a proof made for another reader. The docs explain that every proof is a snapshot, never a hold: [gloam.trade/docs/proofs#snapshot](https://gloam.trade/docs/proofs#snapshot).
+- **What to do:** never treat a passing check as settlement. To rely on money, take it into your own Gloam balance first or use an escrow. Check a proof of funds right before you act on it.
+- **Credit:** Mylifechangefast.
+- **Update (4 December 2026):** payroll total (`gloamroll1`) proofs have the same property. Each payment in a run stays open to its sender until the payee secures it, and the payroll check still passes after a payment is moved back. Every result from `POST /api/v1/proofs/verify` and `gloam_verify_proof` now carries `final: false` and a one-line `finality` that says so, and the payroll check's text says it too. In the app, a payee is told when a payment is moved back before it was secured, and the app no longer makes a payment proof for one that was spent before it was secured. The docs now say to accept a payment only once it shows as secured in your own balance. Credit: Mylifechangefast.
+
+### A swap's refund could wait behind a lowered deposit limit (1 December 2026, Low)
+
+- **Affected:** private swaps on Robinhood Chain and Tempo, through routers with no exit. Only a swap whose unshield was sent on its own, and only while its asset's deposit limit was too low for the refund. No funds could be taken, and nothing could be lost.
+- **What went wrong:** a swap's refund note is a deposit, so it needs room under the vault's limit for the asset. The vault's owner (the team's 2-of-3 Safe, through the owner guard) can lower a limit at once, while raising it waits on a 3-day timelock. A refund that didn't fit waited at the swap's escrow until the limit had room again. The app and the SDK checked that a refund fits before making a swap, but the relay did not, so a caller going to the API directly could start a swap whose refund already didn't fit.
+- **Fixed:** the relay now sends a new swap or name claim only while its refund note fits the vault's limit as it stands, counted after the note has left. A limit lowered after a swap is sent can still hold its refund. The app shows that refund as held and lands it once there is room. The next routers, not live yet, add an exit for that case.
+- **What to do:** nothing. A held refund lands by itself once the vault has room.
+- **Credit:** Mylifechangefast.
+
 ### A gloam-cashout payment could match another open quote (16 November 2026, Medium)
 
 - **Affected:** `@gloamtrade/sdk` 0.6.0 to 0.7.0, for gateways that take x402 `gloam-cashout` payments with `verifyGloamCashout` and keep more than one quote open to the same `payTo`. No gateway run by Gloam uses the scheme, and no funds in Gloam's vaults were at risk.
@@ -73,7 +90,7 @@ Thank you for looking. Please report privately; don't open a public issue or pos
 
 With thanks to the researchers who have reported issues responsibly.
 
-- **[@mylifechangefa1](https://x.com/mylifechangefa1)** (GitHub [EFCCWEB3](https://github.com/EFCCWEB3)): SSRF in the MCP server's `gloam_fetch_paid`. The private-address guard classified an IPv4-in-IPv6 address by its text, so an IPv4-mapped address written in hex (e.g. `::ffff:7f00:1`), long form, NAT64 (`64:ff9b::/96`) or 6to4 (`2002::/16`) slipped past it and could reach loopback or cloud-metadata services on a self-hosted server. Affected `@gloamtrade/mcp <= 0.3.0`; fixed in **0.3.1** (classify by the address bytes), with the resolved IP pinned in the connector against DNS rebinding in **0.3.2**, and credential and payment headers dropped on cross-origin redirects in **0.3.3**.
+- **An independent researcher:** SSRF in the MCP server's `gloam_fetch_paid`. The private-address guard classified an IPv4-in-IPv6 address by its text, so an IPv4-mapped address written in hex (e.g. `::ffff:7f00:1`), long form, NAT64 (`64:ff9b::/96`) or 6to4 (`2002::/16`) slipped past it and could reach loopback or cloud-metadata services on a self-hosted server. Affected `@gloamtrade/mcp <= 0.3.0`; fixed in **0.3.1** (classify by the address bytes), with the resolved IP pinned in the connector against DNS rebinding in **0.3.2**, and credential and payment headers dropped on cross-origin redirects in **0.3.3**.
 - **An independent researcher:** x402 payments not bound to their payee, so a sealed ticket copied from the public payment board passed as a payment. Affected `@gloamtrade/sdk <= 0.6.0` and `@gloamtrade/mcp <= 0.8.0`; fixed in **0.7.0** and **0.9.0** ([advisory](#advisories)).
 - **1nc0gn170 | Rektproof Security ([@1nc0gSec](https://x.com/1nc0gSec)):** `checkPaymentReceipt` accepted receipts from Gloam testnets as real payments, with no testnet signal. Affected `@gloamtrade/sdk <= 0.7.0`; fixed in **0.7.1** ([advisory](#advisories)).
 - **Hey Research Lab ([@HeyResearch](https://x.com/HeyResearch), GitHub [hey-research-lab](https://github.com/hey-research-lab)):** eight private reports since October, from ENS resolution per chain and proof-of-funds privacy to relay budgets, recovery and the `gloam-cashout` quote collision fixed in **0.7.1**. Their advisories are published on the repository's [Security](https://github.com/gloamtrade/gloam/security/advisories) tab.

@@ -5,7 +5,9 @@ import { getNetwork } from "@/lib/networks";
 import { publicClientFor } from "@/lib/rhClient";
 import {
   GLOAM_NAMES_ADDRESS,
+  NAMES_PQ_ADDRESS,
   gloamNamesAbi,
+  gloamNamesPQAbi,
   isBlockedName,
   lookupNameRecord,
   type NameRecord,
@@ -28,14 +30,27 @@ export const NAME_DEBOUNCE_MS = 350;
 
 type Result = Extract<NameLookup, { status: "found" } | { status: "none" } | { status: "error" }>;
 
-/** Read one name's record from the registry on Robinhood Chain mainnet: the record, null for nobody, or "failed". */
+/**
+ * Read one name's record on Robinhood Chain mainnet: the record, null for
+ * nobody, or "failed". With GloamNamesPQ live it is one read there, which adds
+ * the ML-KEM-768 key to the registry's record; if that read fails, the registry
+ * alone still gives the name's gloamr1 address, which pays the same person.
+ */
 export function lookupGloamName(name: string): Promise<NameRecord | null | "failed"> {
   const registry = GLOAM_NAMES_ADDRESS;
   if (!registry) return Promise.resolve(null);
   const client = publicClientFor(getNetwork("robinhood-mainnet"));
-  return lookupNameRecord(name, (n) =>
-    client.readContract({ address: registry, abi: gloamNamesAbi, functionName: "resolve", args: [n] })
-  );
+  const pq = NAMES_PQ_ADDRESS;
+  return lookupNameRecord(name, async (n) => {
+    if (pq) {
+      try {
+        return await client.readContract({ address: pq, abi: gloamNamesPQAbi, functionName: "resolve", args: [n] });
+      } catch {
+        /* the registry below still answers */
+      }
+    }
+    return client.readContract({ address: registry, abi: gloamNamesAbi, functionName: "resolve", args: [n] });
+  });
 }
 
 /** lookupGloamName with a failed read treated as no record. */

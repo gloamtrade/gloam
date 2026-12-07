@@ -90,7 +90,8 @@ globalThis.fetch = (async (input: string | URL) => {
   const m = await loadTokenMarks();
   assert.equal(m[PONS], 2, "CoinGecko first");
   assert.equal(m[addr("GLOAM")], 2);
-  assert.equal(dexCalls.length, 0, "DEX Screener isn't asked what CoinGecko answered");
+  // only Elysium's CLOAK, which CoinGecko doesn't list (dexOnly)
+  assert.deepEqual(dexCalls, ["/tokens/v1/elysium/0x5ded55d1b995088658fd9cd7c4df7d7005a8d877"], "DEX Screener is asked only what CoinGecko can't answer");
   const calls = geckoCalls;
   await loadTokenMarks();
   assert.equal(geckoCalls, calls, "one read serves everyone for a minute");
@@ -116,7 +117,7 @@ delete geckoBody.gloam;
   const m = await loadTokenMarks();
   assert.equal(m[PONS], 2);
   assert.equal(m[addr("GLOAM")], 3);
-  assert.deepEqual(dexCalls, [`/tokens/v1/robinhood/${addr("GLOAM")}`]);
+  assert.deepEqual(dexCalls, [`/tokens/v1/robinhood/${addr("GLOAM")}`, "/tokens/v1/elysium/0x5ded55d1b995088658fd9cd7c4df7d7005a8d877"]);
 }
 
 // Neither answers: the last good price stands in, for a while, then the token goes unpriced.

@@ -8,8 +8,10 @@
  * $GLOAM, which goes to the treasury. Getting one is two wallet steps on
  * Robinhood Chain: approve the exact price, then register. The name points at
  * the key inside this Gloam address; the wallet that pays becomes its holder,
- * the only one who can re-point it. Hidden until the registry is deployed, and
- * in the recording demo.
+ * the only one who can re-point it. When this address is post-quantum (gloamr2)
+ * and GloamNamesPQ is live, the holder adds its ML-KEM-768 half in one more
+ * wallet step, and the name then pays the gloamr2 address. Hidden until the
+ * registry is deployed, and in the recording demo.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -23,7 +25,7 @@ import { useNetwork } from "./NetworkProvider";
 import { getNetwork } from "@/lib/networks";
 import { publicClientFor } from "@/lib/rhClient";
 import { GLOAM_TOKEN } from "@/lib/buybacks";
-import { receiveTagPoint } from "@/lib/receiveTag";
+import { classicAddress, receiveTagMlkemKey, receiveTagPoint } from "@/lib/receiveTag";
 import { walletErrorForPeople } from "@/lib/walletErrors";
 import { lookupGloamName, readGloamName } from "@/hooks/useGloamName";
 import { BusyLabel } from "@/components/ui/Spinner";
@@ -36,11 +38,13 @@ import { CLAIM_MAYBE_SENT, pickClaimNote, runPrivateNameClaim } from "@/lib/name
 import {
   GLOAM_NAMES_ADDRESS,
   GLOAM_NAMES_CHAIN_ID,
+  NAMES_PQ_ADDRESS,
   NAME_GRACE_SECONDS,
   NAME_YEARS,
   forgetMyName,
   gloamAmount,
   gloamNamesAbi,
+  gloamNamesPQAbi,
   isValidName,
   loadMyNames,
   nameDate,
@@ -51,6 +55,7 @@ import {
   rememberMyName,
   type NameRecord,
 } from "@/lib/gloamNames";
+import { signInTo } from "@/lib/embeddedWallet";
 
 type Check =
   | { status: "idle" }
@@ -73,6 +78,7 @@ const GAS_RESERVE = parseEther("0.0002");
 /** ETH on screen: two places, cut down (lib/amountShort), like every amount. */
 const ethShort = (wei: bigint) => displayAmount(wei, 18);
 
+/** `tag` is this account's Gloam address, gloamr2 or gloamr1: names match on its P-256 key. */
 export function GloamNameCard({ tag }: { tag: string }) {
   const demo = useDemo();
   const { isConnected } = useAppAccount();
@@ -82,6 +88,10 @@ export function GloamNameCard({ tag }: { tag: string }) {
 }
 
 function NameCard({ tag, registry }: { tag: string; registry: `0x${string}` }) {
+  /** The gloamr1 form of this address: what a name's registry record is matched against. */
+  const classic = classicAddress(tag) ?? tag;
+  /** This address's ML-KEM-768 key, when it is post-quantum: what GloamNamesPQ stores for a name. */
+  const pqKey = receiveTagMlkemKey(tag);
   const { address, isConnected } = useAppAccount();
   const { network, setNetworkKey } = useNetwork();
   const { writeContractAsync } = useWriteContract();
@@ -164,7 +174,7 @@ function NameCard({ tag, registry }: { tag: string; registry: `0x${string}` }) {
           continue;
         }
         const held = Boolean(record && address && record.holder.toLowerCase() === address.toLowerCase());
-        if (record && (record.tag === tag || held)) {
+        if (record && (record.classicTag === classic || held)) {
           setMine(record);
           setReadAt(Date.now() / 1000);
           setMineLoaded(true);
@@ -186,7 +196,7 @@ function NameCard({ tag, registry }: { tag: string; registry: `0x${string}` }) {
       stale = true;
       window.clearTimeout(retry);
     };
-  }, [refresh, tag, address]);
+  }, [refresh, classic, address]);
 
   // Whether the typed name is free, and what it costs for the years picked.
   useEffect(() => {
@@ -200,7 +210,7 @@ function NameCard({ tag, registry }: { tag: string; registry: `0x${string}` }) {
           if (stale) return;
           if (record === "failed") throw new Error("read failed");
           if (record) {
-            if (record.tag === tag && address && record.holder.toLowerCase() === address.toLowerCase()) {
+            if (record.classicTag === classic && address && record.holder.toLowerCase() === address.toLowerCase()) {
               // A name typed here that pays this address and is held by this wallet is simply this browser's.
               rememberMyName(record.name);
               setMine(record);
@@ -258,7 +268,7 @@ function NameCard({ tag, registry }: { tag: string; registry: `0x${string}` }) {
       stale = true;
       window.clearTimeout(timer);
     };
-  }, [name, years, address, registry, tag, checkKey]);
+  }, [name, years, address, registry, classic, checkKey]);
 
   /** The check for exactly what is typed now; null while it is still being read. */
   const current = check.status !== "idle" && check.key === checkKey ? check : null;
@@ -397,7 +407,7 @@ function NameCard({ tag, registry }: { tag: string; registry: `0x${string}` }) {
       } catch (e) {
         // the wait can fail after the name is already saved: believe the chain, not the wait
         const record = await readGloamName(wanted);
-        if (!(record && record.tag === tag)) throw e;
+        if (!(record && record.classicTag === classic)) throw e;
       }
       rememberMyName(wanted);
       setDraft("");
@@ -429,7 +439,7 @@ function NameCard({ tag, registry }: { tag: string; registry: `0x${string}` }) {
         if (!(e instanceof Error && e.message === CLAIM_MAYBE_SENT)) throw e;
         // how it ended wasn't heard: the registry says whether the name landed
         setProgress({ step: 1, of: 1, text: `Checking Robinhood Chain for @${wanted}…` });
-        if (!(await waitForNameClaim(readGloamName, wanted, tag))) {
+        if (!(await waitForNameClaim(readGloamName, wanted, classic))) {
           throw new Error(
             `We can't see @${wanted} on Robinhood Chain yet. The claim may still land, so check back in a few minutes. Your money is safe in the vault either way.`
           );
@@ -520,8 +530,27 @@ function NameCard({ tag, registry }: { tag: string; registry: `0x${string}` }) {
     });
   }
 
+  /** Add this address's ML-KEM-768 key to the name, so it pays the post-quantum address. */
+  function addPqKey(record: NameRecord) {
+    const pq = NAMES_PQ_ADDRESS;
+    if (!pq || !pqKey) return;
+    void run("Updating the name", async () => {
+      setBusy(`Adding the post-quantum key to @${record.name}…`);
+      await waitFor(
+        await writeContractAsync({
+          address: pq,
+          abi: gloamNamesPQAbi,
+          functionName: "setPQKey",
+          args: [record.name, pqKey],
+          account: address,
+          chainId: GLOAM_NAMES_CHAIN_ID,
+        })
+      );
+    });
+  }
+
   const walletStep = !isConnected ? (
-    <p className="mt-2 text-[12.5px] leading-relaxed text-mute">Connect a wallet to continue.</p>
+    <p className="mt-2 text-[12.5px] leading-relaxed text-mute">{signInTo("continue")}</p>
   ) : !onRh ? (
     <button type="button" onClick={() => setNetworkKey("robinhood-mainnet")} className="btn btn-ghost mt-3">
       Switch to Robinhood Chain
@@ -533,8 +562,10 @@ function NameCard({ tag, registry }: { tag: string; registry: `0x${string}` }) {
   if (mine) {
     const expired = nameExpired(mine, readAt);
     const soon = !expired && mine.expires - readAt < NAME_GRACE_SECONDS;
-    const elsewhere = mine.tag !== tag;
+    const elsewhere = mine.classicTag !== classic;
     const holder = address?.toLowerCase() === mine.holder.toLowerCase();
+    // the name pays this key but not yet its post-quantum address (or an older ML-KEM key)
+    const pqStep = Boolean(NAMES_PQ_ADDRESS && pqKey && !elsewhere && !expired && holder && mine.tag !== tag);
     return (
       <>
         {successDialog}
@@ -560,7 +591,12 @@ function NameCard({ tag, registry }: { tag: string; registry: `0x${string}` }) {
               It pays your earlier address, which still opens here.
             </p>
           )}
-          {(expired || soon || elsewhere) &&
+          {pqStep && (
+            <p className="mt-2 text-[12.5px] leading-relaxed text-mute">
+              Add your address&apos;s post-quantum key, so payments to @{mine.name} are sealed twice.
+            </p>
+          )}
+          {(expired || soon || elsewhere || pqStep) &&
             (walletStep ?? (
               <div className="mt-3 flex flex-wrap gap-2">
                 {(expired || soon) && (
@@ -571,6 +607,16 @@ function NameCard({ tag, registry }: { tag: string; registry: `0x${string}` }) {
                 {elsewhere && holder && !expired && (
                   <button type="button" disabled={Boolean(busy)} onClick={() => pointHere(mine)} className="btn btn-ghost">
                     Point it at this address
+                  </button>
+                )}
+                {pqStep && (
+                  <button
+                    type="button"
+                    disabled={Boolean(busy)}
+                    onClick={() => addPqKey(mine)}
+                    className={expired || soon ? "btn btn-ghost" : "btn btn-ink"}
+                  >
+                    {mine.tag === mine.classicTag ? "Add post-quantum key" : "Update post-quantum key"}
                   </button>
                 )}
               </div>

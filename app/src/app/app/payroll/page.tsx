@@ -17,7 +17,7 @@ export default function PayrollPage() {
       title="Payroll"
       subtitle="Pay your whole team at once. Nobody can look up who got what."
       subtitleSolana="Pay your whole team at once from your private balance. On Solana the token and every amount stay hidden."
-      subtitleStarknet="Pay your whole team at once from your private balance. On Starknet one proof pays many people, and nobody can see who got what."
+      subtitleStarknet="Pay your whole team at once from your private balance. On Starknet one proof pays many people, and nobody watching the chain can see who got what."
       actions={
         <Link href="/docs/payroll" className="btn btn-ghost btn-sm">
           How payroll works

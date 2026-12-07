@@ -218,6 +218,9 @@ test("the email is checked, and kept as typed", () => {
   for (const bad of ["duke", "duke@", "@gloam.trade", "duke@gloam", "du ke@gloam.trade", "duke@gloam.t", "duke@@gloam.trade", "duke@.trade"])
     assert.ok(emailProblem(bad), bad);
   for (const ok of ["duke@gloam.trade", " Duke.Smith+pay@Mail.Example.co.uk ", "a@b.co"]) assert.equal(emailProblem(ok), null, ok);
+  // Turnkey test contacts (code 000000 in production) never get a code from the sheet
+  for (const test of ["a@example.com", " Review-1@Example.COM "]) assert.equal(emailProblem(test), "Use your own email address.", test);
+  for (const ok of ["a@example.community", "a@sub.example.co"]) assert.equal(emailProblem(ok), null, ok);
   // the auth proxy matches the email as it was first given: never lowercased
   assert.equal(cleanEmail("  Duke@Gloam.trade "), "Duke@Gloam.trade");
 });

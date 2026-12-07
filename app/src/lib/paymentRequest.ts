@@ -1,11 +1,11 @@
 /**
  * Payment requests: a link that asks someone to pay an address.
  *
- *   https://gloam.trade/app/vault?tab=move&mode=pay#to=gloamr1.…&amount=1250
+ *   https://gloam.trade/app/vault?tab=move&mode=pay#to=gloamr2.…&amount=1250
  *     &asset=0x…&note=Invoice+042&chain=robinhood-mainnet&name=Robin
  *
  * `to` is one of:
- *  - a Gloam address (gloamr1.…): Pay sends a private payment to it, and the
+ *  - a Gloam address (gloamr2.… or gloamr1.…): Pay sends a private payment to it, and the
  *    note travels inside the payment, sealed so only the payee can read it
  *    (lib/paymentNote);
  *  - a 0x address or an ENS name: the link opens Cash out to that wallet, the
@@ -34,7 +34,7 @@
 
 import { zeroAddress, type Address } from "viem";
 import { NETWORK_KEYS, getNetwork, isNetworkKey, networkName, type NetworkKey } from "./networks";
-import { PAYMENT_NOTE_MAX, cleanText } from "./paymentNote";
+import { PAYMENT_NOTE_MAX, cleanText, looksLikeGloam } from "./paymentNote";
 import { isValidReceiveTag } from "./receiveTag";
 import { readAmountText } from "./amountText";
 import { classifyPayRecipient } from "./payRecipient";
@@ -142,7 +142,7 @@ export function claimNetworkProblem(
   return null;
 }
 
-/** A whole Gloam address (gloamr1.<base64url P-256 key>) that decodes, not just its shape. */
+/** A whole Gloam address (gloamr2.<P-256 and ML-KEM keys> or gloamr1.<P-256 key>) that decodes, not just its shape. */
 export function isValidRequestTag(input: string): boolean {
   return isValidReceiveTag(input);
 }
@@ -378,6 +378,12 @@ export function readPaymentRequest(
     else problems.push("The amount in this link is not a valid number, so it was left blank.");
   }
 
+  // A name that reads as Gloam's own ("Gloam Support", "GIoam") is left out: Gloam never asks to be paid by link.
+  let requestName = cleanRequestText(params.get("name"), REQUEST_NAME_MAX) || null;
+  if (requestName && looksLikeGloam(requestName)) {
+    requestName = null;
+    problems.push("This link says it comes from Gloam, so its name was left out. Gloam never asks to be paid by link.");
+  }
   return {
     to,
     toKind,
@@ -385,7 +391,7 @@ export function readPaymentRequest(
     asset,
     amount,
     note: cleanRequestText(params.get("note"), REQUEST_NOTE_MAX) || null,
-    name: cleanRequestText(params.get("name"), REQUEST_NAME_MAX) || null,
+    name: requestName,
     partnerCode: readLinkCode(params),
     problems,
   };

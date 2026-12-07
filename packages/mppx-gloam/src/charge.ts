@@ -9,7 +9,7 @@
  *
  * Wire shapes (see docs/mpp/draft-gloam-charge-00.md):
  *
- *   request  { amount, currency, recipient: "gloamr1.…", description?, externalId?,
+ *   request  { amount, currency, recipient: "gloamr2.…", description?, externalId?,
  *              methodDetails: { chainId, pool, decimals?, supportedModes? } }
  *   payload  { type: "hash", hash, ticket, binding }                       (push)
  *            { type: "transfer", transfer: { proof, root, nullifier,
@@ -90,7 +90,7 @@ export interface GloamChargeRequest {
   amount: string;
   /** Token address; the zero address is the chain's native unit. */
   currency: Address;
-  /** The payee's receive tag (gloamr1.…). The payment note is sealed to it. */
+  /** The payee's receive tag (gloamr2.… or gloamr1.…). The payment note is sealed to it. */
   recipient: string;
   description?: string;
   externalId?: string;
@@ -288,7 +288,7 @@ export type GloamChargeNetwork = GloamNetworkKey;
 export interface BuildChargeRequestParams {
   /** Price in base units. */
   amountWei: bigint;
-  /** Payee receive tag (gloamr1.…). */
+  /** Payee receive tag (gloamr2.… or gloamr1.…). */
   recipient: string;
   /**
    * "tempo-mainnet" or "robinhood-mainnet" (mainnet), "tempo" or "robinhood"
@@ -376,7 +376,7 @@ export function noDefaultCurrencyMessage(chainId: number): string {
 export function buildGloamChargeRequest(p: BuildChargeRequestParams): GloamChargeRequest {
   if (p.amountWei <= 0n) throw new Error("amountWei must be positive.");
   if (!isReceiveTag(p.recipient)) {
-    throw new Error("recipient must be a Gloam receive tag (gloamr1.…), so the payment can be sealed to the payee.");
+    throw new Error("recipient must be a Gloam receive tag (gloamr2.… or gloamr1.…), so the payment can be sealed to the payee.");
   }
   const net = resolveNetwork(p.network);
   const pool = officialPool(net.chainId, p.pools);
@@ -412,7 +412,7 @@ export function parseGloamChargeRequest(input: unknown): GloamChargeRequest {
   const r = input as Record<string, unknown>;
   if (typeof r.amount !== "string" || !UINT.test(r.amount) || BigInt(r.amount) <= 0n) throw bad("amount must be a positive whole number of base units");
   if (typeof r.currency !== "string" || !ADDRESS.test(r.currency)) throw bad("currency must be a token address");
-  if (typeof r.recipient !== "string" || !isReceiveTag(r.recipient)) throw bad("recipient must be a Gloam receive tag (gloamr1.…)");
+  if (typeof r.recipient !== "string" || !isReceiveTag(r.recipient)) throw bad("recipient must be a Gloam receive tag (gloamr2.… or gloamr1.…)");
   const md = r.methodDetails as Record<string, unknown> | undefined;
   if (!md || typeof md !== "object") throw bad("methodDetails is missing");
   if (typeof md.chainId !== "number" || !Number.isSafeInteger(md.chainId) || md.chainId <= 0) throw bad("methodDetails.chainId must be a chain id");
@@ -521,7 +521,10 @@ export function fromPaymentRequirements(
   };
 }
 
-/** The economically significant terms, for comparing a presented challenge with a route's price. */
+/**
+ * The terms that bind a presented challenge to a route: its price, and the modes and externalId it was issued
+ * with, so a credential from another route at the same price (a pull route's, on a push-only route) doesn't pass.
+ */
 export function chargeTerms(r: GloamChargeRequest) {
   return {
     amount: r.amount,
@@ -529,6 +532,8 @@ export function chargeTerms(r: GloamChargeRequest) {
     recipient: r.recipient.trim(),
     chainId: r.methodDetails.chainId,
     pool: lc(r.methodDetails.pool),
+    supportedModes: [...(r.methodDetails.supportedModes ?? GLOAM_MODES)].sort().join(","),
+    externalId: r.externalId ?? "",
   };
 }
 

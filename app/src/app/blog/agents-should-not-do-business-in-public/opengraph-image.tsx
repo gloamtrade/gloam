@@ -1,12 +1,8 @@
-import { docsCard } from "@/lib/docsCard";
-import { JobArt } from "@/lib/docsCardArt";
+import { postCard, postCardAlt } from "@/lib/postCard";
 
-const title = "Agents should not do business in public";
-const subtitle = "Keep the job public. Make the money private.";
-
-export const alt = `Gloam research: ${title}. ${subtitle}`;
+export const alt = postCardAlt("agents-should-not-do-business-in-public");
 export { size, contentType } from "@/lib/docsCard";
 
 export default function OpenGraphImage() {
-  return docsCard({ title, subtitle, art: <JobArt />, section: "Research" });
+  return postCard("agents-should-not-do-business-in-public");
 }
