@@ -26,6 +26,11 @@
  * answer an empty list for older blocks, so its reads go through the SDK's
  * guardPrunedLogs (signer.ts): a pruned answer fails loudly instead of
  * reading as "no events". GLOAM_RPC_URL_56 should name an RPC that keeps every log.
+ *
+ * Arc mainnet ("arc-mainnet", chain 5042, Circle's stablecoin chain, gas in
+ * USDC) is offered once the SDK has its pool (src/arc.ts). Its vault lists USDC
+ * through the 6-decimal ERC-20 0x3600...0000 only, never the native coin (the
+ * same USDC with 18 decimals), so nativeShield is off there.
  */
 import type { Address } from "viem";
 import {
@@ -51,8 +56,9 @@ export type NetworkKey =
   | "ethereum-mainnet"
   | "elysium-mainnet"
   | "elysium"
-  | "bnb-mainnet";
-export type ChainFamily = "robinhood" | "tempo" | "base" | "ethereum" | "elysium" | "bnb";
+  | "bnb-mainnet"
+  | "arc-mainnet";
+export type ChainFamily = "robinhood" | "tempo" | "base" | "ethereum" | "elysium" | "bnb" | "arc";
 
 export interface McpNetwork {
   key: NetworkKey;
@@ -101,6 +107,8 @@ const NATIVE = {
   elysium: { name: "HYPE", symbol: "HYPE", decimals: 18 },
   // BNB Chain: gas in BNB, which its vault lists as address(0) (once the SDK has its pool)
   bnb: { name: "BNB", symbol: "BNB", decimals: 18 },
+  // Arc: gas in USDC, 18 decimals natively; its vault lists USDC through the ERC-20 alone (once the SDK has its pool)
+  arc: { name: "USDC", symbol: "USDC", decimals: 18 },
 } as const;
 
 const CHAIN_NAMES: Record<ChainFamily, string> = {
@@ -110,6 +118,7 @@ const CHAIN_NAMES: Record<ChainFamily, string> = {
   ethereum: "Ethereum",
   elysium: "Elysium",
   bnb: "BNB Chain",
+  arc: "Arc",
 };
 
 /** A testnet's name: "Base Sepolia Testnet", "Ethereum Sepolia Testnet", "Tempo Testnet". */
@@ -195,6 +204,8 @@ export const MCP_MAINNETS: McpNetwork[] = [
   fromSdk(mainnetNetwork("elysium")),
   // BNB Chain: once the SDK's src/bnb.ts has its pool and deploy block
   fromSdk(mainnetNetwork("bnb")),
+  // Arc: once the SDK's src/arc.ts has its pool and deploy block
+  fromSdk(mainnetNetwork("arc")),
 ].filter((n): n is McpNetwork => n !== null);
 
 /** Base Sepolia, once the SDK has its pool; null before. */
@@ -226,6 +237,7 @@ export const ALL_NETWORK_KEYS: readonly NetworkKey[] = [
   "ethereum-mainnet",
   "elysium-mainnet",
   "bnb-mainnet",
+  "arc-mainnet",
   "robinhood",
   "tempo",
   "base",

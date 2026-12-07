@@ -45,6 +45,7 @@ import { POOL_STATE_ABI } from "./sweep.js";
 import { ethereumSepoliaPayMemo } from "./mainnet.js";
 import { elysiumMainnetConfig, elysiumTestnetConfig } from "./elysium.js";
 import { bnbMainnetConfig } from "./bnb.js";
+import { arcMainnetConfig } from "./arc.js";
 
 /** A payment-message board: where payers post sealed payments for their payees to find. */
 export interface PayMemoBoard {
@@ -87,6 +88,9 @@ if (ELYSIUM_TESTNET?.payMemo) PAY_MEMO_BOARDS[ELYSIUM_TESTNET.chainId] = { addre
 // gloamReadTransport(network): its public RPCs keep about a day of logs.
 const BNB = bnbMainnetConfig();
 if (BNB?.payMemo) PAY_MEMO_BOARDS[BNB.chainId] = { address: BNB.payMemo.address, deployBlock: BNB.payMemo.deployBlock, emitsPoster: false };
+// Arc's, once its pool and board are in (src/arc.ts).
+const ARC = arcMainnetConfig();
+if (ARC?.payMemo) PAY_MEMO_BOARDS[ARC.chainId] = { address: ARC.payMemo.address, deployBlock: ARC.payMemo.deployBlock, emitsPoster: false };
 
 function ethereumSepoliaBoard(): PayMemoBoard | null {
   const m = ethereumSepoliaPayMemo();

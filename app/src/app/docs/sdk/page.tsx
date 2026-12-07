@@ -5,6 +5,7 @@ import { liveMainnetNames, mainnetPool } from "@/lib/mainnet";
 import { swapMainnets } from "@/lib/vaultSwap";
 import { ELYSIUM, ELYSIUM_TESTNET } from "@/lib/elysium";
 import { BNB } from "@/lib/bnb";
+import { ARC } from "@/lib/arc";
 import { CASH_OUT_FEE_BPS, CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
 import { STARKNET_DOCS_NAME, STARKNET_DOCS_NOTE } from "../starknet/starknetDocs";
@@ -21,6 +22,8 @@ const MAINNET_IDS = [
   ...(ELYSIUM ? [`Elysium ${ELYSIUM.chainId}`] : []),
   // BNB Chain, only while it is on (lib/bnb.ts)
   ...(BNB ? [`BNB Chain ${BNB.chainId}`] : []),
+  // Arc, only while it is on (lib/arc.ts)
+  ...(ARC ? [`Arc ${ARC.chainId}`] : []),
 ].join(", ");
 const MAINNET_CHAIN_IDS = [
   4663,
@@ -29,6 +32,7 @@ const MAINNET_CHAIN_IDS = [
   ...(mainnetPool(1) ? [1] : []),
   ...(ELYSIUM ? [ELYSIUM.chainId] : []),
   ...(BNB ? [BNB.chainId] : []),
+  ...(ARC ? [ARC.chainId] : []),
 ].join(" · ");
 
 export const metadata: Metadata = {

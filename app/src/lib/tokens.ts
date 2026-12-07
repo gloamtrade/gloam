@@ -1,5 +1,6 @@
 import { ELYSIUM, ELYSIUM_TESTNET, isElysiumChainId, isElysiumFamilyChainId, isElysiumTestnetChainId } from "./elysium";
 import { BNB, isBnbChainId } from "./bnb";
+import { ARC, isArcChainId } from "./arc";
 
 /**
  * Robinhood Chain testnet stock tokens (from public explorer / faucet).
@@ -306,12 +307,21 @@ export const NATIVE_HYPE_TOKEN: OnchainToken = { id: "hype", symbol: "HYPE", nam
 export const NATIVE_BNB_TOKEN: OnchainToken = { id: "bnb", symbol: "BNB", name: "BNB", address: "0x0000000000000000000000000000000000000000", decimals: 18, yahoo: "", kind: "token", coingecko: "binancecoin" };
 
 /**
+ * USDC as Arc counts it natively (18 decimals): its gas coin. The same money as
+ * the ERC-20 0x3600...0000 the vault lists, so the vault never lists it this way
+ * (supportsNativeShield is false on Arc) and the wallet card shows it once.
+ */
+export const NATIVE_ARC_USDC_TOKEN: OnchainToken = { id: "usdc", symbol: "USDC", name: "USD Coin", address: "0x0000000000000000000000000000000000000000", decimals: 18, yahoo: "", kind: "stablecoin" };
+
+/**
  * The chain's native coin as the app names, draws and prices it: HYPE on
  * Elysium, BNB on BNB Chain, ETH everywhere else that holds one (Tempo holds
  * none: supportsNativeShield). Its id is the TokenLogo id and the market feed's.
  */
 export function nativeTokenFor(chainId: number): OnchainToken {
   if (isElysiumFamilyChainId(chainId)) return NATIVE_HYPE_TOKEN;
+  // 5042 whether Arc is on or not: its gas coin is USDC, never ETH.
+  if (chainId === 5042) return NATIVE_ARC_USDC_TOKEN;
   // 56 whether BNB Chain is on or not: a wallet on BNB Chain holds BNB, never ETH.
   if (chainId === 56) return NATIVE_BNB_TOKEN;
   return NATIVE_ETH_TOKEN;
@@ -333,6 +343,15 @@ export const BNB_MAINNET_TOKENS: OnchainToken[] = BNB
       { id: "usdc", symbol: "USDC", name: "USD Coin", address: BNB.usdc.address, decimals: BNB.usdc.decimals, yahoo: "", kind: "stablecoin" },
       { ...BDX, address: BNB.bdx.address, decimals: BNB.bdx.decimals },
     ]
+  : [];
+
+/**
+ * Arc mainnet, behind NEXT_PUBLIC_ARC_ENABLED (lib/arc.ts): USDC alone, through
+ * its ERC-20 0x3600...0000 with 6 decimals, listed with no deposit limit in the
+ * deploy itself (DEPLOY-ARC.md). The native coin is the same USDC and is not listed.
+ */
+export const ARC_MAINNET_TOKENS: OnchainToken[] = ARC
+  ? [{ id: "usdc", symbol: "USDC", name: "USD Coin", address: ARC.usdc.address, decimals: ARC.usdc.decimals, yahoo: "", kind: "stablecoin" }]
   : [];
 
 /**
@@ -370,6 +389,7 @@ export const ELYSIUM_TESTNET_TOKENS: OnchainToken[] = ELYSIUM_TESTNET
 export function shieldTokensFor(chainId: number): OnchainToken[] {
   if (isElysiumChainId(chainId)) return ELYSIUM_MAINNET_TOKENS;
   if (isBnbChainId(chainId)) return BNB_MAINNET_TOKENS;
+  if (isArcChainId(chainId)) return ARC_MAINNET_TOKENS;
   if (isElysiumTestnetChainId(chainId)) return ELYSIUM_TESTNET_TOKENS;
   if (chainId === 11155111) return ETHEREUM_SEPOLIA_TOKENS;
   if (chainId === 4663) return RH_MAINNET_TOKENS;
@@ -504,6 +524,8 @@ export function knownTokens(chainId?: number): OnchainToken[] {
     // BNB Chain's, while it is on: its USDT and USDC addresses are its own (18 decimals),
     // so a lookup by address finds the right decimals whichever network is open.
     ...BNB_MAINNET_TOKENS,
+    // Arc's, while it is on.
+    ...ARC_MAINNET_TOKENS,
   ];
   return chainId === undefined ? all : [...shieldTokensFor(chainId), ...all];
 }
@@ -517,6 +539,8 @@ export function knownTokens(chainId?: number): OnchainToken[] {
 export function supportsNativeShield(chainId: number): boolean {
   // Elysium testnet's vault does not list HYPE; mainnet's does, from its live limit.
   if (isElysiumTestnetChainId(chainId)) return false;
+  // Arc: the native coin is the USDC the vault lists through its ERC-20, never as address(0).
+  if (chainId === 5042) return false;
   return chainId !== 42431 && chainId !== 4217;
 }
 

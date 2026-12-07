@@ -26,6 +26,7 @@
 import { decodeEventLog, parseAbi, toEventSelector, type Address, type Hex, type Log, type PublicClient } from "viem";
 import { ELYSIUM_LOG_RANGE_DEFAULT, ELYSIUM_MAINNET_CHAIN_ID, ELYSIUM_TESTNET_CHAIN_ID } from "./elysium.js";
 import { BNB_LOG_RANGE_DEFAULT, BNB_MAINNET_CHAIN_ID } from "./bnb.js";
+import { ARC_LOG_RANGE_DEFAULT, ARC_MAINNET_CHAIN_ID } from "./arc.js";
 import {
   IncrementalMerkleTreePoseidon,
   type PoseidonMerklePath,
@@ -128,7 +129,8 @@ export class TreeSyncError extends Error {
  * (Base, Base Sepolia, Ethereum Sepolia) 50,000, MEV Blocker (Ethereum)
  * 10,000, Elysium 1,000,000 (it caps the logs returned, not the range), BNB
  * Chain 50,000 (publicnode; it keeps only about a day of logs, so read old
- * blocks from an RPC that keeps them, through gloamReadTransport). Any other
+ * blocks from an RPC that keeps them, through gloamReadTransport), Arc 9,999
+ * (rpc.mainnet.arc.io refuses a span of 10,000; it keeps every log). Any other
  * chain: 40,000. An RPC that takes less says so, and the range is split.
  */
 export function treeLogRange(chainId?: number | null): bigint {
@@ -150,6 +152,8 @@ export function treeLogRange(chainId?: number | null): bigint {
       return BigInt(ELYSIUM_LOG_RANGE_DEFAULT);
     case BNB_MAINNET_CHAIN_ID:
       return BigInt(BNB_LOG_RANGE_DEFAULT);
+    case ARC_MAINNET_CHAIN_ID:
+      return BigInt(ARC_LOG_RANGE_DEFAULT);
     default:
       return 40_000n;
   }
@@ -163,6 +167,7 @@ function treeLogConcurrency(chainId?: number | null): number {
     case ELYSIUM_MAINNET_CHAIN_ID:
     case ELYSIUM_TESTNET_CHAIN_ID:
     case BNB_MAINNET_CHAIN_ID:
+    case ARC_MAINNET_CHAIN_ID:
       return 2;
     case 4217:
     case 42431:
