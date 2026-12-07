@@ -1,0 +1,302 @@
+/**
+ * Move to the new vault: every note this account holds in a network's OLD
+ * (Groth16) vault goes into its new, post-quantum vault (lib/pqVaults), one note
+ * per transaction through the move router (SDK buildVaultMove):
+ *
+ *   old vault: unshield the whole note to the router   (Groth16 proof, as before)
+ *   new vault: shieldBound what arrived, fresh secret   (post-quantum proof)
+ *
+ * Both happen in one transaction or neither does. The relay sends it (no wallet
+ * on the transaction); without the relay the wallet does. The old vault keeps
+ * its cash-out fee on the way out, read live, so the new note holds the rest.
+ *
+ * Nothing is left behind: every note moves whole. A note of 0 holds nothing and
+ * is retired. A note the old vault shows spent (moved or cashed out elsewhere)
+ * is retired too. A note whose asset or amount the new vault will not take
+ * stays, with the reason, and can be cashed out of the old vault instead.
+ *
+ * The fresh note is on disk before anything is sent (sweepPending, sweptFrom the
+ * old note), so a closed tab never loses it: the next run (or the app's sync,
+ * lib/claimSweep reconcileClaims) counts it once the new vault shows it.
+ */
+import { buildVaultMove, moveAmount, type Prover, type VaultMove } from "@gloamtrade/sdk";
+import type { Address, Hex } from "viem";
+import type { GloamNetwork } from "./networks";
+import type { LocalNote } from "./shield";
+import type { PoseidonMerklePath } from "./merklePoseidon";
+
+/** What a move changes on a saved note. */
+export type NotePatch = Partial<Pick<LocalNote, "status" | "sweepPending" | "txHash">>;
+
+/** Where one note's move stands. */
+export type MoveStatus = "waiting" | "proving" | "sending" | "landing" | "done" | "retired" | "held" | "failed";
+
+export type MoveItem = {
+  id: string;
+  asset: Address;
+  /** The old note's amount, base units. */
+  amountWei: string;
+  /** What lands in the new vault, base units (after the old vault's fee). */
+  movesWei: string;
+  status: MoveStatus;
+  /** Why it is held or failed, in plain words. */
+  reason?: string;
+  hash?: Hex;
+};
+
+/** What a move needs from the chain, the provers, the store and the sender. Injected so tests run without a browser. */
+export interface MoveEnv {
+  net: Pick<GloamNetwork, "chainId" | "pool" | "legacyVault" | "moveRouter" | "proofSystem">;
+  /** The account the new notes belong to (`from`). */
+  owner: Address;
+  /** The old vault's cash-out fee right now, in basis points. */
+  feeBps(): Promise<number>;
+  /** Why the new vault would refuse `amount` of `asset` now, or null. */
+  depositProblem(asset: Address, amount: bigint): Promise<string | null>;
+  /** The old vault's tree. */
+  oldTree(): Promise<{ indexByCommitment: Map<string, number>; pathForLeaf: (i: number) => Promise<unknown> }>;
+  oldSpent(nullifier: Hex): Promise<boolean>;
+  newSeen(commitment: Hex): Promise<boolean>;
+  /** Groth16, for the old vault. */
+  proveUnshield: Prover;
+  /** Post-quantum, for the new vault. */
+  proveShield: Prover;
+  /** Sends the router call; returns its hash. Throws MoveSendError when it surely did not go out. */
+  send(move: VaultMove): Promise<Hex>;
+  wait(hash: Hex): Promise<"success" | "reverted">;
+  /** This browser's notes, read fresh. */
+  notes(): LocalNote[];
+  save(note: LocalNote): Promise<void>;
+  update(id: string, patch: NotePatch): Promise<void>;
+  /** Drops a fresh note saved for a move that surely never went out. */
+  drop(id: string): void;
+  now(): number;
+}
+
+/** A send that surely did not go out (the relay refused it before the chain, the wallet was declined). */
+export class MoveSendError extends Error {
+  constructor(message: string, public readonly maybeSent = false) {
+    super(message);
+  }
+}
+
+const same = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
+function holdsSecret(n: LocalNote): boolean {
+  return n.status !== "recovered" && !n.id.startsWith("pay-") && Boolean(n.secret) && n.secret !== "0x" && n.secret.length > 10;
+}
+
+/**
+ * The notes of `notes` left in `net`'s old vault that this browser can move: its
+ * own (with the secret), Poseidon, not waiting on anything else (a scheduled cash
+ * out, a proof out, a claim not funded yet, a move of its own still landing).
+ */
+export function oldVaultNotes(notes: readonly LocalNote[], net: Pick<GloamNetwork, "chainId" | "legacyVault">): LocalNote[] {
+  const old = net.legacyVault;
+  if (!old) return [];
+  return notes.filter(
+    (n) =>
+      n.chainId === net.chainId &&
+      same(n.pool, old.pool) &&
+      holdsSecret(n) &&
+      n.scheme !== "keccak" &&
+      !n.sweepPending &&
+      !n.unfunded &&
+      !n.cashOut &&
+      !n.proofOutAt
+  );
+}
+
+/** Notes in the old vault that wait on something before they can move (shown, not counted as left behind). */
+export function oldVaultBusy(notes: readonly LocalNote[], net: Pick<GloamNetwork, "chainId" | "legacyVault">): LocalNote[] {
+  const old = net.legacyVault;
+  if (!old) return [];
+  const ready = new Set(oldVaultNotes(notes, net).map((n) => n.id));
+  return notes.filter((n) => n.chainId === net.chainId && same(n.pool, old.pool) && holdsSecret(n) && !ready.has(n.id) && !n.sweepPending);
+}
+
+/** A move of `note` saved here and not settled yet (its fresh note in the new vault). */
+function pendingFreshFor(env: MoveEnv, note: LocalNote): LocalNote[] {
+  return env
+    .notes()
+    .filter((n) => n.sweepPending && n.status !== "recovered" && n.sweptFrom?.id === note.id && same(n.pool, env.net.pool));
+}
+
+const RETIRED_EMPTY = "Holds nothing, so there is nothing to move.";
+const RETIRED_SPENT = "Already moved or spent.";
+
+/** Counts a fresh note that landed, and retires the old one and any other try for it. */
+async function settleLanded(env: MoveEnv, note: LocalNote, fresh: LocalNote, hash?: Hex) {
+  await env.update(fresh.id, { status: "open", sweepPending: false, ...(hash ? { txHash: hash } : {}) });
+  await env.update(note.id, { status: "recovered" });
+  for (const other of pendingFreshFor(env, note)) {
+    if (other.id !== fresh.id) await env.update(other.id, { status: "recovered", sweepPending: false });
+  }
+}
+
+/**
+ * Moves one note. Never throws: the item says how it ended. A note already on its
+ * way (a fresh note saved by an earlier try) is settled from the chain first.
+ */
+export async function moveOne(env: MoveEnv, note: LocalNote, feeBps: number, onStatus: (s: MoveStatus) => void = () => {}): Promise<MoveItem> {
+  const amount = BigInt(note.amountWei);
+  const out = amount > 0n ? moveAmount(amount, feeBps) : 0n;
+  const item: MoveItem = { id: note.id, asset: note.asset, amountWei: note.amountWei, movesWei: out.toString(), status: "waiting" };
+  const end = (status: MoveStatus, extra: Partial<MoveItem> = {}): MoveItem => {
+    Object.assign(item, { status, ...extra });
+    onStatus(status);
+    return item;
+  };
+  const router = env.net.moveRouter;
+  const old = env.net.legacyVault;
+  if (!router || !old || !env.net.pool || env.net.proofSystem !== "pq") return end("failed", { reason: "Moving is not open on this network yet." });
+
+  try {
+    // Dust: a note of 0 (a send's empty change) holds nothing.
+    if (amount <= 0n || out <= 0n) {
+      await env.update(note.id, { status: "recovered" });
+      return end("retired", { reason: RETIRED_EMPTY });
+    }
+
+    // An earlier try may have landed, or still be on its way.
+    for (const fresh of pendingFreshFor(env, note)) {
+      if (await env.newSeen(fresh.commitment)) {
+        await settleLanded(env, note, fresh, fresh.txHash);
+        return end("done", { hash: fresh.txHash, movesWei: fresh.amountWei });
+      }
+      if (fresh.txHash) {
+        onStatus("landing");
+        const r = await env.wait(fresh.txHash).catch(() => null);
+        if (r === "success" && (await env.newSeen(fresh.commitment))) {
+          await settleLanded(env, note, fresh, fresh.txHash);
+          return end("done", { hash: fresh.txHash, movesWei: fresh.amountWei });
+        }
+        if (r === "reverted") await env.update(fresh.id, { status: "recovered", sweepPending: false });
+        // still unknown: a new try is refused by the relay while the first may land, and the
+        // old note's spend can land once at most, so whichever lands is the one counted
+      }
+    }
+
+    const nullifier = (note.nullifier && note.nullifier !== "0x" ? note.nullifier : null) as Hex | null;
+    if (nullifier && (await env.oldSpent(nullifier))) {
+      await env.update(note.id, { status: "recovered" });
+      return end("retired", { reason: RETIRED_SPENT });
+    }
+
+    const limit = await env.depositProblem(note.asset, out);
+    if (limit) return end("held", { reason: limit });
+
+    onStatus("proving");
+    const tree = await env.oldTree();
+    const index = tree.indexByCommitment.get(note.commitment.toLowerCase());
+    if (index === undefined) return end("held", { reason: "Not in the vault yet. Wait for it to confirm, then try again." });
+    const path = (await tree.pathForLeaf(index)) as PoseidonMerklePath | null;
+    if (!path) return end("failed", { reason: "Could not read the old vault. Try again." });
+
+    const move = await buildVaultMove({
+      router,
+      secretHex: note.secret,
+      amount,
+      asset: note.asset,
+      path,
+      feeBps,
+      proveUnshield: env.proveUnshield,
+      proveShield: env.proveShield,
+    });
+    if (nullifier === null && (await env.oldSpent(move.nullifier))) {
+      await env.update(note.id, { status: "recovered" });
+      return end("retired", { reason: RETIRED_SPENT });
+    }
+
+    // On disk before anything is sent: if this tab closes, this is the only copy of the new note.
+    const fresh: LocalNote = {
+      id: `pqm-${env.now()}-${note.id.slice(-8)}`,
+      chainId: note.chainId,
+      pool: env.net.pool,
+      asset: note.asset,
+      amountWei: move.newNote.amount.toString(),
+      commitment: move.newNote.commitment,
+      secret: move.newNote.secret,
+      nullifier: move.newNote.nullifier,
+      bound: true,
+      scheme: "poseidon",
+      from: env.owner,
+      createdAt: env.now(),
+      status: "open",
+      source: "local",
+      sweptFrom: { id: note.id, nullifier: move.nullifier },
+      sweepPending: true,
+      ...(note.note ? { note: note.note } : {}),
+    };
+    await env.save(fresh);
+
+    onStatus("sending");
+    let hash: Hex;
+    try {
+      hash = await env.send(move);
+    } catch (e) {
+      const maybe = !(e instanceof MoveSendError) || e.maybeSent;
+      // surely not sent: the fresh note can never land
+      if (!maybe) env.drop(fresh.id);
+      return end("failed", { reason: e instanceof Error && e.message ? e.message : "Could not send this move. Try again." });
+    }
+    await env.update(fresh.id, { txHash: hash });
+
+    onStatus("landing");
+    const r = await env.wait(hash).catch(() => null);
+    if (r === "success") {
+      await settleLanded(env, note, fresh, hash);
+      return end("done", { hash, movesWei: fresh.amountWei });
+    }
+    if (r === "reverted") {
+      await env.update(fresh.id, { status: "recovered", sweepPending: false });
+      return end("failed", { hash, reason: "The move did not go through. Nothing moved. Try again." });
+    }
+    return end("failed", { hash, reason: "Still landing. Check again in a minute." });
+  } catch (e) {
+    return end("failed", { reason: e instanceof Error && e.message ? e.message : "Something went wrong. Try again." });
+  }
+}
+
+/**
+ * Moves every note in `notes`, one after another (each proof takes seconds of
+ * CPU), reporting each item as it changes. Returns the items; run it again
+ * with the ones that failed to retry.
+ */
+export async function moveAll(env: MoveEnv, notes: readonly LocalNote[], onItem: (item: MoveItem, index: number) => void = () => {}): Promise<MoveItem[]> {
+  const items: MoveItem[] = [];
+  let feeBps: number;
+  try {
+    feeBps = await env.feeBps();
+  } catch {
+    const reason = "Could not read the old vault. Try again.";
+    return notes.map((n, i) => {
+      const item: MoveItem = { id: n.id, asset: n.asset, amountWei: n.amountWei, movesWei: "0", status: "failed", reason };
+      onItem(item, i);
+      return item;
+    });
+  }
+  for (let i = 0; i < notes.length; i++) {
+    const n = notes[i]!;
+    const amount = BigInt(n.amountWei);
+    const live: MoveItem = { id: n.id, asset: n.asset, amountWei: n.amountWei, movesWei: (amount > 0n ? moveAmount(amount, feeBps) : 0n).toString(), status: "waiting" };
+    onItem({ ...live }, i);
+    const done = await moveOne(env, n, feeBps, (status) => onItem({ ...live, status }, i));
+    onItem({ ...done }, i);
+    items.push(done);
+  }
+  return items;
+}
+
+/** Totals per asset of what is left in the old vault and what moving it lands, for the summary line. */
+export function moveTotals(notes: readonly LocalNote[], feeBps: number): Map<string, { asset: Address; amount: bigint; moves: bigint; count: number }> {
+  const out = new Map<string, { asset: Address; amount: bigint; moves: bigint; count: number }>();
+  for (const n of notes) {
+    const amount = BigInt(n.amountWei);
+    if (amount <= 0n) continue;
+    const key = n.asset.toLowerCase();
+    const t = out.get(key) ?? { asset: n.asset, amount: 0n, moves: 0n, count: 0 };
+    out.set(key, { asset: n.asset, amount: t.amount + amount, moves: t.moves + moveAmount(amount, feeBps), count: t.count + 1 });
+  }
+  return out;
+}

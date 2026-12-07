@@ -24,6 +24,7 @@
 
 import { createPublicClient, parseAbi, type PublicClient } from "viem";
 import { getNetwork, isNetworkWritable, type GloamNetwork, type NetworkKey } from "./networks";
+import { oldVaultNetwork } from "./pqVaults";
 import { cacheGetJson, cacheSetJson } from "./tractionStore";
 import {
   leafCountOf,
@@ -185,17 +186,21 @@ function refreshOnce(n: GloamNetwork): Promise<State> {
 }
 
 /**
- * The live pool's leaf list for a network, or null when it has no live pool.
+ * The live pool's leaf list for a network (its old vault's with `vault` "old",
+ * while the network has one), or null when it has no such pool.
  * A kept copy under STALE_OK_MS old is returned at once; if it is over
  * FRESH_MS old a refresh is handed to `background` (e.g. next/server `after`)
  * so the next caller gets a newer one.
  */
 export async function getLeafSnapshot(
   key: NetworkKey,
-  background: (task: () => Promise<void>) => void = (task) => void task()
+  background: (task: () => Promise<void>) => void = (task) => void task(),
+  vault: "live" | "old" = "live"
 ): Promise<LeafSnapshot | null> {
-  const n = getNetwork(key);
-  if (!isNetworkWritable(n) || !n.pool) return null;
+  const live = getNetwork(key);
+  // "old": the vault a network used before its post-quantum one (lib/pqVaults), while notes move out of it
+  const n = vault === "old" ? oldVaultNetwork(live) : live;
+  if (!n || !isNetworkWritable(n) || !n.pool) return null;
   // BNB Chain with no GLOAM_RPC_URL_56: no leaf list from its public RPCs (ServerRpcMissingError, a 503)
   assertServerRpc(n);
   const id = stateId(n);

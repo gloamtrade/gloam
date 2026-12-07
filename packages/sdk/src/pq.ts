@@ -30,7 +30,8 @@ export type ProofSystem = "groth16" | "pq";
 /** The circuits the vaults check on chain; the same three on the new vaults. */
 export type PqCircuit = PoolCircuit;
 
-type PqVaultInput = { pool: string | null; deployBlock: number | bigint | null; router: string | null };
+/** A row of PQ_VAULTS as written: empty (null) until that vault is deployed. */
+export type PqVaultInput = { pool: string | null; deployBlock: number | bigint | null; router: string | null };
 
 /** A chain's new vault, with its deploy block and the router that moves notes into it from the old vault. */
 export type PqVault = { pool: Address; deployBlock: bigint; router: Address | null };

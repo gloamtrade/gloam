@@ -16,7 +16,7 @@
  * Swaps and private name claims go through routers bound to the old vault, so
  * new ones are off on a network that moved until their routers move too.
  */
-import { pqVaultFor, type ProofSystem } from "@gloamtrade/sdk";
+import { PQ_VAULTS, pqVaultFor, type ProofSystem, type PqVaultInput } from "@gloamtrade/sdk";
 import type { Address } from "viem";
 
 export type { ProofSystem };
@@ -26,6 +26,36 @@ const ON = new Set(["1", "true", "on", "yes"]);
 /** Whether the app uses the new vaults at all. Read when called, so a test can flip it before loading the network list. */
 export function pqVaultsOn(): boolean {
   return ON.has((process.env.NEXT_PUBLIC_PQ_VAULTS ?? "").trim().toLowerCase());
+}
+
+/**
+ * Development only: NEXT_PUBLIC_PQ_VAULTS_DEV, a JSON table shaped like the
+ * SDK's PQ_VAULTS ({"46630": {"pool": "0x...", "deployBlock": 1, "router": "0x..."}}),
+ * for a local check of the move before anything is deployed (the recording
+ * demo). A production build never reads it.
+ */
+function devTable(): Record<number, PqVaultInput> | null {
+  if (process.env.NODE_ENV === "production") return null;
+  const raw = process.env.NEXT_PUBLIC_PQ_VAULTS_DEV;
+  if (!raw || !raw.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, PqVaultInput>;
+    if (!parsed || typeof parsed !== "object") return null;
+    const out: Record<number, PqVaultInput> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (!/^[0-9]+$/.test(k) || !v || typeof v !== "object") continue;
+      out[Number(k)] = { pool: v.pool ?? null, deployBlock: v.deployBlock ?? null, router: v.router ?? null };
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/** The new vaults this build knows: the SDK's table (with the development table over it outside production). */
+export function pqTable(): Record<number, PqVaultInput> {
+  const dev = devTable();
+  return dev ? { ...PQ_VAULTS, ...dev } : PQ_VAULTS;
 }
 
 /** The old vault of a network that moved: its notes prove with Groth16. */
@@ -49,7 +79,7 @@ export function withPqVault<N extends { chainId: number; pool: Address | null; d
   net: N,
   on: boolean = pqVaultsOn()
 ): N & PqFields {
-  const pq = on && net.pool && net.deployBlock !== null ? pqVaultFor(net.chainId) : null;
+  const pq = on && net.pool && net.deployBlock !== null ? pqVaultFor(net.chainId, pqTable()) : null;
   if (!pq || !net.pool || net.deployBlock === null || pq.pool.toLowerCase() === net.pool.toLowerCase()) {
     return { ...net, proofSystem: "groth16", legacyVault: null, moveRouter: null };
   }
@@ -69,7 +99,18 @@ export function withPqVault<N extends { chainId: number; pool: Address | null; d
  * claims off the old routers.
  */
 export function movedToPq(chainId: number, on: boolean = pqVaultsOn()): boolean {
-  return on && pqVaultFor(chainId) !== null;
+  return on && pqVaultFor(chainId, pqTable()) !== null;
+}
+
+/**
+ * A network that moved, pointed back at its old vault (Groth16, nothing older):
+ * for reading that vault's tree, spends and fee, and proving its notes. Null
+ * when the network has not moved.
+ */
+export function oldVaultNetwork<N extends { pool: Address | null; deployBlock: bigint | null } & PqFields>(net: N): N | null {
+  const old = net.legacyVault;
+  if (!old) return null;
+  return { ...net, pool: old.pool, deployBlock: old.deployBlock, proofSystem: "groth16", legacyVault: null, moveRouter: null };
 }
 
 /** The proof system of a vault on a chain, by address: the new vault is post-quantum, any other Groth16. */
