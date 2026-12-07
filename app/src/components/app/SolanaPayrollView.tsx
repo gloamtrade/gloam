@@ -698,11 +698,12 @@ export function SolanaPayrollView(props: {
             <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden>
               <div className={`h-full rounded-full ${summary.short > 0n ? "bg-warn" : "bg-foreground"}`} style={{ width: `${use}%` }} />
             </div>
-            <p className={`mt-3 text-[12.5px] leading-relaxed ${summary.short > 0n ? "text-warn" : "text-mute"}`}>
-              {summary.short > 0n
-                ? `${fmt(summary.short, asset.decimals)} ${asset.symbol} short. Add more first.`
-                : "Payments come out of your private balance."}
-            </p>
+            {/* a line only when the balance falls short: Pay in already says the money comes out of it */}
+            {summary.short > 0n && (
+              <p className="mt-3 text-[12.5px] leading-relaxed text-warn">
+                {`${fmt(summary.short, asset.decimals)} ${asset.symbol} short. Add more first.`}
+              </p>
+            )}
           </div>
           <p className="mt-4 text-[12.5px] leading-relaxed text-mute">{RINGS_PAYROLL_NOTE}</p>
           {!setUp && <p className="mt-3 text-[12.5px] text-warn">{asset.symbol} is not set up on Gloam yet.</p>}

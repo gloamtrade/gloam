@@ -30,7 +30,9 @@ test("pay privately on a 320px phone (demo, simulated)", async ({ page }) => {
   await page.getByRole("button", { name: "25%" }).click();
   await expect(page.getByRole("button", { name: "25%" })).toHaveAttribute("aria-pressed", "true");
   await page.fill("#pay-amt", "12.5");
-  await expect(page.getByRole("button", { name: "Custom" })).toHaveAttribute("aria-pressed", "true");
+  // a typed amount is no preset: no chip stays picked (there is no Custom chip; the field is where you type)
+  await expect(page.getByRole("button", { name: "25%" })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("button", { name: "Custom" })).toHaveCount(0);
   await fits("filled form");
 
   const send = page.getByRole("button", { name: "Send privately" });

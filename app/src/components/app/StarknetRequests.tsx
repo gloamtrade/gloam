@@ -177,7 +177,7 @@ export function StarknetRequestCard({ token }: { token: StarknetToken }) {
               }}
               placeholder="0"
               aria-invalid={shown ? true : undefined}
-              aria-describedby="sn-req-amount-hint"
+              aria-describedby={shown ? "sn-req-amount-hint" : undefined}
               className="tnum min-w-0 flex-1 bg-transparent text-[28px] font-light leading-[1.25] tracking-[-0.02em] text-foreground outline-none! placeholder:text-faint"
             />
             <span className="flex h-10 shrink-0 items-center gap-2 rounded-full bg-surface pl-1.5 pr-3.5 text-[14px] text-foreground">
@@ -185,13 +185,10 @@ export function StarknetRequestCard({ token }: { token: StarknetToken }) {
               {token.symbol}
             </span>
           </div>
-          {shown ? (
+          {/* "(optional)" already says an empty amount lets them choose: a line here only for a problem */}
+          {shown && (
             <p id="sn-req-amount-hint" role="alert" className="mt-2 text-[12.5px] leading-relaxed text-danger">
               {shown}
-            </p>
-          ) : (
-            <p id="sn-req-amount-hint" className="mt-2 text-[12.5px] leading-relaxed text-mute">
-              Leave it empty to let them choose how much.
             </p>
           )}
         </div>

@@ -1127,12 +1127,8 @@ export function ShieldView() {
         <form onSubmit={onSubmit} className="gl-card min-w-0 p-5 sm:p-7">
           <DevKeysBanner compact />
 
-          <div className="min-w-0">
-            <h2 className="gl-action-title t-title text-foreground">Add privately</h2>
-            <p className="mt-1 text-[14px] leading-relaxed text-mute">
-              Move money from your wallet into your private balance.
-            </p>
-          </div>
+          {/* titled by the page (Add funds), and the form says from where to where itself */}
+          <h2 className="gl-action-title t-title text-foreground">Add privately</h2>
 
           <div className="mt-6">
             {/* from: your wallet */}
@@ -1212,12 +1208,6 @@ export function ShieldView() {
                   maxActive={typedAdd !== null && typedAdd === maxPick}
                   onPick={setAmount}
                   onMax={() => setAmount(formatUnits(maxPick, decimals))}
-                  onCustom={() => {
-                    const el = document.getElementById("shield-amount") as HTMLInputElement | null;
-                    if (!el) return;
-                    el.focus();
-                    requestAnimationFrame(() => el.select());
-                  }}
                   disabled={working}
                 />
               )}
