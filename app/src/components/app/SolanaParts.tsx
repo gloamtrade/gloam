@@ -248,7 +248,7 @@ export function SolanaAmountCard({
         <label htmlFor={id} className="text-mute">
           {label}
         </label>
-        <span className="tnum min-w-0 truncate text-mute">
+        <span className="tnum min-w-0 break-words text-mute">
           {balanceLabel} {balance === null ? "..." : formatSolAmount(balance, asset.decimals)} {asset.symbol}
         </span>
       </div>

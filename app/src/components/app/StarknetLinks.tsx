@@ -110,7 +110,7 @@ export function StarknetPayOrLink({ spend }: { spend: ReactNode }) {
             role="radio"
             aria-checked={mode === m}
             onClick={() => setMode(m)}
-            className={`h-10 rounded-[10px] px-2 text-[13px] transition-colors duration-200 ${mode === m ? "bg-panel text-foreground shadow-card" : "text-mute hover:text-foreground"}`}
+            className={`gl-tap h-8 rounded-[10px] px-2 text-[13px] transition-colors duration-200 ${mode === m ? "bg-panel text-foreground shadow-card" : "text-mute hover:text-foreground"}`}
           >
             {label}
           </button>

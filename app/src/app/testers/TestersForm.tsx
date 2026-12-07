@@ -155,7 +155,7 @@ export function TestersForm({ paidFull, paidSpots }: { paidFull: boolean; paidSp
               role="radio"
               aria-checked={network === n.k}
               onClick={() => setNetwork(n.k)}
-              className={`h-9 rounded-full px-4 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground ${
+              className={`gl-tap h-8 rounded-full px-3.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground ${
                 network === n.k ? "bg-panel text-foreground shadow-card" : "text-mute hover:text-foreground"
               }`}
             >

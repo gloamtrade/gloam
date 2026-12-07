@@ -58,6 +58,7 @@ import { TempoFaucetButton } from "./TempoFaucetButton";
 import { BackupStep, useBackupGate } from "./RecoveryPanel";
 import { keepStorage } from "@/lib/backupGate";
 import { signInTo } from "@/lib/embeddedWallet";
+import { FitText } from "@/components/ui/FitText";
 
 type TxKind = "shield" | "approve" | "pull" | null;
 type AssetChoice = "eth" | string; // eth | token id
@@ -1136,8 +1137,9 @@ export function ShieldView() {
           <div className="mt-6">
             {/* from: your wallet */}
             <div className="gl-inputcard p-5 sm:p-6">
-              <div className="flex items-center justify-between gap-3 text-[13px]">
-                <label htmlFor="shield-amount" className="text-mute">
+              {/* the balance is never cut: on the narrowest phones "In wallet" goes, then the row wraps */}
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px]">
+                <label htmlFor="shield-amount" className="shrink-0 whitespace-nowrap text-mute">
                   You add
                 </label>
                 <span className="flex min-w-0 items-center gap-1">
@@ -1153,10 +1155,9 @@ export function ShieldView() {
                     <RefreshIcon />
                   </span>
                 </button>
-                <span className="tnum -my-2 inline-flex min-h-10 min-w-0 items-center text-mute">
-                  <span className="truncate">
-                    In wallet {maxDisplay} {symbol}
-                  </span>
+                <span className="tnum -my-2 inline-flex min-h-10 items-center whitespace-nowrap text-mute">
+                  <span className="max-[359px]:sr-only">In wallet&nbsp;</span>
+                  {maxDisplay} {symbol}
                 </span>
                 </span>
               </div>
@@ -1234,16 +1235,16 @@ export function ShieldView() {
             {/* to: private balance */}
             <div className="rounded-[16px] bg-surface p-[16px] sm:p-5">
               <div className="flex items-center justify-between gap-3 text-[13px]">
-                <span className="text-mute">Into your private balance</span>
-                <span className="inline-flex items-center gap-1.5 font-medium text-sealed">
+                <span className="min-w-0 text-mute">Into your private balance</span>
+                <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-medium text-sealed">
                   <span className="h-1.5 w-1.5 rounded-full bg-sealed" aria-hidden />
                   Only you
                 </span>
               </div>
-              <p className="tnum mt-3 truncate text-[28px] font-light leading-none tracking-[-0.02em] text-foreground">
+              <FitText min={18} className="tnum mt-3 text-[28px] font-light leading-none tracking-[-0.02em] text-foreground">
                 {amtNum > 0 ? typedAmount(amount) : displayAmountText("0")}{" "}
                 <span className="text-[15px] tracking-normal text-mute">{symbol}</span>
-              </p>
+              </FitText>
             </div>
           </div>
 

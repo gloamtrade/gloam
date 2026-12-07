@@ -252,7 +252,7 @@ export function StarknetAmountCard({
         <label htmlFor={id} className="text-mute">
           {label}
         </label>
-        <span className="tnum min-w-0 truncate text-mute">{balanceText ?? `${balanceLabel} ${balance === null ? "..." : starkAmount(balance, token)} ${token.symbol}`}</span>
+        <span className="tnum min-w-0 break-words text-mute">{balanceText ?? `${balanceLabel} ${balance === null ? "..." : starkAmount(balance, token)} ${token.symbol}`}</span>
       </div>
       <div className="mt-2 flex items-center gap-3">
         <input
