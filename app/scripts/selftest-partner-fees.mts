@@ -155,7 +155,8 @@ await test("lookup: fee terms only once the partner's name is approved", async (
 
 // ---------------------------------------------------------------- what the relay counts
 
-const shop = await P.upsertPartner(wallet(), { name: "Shop", fees: FEES, feeTo: { robinhood: TAG } });
+// as read back with its approvals (lib/partners getPartner): an admin approved the name
+const shop = { ...(await P.upsertPartner(wallet(), { name: "Shop", fees: FEES, feeTo: { robinhood: TAG } })), approvedName: "Shop" };
 
 await test("relay check: the fee must be one the partner set", () => {
   const ok = { kind: "cash_out" as const, asset: USDG, amount: 2_500_000n };
@@ -168,6 +169,8 @@ await test("relay check: the fee must be one the partner set", () => {
   assert.match(F.feeProblem(shop, RH, { ...ok, asset: "0x00000000000000000000000000000000000000Aa" as Address })!, /does not know that token/);
   assert.match(F.feeProblem(shop, RH, { ...ok, amount: 10n ** 30n })!, /larger than any/);
   assert.match(F.feeProblem(shop, { ...RH, payMemo: null }, ok)!, /no payment memo board/, "no memo board: refused before sending");
+  assert.match(F.feeProblem({ ...shop, approvedName: null }, RH, ok)!, /not approved/, "no approved name: no fee, with a key or a link");
+  assert.match(F.feeProblem({ ...shop, approvedName: undefined }, RH, ok)!, /not approved/);
 });
 
 await test("relay check: partnerFee is read to the letter", () => {
@@ -216,8 +219,24 @@ await test("counting: only a landed plain private payment counts, and only once"
   assert.equal((await F.readFeeLog(shop.id)).length, 1);
 });
 
+await test("counting: a reported deposit (POST /api/v1/deposits) is volume only, never a fee charged", async () => {
+  // the partner sets a deposit fee, and reports a deposit it can't prove it referred: the route's own call
+  const d = { ...(await P.upsertPartner(wallet(), { name: "Deposit Shop", fees: FEES, feeTo: { robinhood: TAG } })), approvedName: "Deposit Shop" };
+  const rec = await P.recordActivity({ partner: d, keyId: "k", network: RH, kind: "deposit", txHash: TX(70), edge: { asset: USDG, amount: 900_000_000n } });
+  assert.equal(rec.recorded, true);
+  assert.equal((await P.readPartnerStats(d.id)).totals.deposits, 1, "counted in volume");
+  const fees = await F.readFeesCharged(d.id);
+  assert.equal(fees.count, 0, "never billed");
+  assert.equal(fees.usd, 0);
+  assert.equal((await F.readFeeLog(d.id)).length, 0);
+  // first report wins: another partner can't take it over
+  const other = { ...(await P.upsertPartner(wallet(), { name: "Other Shop", fees: FEES, feeTo: { robinhood: TAG2 } })), approvedName: "Other Shop" };
+  assert.equal((await P.recordActivity({ partner: other, keyId: "k2", network: RH, kind: "deposit", txHash: TX(70), edge: { asset: USDG, amount: 900_000_000n } })).recorded, false);
+  assert.equal((await F.readFeesCharged(other.id)).count, 0);
+});
+
 await test("counting: testnet is kept apart and never valued", async () => {
-  const t = await P.upsertPartner(wallet(), { name: "Test Shop", fees: FEES, feeTo: { robinhood: TAG } });
+  const t = { ...(await P.upsertPartner(wallet(), { name: "Test Shop", fees: FEES, feeTo: { robinhood: TAG } })), approvedName: "Test Shop" };
   const r = await F.recordFeeCharged({ partner: t, net: RH_TEST, txHash: TX(5), fee: { kind: "private_payment", asset: (await import("../src/lib/tokens")).shieldTokensFor(RH_TEST.chainId).find((x) => x.symbol === "USDG")!.address as Address, amount: 50_000n }, source: "api" });
   assert.ok(r && r.usd === null);
   assert.equal((await F.readFeesCharged(t.id, "mainnet")).count, 0);
@@ -241,6 +260,7 @@ await test("API key: a fee transfer is checked before sending, claimed, never co
     record: P.recordActivity,
     claim: P.claimTransaction,
     vaultFeeBps: async () => 50,
+    reverse: P.reverseActivity,
   };
   const body = (partnerFee: unknown) => ({ action: "transfer", chainId: RH.chainId, partnerFee });
   // not the partner's setting: refused, nothing sent
@@ -248,6 +268,11 @@ await test("API key: a fee transfer is checked before sending, claimed, never co
   await assert.rejects(relayForPartner({ net: TEMPO, body: body({ kind: "cash_out", asset: USDG, amount: "1" }), partner: shop, keyId: "k" }, deps), /Nothing was sent/);
   await assert.rejects(relayForPartner({ net: RH, body: body({ kind: "cash_out", asset: USDG, amount: "1", code: "abc" }), partner: shop, keyId: "k" }, deps), /takes no code/);
   await assert.rejects(relayForPartner({ net: RH, body: { action: "unshield", partnerFee: { kind: "cash_out", asset: USDG, amount: "1" } }, partner: shop, keyId: "k" }, deps), /transfer of its own/);
+  // the partner's own setting, but no approved name: refused, nothing sent
+  await assert.rejects(
+    relayForPartner({ net: RH, body: body({ kind: "cash_out", asset: USDG, amount: "2500000" }), partner: { ...shop, approvedName: null }, keyId: "k" }, deps),
+    /not approved yet.*Nothing was sent/
+  );
   assert.equal(sent, 0);
   const before = (await P.readPartnerStats(shop.id)).totals.privatePayments;
   const r = await relayForPartner({ net: RH, body: body({ kind: "cash_out", asset: USDG, amount: "2500000" }), partner: shop, keyId: "k" }, deps);
@@ -260,6 +285,61 @@ await test("API key: a fee transfer is checked before sending, claimed, never co
   const plain = await relayForPartner({ net: RH, body: { action: "transfer", chainId: RH.chainId }, partner: shop, keyId: "k" }, deps);
   assert.equal(plain.partnerFee, null);
   assert.equal(plain.attribution.recorded, true);
+});
+
+// ---------------------------------------------------------------- one fee per flow (the app)
+
+const FC = await import("../src/lib/partnerFeeClient");
+
+await test("app: a flow's fee key is the link, kind, token and payee, never the amount", () => {
+  const base = { chainId: RH.chainId, code: "abc123", kind: "cash_out" as const, asset: USDG, payee: "0x00000000000000000000000000000000000000Bb" };
+  const k = FC.feeFlowKey(base);
+  assert.match(k, /^[0-9a-f]{8}$/, "a short hash: no code or address in the clear");
+  assert.equal(FC.feeFlowKey({ ...base, asset: USDG.toLowerCase(), payee: ` ${base.payee.toUpperCase().replace("0X", "0x")} ` }), k, "case and spaces don't make a new fee");
+  for (const other of [{ code: "abc124" }, { kind: "private_payment" as const }, { payee: "0x00000000000000000000000000000000000000Bc" }, { chainId: TEMPO.chainId }]) {
+    assert.notEqual(FC.feeFlowKey({ ...base, ...other }), k, JSON.stringify(other));
+  }
+});
+
+await test("app: a fee marked paid is not sent again for a day; a sure failure unmarks it", async () => {
+  const key = FC.feeFlowKey({ chainId: RH.chainId, code: "paid01", kind: "private_payment", asset: USDG, payee: TAG });
+  const t0 = 1_800_000_000_000;
+  assert.equal(FC.feeAlreadyPaid(key, t0), false);
+  FC.markFeePaid(key, t0);
+  assert.equal(FC.feeAlreadyPaid(key, t0 + 1), true);
+  assert.equal(FC.feeAlreadyPaid(key, t0 + 86_400_000 - 1), true, "kept a day");
+  assert.equal(FC.feeAlreadyPaid(key, t0 + 86_400_000), false, "then dropped");
+  FC.markFeePaid(key, t0);
+  // a retry of the same flow: refused before anything is proven or sent
+  const args = { note: {} as never, path: {} as never, fee: 1n, to: TAG, code: "paid01", kind: "private_payment" as const, owner: USDG, net: RH, relayAvailable: true, onStatus: () => undefined, paidKey: key };
+  await assert.rejects(FC.payPartnerFee(args), (e: Error) => e.message === FC.FEE_ALREADY_PAID);
+  FC.forgetFeePaid(key, t0);
+  assert.equal(FC.feeAlreadyPaid(key, t0 + 1), false);
+  // refused before sending (relay off): never marked
+  const key2 = FC.feeFlowKey({ chainId: RH.chainId, code: "paid02", kind: "cash_out", asset: USDG, payee: TAG });
+  await assert.rejects(FC.payPartnerFee({ ...args, relayAvailable: false, paidKey: key2 }), (e: Error) => e.message === FC.FEE_NEEDS_RELAY);
+  assert.equal(FC.feeAlreadyPaid(key2), false);
+});
+
+await test("app: the paid mark survives a refresh (browser storage), holding only hashes", () => {
+  const store = new Map<string, string>();
+  const ls = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+  (globalThis as { localStorage?: unknown }).localStorage = ls;
+  try {
+    const key = FC.feeFlowKey({ chainId: RH.chainId, code: "paid03", kind: "cash_out", asset: USDG, payee: TAG });
+    FC.markFeePaid(key);
+    const raw = store.get("gloam:partnerFeePaid:v1")!;
+    assert.ok(raw.includes(key) && !raw.includes("paid03") && !raw.toLowerCase().includes(TAG.toLowerCase().slice(0, 12)));
+    // another tab's mark, read from storage alone
+    const other = FC.feeFlowKey({ chainId: RH.chainId, code: "paid04", kind: "cash_out", asset: USDG, payee: TAG });
+    store.set("gloam:partnerFeePaid:v1", JSON.stringify({ ...JSON.parse(raw), [other]: Date.now() }));
+    assert.equal(FC.feeAlreadyPaid(other), true);
+    // unreadable storage: this tab's marks still hold
+    store.set("gloam:partnerFeePaid:v1", "{not json");
+    assert.equal(FC.feeAlreadyPaid(key), true);
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
 });
 
 console.log(`\n${passed} partner fee tests passed`);

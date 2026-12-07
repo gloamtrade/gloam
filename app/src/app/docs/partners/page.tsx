@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DocsLayout } from "@/components/DocsLayout";
-import { liveMainnetNames, mainnetPool } from "@/lib/mainnet";
+import { mainnetPool } from "@/lib/mainnet";
 import { ELYSIUM } from "@/lib/elysium";
 import { BNB } from "@/lib/bnb";
 import { PUBLIC_MEMPOOL_CHAINS } from "@/lib/partnerCode";
@@ -457,7 +457,8 @@ curl https://gloam.trade/api/v1/relay \
         deposit into Gloam&apos;s vault, at most 24 hours old, and not already
         counted to anyone; the first partner to report it gets it. A swap&apos;s new
         note and a refund note go in through a swap router, so they are never
-        anyone&apos;s deposit.
+        anyone&apos;s deposit. A reported deposit counts in your volume only: it
+        never adds to your fees charged, and Gloam pays nothing on it.
       </p>
       <pre>
         <code>{`curl https://gloam.trade/api/v1/deposits \\
@@ -477,7 +478,7 @@ curl https://gloam.trade/api/v1/relay \
         <code>gloamr1.</code> address as the payee), show it to the user, and relay it
         with <code>partnerFee</code> beside the proof. The relay checks it against
         your setting before it sends anything: a flat fee must be exactly yours, and
-        you need a Gloam address for fees on that network. The fee transfer is never
+        you need an approved name and a Gloam address for fees on that network. The fee transfer is never
         counted as one of your payments; once it lands it counts as a fee charged.
         Then send the main action from the change note.
       </p>

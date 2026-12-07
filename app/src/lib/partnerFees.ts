@@ -83,10 +83,13 @@ const SHARE_CEILING_TOKENS = 100_000n;
 
 /**
  * Why this partner can't be charged this fee on this network, or null. Pure.
- * The fee must be one the partner set: a fee of that kind, a Gloam address for
- * fees there, a token Gloam knows, and for a flat fee exactly the setting's.
+ * No fee without an approved name, on a link or with an API key: the payer must
+ * see who takes it. Then the fee must be one the partner set: a fee of that kind,
+ * a Gloam address for fees there, a token Gloam knows, and for a flat fee exactly
+ * the setting's.
  */
-export function feeProblem(partner: Pick<Partner, "fees" | "feeTo">, net: GloamNetwork, fee: { kind: FeeKind; asset: Address; amount: bigint }): string | null {
+export function feeProblem(partner: Pick<Partner, "fees" | "feeTo" | "approvedName">, net: GloamNetwork, fee: { kind: FeeKind; asset: Address; amount: bigint }): string | null {
+  if (!partner.approvedName) return "This partner's name is not approved yet, so it can't take a fee.";
   if (!feeAddressFor(partner.feeTo, net)) return "This partner has no Gloam address for fees on this network.";
   // the fee note reaches the partner only through its sealed heads-up on the memo board
   if (!net.payMemo) return "This network has no payment memo board, so a fee there could not reach the partner.";
@@ -109,7 +112,7 @@ export function feeProblem(partner: Pick<Partner, "fees" | "feeTo">, net: GloamN
  * payment in the vault. Returns the record, or null when it was counted already.
  */
 export async function recordFeeCharged(args: {
-  partner: Pick<Partner, "id" | "fees" | "feeTo">;
+  partner: Pick<Partner, "id" | "fees" | "feeTo" | "approvedName">;
   net: GloamNetwork;
   txHash: Hex;
   fee: { kind: FeeKind; asset: Address; amount: bigint };
@@ -251,7 +254,7 @@ export const feeSettleDeps: FeeSettleDeps = {
  * private payment in the vault, and counts it as charged. Never throws.
  */
 export async function settleFeeAfterSend(
-  args: { partner: Pick<Partner, "id" | "fees" | "feeTo">; net: GloamNetwork; hash: Hex; fee: { kind: FeeKind; asset: Address; amount: bigint }; source: "link" | "api" },
+  args: { partner: Pick<Partner, "id" | "fees" | "feeTo" | "approvedName">; net: GloamNetwork; hash: Hex; fee: { kind: FeeKind; asset: Address; amount: bigint }; source: "link" | "api" },
   deps: FeeSettleDeps = feeSettleDeps
 ): Promise<FeeRecord | null> {
   try {
