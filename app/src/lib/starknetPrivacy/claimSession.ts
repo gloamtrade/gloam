@@ -12,7 +12,8 @@
  *    own account what it holds, less Gloam's fee (claimAll).
  */
 import { keysFromSeed } from "./account";
-import { claimSeed, newClaimSecret, bytesOf, hexOf } from "./claimLink";
+import { hasPhrase } from "@/lib/claimLock";
+import { claimSeed, lockClaimBody, newClaimSecret, bytesOf, hexOf } from "./claimLink";
 import { claimAll, type ClaimResult, type LinkHolding } from "./claim";
 import type { StarknetNetworkConfig, StarknetToken } from "./config";
 import type { PayrollDeps } from "./payroll";
@@ -60,14 +61,25 @@ export const LINK_OPEN_STEPS = ["Setting up the link", "Waiting for Starknet", "
 /**
  * Payroll's link step over the sender's session `s` (lib/starknetPrivacy/payroll):
  * keep a new link, open its account, and mark it paid once its payment lands.
+ * With `phrase` (one link at a time, Pay as a claim link), the link is locked
+ * with it (lib/claimLock) before it is kept, so the record holds the shared
+ * form from the start; the phrase goes no further than this.
  */
-export function starknetLinkDeps(s: StarknetSession, token: StarknetToken, links: SentLinksStore, origin: string, pollMs?: number): Required<Pick<PayrollDeps, "newLink" | "openLink" | "onPaid">> {
+export function starknetLinkDeps(
+  s: StarknetSession,
+  token: StarknetToken,
+  links: SentLinksStore,
+  origin: string,
+  pollMs?: number,
+  opts: { phrase?: string } = {}
+): Required<Pick<PayrollDeps, "newLink" | "openLink" | "onPaid">> {
   return {
     async newLink(row) {
       const secret = newClaimSecret();
       const seed = await claimSeed(secret);
       const keys = await keysFromSeed(seed, 0, s.cfg.accountClassHash);
       seed.fill(0);
+      const locked = hasPhrase(opts.phrase) ? await lockClaimBody({ network: s.cfg.network, token: 0, amount: row.amount, secret }, opts.phrase) : undefined;
       const id = `snl-${hexOf(globalThis.crypto.getRandomValues(new Uint8Array(8)))}`;
       await links.save({
         v: 1,
@@ -82,6 +94,7 @@ export function starknetLinkDeps(s: StarknetSession, token: StarknetToken, links
         createdAt: Date.now(),
         state: "new",
         runId: row.runId,
+        ...(locked ? { locked } : {}),
       });
       secret.fill(0);
       return { id, address: `0x${BigInt(keys.address).toString(16)}` };

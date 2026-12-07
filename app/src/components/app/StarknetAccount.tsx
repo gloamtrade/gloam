@@ -102,8 +102,8 @@ export type StarknetLinksEngine = {
   sentLinks(): Promise<SentLinksStore>;
   /** Runs that send one link each (Pay privately, as a claim link), apart from payroll's. */
   linkRuns(): Promise<PayrollStore>;
-  /** The link step payroll runs take (keep a link, open its account, mark it paid). */
-  linkDeps(): Promise<Required<Pick<PayrollDeps, "newLink" | "openLink" | "onPaid">>>;
+  /** The link step payroll runs take (keep a link, open its account, mark it paid); `phrase` locks the link it makes. */
+  linkDeps(opts?: { phrase?: string }): Promise<Required<Pick<PayrollDeps, "newLink" | "openLink" | "onPaid">>>;
   /** What a link's one-time account holds now. */
   read(secret: Uint8Array): Promise<LinkHolding>;
   /** Move what a link holds into this account: a claim, or the sender taking it back. Steps: 0 waiting, 1 claiming. */
@@ -516,9 +516,9 @@ export function StarknetAccountProvider({ children }: { children: ReactNode }) {
         const st = await import("@/lib/starknetPrivacy/payrollStore");
         return st.payrollStore({ key: `${st.payrollStoreKey(STARKNET_NETWORK, s.address)}:links`, cipher: await st.runCipher(s.keys.viewingKey, s.address) });
       },
-      linkDeps: async () => {
+      linkDeps: async (opts) => {
         const [{ store }, cs] = await Promise.all([stores(), import("@/lib/starknetPrivacy/claimSession")]);
-        return cs.starknetLinkDeps(s, t, store, window.location.origin);
+        return cs.starknetLinkDeps(s, t, store, window.location.origin, undefined, opts);
       },
       read: async (secret) => (await import("@/lib/starknetPrivacy/claimSession")).readLink(await linkOf(secret), t),
       claim: async (secret, step) => {

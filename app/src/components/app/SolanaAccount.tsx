@@ -134,9 +134,11 @@ type SolanaCtx = {
   /**
    * Make a claim link for `amount` of `asset`: kept here (sealed, under Sent
    * links) before it is paid, then paid privately to its one-time account.
-   * The link's body, or null with the error kept.
+   * With a phrase, the link is shared locked (lib/claimLock) and kept both
+   * ways, so Take back never needs the phrase. The link's body (never locked)
+   * and the one to share, or null with the error kept.
    */
-  makeLink(asset: RingsAsset, amount: bigint): Promise<{ body: string; signature: string } | null>;
+  makeLink(asset: RingsAsset, amount: bigint, phrase?: string): Promise<{ body: string; shared: string; signature: string } | null>;
   /** Read a claim link (its body): what its one-time account holds now. Throws with plain words. */
   readLink(body: string): Promise<SolanaLinkRead>;
   /** Read several links' one-time accounts, one at a time: null for one that couldn't be read. */
@@ -153,6 +155,9 @@ type SolanaCtx = {
 };
 
 const Ctx = createContext<SolanaCtx | null>(null);
+
+/** A locked link reached a read or a claim before its phrase opened it (Receive opens it first). */
+const LOCKED_FIRST = "This link is locked with a phrase. Enter the phrase first.";
 
 /** The Solana account, or null outside the app (or while Solana is off). */
 export function useSolana(): SolanaCtx | null {
@@ -795,13 +800,22 @@ export function SolanaAccountProvider({ children }: { children: ReactNode }) {
   }, [demo, demoOpen, demoLinks, session]);
 
   const makeLink = useCallback(
-    (asset: RingsAsset, amount: bigint) =>
+    (asset: RingsAsset, amount: bigint, phrase?: string) =>
       run("link", ["Making the link", "Paying it privately", "Updating your private balance"], async (step, detail) => {
         // claiming stays open either way; making a new link waits on its flag
         if (!SOLANA_CLAIM_LINKS_ENABLED) throw new Error("Claim links are not on Solana yet.");
-        const [{ newClaim, encodeClaim }, { makeSolanaSentLink }] = await Promise.all([import("@/lib/solanaRings/claimLink"), import("@/lib/solanaRings/sentLinks")]);
-        const body = encodeClaim(newClaim(network, asset, amount));
-        const rec = makeSolanaSentLink({ body });
+        const [{ newClaim, encodeClaim, lockClaim }, { makeSolanaSentLink }, { hasPhrase }] = await Promise.all([
+          import("@/lib/solanaRings/claimLink"),
+          import("@/lib/solanaRings/sentLinks"),
+          import("@/lib/claimLock"),
+        ]);
+        const claim = newClaim(network, asset, amount);
+        const body = encodeClaim(claim);
+        // Locked before anything is kept or sent, so a closed tab never leaves only an unlocked copy to share.
+        const locked = hasPhrase(phrase) ? await lockClaim(claim, phrase) : undefined;
+        claim.secret.fill(0);
+        const rec = makeSolanaSentLink({ body, locked });
+        const shared = locked ?? body;
         if (demo) {
           await demoLinks.store.add(rec);
           await sleep(900);
@@ -811,7 +825,7 @@ export function SolanaAccountProvider({ children }: { children: ReactNode }) {
           demoBal.set({ ...demoBal.get(), [asset.id]: (demoBal.get()[asset.id] ?? 0n) - amount });
           setBalancesState({ ...demoBal.get() });
           bumpLinks();
-          return { body, signature: demoSig() };
+          return { body, shared, signature: demoSig() };
         }
         const s = sessionRef.current;
         if (!s) throw new Error("Open your private account first.");
@@ -831,7 +845,7 @@ export function SolanaAccountProvider({ children }: { children: ReactNode }) {
           });
           step(2);
           setBalancesState(l.ringsBalances(s));
-          return { body, signature };
+          return { body, shared, signature };
         } finally {
           bumpLinks();
         }
@@ -843,7 +857,7 @@ export function SolanaAccountProvider({ children }: { children: ReactNode }) {
     async (body: string): Promise<SolanaLinkRead> => {
       const { decodeClaim } = await import("@/lib/solanaRings/claimLink");
       const read = decodeClaim(body);
-      if (!read.ok) throw new Error(read.why === "unknown" ? "This link is from a newer Gloam. Reload the page and try again." : "This link is cut off or damaged. Ask the sender to send it again.");
+      if (!read.ok) throw new Error(read.why === "locked" ? LOCKED_FIRST : read.why === "unknown" ? "This link is from a newer Gloam. Reload the page and try again." : "This link is cut off or damaged. Ask the sender to send it again.");
       if (read.claim.network !== network) throw new Error(`This link is for Solana ${read.claim.network}, and this is Gloam on Solana ${network}.`);
       if (demo) {
         await sleep(700);
@@ -878,7 +892,7 @@ export function SolanaAccountProvider({ children }: { children: ReactNode }) {
       run(takeBack ? "takeback" : "claim", [takeBack ? "Opening your link" : "Opening the link", takeBack ? "Taking it back privately" : "Claiming it privately", "Updating your private balance"], async (step, detail) => {
         const { decodeClaim } = await import("@/lib/solanaRings/claimLink");
         const read = decodeClaim(body);
-        if (!read.ok) throw new Error("This link is cut off or damaged. Ask the sender to send it again.");
+        if (!read.ok) throw new Error(read.why === "locked" ? LOCKED_FIRST : "This link is cut off or damaged. Ask the sender to send it again.");
         if (read.claim.network !== network) throw new Error(`This link is for Solana ${read.claim.network}, and this is Gloam on Solana ${network}.`);
         let result: ClaimResult;
         if (demo) {

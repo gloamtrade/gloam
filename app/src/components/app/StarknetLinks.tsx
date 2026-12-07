@@ -10,7 +10,8 @@
  *    link's one-time account, paying it, and its claim, which the link carries).
  *  - StarknetSentLinks: the links this account sent, whether each is still
  *    waiting, Copy, and Take back for one nobody used.
- *  - StarknetClaimCard: the claim a link opens, on Receive.
+ *  - StarknetClaimCard: the claim a link opens, on Receive. A link locked with
+ *    a phrase (lib/claimLock) asks for it first and opens on this device.
  *
  * What shows on Starknet, said once: paying a link shows its one-time account
  * (it is new, so the payment opens a channel to it), never who paid; a claim
@@ -18,16 +19,18 @@
  * payment opens a channel), never which link it came from or how much.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { claimFromHash, type StarknetClaim } from "@/lib/starknetPrivacy/claimLink";
+import { linkFromHash, unlockClaimBody, type StarknetClaim, type StarknetLinkRead, type StarknetLockedClaim } from "@/lib/starknetPrivacy/claimLink";
+import { hasPhrase } from "@/lib/claimLock";
 import { claimMessage, linkStanding, type ClaimResult, type LinkHolding } from "@/lib/starknetPrivacy/claim";
 import { newRun, runOpen, runPayroll, type PayrollRun } from "@/lib/starknetPrivacy/payroll";
-import { sentLinkUrl, type StarknetSentLink } from "@/lib/starknetPrivacy/sentLinks";
+import { isLockedLink, sentLinkUrl, type StarknetSentLink } from "@/lib/starknetPrivacy/sentLinks";
 import type { StarknetToken } from "@/lib/starknetPrivacy/config";
 import { copyText } from "@/lib/copyText";
 import { Spinner } from "@/components/ui/Spinner";
 import { SolanaSteps } from "./SolanaParts";
 import { parseStarkAmount, useStarknet, type StarknetLinksEngine, type StarknetPayrollEngine } from "./StarknetAccount";
 import { STARKNET_NAME, StarknetAmountCard, starkAmount, starkAmountProblem } from "./StarknetParts";
+import { LOCKED_LINE, LOCKED_SHARE_LINE, LockPhraseField, PHRASE_AGAIN, UnlockPhraseField } from "./ClaimPhrase";
 
 /** What a link costs and shows, said where links are made. */
 export const LINK_PRIVACY_NOTE =
@@ -35,9 +38,9 @@ export const LINK_PRIVACY_NOTE =
 
 const ONE_LINK_STEPS = ["Keeping the link in this browser", "Opening the link", "Paying it privately"];
 
-/** A new one-link run, stamped now. */
-function linkRun(engine: StarknetPayrollEngine, name: string, amount: bigint): PayrollRun {
-  return newRun({
+/** A new one-link run, stamped now. `lock`: the link is to be locked with a phrase (the phrase itself is never kept). */
+function linkRun(engine: StarknetPayrollEngine, name: string, amount: bigint, lock: boolean): PayrollRun {
+  const run = newRun({
     id: crypto.randomUUID(),
     network: engine.network,
     owner: engine.owner,
@@ -45,7 +48,12 @@ function linkRun(engine: StarknetPayrollEngine, name: string, amount: bigint): P
     rows: [{ line: 1, name: name.trim().slice(0, 60) || "Claim link", address: "", amountInput: "", amount, error: null, link: true }],
     now: Date.now(),
   });
+  if (lock) run.rows[0] = { ...run.rows[0]!, link: { lock: true } };
+  return run;
 }
+
+/** A run whose link is to be locked and isn't made yet: it needs the phrase again (Gloam never kept it). */
+const needsPhrase = (run: PayrollRun) => Boolean(run.rows[0]?.link?.lock && !run.rows[0]?.link?.id);
 
 /** Copy, saying Copied only once the clipboard holds the text (lib/copyText), and saying so when it could not. */
 function CopyButton({ text, label = "Copy link", className = "", onFailed }: { text: string; label?: string; className?: string; onFailed?: (failed: boolean) => void }) {
@@ -70,8 +78,8 @@ function CopyButton({ text, label = "Copy link", className = "", onFailed }: { t
   );
 }
 
-/** A link, shown whole, with Copy: it is a bearer secret, and the line under it says so. */
-export function LinkBox({ url }: { url: string }) {
+/** A link, shown whole, with Copy: it is a bearer secret, and the line under it says so (or that it is locked). */
+export function LinkBox({ url, locked = false }: { url: string; locked?: boolean }) {
   const [failed, setFailed] = useState(false);
   return (
     <div className="rounded-[16px] border border-line px-4 py-3.5">
@@ -84,7 +92,7 @@ export function LinkBox({ url }: { url: string }) {
           Could not copy. Select the link and copy it.
         </p>
       ) : (
-        <p className="mt-2 text-[12.5px] leading-relaxed text-mute">Anyone with this link can claim it. Send it to them privately.</p>
+        <p className="mt-2 text-[12.5px] leading-relaxed text-mute">{locked ? LOCKED_SHARE_LINE : "Anyone with this link can claim it. Send it to them privately."}</p>
       )}
     </div>
   );
@@ -132,8 +140,10 @@ export function StarknetLinkView({ engine, links, balance, fee }: { engine: Star
   const [detail, setDetail] = useState<string | null>(null);
   const [step, setStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [made, setMade] = useState<string | null>(null);
+  const [made, setMade] = useState<{ url: string; locked: boolean } | null>(null);
   const [tick, setTick] = useState(0);
+  // The link's phrase (lib/claimLock): it locks the link, and is never kept.
+  const [phrase, setPhrase] = useState("");
   const stopRef = useRef(false);
 
   // A link left half made (a closed tab, a pause): it resumes here, never a second one.
@@ -164,16 +174,21 @@ export function StarknetLinkView({ engine, links, balance, fee }: { engine: Star
   const stop = relayStop ?? (!amount.trim() || !value ? "Enter an amount" : problem);
 
   const go = useCallback(
-    async (start: PayrollRun) => {
+    async (start: PayrollRun, linkPhrase: string) => {
       setWorking(true);
       setError(null);
       setMade(null);
       stopRef.current = false;
       try {
         const store = await links.linkRuns();
-        const deps = { ...(await engine.deps()), ...(await links.linkDeps()) };
         // The stored copy is the truth (another tab may have moved it on); a new one is saved before anything.
         const fresh = (await store.load()).find((r) => r.id === start.id) ?? start;
+        // Never a quiet unlocked link: a link meant to be locked waits for its phrase.
+        if (needsPhrase(fresh) && !hasPhrase(linkPhrase)) {
+          setError(PHRASE_AGAIN);
+          return;
+        }
+        const deps = { ...(await engine.deps()), ...(await links.linkDeps(needsPhrase(fresh) ? { phrase: linkPhrase } : {})) };
         await store.save(fresh);
         const { withRunLock } = await import("@/lib/starknetPrivacy/payrollStore");
         let done: PayrollRun = fresh;
@@ -200,9 +215,10 @@ export function StarknetLinkView({ engine, links, balance, fee }: { engine: Star
         const row = done.rows[0];
         if (done.state === "done" && row?.status === "paid" && row.link?.id) {
           const l = (await (await links.sentLinks()).load()).find((x) => x.id === row.link!.id);
-          if (l) setMade(sentLinkUrl(l, window.location.origin));
+          if (l) setMade({ url: sentLinkUrl(l, window.location.origin), locked: isLockedLink(l) });
           setAmount("");
           setName("");
+          setPhrase("");
         } else if (done.error) setError(done.error);
         else if (row?.status === "unknown") setError(row.reason ?? "Couldn't tell whether the link was paid. Check Sent links before paying again.");
       } catch (e) {
@@ -230,7 +246,12 @@ export function StarknetLinkView({ engine, links, balance, fee }: { engine: Star
             <p className="mt-1 text-[13px] leading-relaxed text-mute">
               {open.rows[0]?.name}, {starkAmount(BigInt(open.rows[0]?.amount ?? "0"), token)} {token.symbol}. {open.error ?? "Finish it before making another."}
             </p>
-            <button type="button" className="btn btn-ink btn-sm mt-3 h-10" disabled={Boolean(relayStop)} onClick={() => void go(open)}>
+            {needsPhrase(open) && (
+              <div className="mt-3">
+                <LockPhraseField id="sn-link-phrase-again" value={phrase} onChange={setPhrase} again />
+              </div>
+            )}
+            <button type="button" className="btn btn-ink btn-sm mt-3 h-10" disabled={Boolean(relayStop) || (needsPhrase(open) && !hasPhrase(phrase))} onClick={() => void go(open, phrase)}>
               Finish this link
             </button>
           </div>
@@ -259,6 +280,9 @@ export function StarknetLinkView({ engine, links, balance, fee }: { engine: Star
                   className="mt-2 w-full min-w-0 bg-transparent text-[16px] text-foreground outline-none! placeholder:text-faint"
                 />
               </label>
+              <div className="px-1 pt-1">
+                <LockPhraseField id="sn-link-phrase" value={phrase} onChange={setPhrase} disabled={working} />
+              </div>
             </div>
             {fee > 0n && (
               <p className="tnum mt-3 text-[13px] text-mute">
@@ -271,7 +295,7 @@ export function StarknetLinkView({ engine, links, balance, fee }: { engine: Star
               type="button"
               aria-busy={working || undefined}
               disabled={working || Boolean(stop)}
-              onClick={() => value && void go(linkRun(engine, name, value))}
+              onClick={() => value && void go(linkRun(engine, name, value, hasPhrase(phrase)), phrase)}
               className="btn btn-ink btn-lg btn-block mt-5"
             >
               {working ? (
@@ -294,7 +318,7 @@ export function StarknetLinkView({ engine, links, balance, fee }: { engine: Star
         {made && (
           <div className="mt-5" aria-live="polite">
             <p className="mb-2 text-[14px] text-foreground">Your link is ready</p>
-            <LinkBox url={made} />
+            <LinkBox url={made.url} locked={made.locked} />
           </div>
         )}
       </section>
@@ -394,6 +418,7 @@ export function StarknetSentLinks({ links, token, refreshKey = 0 }: { links: Sta
                   <p className="truncate text-[14px] text-foreground">{l.name || "Claim link"}</p>
                   <p className="tnum mt-0.5 text-[12.5px] text-mute">
                     {starkAmount(BigInt(l.amount), token)} {token.symbol}, {new Date(l.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                    {isLockedLink(l) ? ", locked with a phrase" : ""}
                   </p>
                 </div>
                 <span className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium ${st === "waiting" ? "bg-surface text-soft" : st === "used" ? "bg-sealed-soft text-foreground" : "bg-surface text-mute"}`}>
@@ -432,20 +457,20 @@ export function StarknetSentLinks({ links, token, refreshKey = 0 }: { links: Sta
   );
 }
 
-/** The claim in the address bar (a "#sn=" link), read once on arrival and on each new link. */
-export function useStarknetClaimInHash(): StarknetClaim | null {
-  const [claim, setClaim] = useState<StarknetClaim | null>(null);
+/** The claim in the address bar (a "#sn=" link, locked or not), read once on arrival and on each new link. */
+export function useStarknetClaimInHash(): StarknetLinkRead | null {
+  const [link, setLink] = useState<StarknetLinkRead | null>(null);
   useEffect(() => {
-    const read = () => setClaim(claimFromHash(window.location.hash));
+    const read = () => setLink(linkFromHash(window.location.hash));
     read();
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, []);
-  return claim;
+  return link;
 }
 
 /** Above the open-your-account card when a claim link brought someone here. */
-export function StarknetClaimLead({ claim, token }: { claim: StarknetClaim; token: StarknetToken | null }) {
+export function StarknetClaimLead({ claim, token }: { claim: Pick<StarknetClaim, "amount">; token: StarknetToken | null }) {
   return (
     <section className="gl-card p-5 sm:p-6">
       <p className="t-eyebrow">A claim link</p>
@@ -457,8 +482,63 @@ export function StarknetClaimLead({ claim, token }: { claim: StarknetClaim; toke
   );
 }
 
-/** Receive on Starknet with a claim link in the address bar: claim it into this account. */
-export function StarknetClaimCard({ claim }: { claim: StarknetClaim }) {
+/** Receive on Starknet with a claim link in the address bar: claim it into this account, once its phrase opens a locked one. */
+export function StarknetClaimCard({ link }: { link: StarknetLinkRead }) {
+  // A locked link opened with its phrase: its claim, in this page only (never kept, never sent).
+  const [opened, setOpened] = useState<{ from: string; claim: StarknetClaim } | null>(null);
+  const claim = link.claim ?? (opened && opened.from === link.locked.body ? opened.claim : null);
+  if (claim) return <OpenClaimCard claim={claim} />;
+  return <LockedClaimCard key={link.locked!.body} locked={link.locked!} onOpen={(c) => setOpened({ from: link.locked!.body, claim: c })} />;
+}
+
+/** A locked link on Receive: what it holds, and the phrase that opens it. */
+function LockedClaimCard({ locked, onOpen }: { locked: StarknetLockedClaim; onOpen: (claim: StarknetClaim) => void }) {
+  const sn = useStarknet();
+  const [phrase, setPhrase] = useState("");
+  const [unlocking, setUnlocking] = useState(false);
+  const [wrong, setWrong] = useState(false);
+  const token = sn?.token ?? null;
+  if (!sn || !sn.links || !token) return null;
+  const wrongNetwork = locked.network !== sn.network;
+
+  async function unlock() {
+    setUnlocking(true);
+    setWrong(false);
+    try {
+      const c = await unlockClaimBody(locked.body, phrase);
+      if (c) onOpen(c);
+      else setWrong(true);
+    } finally {
+      setUnlocking(false);
+    }
+  }
+
+  return (
+    <section className="gl-card max-w-[720px] p-5 sm:p-7" aria-live="polite">
+      <p className="t-eyebrow">A claim link</p>
+      <p className="tnum mt-2 text-[34px] font-light leading-none tracking-[-0.02em] text-foreground">
+        {starkAmount(locked.amount, token)} {token.symbol}
+      </p>
+      <p className="mt-3 max-w-[56ch] text-[14px] leading-relaxed text-mute">{wrongNetwork ? "This link is for another Starknet network than this app." : LOCKED_LINE}</p>
+      {!wrongNetwork && (
+        <UnlockPhraseField
+          id="sn-claim-phrase"
+          value={phrase}
+          onChange={(v) => {
+            setPhrase(v);
+            setWrong(false);
+          }}
+          onUnlock={() => void unlock()}
+          unlocking={unlocking}
+          wrong={wrong}
+        />
+      )}
+    </section>
+  );
+}
+
+/** A claim link that is open (never locked, or opened with its phrase): claim it into this account. */
+function OpenClaimCard({ claim }: { claim: StarknetClaim }) {
   const sn = useStarknet();
   const [holding, setHolding] = useState<LinkHolding | null>(null);
   const [readError, setReadError] = useState(false);
