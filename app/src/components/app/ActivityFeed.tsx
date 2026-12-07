@@ -7,6 +7,7 @@ import { useAppAccount } from "@/lib/demo";
 import { useNetwork } from "./NetworkProvider";
 import { useActivity } from "@/hooks/useActivity";
 import { activityView } from "@/lib/walletActivity";
+import { SIGN_IN_WORDS } from "@/lib/embeddedWallet";
 
 const PAGE_SIZE = 5;
 
@@ -89,7 +90,7 @@ export function ActivityFeed() {
       <div className="gl-card overflow-hidden">
         <Header />
         <p className="border-t border-line max-sm:px-5 sm:px-6 py-6 text-[13.5px] leading-relaxed text-mute">
-          Connect a wallet to see what the public can see. Private payments never show up here.
+          {SIGN_IN_WORDS} to see what the public can see. Private payments never show up here.
         </p>
       </div>
     );

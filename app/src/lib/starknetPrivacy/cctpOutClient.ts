@@ -108,10 +108,10 @@ export async function cashOutToChain(input: {
     throw new Error("That isn't an address on " + dest.name + ".");
   }
   const fees = destinationFees(info, dest.domain, setup);
-  if (!fees) throw new StarknetRelayError("circle_fee", "The bridge fee for that network isn't available right now. Try again in a minute.");
+  if (!fees) throw new StarknetRelayError("circle_fee", "The transfer fee for that network isn't available right now. Try again in a minute.");
   const burnFee = BigInt(info.fee);
   const costs = cashOutToChainCosts(input.amount, fees.fastBps, fees.forward, session.feeFor(token)?.amount ?? 0n, burnFee);
-  if (!costs) throw new StarknetRelayError("too_small", "That is less than the bridge fee to deliver it.");
+  if (!costs) throw new StarknetRelayError("too_small", "That is less than the transfer fee to deliver it.");
   const oneTime = await nextOneTime(session);
   const calls = oneTimeCalls(cctp, { amount: input.amount, domain: dest.domain, recipient, maxFee: costs.maxFee, relay: session.relayer!, fee: burnFee, hook });
 

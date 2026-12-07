@@ -17,7 +17,7 @@ import { AmountToggle } from "@/components/ui/AmountToggle";
 import { CopyButton } from "@/components/ui/CodeBlock";
 import { AddressChip } from "./AddressChip";
 import { TokenLogo } from "./TokenLogo";
-import { AddIcon, HeroFigure, LockIcon, QuickAction, SendIcon, VaultChips } from "./PortfolioView";
+import { BalanceActions, HeroFigure, LockIcon, VaultChips } from "./PortfolioView";
 import { formatSolAmount, useSolana } from "./SolanaAccount";
 import { SolanaError, SolanaGate, useShownAssets, useSolanaUsd, usd } from "./SolanaParts";
 import { SolanaNotPrivateYet } from "./SolanaVault";
@@ -142,16 +142,7 @@ export function SolanaPortfolioView() {
           </p>
           <SolanaError kind="refresh" className="mt-4" />
 
-          <div className="mt-8 grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-center lg:mt-10">
-            <QuickAction
-              href={firstInWallet ? addAssetHref(firstInWallet.id) : "/app/vault?tab=shield"}
-              label="Add privately"
-              icon={<AddIcon />}
-              primary
-              className="btn-lg max-sm:px-3"
-            />
-            <QuickAction href="/app/vault?tab=move" label="Pay privately" icon={<SendIcon />} outline className="btn-lg max-sm:px-3" />
-          </div>
+          <BalanceActions addHref={firstInWallet ? addAssetHref(firstInWallet.id) : undefined} />
         </div>
 
         {sol.main && (

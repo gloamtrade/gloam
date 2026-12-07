@@ -40,7 +40,7 @@ import { connectSolana, paySolana, preferredSolanaWallet, readSolanaBalance, rec
 import { track } from "@/lib/track";
 import type { TrackEvent } from "@/lib/trackEvents";
 import { failedBeforeSend, solanaDeclined, solanaSurelyNotSent, surelyNotSent, walletDeclined, walletErrorText } from "@/lib/walletErrors";
-import { payRelayTxs, wagmiPayActions } from "@/lib/relayWalletPay";
+import { approvalIn, approvedTooLittle, fittedApproval, payRelayTxs, wagmiPayActions } from "@/lib/relayWalletPay";
 import { SealedField } from "@/components/ui/SealedField";
 import { Select } from "@/components/ui/Select";
 import { useModalFocus } from "@/hooks/useModalFocus";
@@ -52,6 +52,7 @@ import { keepStorage } from "@/lib/backupGate";
 import { SuccessReceipt } from "./SuccessModal";
 import { displayAmount, displayAmountNumber, displayAmountText, typedAmount } from "@/lib/amountShort";
 import { amountChars } from "@/lib/amountText";
+import { SIGN_IN_WORDS } from "@/lib/embeddedWallet";
 
 const noopSubscribe = () => () => {};
 const noop = () => {};
@@ -202,7 +203,7 @@ export function BridgeInCard({
           : `It lands in your wallet on ${dest.chain}, then you add it here privately.`}
       </p>
       <button type="button" disabled={!recipient} onClick={() => setOpen(true)} className="btn btn-ghost btn-sm mt-4">
-        {recipient ? "Bring money over" : "Connect a wallet first"}
+        {recipient ? "Bring money over" : `${SIGN_IN_WORDS} first`}
       </button>
       {recipient && (
         <BridgeSheet
@@ -981,6 +982,15 @@ function BridgeSheet({
         const tx = txs[i]!;
         const last = i === txs.length - 1;
         const chainId = tx.chainId as GloamChainId;
+        const approval = last ? null : approvalIn(tx.data);
+        const tokenDecimals = approvedDecimals(quote.send.chainId, tx.to as Address, quote.send.symbol);
+        const allowanceNow = (spender: Address) =>
+          readContract(config, { address: tx.to as Address, abi: erc20Abi, functionName: "allowance", args: [getAccount(config).address as Address, spender], chainId }).catch(() => null);
+        // Already approved enough (an earlier try, or the rounded-up approve): no prompt for it.
+        if (approval && ((await allowanceNow(approval.spender)) ?? -1n) >= approval.amount) {
+          approved = true;
+          continue;
+        }
         setPriv({
           ...r,
           quote,
@@ -994,7 +1004,10 @@ function BridgeSheet({
           await switchChain(config, { chainId });
         }
         paying = last;
-        const sent = await sendTransaction(config, { to: tx.to as Address, data: tx.data as Hex, value: BigInt(tx.value), chainId });
+        // Rounded up only for a token known by its address (its decimals are sure).
+        const known = bridgeChain(tx.chainId)?.tokens.find((t) => t.address.toLowerCase() === tx.to.toLowerCase());
+        const data = approval && known ? fittedApproval(tx.data as Hex, known.decimals, known.symbol) : (tx.data as Hex);
+        const sent = await sendTransaction(config, { to: tx.to as Address, data, value: BigInt(tx.value), chainId });
         if (last) {
           hash = sent;
         } else {
@@ -1005,16 +1018,12 @@ function BridgeSheet({
             throw e;
           });
           if (rec.status !== "success") throw new Error("The approval didn't go through.");
-          // Some wallets (OKX among them) let the approval be edited down. A payment
-          // above what was approved fails in the wallet's own check, so stop here and
-          // say so instead of handing over a payment that cannot go through.
-          if (tx.data.slice(0, 10).toLowerCase() === "0x095ea7b3") {
-            const spender = `0x${tx.data.slice(34, 74)}` as Address;
-            const needed = BigInt(`0x${tx.data.slice(74, 138)}`);
-            const allowed = await readContract(config, { address: tx.to as Address, abi: erc20Abi, functionName: "allowance", args: [getAccount(config).address as Address, spender], chainId }).catch(() => null);
-            if (allowed !== null && allowed < needed) {
-              throw new Error(`Your wallet approved less than this payment needs (${formatUnits(allowed, approvedDecimals(quote.send.chainId, tx.to as Address, quote.send.symbol))} of ${quote.send.amount} ${quote.send.symbol}). Try again and approve the amount shown, without editing it.`);
-            }
+          // A wallet can still let the approval be edited down. A payment above what
+          // was approved fails in the wallet's own check, so stop here and say so
+          // instead of handing over a payment that cannot go through.
+          if (approval) {
+            const allowed = await allowanceNow(approval.spender);
+            if (allowed !== null && allowed < approval.amount) throw new Error(approvedTooLittle(allowed, approval.amount, tokenDecimals, quote.send.symbol));
           }
           approved = true;
           // Some wallets check the payment against a node that hasn't seen the approval yet

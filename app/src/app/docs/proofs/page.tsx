@@ -66,7 +66,8 @@ export default function DocsProofsPage() {
         of a payment can make this proof: it shows the payment happened, not
         which side of it you were on. It works for
         payments sent to your Gloam address, claim links and payroll payouts, once
-        you have claimed them.
+        you have claimed them. One spent before it was secured can&apos;t be proved,
+        since that is how a payment the sender moved back looks.
       </p>
 
       <h3 id="payroll-total">Payroll total</h3>
@@ -98,6 +99,11 @@ export default function DocsProofsPage() {
           payer until the payee secures it.
         </li>
         <li>
+          A payroll total shows each payment was made. It does not show any of
+          them reached its payee for good: until each payee secures their
+          payment, the sender can still move it back.
+        </li>
+        <li>
           A proof of funds checks that its backing notes are unspent at the
           moment you check it. Check it right before you rely on it, and know it
           can be spent after.
@@ -106,6 +112,10 @@ export default function DocsProofsPage() {
           If you lend, ship or advance money against a proof, hold the value
           yourself: take the payment into your own Gloam balance first, or use
           an escrow. Don&apos;t treat a passing check as settlement.
+        </li>
+        <li>
+          To accept a payment, wait until it shows as secured in your own
+          balance.
         </li>
       </ul>
 
@@ -137,7 +147,7 @@ export default function DocsProofsPage() {
             </tr>
             <tr>
               <td>Payroll total</td>
-              <td>The asset, the run&apos;s total, how many people were paid, and when the payments landed</td>
+              <td>The asset, the run&apos;s total, how many payments, and when the payments landed</td>
               <td>What each person got, their names and addresses, your balance</td>
             </tr>
           </tbody>

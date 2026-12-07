@@ -46,11 +46,15 @@ export function isFundsNote(n: LocalNote): boolean {
 /**
  * A payment someone sent this wallet. Claimed payments (a Gloam address
  * payment, a claim link, a payroll payout) are saved with an `imp-` id; change,
- * deposits and trades are not. Spent ones still count: the payment still
- * happened. One the vault hasn't shown yet is not a payment yet. The prover
- * checks the note on chain before proving.
+ * deposits and trades are not. One the vault hasn't shown yet is not a payment
+ * yet. A secured one still counts once it is spent: the payment happened and
+ * was the payee's. So does one the payee spent before securing it. One found
+ * spent by someone else before it was secured (`movedBack`) does not: that is
+ * how it looks when the sender moved it back, and the payee never held it for
+ * good. The prover checks the note on chain before proving.
  */
 export function isReceivedPayment(n: LocalNote): boolean {
+  if (n.movedBack) return false;
   return n.id.startsWith("imp-") && isCircuitNote(n) && !n.unfunded;
 }
 

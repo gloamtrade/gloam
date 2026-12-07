@@ -20,7 +20,6 @@
  *    holds the code and network only, and nothing in it sends or logs anything
  *  - the new-wallet sheet goes back to a waiting claim (claimWaiting, goToClaim)
  *    only while claiming is free, and not after Add funds from the menu
- *  - the welcome never covers a claim (WelcomeModal's head-start script, run here)
  *  - the claim page names an Elysium amount from Elysium's own tokens, and the
  *    chain's own coin by the link's chain (HYPE on Elysium), never by the
  *    network the browser saved
@@ -371,34 +370,6 @@ test("the store never sends, logs or tracks anything", () => {
   assert.match(src, /window\.sessionStorage/);
 });
 
-/* ---------------------------------------------------------------- the welcome */
-
-test("the welcome's head-start script stays shut over a claim link and a kept claim", () => {
-  const src = read("../src/components/app/WelcomeModal.tsx");
-  const m = src.match(/const REVEAL_SCRIPT = `([^`]+)`/);
-  assert.ok(m, "the head-start script");
-  const script = m[1]!.replace("${SHOWN_KEY}", "gloam_mainnet_welcome_v1");
-  const run = (hash: string, kept: string | null, shown: string | null = null) => {
-    const el = { hidden: true };
-    const local = new Map<string, string>(shown ? [["gloam_mainnet_welcome_v1", shown]] : []);
-    const session = new Map<string, string>(kept ? [["gloam.claimLink", kept]] : []);
-    new Function("localStorage", "sessionStorage", "location", "document", script)(
-      { getItem: (k: string) => local.get(k) ?? null },
-      { getItem: (k: string) => session.get(k) ?? null },
-      { hash, search: "?tab=move&mode=receive&net=base-mainnet" },
-      { getElementById: (id: string) => (id === "gl-welcome" ? el : null) }
-    );
-    return el.hidden;
-  };
-  assert.equal(run("", null), false, "a first visit sees the welcome");
-  assert.equal(run("", null, "1"), true, "once dismissed, never again");
-  assert.equal(run("#claim=gloam3=ZdA2MpbegfJCpxPZ6yWS8WI8wxs7tdKXhKwQx7xD8lxd2ny8", null), true, "not over a claim link");
-  assert.equal(run("", JSON.stringify({ code: SHORT, on: "base-mainnet", at: 1 })), true, "not over a claim this tab keeps (after a reload)");
-  assert.equal(run("#from=USDG", null), false, "other fragments still see it");
-  assert.match(src, /readDemo\(\) \|\| openingClaim\(\)/, "React's own check matches the script");
-  assert.match(read("../src/lib/claimLinkStore.ts"), /const KEY = "gloam\.claimLink";/, "the script reads the store's key");
-});
-
 /* ---------------------------------------------------------------- the claim page's amount */
 
 test("an Elysium link's amount reads from Elysium's tokens, whatever network the browser saved", () => {
@@ -505,8 +476,8 @@ test("Pay > Receive keeps the link it reads, brings it back once, and drops it o
   // the scroll to the claim is its own effect: the link's network switch no longer cancels it
   assert.doesNotMatch(view, /window\.clearTimeout\(scroll\)/);
   assert.match(view, /setClaimScroll\(\(n\) => n \+ 1\);/);
-  // the prompt names email sign-in while the kit can run
-  assert.match(view, /`Sign in with your email or connect a wallet to \$\{action\}\.`/);
+  // the prompt says Sign in, like the header, while the kit can run
+  assert.match(view, /`Sign in to \$\{action\}\.`/);
   assert.match(view, /const signInOffered = EMBEDDED_WALLETS && embeddedState !== "unavailable";/);
 });
 

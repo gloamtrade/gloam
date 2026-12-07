@@ -883,7 +883,28 @@ export async function payPrivately(s: RingsSession, to: string, asset: RingsAsse
  * default). Public on chain: the private account, the address, the asset and
  * the amount.
  */
+/**
+ * Cash `amount` out to `to`. With the fee on (lib/solanaRings/cashOutFee) it
+ * is two withdrawals: the amount less the fee to `to` first, then the fee to
+ * Gloam. The first one's signature is what this returns: once it lands the
+ * cash out is done, so a fee that fails to go out is let go, never retried
+ * against the user's balance later.
+ */
 export async function cashOut(s: RingsSession, to: string, asset: RingsAsset, amount: bigint, opts?: SendOptions): Promise<string> {
+  const { cashOutSplit, SOLANA_FEE_RECIPIENT } = await import("./cashOutFee");
+  const { out, fee } = cashOutSplit(amount, to);
+  const sig = await withdraw(s, to, asset, out, opts);
+  if (fee > 0n && SOLANA_FEE_RECIPIENT) {
+    try {
+      await withdraw(s, SOLANA_FEE_RECIPIENT, asset, fee, { onStep: opts?.onStep });
+    } catch (e) {
+      console.warn("Solana cash-out fee not sent", e);
+    }
+  }
+  return sig;
+}
+
+async function withdraw(s: RingsSession, to: string, asset: RingsAsset, amount: bigint, opts?: SendOptions): Promise<string> {
   const { buildWithdrawalTransaction } = await import("@heliuslabs/spr/wallet");
   return relayed(
     s,

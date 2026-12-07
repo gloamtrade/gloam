@@ -17,9 +17,10 @@
  *    salted for Starknet) or a backup code made in this browser
  *    (components/app/GloamAccountParts GloamRootOpen, lib/starknetPrivacy/gloamCodes).
  * The open account is held for the visit (`kept`, below), and its 32-byte
- * seed is sealed on this device for KEEP_DAYS (lib/starknetPrivacy/keep), so a
- * reload reopens it with no prompt. Signing out, Disconnect or another wallet
- * forgets it.
+ * seed is sealed on this device for KEEP_DAYS (lib/starknetPrivacy/keep), one
+ * record per wallet, so a reload, a wallet that locks itself or a switch back to
+ * a wallet reopens it with no prompt. Only signing out (Disconnect, or signing
+ * out of the Gloam wallet) forgets them.
  *
  * Nothing here loads the Starknet SDK until Starknet is picked.
  */
@@ -32,12 +33,15 @@ import { STARKNET_ENABLED, STARKNET_NETWORK, type StarknetToken } from "@/lib/st
 import type { StarknetRelayInfo, StarknetSession } from "@/lib/starknetPrivacy/session";
 import type { CctpInfo, PendingBringIn } from "@/lib/starknetPrivacy/cctpClient";
 import { forgetStarknetAccount, keepStarknetAccount, keptStarknetAccount, starknetKeepDb } from "@/lib/starknetPrivacy/keep";
+import { onForgetClaim } from "@/lib/claimLinkStore";
 import type { PayrollDeps, Reach } from "@/lib/starknetPrivacy/payroll";
 import type { PayrollStore } from "@/lib/starknetPrivacy/payrollStore";
 import type { ScheduleStore } from "@/lib/starknetPrivacy/payrollSchedule";
 import type { SentLinksStore } from "@/lib/starknetPrivacy/sentLinks";
 import type { ClaimResult, LinkHolding } from "@/lib/starknetPrivacy/claim";
 import { isStarknetClaimHash } from "@/lib/starknetPrivacy/claimLink";
+import { bridgeChain } from "@/lib/bridge";
+import type { RouteStop } from "./RouteStream";
 
 /** How a Gloam wallet opens its private account here (never a signature): what the wait's first step says, and the seed. */
 export type StarknetOpener = { first: string; seed: (index: number) => Promise<Uint8Array> };
@@ -48,18 +52,29 @@ export type StarknetTaskKind = "setup" | "restore" | "add" | "pay" | "cashout" |
  * Bringing USDC in from another network (lib/starknetPrivacy/cctpClient): the
  * source chain's own steps and burn first (`burn`, signed in the person's
  * wallet there), or a burn already sent (`resume`); then Circle, the relay's
- * receive and the private add.
+ * receive and the private add. `from` is the chain the money leaves (its id in
+ * lib/bridge), drawn as the route's first stop.
  */
 export type StarknetBringInPlan =
   | {
+      from: number;
       sourceSteps: string[];
       /** Sign on the source chain; `keep` the burn on this device as soon as it is sent (before its receipt). */
       burn: (step: (at: number, detail?: string) => void, keep: (p: PendingBringIn) => void) => Promise<PendingBringIn>;
     }
   | { resume: PendingBringIn };
 
-/** A wait, named step by step (the same shape SolanaSteps draws). */
-export type StarknetTask = { kind: StarknetTaskKind; steps: string[]; at: number; detail?: string };
+/**
+ * A wait, named step by step (the same shape SolanaSteps draws). One that moves
+ * money between networks also has its `route`: the stops, and where the money
+ * is at each step (RouteStream draws it).
+ */
+export type StarknetTask = { kind: StarknetTaskKind; steps: string[]; at: number; detail?: string; route?: StarknetRoute };
+export type StarknetRoute = { stops: RouteStop[]; where: number[] };
+
+const STARKNET_STOP: RouteStop = { name: "Starknet", logo: "/brand/networks/starknet.svg" };
+const PRIVATE_STOP: RouteStop = { name: "Private", private: true };
+const chainStop = (chainId: number): RouteStop => ({ name: bridgeChain(chainId)?.name ?? "Your wallet", chainId });
 
 /** What a payroll run needs from the open account (components/app/StarknetPayrollView). */
 export type StarknetPayrollEngine = {
@@ -197,7 +212,7 @@ const STEPS: Record<Exclude<StarknetTaskKind, "refresh">, string[]> = {
   add: ["Approving", "Waiting for Starknet", "Adding privately"],
   pay: ["Waiting for Starknet", "Paying privately"],
   cashout: ["Waiting for Starknet", "Cashing out"],
-  bringin: ["Waiting for the bridge", "Arriving on Starknet", "Waiting for Starknet", "Adding privately"],
+  bringin: ["On its way to Starknet", "Arriving on Starknet", "Confirming on Starknet", "Adding privately"],
 };
 
 export function StarknetAccountProvider({ children }: { children: ReactNode }) {
@@ -255,25 +270,23 @@ export function StarknetAccountProvider({ children }: { children: ReactNode }) {
     setError(null);
   }, [mainAddress]);
 
-  // A wallet that was connected on this page and then isn't (Disconnect, signing out of
-  // the Gloam wallet): this device forgets its account. A reload's moment with no wallet
-  // yet is not one: nothing was connected on this page.
-  const wasConnected = useRef<string | null>(null);
-  useEffect(() => {
-    if (mainAddress) {
-      wasConnected.current = mainAddress;
-      return;
-    }
-    if (!wasConnected.current) return;
-    kept.delete(wasConnected.current);
-    wasConnected.current = null;
-    const db = starknetKeepDb();
-    if (db) void forgetStarknetAccount(db).catch(() => {});
-  }, [mainAddress]);
-
   // Opened on this device before: reopen it from its sealed seed, with no prompt.
   const [restoring, setRestoring] = useState(false);
   const restoredFor = useRef<string | null>(null);
+  // Signing out (Disconnect, signing out of the Gloam wallet: both call forgetClaim) forgets
+  // every account this device kept. A wallet that only goes quiet (it locked itself, or
+  // switched to another account) keeps them, so coming back opens with no prompt.
+  useEffect(
+    () =>
+      onForgetClaim(() => {
+        kept.clear();
+        restoredFor.current = null;
+        const db = starknetKeepDb();
+        if (db) void forgetStarknetAccount(db).catch(() => {});
+      }),
+    []
+  );
+
   useEffect(() => {
     if (!on || !mainAddress || !relay?.on || kept.has(mainAddress) || restoredFor.current === mainAddress) return;
     restoredFor.current = mainAddress;
@@ -287,30 +300,39 @@ export function StarknetAccountProvider({ children }: { children: ReactNode }) {
         seed?.fill(0);
         return;
       }
+      const slot = { network: STARKNET_NETWORK, owner, index: 0 };
       setRestoring(true);
+      let opened: StarknetSession | null = null;
+      let token: StarknetToken | undefined;
       try {
-        await run("restore", async () => {
-          const [s, a, c] = await lib();
-          const cfg = c.starknetConfig();
-          const keys = await a.keysFromSeed(seed, 0, cfg.accountClassHash);
-          const opened = new s.StarknetSession(cfg, keys, relay, window.location.origin);
-          const t = cfg.tokens[0];
-          // Kept only once it was open; if it isn't any more (another network's record, a reset devnet), the person opens it again.
-          // A node that can't answer throws (the error shows, the record stays for the next visit): that is never "gone".
-          if (!t || !(await opened.stillOpen(t))) {
-            await forgetStarknetAccount(db).catch(() => {});
-            return false;
-          }
-          if (!live) return false;
-          kept.set(owner, opened);
-          // The balances are read by the session's effect, below, without holding this wait open.
-          setSession(opened);
-          return true;
-        });
+        const [s, a, c] = await lib();
+        const cfg = c.starknetConfig();
+        const keys = await a.keysFromSeed(seed, 0, cfg.accountClassHash);
+        opened = new s.StarknetSession(cfg, keys, relay, window.location.origin);
+        token = cfg.tokens[0];
+        // Sealed again from today: an account in use never runs out.
+        const again = seed.slice();
+        void keepStarknetAccount(db, { ...slot, seed: again })
+          .catch(() => {})
+          .finally(() => again.fill(0));
+      } catch {
+        opened = null;
       } finally {
         seed.fill(0);
         if (live) setRestoring(false);
       }
+      if (!opened || !live) return;
+      // Open at once: the balances are read by the session's effect, below. The check that it
+      // is still open runs behind it; only a clear "not open" (a reset devnet) closes it again.
+      // A node that can't answer is never "gone": the account stays.
+      kept.set(owner, opened);
+      setSession(opened);
+      const session = opened;
+      const still = token ? await session.stillOpen(token).catch(() => true) : false;
+      if (still) return;
+      await forgetStarknetAccount(db, slot).catch(() => {});
+      if (kept.get(owner) === session) kept.delete(owner);
+      if (live) setSession((cur) => (cur === session ? null : cur));
     })();
     return () => {
       live = false;
@@ -364,14 +386,14 @@ export function StarknetAccountProvider({ children }: { children: ReactNode }) {
   }, [session, on, readBalances]);
 
   const run = useCallback(
-    async <T,>(kind: StarknetTaskKind, work: (step: (at: number, detail?: string) => void) => Promise<T>, named?: string[]): Promise<T | null> => {
+    async <T,>(kind: StarknetTaskKind, work: (step: (at: number, detail?: string) => void) => Promise<T>, named?: string[], route?: StarknetRoute): Promise<T | null> => {
       if (busy.current) return null;
       busy.current = true;
       setError(null);
       const steps = named ?? (kind === "refresh" ? ["Reading your balance"] : STEPS[kind]);
-      setTask({ kind, steps, at: 0 });
+      setTask({ kind, steps, at: 0, route });
       try {
-        return await work((at, detail) => setTask({ kind, steps, at: Math.min(at, steps.length - 1), detail }));
+        return await work((at, detail) => setTask({ kind, steps, at: Math.min(at, steps.length - 1), detail, route }));
       } catch (e) {
         setError({ kind, message: say(e) });
         return null;
@@ -545,6 +567,11 @@ export function StarknetAccountProvider({ children }: { children: ReactNode }) {
       const info = cctp;
       if (!s || !t || !info?.on) return null;
       const lead = "burn" in plan ? plan.sourceSteps : [];
+      // From the source, onto Starknet, into the private balance.
+      const route: StarknetRoute = {
+        stops: [chainStop("burn" in plan ? plan.from : plan.resume.chainId), STARKNET_STOP, PRIVATE_STOP],
+        where: [...lead.map(() => 0), 0.5, 1, 1, 1.5],
+      };
       const hash = await run(
         "bringin",
         async (step) => {
@@ -576,7 +603,8 @@ export function StarknetAccountProvider({ children }: { children: ReactNode }) {
             },
           });
         },
-        [...lead, ...STEPS.bringin]
+        [...lead, ...STEPS.bringin],
+        route
       );
       setRelay(s.relayInfo);
       await readBalances(s).catch(() => {});
@@ -600,7 +628,8 @@ export function StarknetAccountProvider({ children }: { children: ReactNode }) {
           const c = await import("@/lib/starknetPrivacy/cctpOutClient");
           return c.cashOutToChain({ session: s, token: t, info, dest, recipient, amount, step, origin: window.location.origin });
         },
-        ["Waiting for Starknet", "Cashing out", "Waiting for the bridge", `Arriving on ${dest.name}`]
+        ["Confirming on Starknet", "Cashing out", `On its way to ${dest.name}`, `Arriving on ${dest.name}`],
+        { stops: [PRIVATE_STOP, STARKNET_STOP, chainStop(dest.chainId)], where: [0.5, 1, 1.5, 2] }
       );
       setRelay(s.relayInfo);
       await readBalances(s).catch(() => {});
@@ -648,7 +677,7 @@ export function StarknetAccountProvider({ children }: { children: ReactNode }) {
       close: () => {
         if (mainAddress) kept.delete(mainAddress);
         const db = starknetKeepDb();
-        if (db) void forgetStarknetAccount(db).catch(() => {});
+        if (db && mainAddress) void forgetStarknetAccount(db, { network: STARKNET_NETWORK, owner: mainAddress, index: 0 }).catch(() => {});
         setSession(null);
         setPrivate(null);
         setPublic(null);

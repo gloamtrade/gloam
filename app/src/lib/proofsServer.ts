@@ -95,6 +95,28 @@ export type ApiVerifyResult = {
   unspent: boolean | null;
   /** When this check ran (ISO 8601). */
   checkedAt: string;
+  /**
+   * Always false: a passing check is never settlement, as with the SDK's x402
+   * verify (GLOAM_NOT_FINAL). A payment is only the payee's once they secure it
+   * in their own balance; until then the sender, who made its secret, can still
+   * move it back. Money is only final once it is in your own Gloam balance.
+   */
+  final: false;
+  /** Why this result is not settlement, in a sentence, for this kind of proof (FINALITY). */
+  finality: string;
+};
+
+/**
+ * What each kind of proof can't promise, returned as `finality` on every result.
+ * A payment or payroll payout stays open to its sender until the payee secures
+ * it; a balance or funds can be spent by the holder right after the check.
+ */
+export const FINALITY: Record<ApiVerifyResult["kind"], string> = {
+  payment: "Not settlement. Until the payee secures this payment in their own balance, the sender can still move it back.",
+  payroll: "Not settlement. Until each payee secures their payment in their own balance, the sender can still move it back.",
+  balance:
+    "Not a hold. The holder can spend this balance at any time, and if it came in as a payment, the sender can still move it back until it is secured.",
+  funds: "Not a hold. The holder can spend these funds right after this check.",
 };
 
 /** Options for a check: `expectVerifier` fails a proof made for any other reader. */
@@ -217,6 +239,8 @@ async function verifyDisclosureServer(text: string): Promise<ApiVerifyResult> {
     network: proofNetwork(d.chainId),
     unspent: null,
     checkedAt: new Date().toISOString(),
+    final: false,
+    finality: FINALITY.balance,
   };
 }
 
@@ -276,5 +300,7 @@ export async function verifyProofText(raw: unknown, opts: VerifyOptions = {}): P
     network: proofNetwork(p.chainId),
     unspent: unspentOf(p.kind, r.checks),
     checkedAt: new Date().toISOString(),
+    final: false,
+    finality: FINALITY[p.kind],
   };
 }

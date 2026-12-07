@@ -105,6 +105,30 @@ import { SWAP_SEND_MARGIN_SECONDS, encodeRoute, escrowAddress, isKnownRoute, isS
 import { knownTokens } from "@/lib/tokens";
 import { NAMES_REGISTRAR_ADDRESS, NAME_CLAIM_CHAIN_ID, claimArgs, claimEscrowKey, nameClaimRefundAmount, nameEscrowAddress, namesRegistrarAbi } from "@/lib/nameClaim";
 import { GLOAM_TOKEN } from "@/lib/buybacks";
+import {
+  MONTRA_CHAIN_ID,
+  MONTRA_FACTORY,
+  MONTRA_HOLDERS,
+  MONTRA_LAUNCHER_ADDRESS,
+  MONTRA_REGISTRY,
+  buyFromJson,
+  isMontraVaultAsset,
+  launchFromJson,
+  montraBuyHash,
+  montraBuyJsonOf,
+  montraEscrowAddress,
+  montraEscrowKey,
+  montraLaunchHash,
+  montraLaunchJsonOf,
+  montraLaunchProblem,
+  montraLauncherAbi,
+  montraRefundAmount,
+  type MontraBuy,
+  type MontraEscrowKey,
+  type MontraLaunchParams,
+  type MontraRefund,
+  type MontraSpend,
+} from "@/lib/montra";
 import { GAS_HIGH_CODE, formatGwei, gasHighMessage, maxFeeCapWei, maxGasPriceWei as maxGasPriceWeiFor, readGas } from "@/lib/relay/gasCeiling";
 import { ETH_USD_FEED, FEED_MAX_AGE_SEC, ethUsdFeedAbi, hasSwapFloor, smallestSwapUsd, swapFloorMessage } from "@/lib/relay/swapFloor";
 import {
@@ -250,6 +274,24 @@ const REVERT_MESSAGES: Record<string, string> = {
   BadRoute: "This swap route is not allowed.",
   NativeRefused: "This swap route is not allowed.",
   FeeOnTransferNotSupported: "This token cannot be swapped into the vault.",
+  // the Montra launcher's and Montra's own (lib/montra)
+  BadRecipient: "That wallet can't take the tokens. Paste a fresh wallet address.",
+  BadFeeRoute: "Name who gets the creator fees.",
+  PermitNotAllowed: "A private launch takes no permit.",
+  WrongAsset: "This balance is in the wrong asset for this pool.",
+  LaunchFeeNeedsHype: "This launch needs a HYPE balance.",
+  MontraMoved: "Montra moved its contracts. Private launches and buys wait until Gloam checks the new ones.",
+  UnknownPool: "That isn't a Montra token.",
+  BadKeep: "Leave less HYPE for gas than the whole amount.",
+  ShortInput: "This balance doesn't cover it. Try a smaller amount.",
+  Expired: "This took too long to send. Try again.",
+  ConfigDisabled: "This fee tier isn't open right now. Pick another.",
+  InvalidConfigId: "This fee tier isn't open right now. Pick another.",
+  LaunchesPaused: "Montra has paused launches for now. Try again later.",
+  QuoteNotEnabled: "Montra isn't taking launches paired with this asset right now.",
+  EmptyString: "Give the token a name and a ticker.",
+  InvalidFeeRecipient: "Name who gets the creator fees.",
+  InvalidFeeRoute: "The creator fee shares must add up to 100%.",
 };
 
 /** The router's call, with the vault's errors it can bubble up, for plain-language reverts. */
@@ -262,6 +304,9 @@ const swapCallAbi = [
 
 /** The private name claim's call (lib/nameClaim), with the vault's errors. */
 const nameClaimCallAbi = [...namesRegistrarAbi, ...POOL_ERRORS, { type: "error" as const, name: "OverDepositLimit", inputs: [] }] as const;
+
+/** The Montra launcher's calls (lib/montra), with the vault's errors. */
+const montraCallAbi = [...montraLauncherAbi, ...POOL_ERRORS, { type: "error" as const, name: "OverDepositLimit", inputs: [] }] as const;
 
 /** v3's calls, with the same vault errors. */
 const swapV3CallAbi = [
@@ -724,6 +769,11 @@ const SEND_GAS_MOST: Partial<Record<Call["kind"], bigint>> = {
   swapExit: 400_000n,
   // a cash out, a registry write and a token pull: about 450k
   nameClaim: 1_200_000n,
+  // a cash out, a token, its pool and seed, and the first buy: 1.0 to 1.2M on a fork
+  montraLaunch: 2_000_000n,
+  // a cash out and one swap: about 450k
+  montraBuy: 1_000_000n,
+  montraExit: 400_000n,
 };
 // Elysium (99901, testnet 99801) is an Arbitrum Orbit chain like Robinhood Chain: its
 // estimates carry a parent-chain (HyperEVM) cost too, so it gets the same room.
@@ -757,17 +807,25 @@ export type Call =
   | { kind: "swap"; router: Address; args: readonly [SwapSpend, SwapDeposit, SwapDeposit, Hex] }
   | { kind: "swapV3"; router: Address; args: readonly [SwapSpend, SwapDeposit, SwapDeposit, Hex, Address, bigint] }
   | { kind: "swapExit"; router: Address; args: readonly [Address, Required<EscrowKey>, Address, Hex] }
-  | { kind: "nameClaim"; registrar: Address; args: ReturnType<typeof claimArgs> };
+  | { kind: "nameClaim"; registrar: Address; args: ReturnType<typeof claimArgs> }
+  | { kind: "montraLaunch"; launcher: Address; args: readonly [MontraSpend, MontraLaunchParams, Address, MontraRefund, Address, bigint] }
+  | { kind: "montraBuy"; launcher: Address; args: readonly [MontraSpend, MontraBuy, MontraRefund, Address, bigint] }
+  | { kind: "montraExit"; launcher: Address; args: readonly [Address, MontraEscrowKey, Address, Hex] };
 
 /** Public addresses a call pays out to: a cash out's and a swap exit's. */
 function publicRecipients(call: Call): Address[] {
-  if (call.kind === "swapExit") return [call.args[2]];
+  if (call.kind === "swapExit" || call.kind === "montraExit") return [call.args[2]];
+  // a private launch or buy pays its fresh address (the tokens, and the rest of the note)
+  if (call.kind === "montraLaunch") return [call.args[2]];
+  if (call.kind === "montraBuy") return [call.args[1].to];
   return call.kind === "unshield" ? [call.args[4]] : [];
 }
 
 /** The asset a public payout moves. */
 function payoutAsset(call: Call): Address | null {
   if (call.kind === "unshield") return call.args[3];
+  if (call.kind === "montraLaunch" || call.kind === "montraBuy") return call.args[0].asset;
+  if (call.kind === "montraExit") return call.args[0];
   return call.kind === "swapExit" ? call.args[0] : null;
 }
 
@@ -784,7 +842,14 @@ export async function screenCall(call: Call, net?: GloamNetwork): Promise<void> 
   if (recipients.length === 0) return;
   const asset = payoutAsset(call);
   // an exit is paid by the swap's escrow itself (SwapEscrow2), a cash out by the vault
-  const sender = call.kind === "swapExit" ? escrowAddress(call.router, call.args[0], call.args[1]) : net?.pool ?? undefined;
+  const sender =
+    call.kind === "swapExit"
+      ? escrowAddress(call.router, call.args[0], call.args[1])
+      : call.kind === "montraExit"
+        ? montraEscrowAddress(call.launcher, call.args[0], call.args[1])
+        : call.kind === "montraLaunch" || call.kind === "montraBuy"
+          ? call.launcher
+          : net?.pool ?? undefined;
   const context = net && asset !== null ? { chainId: net.chainId, asset, flow: "cashout" as const, sender } : undefined;
   const { allowed, message } = await screenAddresses(recipients, context);
   if (!allowed) {
@@ -901,6 +966,10 @@ function callTx(net: GloamNetwork, call: Call): { to: Address; data: Hex } | nul
       return { to: call.router, data: encodeFunctionData({ abi: swapV3CallAbi, functionName: "swap", args: call.args }) };
     case "nameClaim":
       return { to: call.registrar, data: encodeFunctionData({ abi: nameClaimCallAbi, functionName: "claim", args: call.args }) };
+    case "montraLaunch":
+      return { to: call.launcher, data: encodeFunctionData({ abi: montraCallAbi, functionName: "launch", args: call.args }) };
+    case "montraBuy":
+      return { to: call.launcher, data: encodeFunctionData({ abi: montraCallAbi, functionName: "buy", args: call.args }) };
     default:
       return null;
   }
@@ -1096,6 +1165,12 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
         return pub.estimateContractGas({ address: call.router, abi: swapV3CallAbi, functionName: "exit", args: call.args, account });
       case "nameClaim":
         return pub.estimateContractGas({ address: call.registrar, abi: nameClaimCallAbi, functionName: "claim", args: call.args, account });
+      case "montraLaunch":
+        return pub.estimateContractGas({ address: call.launcher, abi: montraCallAbi, functionName: "launch", args: call.args, account });
+      case "montraBuy":
+        return pub.estimateContractGas({ address: call.launcher, abi: montraCallAbi, functionName: "buy", args: call.args, account });
+      case "montraExit":
+        return pub.estimateContractGas({ address: call.launcher, abi: montraCallAbi, functionName: "exit", args: call.args, account });
     }
   };
   let fees: FeeCap | undefined;
@@ -1120,6 +1195,12 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
         return wallet.writeContract({ address: call.router, abi: swapV3CallAbi, functionName: "exit", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
       case "nameClaim":
         return wallet.writeContract({ address: call.registrar, abi: nameClaimCallAbi, functionName: "claim", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
+      case "montraLaunch":
+        return wallet.writeContract({ address: call.launcher, abi: montraCallAbi, functionName: "launch", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
+      case "montraBuy":
+        return wallet.writeContract({ address: call.launcher, abi: montraCallAbi, functionName: "buy", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
+      case "montraExit":
+        return wallet.writeContract({ address: call.launcher, abi: montraCallAbi, functionName: "exit", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
     }
   };
 
@@ -1281,7 +1362,7 @@ function afterReply(task: () => Promise<void>): void {
  */
 async function submitSpend(
   net: GloamNetwork,
-  call: Extract<Call, { kind: "transfer" | "unshield" | "swap" | "swapV3" | "swapExit" | "nameClaim" }>,
+  call: Extract<Call, { kind: "transfer" | "unshield" | "swap" | "swapV3" | "swapExit" | "nameClaim" | "montraLaunch" | "montraBuy" | "montraExit" }>,
   opts: Pick<SubmitOpts, "afterDryRun" | "returning" | "onEnd" | "sender" | "screened" | "watchUntil" | "beforeBroadcast"> & {
     precheck?: () => Promise<void>;
     /** What the lock is on, the nullifier unless said. */
@@ -1294,9 +1375,9 @@ async function submitSpend(
   // so one proof can't be relayed into reverts at the relay's cost (sweep 30 November).
   const plainSpend = call.kind === "transfer" || call.kind === "unshield";
   const nullifier =
-    call.kind === "swapExit"
+    call.kind === "swapExit" || call.kind === "montraExit"
       ? call.args[1].nullifier
-      : isSwap || call.kind === "nameClaim"
+      : isSwap || call.kind === "nameClaim" || call.kind === "montraLaunch" || call.kind === "montraBuy"
         ? call.args[0].nullifier
         : call.args[2];
   const key = inflightKey(net.chainId, lockOn ?? nullifier);
@@ -1732,6 +1813,161 @@ export async function relayNameClaim(net: GloamNetwork, body: Record<string, unk
       beforeBroadcast: (tx) => (refunding ? undefined : hooks.beforeBroadcast?.(tx)),
     }
   );
+}
+
+/** A whole number that may be zero (a launch's first buy, a buy's gas), as a decimal string. */
+function asUint(v: unknown, field: string): bigint {
+  if (typeof v !== "string" || !/^\d{1,78}$/.test(v)) throw new RelayError(`Invalid ${field}.`);
+  return BigInt(v);
+}
+
+export const MONTRA_REFUND_ROOM_MESSAGE =
+  "The vault is not taking that much of this asset back right now, so this could not be refunded if it had to be. Try a smaller amount.";
+
+/**
+ * A private launch or buy on Montra (lib/montra, contracts/src/GloamMontraLauncher.sol):
+ * one note in the Elysium vault pays Montra through the shared launcher, so no wallet of
+ * the person's launches or buys. Sent the way a name claim is: the note's lock, its dry
+ * run, a gas hold, and its escrow kept so a plain cash out to it is refused once the
+ * proofs are out. When the note was already spent to this escrow (its unshield sent on
+ * its own), the same call puts the money back as the refund note.
+ */
+export async function relayMontra(net: GloamNetwork, body: Record<string, unknown>, sender?: Sender, hooks: SendHooks = {}) {
+  const launcher = MONTRA_LAUNCHER_ADDRESS;
+  if (!launcher || net.chainId !== MONTRA_CHAIN_ID || !net.pool) {
+    throw new RelayError("Private launches on Montra are not live on this network.", 400, "no_montra");
+  }
+  if (body.launcher != null && asAddress(body.launcher, "launcher").toLowerCase() !== launcher.toLowerCase()) {
+    throw new RelayError("That is not the Gloam Montra launcher.", 400, "montra_launcher");
+  }
+  const s = (body.spend ?? {}) as Record<string, unknown>;
+  const spend: MontraSpend = {
+    proof: asProof(s.proof),
+    root: asBytes32(s.root, "root"),
+    nullifier: asBytes32(s.nullifier, "nullifier"),
+    asset: asAddress(s.asset, "asset"),
+    amount: asAmount(s.amount),
+  };
+  if (!isMontraVaultAsset(spend.asset)) throw new RelayError("Montra doesn't pair launches with this asset.", 400, "montra_asset");
+  const r = (body.refund ?? {}) as Record<string, unknown>;
+  const refund: MontraRefund = { proof: asProof(r.proof), commitment: asBytes32(r.commitment, "refund commitment"), amount: asAmount(r.amount) };
+  // the refund note follows the app's rule: the note less the vault's highest possible fee
+  if (refund.amount > montraRefundAmount(spend.amount)) throw new RelayError("Invalid refund note.");
+  const exitKey = asAddress(body.exitKey, "exit key");
+  const deadline = asAmount(body.deadline);
+
+  let call: Extract<Call, { kind: "montraLaunch" | "montraBuy" }>;
+  let actionHash: Hex;
+  if (body.action === "montraLaunch") {
+    const json = montraLaunchJsonOf(body.launch);
+    if (!json) throw new RelayError("Invalid launch.");
+    const { p, to } = launchFromJson(json);
+    const problem = montraLaunchProblem(p, to);
+    if (problem) throw new RelayError(problem);
+    actionHash = montraLaunchHash(p, to);
+    call = { kind: "montraLaunch", launcher, args: [spend, p, to, refund, exitKey, deadline] };
+  } else {
+    const json = montraBuyJsonOf(body.buy);
+    if (!json) throw new RelayError("Invalid buy.");
+    const b = buyFromJson(json);
+    if (BigInt(b.to) <= 1n) throw new RelayError("Paste the fresh wallet's address.");
+    actionHash = montraBuyHash(b);
+    call = { kind: "montraBuy", launcher, args: [spend, b, refund, exitKey, deadline] };
+  }
+
+  const pub = relayPublicClient(net);
+  const escrow = montraEscrowAddress(launcher, spend.asset, montraEscrowKey(spend, actionHash, refund, exitKey, deadline));
+  // a refund locks on its escrow, a launch or a buy on its nullifier
+  const left = await pub.readContract({ address: net.pool, abi: relayPoolAbi, functionName: "spent", args: [spend.nullifier] });
+  let refunding = false;
+  const precheck = async () => {
+    const [spent, known] = await Promise.all([
+      pub.readContract({ address: net.pool!, abi: relayPoolAbi, functionName: "spent", args: [spend.nullifier] }),
+      pub.readContract({ address: net.pool!, abi: relayPoolAbi, functionName: "isKnownRoot", args: [spend.root] }),
+    ]);
+    if (!spent) {
+      if (!known) throw new RelayError(REVERT_MESSAGES.UnknownRoot, 409, "UnknownRoot");
+      // one that can no longer land before its deadline is not sent
+      if (BigInt(Math.floor(Date.now() / 1000) + SWAP_SEND_MARGIN_SECONDS) > deadline) throw new RelayError(REVERT_MESSAGES.Expired, 409, "Expired");
+      await assertNoteMayRetry(net, spend.nullifier);
+      await assertRefundRoom(pub, net, spend.asset, spend.amount, refund.amount, MONTRA_REFUND_ROOM_MESSAGE);
+      return;
+    }
+    // spent: only worth a send if its money is waiting at its escrow (the refund)
+    if ((await heldAt(pub, spend.asset, escrow)) < refund.amount) throw new RelayError(REVERT_MESSAGES.AlreadySpent, 409, "AlreadySpent");
+    await assertNoteMayRetry(net, `refund|${escrow}`);
+    refunding = true;
+  };
+  return submitSpend(net, call, {
+    precheck,
+    lockOn: left ? escrow : undefined,
+    returning: () => refunding,
+    sender: () => sender,
+    // once its proofs passed the dry run, and before they go out: a plain cash out to this escrow is refused
+    afterDryRun: async (gasLimit) => {
+      await keepSwapEscrow(net, escrow);
+      return refunding ? holdWaiting(net, spend.asset, refund.amount, gasLimit) : holdSwap(net, gasLimit);
+    },
+    onEnd: async (status) => {
+      await Promise.all([
+        noteEnded(net, refunding ? `refund|${escrow}` : spend.nullifier, status).catch(() => {}),
+        hooks.onEnd?.(status).catch(() => {}),
+      ]);
+    },
+    beforeBroadcast: (tx) => (refunding ? undefined : hooks.beforeBroadcast?.(tx)),
+  });
+}
+
+/**
+ * Sends a private launch's or buy's waiting money to the address its exit key signed for,
+ * when its refund can't land (GloamMontraLauncher.exit). It pays a public address, so it
+ * takes the checks and screening of any cash out; the signature names the address, so the
+ * relay can't change it. Refused unless money waits at the escrow.
+ */
+export async function relayMontraExit(net: GloamNetwork, body: Record<string, unknown>, sender?: Sender) {
+  const launcher = MONTRA_LAUNCHER_ADDRESS;
+  if (!launcher || net.chainId !== MONTRA_CHAIN_ID || !net.pool) {
+    throw new RelayError("Private launches on Montra are not live on this network.", 400, "no_montra");
+  }
+  if (body.launcher != null && asAddress(body.launcher, "launcher").toLowerCase() !== launcher.toLowerCase()) {
+    throw new RelayError("That is not the Gloam Montra launcher.", 400, "montra_launcher");
+  }
+  const asset = asAddress(body.asset, "asset");
+  if (!isMontraVaultAsset(asset)) throw new RelayError("Montra doesn't pair launches with this asset.", 400, "montra_asset");
+  const to = asAddress(body.to, "recipient");
+  assertCashOutTarget(net, to);
+  await assertNotSwapEscrow(net, to);
+  if ([launcher, MONTRA_FACTORY, MONTRA_REGISTRY, MONTRA_HOLDERS].some((a) => a.toLowerCase() === to.toLowerCase())) {
+    throw new RelayError("An exit can't go to that address. Pick a wallet address.", 400, "vault_recipient");
+  }
+  if (typeof body.signature !== "string" || !/^0x[0-9a-fA-F]{130}$/.test(body.signature)) throw new RelayError("Invalid exit signature.");
+  const k = (body.key ?? {}) as Record<string, unknown>;
+  const key: MontraEscrowKey = {
+    nullifier: asBytes32(k.nullifier, "nullifier"),
+    amount: asAmount(k.amount),
+    actionHash: asBytes32(k.actionHash, "action"),
+    refundCommitment: asBytes32(k.refundCommitment, "commitment"),
+    refundAmount: asUint(k.refundAmount, "refund"),
+    exitKey: asAddress(k.exitKey, "exit key"),
+    deadline: asUint(k.deadline, "deadline"),
+  };
+  const pub = relayPublicClient(net);
+  const escrow = montraEscrowAddress(launcher, asset, key);
+  let waiting = 0n;
+  const precheck = async () => {
+    const spent = await pub.readContract({ address: net.pool!, abi: relayPoolAbi, functionName: "spent", args: [key.nullifier] });
+    waiting = spent ? await heldAt(pub, asset, escrow) : 0n;
+    if (waiting === 0n) throw new RelayError("Nothing is waiting at this escrow.", 409, "nothing_waiting");
+    await assertNoteMayRetry(net, `exit|${escrow}`);
+  };
+  return submitSpend(net, { kind: "montraExit", launcher, args: [asset, key, to, body.signature as Hex] }, {
+    precheck,
+    lockOn: escrow,
+    returning: () => true,
+    sender: () => sender,
+    afterDryRun: (gasLimit) => holdWaiting(net, asset, waiting, gasLimit),
+    onEnd: (status) => noteEnded(net, `exit|${escrow}`, status),
+  });
 }
 
 /**

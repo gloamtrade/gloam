@@ -12,7 +12,8 @@
  *
  * Checked by scripts/selftest-solana-bridge-in.mts against a fake wallet.
  */
-import { erc20Abi, formatUnits, type Address, type Hex } from "viem";
+import { erc20Abi, type Address, type Hex } from "viem";
+import { displayAmount } from "./amountShort";
 import type { Config } from "wagmi";
 import { getAccount, getTransactionReceipt, readContract, sendTransaction, switchChain, waitForTransactionReceipt } from "wagmi/actions";
 import type { GloamChainId } from "./networks";
@@ -68,6 +69,37 @@ export type PayResult =
 
 const APPROVE = "0x095ea7b3";
 
+/** An approve call's spender and amount, or null for any other call. */
+export function approvalIn(data: string): { spender: Address; amount: bigint } | null {
+  if (data.slice(0, 10).toLowerCase() !== APPROVE || data.length < 138) return null;
+  return { spender: `0x${data.slice(34, 74)}` as Address, amount: BigInt(`0x${data.slice(74, 138)}`) };
+}
+
+/** Dollar and euro stablecoins: a whole token more approved is cents, never a real exposure. */
+const STABLE = /usd|eur|dai/i;
+
+/**
+ * The approve to hand the wallet. For a stablecoin, rounded up to a whole
+ * token: some wallets (OKX among them) keep only the whole part of the amount
+ * they show, so an approve of 505.139264 USDG went out as 505 and the payment
+ * could not go through. 506 covers it whatever the wallet does with the
+ * decimals; what's left over stays approved to the same contract. Any other
+ * token keeps the exact amount.
+ */
+export function fittedApproval(data: Hex, decimals: number, symbol: string): Hex {
+  const a = approvalIn(data);
+  if (!a || !STABLE.test(symbol) || decimals < 1 || decimals > 36) return data;
+  const unit = 10n ** BigInt(decimals);
+  const whole = ((a.amount + unit - 1n) / unit) * unit;
+  if (whole === a.amount || whole >= 2n ** 256n) return data;
+  return `${data.slice(0, 74)}${whole.toString(16).padStart(64, "0")}${data.slice(138)}` as Hex;
+}
+
+/** What to say when the wallet approved less than the payment needs (amounts as the app shows them: two places, cut down). */
+export function approvedTooLittle(allowed: bigint, needed: bigint, decimals: number, symbol: string): string {
+  return `Your wallet approved ${displayAmount(allowed, decimals)} ${symbol}, and this payment needs ${displayAmount(needed, decimals)}. Try again and keep the amount your wallet fills in.`;
+}
+
 /**
  * Signs `txs` in order on their chain. `onProgress` gets the line to show while
  * the wallet is open (null: nothing to add), `onSwitch` the chain the wallet is
@@ -88,29 +120,30 @@ export async function payRelayTxs(
     for (let i = 0; i < txs.length; i++) {
       const tx = txs[i]!;
       const last = i === txs.length - 1;
+      const approval = last ? null : approvalIn(tx.data);
+      const owner = act.account();
+      // Already approved enough (an earlier try, or the rounded-up approve): no prompt for it.
+      if (approval && owner && ((await act.allowance(tx.to as Address, owner, approval.spender, tx.chainId).catch(() => null)) ?? -1n) >= approval.amount) {
+        approved = true;
+        continue;
+      }
       onProgress(txs.length > 1 ? (last ? "Now confirm the bridge in your wallet…" : "Approve in your wallet first (1 of 2)…") : null);
       if (act.chainId() !== tx.chainId) {
         onSwitch?.(tx.chainId);
         await act.switchChain(tx.chainId);
       }
       paying = last;
-      const sent = await act.send({ to: tx.to as Address, data: tx.data as Hex, value: BigInt(tx.value), chainId: tx.chainId });
+      const data = approval ? fittedApproval(tx.data as Hex, send.decimals, send.symbol) : (tx.data as Hex);
+      const sent = await act.send({ to: tx.to as Address, data, value: BigInt(tx.value), chainId: tx.chainId });
       if (last) return { sent: true, hash: sent };
       const rec = await act.receipt(sent, tx.chainId);
       if (rec.status !== "success") throw new Error("The approval didn't go through.");
-      // Some wallets (OKX among them) let the approval be edited down. A bridge
-      // above what was approved fails in the wallet's own check, so stop here and
-      // say so instead of handing over a deposit that cannot go through.
-      if (tx.data.slice(0, 10).toLowerCase() === APPROVE) {
-        const spender = `0x${tx.data.slice(34, 74)}` as Address;
-        const needed = BigInt(`0x${tx.data.slice(74, 138)}`);
-        const owner = act.account();
-        const allowed = owner ? await act.allowance(tx.to as Address, owner, spender, tx.chainId) : null;
-        if (allowed !== null && allowed < needed) {
-          throw new Error(
-            `Your wallet approved less than this payment needs (${formatUnits(allowed, send.decimals)} of ${send.amount} ${send.symbol}). Try again and approve the amount shown, without editing it.`
-          );
-        }
+      // A wallet can still let the approval be edited down. A bridge above what was
+      // approved fails in the wallet's own check, so stop here and say so instead of
+      // handing over a deposit that cannot go through.
+      if (approval) {
+        const allowed = owner ? await act.allowance(tx.to as Address, owner, approval.spender, tx.chainId) : null;
+        if (allowed !== null && allowed < approval.amount) throw new Error(approvedTooLittle(allowed, approval.amount, send.decimals, send.symbol));
       }
       approved = true;
       // Some wallets check the deposit against a node that hasn't seen the approval yet

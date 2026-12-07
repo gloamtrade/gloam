@@ -252,7 +252,7 @@ function StarknetAddView({ token }: { token: StarknetToken }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <section className="gl-card p-5 sm:p-7">
-        <h2 className="t-title text-foreground">Add privately</h2>
+        <h2 className="gl-action-title t-title text-foreground">Add privately</h2>
         <p className="mt-1.5 max-w-[56ch] text-[14px] leading-relaxed text-mute">
           {relaySource
             ? `Bring ${relaySource.tokens.map((t) => t.symbol).join(" or ")} in from ${relaySource.name} as ${token.symbol} and add it to your private balance. The transfers and the add show your Starknet account and the amount.`
@@ -352,7 +352,7 @@ function StarknetAddView({ token }: { token: StarknetToken }) {
         </div>
         <p className="mt-4 text-[12.5px] leading-relaxed text-mute">
           {sources.length > 0
-            ? `Or pick another network under From: Gloam bridges ${token.symbol} in, with no Starknet wallet or STRK.`
+            ? `Or pick another network under From: Gloam brings ${token.symbol} in, with no Starknet wallet or STRK.`
             : "Bringing money in from other networks is coming."}
         </p>
       </aside>
@@ -410,7 +410,7 @@ function StarknetSpendView({ kind, token, onReceive, fromUrl = null }: { kind: "
     // A move that spent the whole balance lands here: its success shows over the empty state.
     return (
       <section className="gl-card p-5 sm:p-7">
-        <h2 className="t-title text-foreground">{pay ? "Pay privately" : "Cash out"}</h2>
+        <h2 className="gl-action-title t-title text-foreground">{pay ? "Pay privately" : "Cash out"}</h2>
         {asked}
         <StarknetEmptyBalance onReceive={onReceive} />
         {modal}
@@ -420,12 +420,12 @@ function StarknetSpendView({ kind, token, onReceive, fromUrl = null }: { kind: "
 
   return (
     <section className="gl-card max-w-[720px] p-5 sm:p-7">
-      <h2 className="t-title text-foreground">{pay ? "Pay privately" : "Cash out"}</h2>
+      <h2 className="gl-action-title t-title text-foreground">{pay ? "Pay privately" : "Cash out"}</h2>
       <p className="mt-1.5 max-w-[56ch] text-[14px] leading-relaxed text-mute">
         {pay
           ? "Pay another private account on Starknet. The first payment to someone shows their private account; after that, nothing about a payment shows."
           : dest
-            ? `Send from your private balance to any address on ${dest.name}. It's delivered there, so nothing is needed on ${dest.name}.`
+            ? `Send from your private balance to any address on ${dest.name}. Nothing is needed on ${dest.name}.`
             : `Send from your private balance to any ${STARKNET_NAME} address. A cash out shows where it went and how much, never which account it came from.`}
       </p>
       {asked}
@@ -506,7 +506,7 @@ function StarknetReceiveView({ token }: { token: StarknetToken }) {
   const sn = useStarknet()!;
   return (
     <section className="gl-card max-w-[720px] p-5 sm:p-7">
-      <h2 className="t-title text-foreground">Receive</h2>
+      <h2 className="gl-action-title t-title text-foreground">Receive</h2>
       <p className="mt-1.5 max-w-[56ch] text-[14px] leading-relaxed text-mute">
         Share your private account to get paid privately on Starknet. The first payment to it shows this address; after that, nothing about a payment shows.
       </p>

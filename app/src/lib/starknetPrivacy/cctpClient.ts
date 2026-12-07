@@ -101,7 +101,7 @@ export async function waitForCircle(p: Pick<PendingBringIn, "domain" | "tx">, op
       };
     }
     if (Date.now() - started > opts.timeoutMs) {
-      throw new StarknetRelayError("circle_slow", "The bridge hasn't signed this transfer yet. It is still on its way: come back to this page and it carries on.");
+      throw new StarknetRelayError("circle_slow", "This transfer is still on its way. Come back to this page and it carries on.");
     }
   }
 }

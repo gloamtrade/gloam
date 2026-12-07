@@ -263,7 +263,7 @@ export function Landing() {
             <p className="mt-5 max-w-[56ch] text-[17px] leading-[1.6] text-mute sm:text-[19px]">
               Auctions and lending pools compute on many people&apos;s hidden
               data, so someone has to hold a key for all of them. A payment does
-              not. You prove it on your own device.
+              not. In Gloam&apos;s vault, you prove it on your own device.
             </p>
           </div>
           <div className="mt-10 grid gap-3 md:grid-cols-2">
@@ -280,7 +280,7 @@ export function Landing() {
             </div>
             <div className="gl-tile flex flex-col border border-line-strong bg-panel p-6 sm:p-10">
               <p className="text-[13px] font-medium text-sealed">Gloam</p>
-              <p className="mt-1 text-[14px] text-mute">Owner-only proofs</p>
+              <p className="mt-1 text-[14px] text-mute">Owner-only proofs on {liveMainnetNames()}</p>
               <p className="mt-8 text-[22px] leading-snug tracking-[-0.01em] sm:text-[24px]">
                 Your device makes the proof. Nobody else holds a key.
               </p>
@@ -290,8 +290,14 @@ export function Landing() {
             </div>
           </div>
           <p className="mt-6 max-w-[72ch] text-[15px] leading-relaxed text-mute">
-            Some services, like Helius Privacy, make your proof on their server.
-            Gloam makes it on your device.{" "}
+            {/* Solana and Starknet run on those networks' own privacy pools, whose provers make the proof: say so here, so this section never contradicts the live product line above */}
+            {SOLANA_RINGS_ENABLED && STARKNET_ENABLED
+              ? `On ${SOLANA_NAME} and Starknet, Gloam runs on each network's own privacy pool, and that pool's prover makes the proof. `
+              : SOLANA_RINGS_ENABLED
+                ? `On ${SOLANA_NAME}, Gloam runs on Helius Privacy Rings, and Helius's prover makes the proof. `
+                : STARKNET_ENABLED
+                  ? "On Starknet, Gloam runs on the network's own privacy pool, and Starkscan's prover makes the proof. "
+                  : null}
             <Link href="/docs/compare" className="text-foreground underline-offset-4 hover:underline">
               How Gloam compares <span aria-hidden>→</span>
             </Link>

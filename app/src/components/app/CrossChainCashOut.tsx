@@ -22,6 +22,7 @@ import {
   type CrossChainDestination,
   type CrossChainQuote,
 } from "@/lib/cashOutCrossChain";
+import { signInTo } from "@/lib/embeddedWallet";
 
 function ChainLogo({ id, size = 18 }: { id: number; size?: number }) {
   return (
@@ -299,7 +300,7 @@ export function CrossChainQuoteCard({
                       ? "Paste the Solana address to see the price."
                       : `Pick the address on ${destination.chain} to see the price.`
                     : !refundTo
-                      ? "Connect a wallet to see the price."
+                      ? signInTo("see the price")
                       : "Getting a price…"}
           </p>
         )}

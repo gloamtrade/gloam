@@ -183,7 +183,7 @@ export function SolanaWalletMenu({ variant }: { variant?: "sidebar" | "compact" 
           <div className="mx-1 h-px bg-line" />
           <div className="py-1">
             {[
-              { href: "/app", label: "Portfolio", icon: <GridGlyph /> },
+              { href: "/app", label: "Home", icon: <GridGlyph /> },
               { href: "/app/vault?tab=move", label: "Pay privately", icon: <SendGlyph /> },
               { href: "/app/settings", label: "Settings", icon: <GearGlyph /> },
             ].map((l) => (

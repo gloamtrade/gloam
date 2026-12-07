@@ -148,7 +148,7 @@ import {
   aboutTime,
   PrivateCashOutToggle,
 } from "./PrivateCashOut";
-import { cashOutPrivacyWarnings, depositWallets } from "@/lib/cashOutPrivacy";
+import { CASH_OUT_LINE, PAY_PRIVATE_LINE, cashOutPrivacyWarnings, depositWallets } from "@/lib/cashOutPrivacy";
 import { CashOutPercentChips, CashOutWarnings } from "./CashOutPrivacy";
 import { BalancePicker } from "./BalancePicker";
 import { heldBalance, payCardShows, withHeld } from "@/lib/heldBalance";
@@ -173,7 +173,7 @@ import {
   type CrossChainQuote,
 } from "@/lib/cashOutCrossChain";
 import { checkSweep, sweepVerdict, type SweepCheck, type SweepReader } from "@/lib/sweepCheck";
-import { EMBEDDED_CONNECTOR_ID, EMBEDDED_WALLETS } from "@/lib/embeddedWallet";
+import { EMBEDDED_CONNECTOR_ID, EMBEDDED_WALLETS, SIGN_IN_WORDS } from "@/lib/embeddedWallet";
 import { embeddedAvailability, onEmbeddedAvailability } from "@/lib/turnkeyBridge";
 import { moveModeFromParam, searchWithMoveMode } from "@/lib/vaultNav";
 import { OWN_GLOAM_ADDRESS_NOTE, cashOutHandoff, classifyPayRecipient, isOwnGloamAddress, isWalletRecipient } from "@/lib/payRecipient";
@@ -831,7 +831,8 @@ export function MoveView() {
       }
 
       if (spentNoteId.current) {
-        updateLocalNote(spentNoteId.current, { status: "recovered" });
+        // our own spend: provable even if the sync saw it first (claimSweep markSpentNote)
+        updateLocalNote(spentNoteId.current, { status: "recovered", movedBack: false });
         spentNoteId.current = null;
       }
 
@@ -2297,7 +2298,7 @@ export function MoveView() {
     passphrase?: string
   ): Promise<{ label: string; note?: string; local: LocalNote; isNew: boolean; already: boolean; demo: boolean }> {
     if (!network.pool || !address) {
-      throw new Error("Connect a wallet first.");
+      throw new Error(`${SIGN_IN_WORDS} first.`);
     }
     // A claimed payment lives in this browser: ask it to keep its storage.
     keepStorage();
@@ -2742,7 +2743,7 @@ export function MoveView() {
       <p className="text-[14px] text-mute">
         {!isConnected
           ? signInOffered
-            ? `Sign in with your email or connect a wallet to ${action}.`
+            ? `Sign in to ${action}.`
             : `Connect a wallet to ${action}.`
           : `Switch to ${network.label} to ${action}.`}
       </p>
@@ -2762,7 +2763,7 @@ export function MoveView() {
           {/* A title and one line, like Add, Swap and Public send here and Pay and Cash out on Solana. Receive titles its own parts. */}
           {mode !== "receive" && (
             <div className="min-w-0">
-              <h2 className="t-title text-foreground">{mode === "cashout" ? "Cash out" : "Pay privately"}</h2>
+              <h2 className="gl-action-title t-title text-foreground">{mode === "cashout" ? "Cash out" : "Pay privately"}</h2>
               <p className="mt-1 text-[14px] leading-relaxed text-mute">
                 {mode === "cashout"
                   ? "From your private balance back to any wallet."
@@ -3052,7 +3053,7 @@ export function MoveView() {
                         ) : (
                           <>
                             {payWalletTo && (
-                              <p className="text-[14.5px] leading-snug text-foreground">That&apos;s a wallet address</p>
+                              <p className="text-[14.5px] leading-snug text-foreground">That&apos;s a public wallet</p>
                             )}
                             {payRecipient.kind === "ens" && (
                               <p aria-live="polite" className={`tnum text-[12.5px] leading-snug text-mute ${payWalletTo ? "mt-1" : ""}`}>
@@ -3088,7 +3089,7 @@ export function MoveView() {
                                   onClick={() => payThisWallet(payWalletTo)}
                                   className="btn btn-ink mt-3"
                                 >
-                                  Pay this wallet
+                                  Send to public wallet
                                 </button>
                               </>
                             )}
@@ -3279,6 +3280,12 @@ export function MoveView() {
                         "Send privately"
                       )}
                     </button>
+                  )}
+                  {/* Before the tap: what stays hidden and who makes the proof, in one quiet line (what shows of the wallet is the Hide my wallet card's line) */}
+                  {connectedOk && !payToWallet && (
+                    <p className="-mt-1 text-center text-[12.5px] text-mute">
+                      {payStyle === "bearer" && !recipientTag.trim() ? PAY_PRIVATE_LINE.bearer : PAY_PRIVATE_LINE.direct}
+                    </p>
                   )}
                   {treeError && !treeLoading && matchesChain !== false && (
                     <p className="flex flex-wrap items-center justify-center gap-x-2 text-center text-[12.5px] text-warn">
@@ -3504,7 +3511,7 @@ export function MoveView() {
                     <div role="radiogroup" aria-labelledby="cashout-to" className="mt-2 grid grid-cols-2 gap-2">
                       {(
                         [
-                          ["mine", "My wallet", address ? shortAddress(address) : "Connect a wallet"],
+                          ["mine", "My wallet", address ? shortAddress(address) : SIGN_IN_WORDS],
                           ["other", "Another address", "A fresh one is best"],
                         ] as const
                       ).map(([dest, label, hint]) => {
@@ -3754,7 +3761,7 @@ export function MoveView() {
                     </button>
                   )}
                   {connectedOk && !privateOn && (
-                    <p className="-mt-1 text-center text-[12.5px] text-mute">Cashing out is public.</p>
+                    <p className="-mt-1 text-center text-[12.5px] text-mute">{CASH_OUT_LINE}</p>
                   )}
                   {planActive && connectedOk && (
                     <div className="-mt-1 text-center">

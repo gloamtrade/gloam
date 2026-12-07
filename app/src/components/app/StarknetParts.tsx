@@ -16,6 +16,7 @@ import { STARKNET_NETWORK, type StarknetToken } from "@/lib/starknetPrivacy/conf
 import { STARKNET_PRIVACY_NOTE } from "@/lib/starknetPrivacy/vaultActions";
 import { CashOutPercentChips } from "./CashOutPrivacy";
 import { SolanaSteps } from "./SolanaParts";
+import { RouteStream } from "./RouteStream";
 import { TokenLogo } from "./TokenLogo";
 import { WalletMenu } from "./WalletMenu";
 import { GloamRootOpen, type GloamRootCodes } from "./GloamAccountParts";
@@ -30,8 +31,12 @@ export function starkAmount(v: bigint, token: Pick<StarknetToken, "decimals">): 
   return displayAmount(v, token.decimals);
 }
 
-/** The wait, step by step. */
+/** The wait: a move between networks as its route (RouteStream), anything else step by step. */
 export function StarknetSteps({ task, className = "" }: { task: StarknetTask | null; className?: string }) {
+  if (task?.route) {
+    const { stops, where } = task.route;
+    return <RouteStream key={task.kind} stops={stops} where={where[task.at] ?? 0} step={task.steps[task.at] ?? ""} detail={task.detail} className={className} />;
+  }
   // SolanaSteps draws only the steps; Starknet's own kinds (restore) don't matter to it.
   return <SolanaSteps task={task ? { ...task, kind: "setup" } : null} className={className} />;
 }

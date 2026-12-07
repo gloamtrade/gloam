@@ -356,7 +356,7 @@ export function receiveMessageCall(cctp: Pick<StarknetCctp, "messageTransmitter"
 
 /** Circle's fee API gives basis points, maybe with decimals (1.3): as hundredths of a basis point. */
 export function feeCentiBps(bps: number): bigint {
-  if (!Number.isFinite(bps) || bps < 0 || bps > 100) throw new Error("The bridge fee is out of range.");
+  if (!Number.isFinite(bps) || bps < 0 || bps > 100) throw new Error("The transfer fee is out of range.");
   return BigInt(Math.round(bps * 100));
 }
 
