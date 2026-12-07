@@ -228,9 +228,10 @@ await test("everything Turnkey keeps for the wallet doesn't open a passkey backu
   for (let i = 0; i < 3; i++) await w.sign(recovery.recoveryMessageV2(GLOAM_WALLET.address));
   for (const sig of turnkeyRecords) {
     const bytes = hexToBytes(sig);
-    const keys = await recovery.keysFromSecret("wallet", hexToBytes(keccak256(bytes.slice(0, 64))));
-    assert.notEqual(keys.id, backupId, "a key from a Turnkey signature is not the backup's key");
-    assert.equal(await readBackup(keys.id), null, "and finds no backup");
+    for (const keys of [await recovery.keysFromSecret("wallet", hexToBytes(keccak256(bytes.slice(0, 64)))), (await recovery.lowSKeys(sig))!]) {
+      assert.notEqual(keys.id, backupId, "a key from a Turnkey signature is not the backup's key");
+      assert.equal(await readBackup(keys.id), null, "and finds no backup");
+    }
   }
 });
 
@@ -240,7 +241,7 @@ await test("the wallet-signature backup works when chosen, and is the one Turnke
   assert.equal(await er.backUpWithWalletSignature(gloamWallet()), 0);
   assert.ok(recovery.recoveryState().on && recovery.recoveryState().source === "wallet");
   // which is why the sheet, Settings and /privacy say so before it is chosen
-  const keys = await recovery.keysFromSecret("wallet", hexToBytes(keccak256(hexToBytes(turnkeyRecords[0]!).slice(0, 64))));
+  const keys = (await recovery.lowSKeys(turnkeyRecords[0]!))!;
   assert.ok(await readBackup(keys.id), "a key rebuilt from Turnkey's record finds this backup");
   assert.match(er.TURNKEY_CAN_OPEN_TEXT, /Turnkey, and anyone with access to Gloam's Turnkey account, could open a backup made with one/);
   assert.ok(!/—/.test(er.TURNKEY_CAN_OPEN_TEXT));

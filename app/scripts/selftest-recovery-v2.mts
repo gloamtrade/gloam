@@ -151,10 +151,27 @@ function walletOf(account: PrivateKeyAccount) {
   };
 }
 
+/** Keys as earlier builds made them: the signature as signed, under gloam/recovery/v1. */
 const keysOf = async (account: PrivateKeyAccount, message: string): Promise<Keys> =>
   keysFromSecret("wallet", walletSecret(await account.signMessage({ message }))!);
 const v1Keys = (account: PrivateKeyAccount) => keysOf(account, RECOVERY_MESSAGE);
-const v2Keys = (account: PrivateKeyAccount) => keysOf(account, recoveryMessageV2(account.address));
+/** Version 2 keys of backups made before low s. */
+const earlierV2Keys = (account: PrivateKeyAccount) => keysOf(account, recoveryMessageV2(account.address));
+
+const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+
+/**
+ * Where version 2 backups go now, worked out here without lib/recovery: r with
+ * the low s (EIP-2), keccak, then HKDF-SHA256 under gloam/recovery/v2.
+ */
+async function v2Keys(account: PrivateKeyAccount): Promise<Keys> {
+  const sig = await account.signMessage({ message: recoveryMessageV2(account.address) });
+  const s = hexToBigInt(`0x${sig.slice(66, 130)}`);
+  const low = s > SECP256K1_N / 2n ? SECP256K1_N - s : s;
+  const secret = Buffer.from(keccak256(`${sig.slice(0, 66)}${low.toString(16).padStart(64, "0")}` as Hex).slice(2), "hex");
+  const part = (info: string) => Buffer.from(hkdfSync("sha256", secret, "gloam/recovery/v2", info, 32));
+  return { source: "wallet", id: part("backup id").toString("hex"), write: part("write token").toString("hex"), key: part("backup key").toString("base64") };
+}
 
 const note = (name: string, from?: string) =>
   ({
@@ -382,12 +399,12 @@ await test("one wallet gets one key, wherever the page runs and however its addr
 await test("version 2 keeps the same key for this wallet from here on", async () => {
   // Pinned on first release. If this fails, people's version 2 backups just became unreachable.
   assert.equal(walletSecret(await ALICE.signMessage({ message: PINNED }))!.length, 32);
-  assert.equal((await v2Keys(ALICE)).id, "c6f54e80797168ac0a9aa7ab54d35cc5226d92ae8fd11f2d6419d45143118bf5");
+  assert.equal((await earlierV2Keys(ALICE)).id, "c6f54e80797168ac0a9aa7ab54d35cc5226d92ae8fd11f2d6419d45143118bf5");
+  // Pinned when new backups moved to low s (gloam/recovery/v2).
+  assert.equal((await v2Keys(ALICE)).id, "bb632cab410092f7e7368241c171fc4262b084d1f7b08fbb003679bad052b214");
 });
 
 /* ------------------------------------------------------------ the other s of a signature */
-
-const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
 
 /** The same signature with its other s (n - s) and v turned over: still valid, still this wallet. */
 function otherS(sig: Hex): Hex {
@@ -422,7 +439,7 @@ await test("the other s is a real signature by the same wallet, and as signed it
   const sig = await ALICE.signMessage({ message });
   assert.ok(hexToBigInt(`0x${sig.slice(66, 130)}`) <= SECP256K1_N / 2n, "viem writes low s");
   assert.equal(await recoverMessageAddress({ message, signature: otherS(sig) }), ALICE.address, "the high-s form still recovers to the wallet");
-  assert.notEqual((await highSKeysOf(ALICE, message)).id, (await v2Keys(ALICE)).id, "so a key from the bytes alone splits in two");
+  assert.notEqual((await highSKeysOf(ALICE, message)).id, (await earlierV2Keys(ALICE)).id, "so a key from the bytes alone splits in two");
 });
 
 await test("a backup made from a high-s signature opens with a wallet that writes low s", async () => {
@@ -438,7 +455,7 @@ await test("a backup made from a high-s signature opens with a wallet that write
 });
 
 await test("a backup made from a low-s signature (the pinned key) opens with a wallet that writes high s", async () => {
-  const old = await keysOf(ALICE, recoveryMessageV2(ALICE.address));
+  const old = await earlierV2Keys(ALICE);
   assert.equal(old.id, "c6f54e80797168ac0a9aa7ab54d35cc5226d92ae8fd11f2d6419d45143118bf5", "the key version 2 backups were made with");
   await oldFormatBackup(old, [note("low")]);
   const w = highSWalletOf(ALICE);
@@ -449,7 +466,7 @@ await test("a backup made from a low-s signature (the pinned key) opens with a w
 });
 
 await test("turning on with a high-s wallet joins the backup a low-s wallet made, and the reverse", async () => {
-  const old = await keysOf(ALICE, recoveryMessageV2(ALICE.address));
+  const old = await earlierV2Keys(ALICE);
   await oldFormatBackup(old, [note("there")]);
   await vault.setAllNotes([note("here")]);
   assert.equal(await turnOnWithWallet(highSWalletOf(ALICE)), 1);
@@ -457,6 +474,37 @@ await test("turning on with a high-s wallet joins the backup a low-s wallet made
   await newDevice();
   assert.equal(await turnOnWithWallet(walletOf(ALICE)), 2);
   assert.ok(here("here") && here("there"));
+});
+
+await test("new backups go under low s: a high-s wallet and a low-s wallet make the same one", async () => {
+  await vault.setAllNotes([note("a")]);
+  const high = highSWalletOf(ALICE);
+  await turnOnWithWallet(high);
+  assert.deepEqual(high.prompts, ["v2", "v2"]);
+  assert.deepEqual(await backupNotes(await v2Keys(ALICE)), ["note-a"]);
+  assert.equal(await readBackup((await earlierV2Keys(ALICE)).id), null, "nothing under the key as signed");
+  assert.equal(await readBackup((await highSKeysOf(ALICE, recoveryMessageV2(ALICE.address))).id), null, "or its twin");
+  await newDevice();
+  const { added } = await restoreWithWallet(walletOf(ALICE));
+  assert.equal(added, 1);
+  assert.ok(here("a"));
+});
+
+await test("with a backup under the low-s key and one made before, the low-s one is opened", async () => {
+  await oldFormatBackup(await earlierV2Keys(ALICE), [note("before")]);
+  await oldFormatBackup(await v2Keys(ALICE), [note("now")]);
+  await restoreWithWallet(walletOf(ALICE));
+  assert.ok(here("now") && !here("before"));
+});
+
+await test("a backup made before low s keeps saving where it is", async () => {
+  const old = await earlierV2Keys(ALICE);
+  await oldFormatBackup(old, [note("a")]);
+  await restoreWithWallet(walletOf(ALICE));
+  await vault.setAllNotes([...vault.getAllNotes(), note("b")]);
+  await backupNow();
+  assert.deepEqual(await backupNotes(old), ["note-a", "note-b"]);
+  assert.equal(await readBackup((await v2Keys(ALICE)).id), null, "no second backup was started");
 });
 
 await test("a wallet that switches s between its two signatures is still steady", async () => {
