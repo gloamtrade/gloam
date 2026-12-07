@@ -287,6 +287,11 @@ if (process.argv.includes("--add-notes") || process.argv.includes("--reserve")) 
     const tampered = { ...file, data: Buffer.from("x".repeat(40)).toString("base64") };
     writeFileSync(env.GLOAM_NOTE_STORE!, JSON.stringify(tampered));
     assert.throws(() => openNoteStore(env).list(), /cannot be opened/);
+    // A tag cut short does not decrypt either: Node checks only as many tag bytes as it is handed, unless told 16.
+    for (const n of [4, 8, 12]) {
+      writeFileSync(env.GLOAM_NOTE_STORE!, JSON.stringify({ ...file, tag: Buffer.from(file.tag, "base64").subarray(0, n).toString("base64") }));
+      assert.throws(() => openNoteStore(env).list(), /cannot be opened/, `a ${n}-byte tag`);
+    }
     writeFileSync(env.GLOAM_NOTE_STORE!, raw);
 
     // The store is bound to its agent.
