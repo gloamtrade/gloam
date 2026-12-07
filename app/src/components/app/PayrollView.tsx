@@ -853,7 +853,7 @@ export function PayrollView() {
     const runNext = runSched ? scheduleState(runSched, today) : null;
 
     return (
-      <div className="grid max-lg:gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] max-lg:gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6">
         <section className="gl-card min-w-0 overflow-hidden">
           <header className="relative overflow-hidden border-b border-line max-sm:px-5 pb-6 max-sm:pt-6 sm:px-7 sm:pt-7">
             {done && <SealedField tone="soft" />}
@@ -1106,7 +1106,7 @@ export function PayrollView() {
           onDismiss={() => setBannerHidden(true)}
         />
       )}
-      <div className="grid max-lg:gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6">
+      <div className="grid grid-cols-[minmax(0,1fr)] max-lg:gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6">
         <div className="min-w-0 space-y-5">
           {/* currency */}
           <section className="gl-card max-sm:p-5 sm:p-6">
@@ -1664,7 +1664,7 @@ export function PayrollView() {
                         )}
                         <span className="min-w-0">
                           <span className="block truncate text-[14px] text-foreground">{b.title}</span>
-                          <span className="tnum mt-0.5 block truncate text-[12px] text-mute">
+                          <span className="tnum mt-0.5 block break-words text-[12px] text-mute">
                             {paid.length} of {b.rows.length} paid, {formatAssetAmount(sum, b.asset)} {opt?.symbol ?? ""}
                           </span>
                         </span>

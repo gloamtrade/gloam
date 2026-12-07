@@ -164,7 +164,7 @@ function MontraScreen() {
             role="tab"
             aria-selected={mode === m}
             onClick={() => setMode(m)}
-            className={`h-10 rounded-full px-5 text-[14px] transition-colors duration-200 ${
+            className={`gl-tap h-8 rounded-full px-3.5 text-[13px] transition-colors duration-200 ${
               mode === m ? "bg-panel font-medium text-foreground shadow-card dark:bg-surface-2" : "text-mute hover:text-foreground"
             }`}
           >

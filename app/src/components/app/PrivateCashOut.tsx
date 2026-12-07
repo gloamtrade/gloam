@@ -133,10 +133,8 @@ const STATE_WORDS: Record<PieceState, string> = {
 export function PiecesCard({
   pieces,
   asset,
-  tailMatch,
   run,
   onReroll,
-  onRound,
 }: {
   pieces: bigint[];
   asset: string;
@@ -144,38 +142,22 @@ export function PiecesCard({
   amount?: bigint;
   /** What the pieces stay clear of, in words ("money you added"), or null when there is nothing to avoid. */
   avoiding?: string | null;
-  tailMatch: boolean;
   run: PieceProgress[] | null;
   onReroll?: () => void;
-  onRound?: () => void;
 }) {
   const symbol = assetLabel(asset);
   return (
     <div className="rounded-[16px] bg-sealed-soft px-4 py-4 sm:px-5">
       <div className="flex items-center justify-between gap-3">
         <p className="text-[13px] font-medium text-sealed">{`${pieces.length} pieces`}</p>
-        {!run && (onReroll || (tailMatch && onRound)) && (
-          <span className="-my-2 -mr-2 flex items-center">
-            {tailMatch && onRound && (
-              <button
-                type="button"
-                onClick={onRound}
-                title="One piece keeps the cents of money you added. Rounding leaves them in your balance."
-                className="inline-flex min-h-10 items-center rounded-full px-2 text-[13px] font-medium text-foreground transition-colors hover:text-sealed"
-              >
-                Round it
-              </button>
-            )}
-            {onReroll && (
-              <button
-                type="button"
-                onClick={onReroll}
-                className="inline-flex min-h-10 items-center rounded-full px-2 text-[13px] text-mute transition-colors hover:text-foreground"
-              >
-                Other sizes
-              </button>
-            )}
-          </span>
+        {!run && onReroll && (
+          <button
+            type="button"
+            onClick={onReroll}
+            className="-my-2 -mr-2 inline-flex min-h-10 items-center rounded-full px-2 text-[13px] text-mute transition-colors hover:text-foreground"
+          >
+            Other sizes
+          </button>
         )}
       </div>
       {run ? (

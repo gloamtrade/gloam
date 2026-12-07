@@ -174,7 +174,7 @@ export function ExactBalance({ notes }: { notes: LocalNote[] }) {
                   >
                     <AssetMark id={logoIdFor(n.asset, n.chainId)} symbol={assetLabel(n.asset)} size={32} />
                     <span className="min-w-0 flex-1">
-                      <span className="tnum block truncate text-[16px] text-foreground">
+                      <span className="tnum block break-words text-[16px] text-foreground">
                         {formatAssetAmount(n.amountWei, n.asset)} <span className="text-mute">{assetLabel(n.asset)}</span>
                       </span>
                       <span className="block truncate text-[12px] text-mute">Private balance, {shortDate(n.createdAt)}</span>

@@ -156,7 +156,7 @@ export function Playground({ sdkVersion }: { sdkVersion: string }) {
                 tabIndex={on ? 0 : -1}
                 onClick={() => pick(x.id)}
                 onKeyDown={(e) => onTabKey(e, i)}
-                className={`h-10 rounded-full px-4 text-[14px] transition-colors sm:px-5 ${
+                className={`gl-tap h-8 rounded-full px-3.5 text-[13px] transition-colors ${
                   on ? "bg-panel text-foreground shadow-card" : "text-mute hover:text-foreground"
                 }`}
               >

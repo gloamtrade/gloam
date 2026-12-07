@@ -119,7 +119,7 @@ import {
   scheduledCashOutNotes,
   type CashOutWindow,
 } from "@/lib/cashOutLater";
-import { freshPath, networkOfNote, roundDownToWhole, spendPlanFor, spendWaitMessage, splitForCashOut } from "@/lib/cashOutSplit";
+import { freshPath, networkOfNote, spendPlanFor, spendWaitMessage, splitForCashOut } from "@/lib/cashOutSplit";
 import { CASH_OUT_EMPTY_HELP, readCashOutAmount } from "@/lib/cashOutAmount";
 import {
   findCashOutLink,
@@ -183,6 +183,7 @@ import { GloamNameCard } from "./GloamNameCard";
 import { GLOAM_NAMES_ADDRESS, nameStillPays } from "@/lib/gloamNames";
 import { BackupStep, useBackupGate } from "./RecoveryPanel";
 import { keepStorage } from "@/lib/backupGate";
+import { FitText } from "@/components/ui/FitText";
 
 /** How securing a claim ended (lib/claimSweep), or "error" when it threw. */
 type SweepStatus = SweepResult["status"] | "error";
@@ -1286,18 +1287,6 @@ export function MoveView() {
   const sweepNow = sweepKey ? (sweepResults[sweepKey] ?? null) : null;
   const sweepSays = sweepVerdict(sweepNow, { ownGloamWallet: ownGloamWallet(cashOutTo) });
   const sweepHold = sweepSays === "swept" && sweepOkFor !== sweepKey;
-
-  /** What Round it starts from and gives: the amount (or the whole balance) down to whole units. */
-  const roundFrom = cashOutAmountInvalid ? noteWei : cashOutAmount;
-  const roundsTo = selected ? roundDownToWhole(roundFrom, assetDecimals(selected.asset)) : 0n;
-
-  /** Round it: the amount down to whole units, so odd cents stay in the private balance. */
-  function roundCashOut() {
-    if (!selected) return;
-    const decimals = assetDecimals(selected.asset);
-    const whole = roundDownToWhole(cashOutAmountInvalid ? noteWei : cashOutAmount, decimals);
-    if (whole > 0n) setCashOutInput(formatUnits(whole, decimals));
-  }
 
   /** Privately or all at once, remembered in this browser for next time. */
   function choosePrivately(on: boolean) {
@@ -2933,7 +2922,7 @@ export function MoveView() {
                     <div
                       role="radiogroup"
                       aria-labelledby="pay-to"
-                      className="mt-2 grid grid-cols-2 gap-2"
+                      className="mt-2 grid grid-cols-1 gap-2 min-[400px]:grid-cols-2"
                     >
                       {(
                         [
@@ -3053,7 +3042,13 @@ export function MoveView() {
                         ) : (
                           <>
                             {payWalletTo && (
-                              <p className="text-[14.5px] leading-snug text-foreground">That&apos;s a public wallet</p>
+                              <p className="text-[14.5px] leading-snug text-foreground">
+                                That&apos;s a public wallet
+                                {/* the To field shows little of a pasted 0x on a phone: say which one, to check it */}
+                                {payRecipient.kind === "address" && (
+                                  <span className="tnum text-mute"> · {shortAddress(payWalletTo)}</span>
+                                )}
+                              </p>
                             )}
                             {payRecipient.kind === "ens" && (
                               <p aria-live="polite" className={`tnum text-[12.5px] leading-snug text-mute ${payWalletTo ? "mt-1" : ""}`}>
@@ -3133,12 +3128,9 @@ export function MoveView() {
                           <button
                             key={c.id}
                             type="button"
+                            aria-pressed={recipientTag === c.tag}
                             onClick={() => setRecipientTag(c.tag)}
-                            className={`h-10 rounded-full px-3.5 text-[13px] transition-colors ${
-                              recipientTag === c.tag
-                                ? "bg-ink text-on-ink"
-                                : "bg-surface text-soft hover:bg-surface-2 hover:text-foreground"
-                            }`}
+                            className="gl-chip"
                           >
                             {c.label}
                           </button>
@@ -3146,7 +3138,7 @@ export function MoveView() {
                         {isReceiveTag(recipientTag) && (
                           <button
                             type="button"
-                            className="h-10 rounded-full px-3 text-[13px] font-medium text-foreground transition-colors hover:bg-surface"
+                            className="gl-chip bg-transparent! text-foreground!"
                             onClick={() => {
                               const label =
                                 window.prompt("Save contact as", request?.name ?? "Friend") ?? "";
@@ -3406,14 +3398,6 @@ export function MoveView() {
                           requestAnimationFrame(() => el.select());
                         }}
                         disabled={working}
-                        extra={
-                          // only where it changes something: there are cents to drop and whole units left
-                          roundsTo > 0n && roundsTo !== roundFrom ? (
-                            <button type="button" className="gl-chip min-h-10" disabled={working} onClick={roundCashOut}>
-                              Round it
-                            </button>
-                          ) : null
-                        }
                       />
                       {!privateOn && <CashOutWarnings
                         warnings={amountWarnings}
@@ -3462,10 +3446,10 @@ export function MoveView() {
                       ) : (
                       <div className="mt-4 border-t border-line pt-3">
                         <p className="text-[13px] text-mute">You get</p>
-                        <p className="tnum mt-1.5 truncate text-[22px] font-light leading-tight text-foreground">
+                        <FitText min={16} className="tnum mt-1.5 text-[22px] font-light leading-tight text-foreground">
                           {formatAssetAmount(cashOutAmount - outFee, selected.asset)}{" "}
                           <span className="text-[14px] text-mute">{assetLabel(selected.asset)}</span>
-                        </p>
+                        </FitText>
                         {cashOutFeeBps > 0 && (
                           <p className="tnum mt-1 text-[12.5px] text-mute">
                             {formatFeePercent(cashOutFeeBps)} fee{planActive ? " in total" : ""}: {formatAssetLabel(outFee, selected.asset)}
@@ -3647,10 +3631,8 @@ export function MoveView() {
                         asset={selected.asset}
                         amount={planTotal}
                         avoiding={avoiding}
-                        tailMatch={plan.tailMatch}
                         run={planRun}
                         onReroll={working ? undefined : () => setPlanSeed((v) => v + 1)}
-                        onRound={roundCashOut}
                       />
                       <div>
                         {whereLine && <p className="text-[12.5px] leading-relaxed text-warn">{whereLine}</p>}

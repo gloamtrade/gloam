@@ -439,7 +439,7 @@ export function FreshWalletView() {
                   disabled={busy}
                   aria-pressed={gasInput === g}
                   onClick={() => setGasTyped(g)}
-                  className={`gl-chip tnum min-h-10 ${gasInput === g ? "border-foreground! text-foreground!" : ""}`}
+                  className="gl-chip tnum"
                 >
                   {g}
                 </button>

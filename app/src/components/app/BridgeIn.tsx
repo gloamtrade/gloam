@@ -1465,7 +1465,7 @@ function BridgeSheet({
                       type="button"
                       // maxOut is Relay's minimum already (slippage counted): a hair under it, not 2%.
                       onClick={() => setAmount(String(Math.floor(maxOut.out * 0.997 * 100) / 100))}
-                      className="h-9 rounded-full border border-line px-3 text-[12.5px] text-soft transition-colors hover:bg-surface hover:text-foreground"
+                      className="gl-chip"
                     >
                       Max
                     </button>
@@ -1532,7 +1532,7 @@ function BridgeSheet({
                           type="button"
                           disabled={pick === BigInt(0)}
                           onClick={() => setAmount(trimAmount(formatUnits(pick, token.decimals)))}
-                          className="h-9 rounded-full border border-line px-3 text-[12.5px] text-soft transition-colors hover:bg-surface hover:text-foreground disabled:opacity-40"
+                          className="gl-chip"
                         >
                           {pct === 100 ? "Max" : `${pct}%`}
                         </button>
@@ -2343,7 +2343,7 @@ export function SourceBalance({
             type="button"
             disabled={value === BigInt(0)}
             onClick={onMax}
-            className="h-9 rounded-full border border-line px-3 text-[12.5px] text-soft transition-colors hover:bg-surface hover:text-foreground disabled:opacity-40"
+            className="gl-chip"
           >
             Max
           </button>
