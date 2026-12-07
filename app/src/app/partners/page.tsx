@@ -11,7 +11,7 @@ import { KeyText } from "@/components/partners/KeyText";
 export const metadata: Metadata = {
   title: "Partners",
   description:
-    "Add private payments to your app with one API key. Set your own fee and see every payment your app brings in.",
+    "Add private payments to your app with one API key. Set your own fee, paid privately by your users on top, and see every payment your app brings in.",
   alternates: { canonical: "/partners" },
 };
 
@@ -138,6 +138,7 @@ const FEES = [
   { k: "Private payment", v: "A flat fee, up to $1.00", why: "The amount is hidden from everyone, Gloam included." },
   { k: "Cash out", v: "A share, up to 1%", why: "The amount is public on chain, so a share is checkable." },
   { k: "Deposit", v: "A share, up to 1%", why: "Public too. Many partners leave it at zero." },
+  { k: "Paid", v: "By your users, on top", why: "As one private payment to your Gloam address, shown before they confirm." },
 ];
 
 const KEPT = [

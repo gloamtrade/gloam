@@ -209,6 +209,7 @@ export function LinksPanel({
         <p className="mt-4 max-w-[80ch] text-[12.5px] leading-relaxed text-mute">
           Gloam counts what a link brings in once it lands, checked on its chain, and keeps only public facts: hash, chain, kind,
           token, amount and time. Private payments show only as counts per day. A name in a link (name=, ref=) counts for nothing.
+          Your fee is added by the Gloam app and shown before the payer confirms.
         </p>
       </section>
 

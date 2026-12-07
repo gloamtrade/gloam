@@ -85,7 +85,9 @@ import {
 import { gasHighMessage } from "@/lib/relay/gasCeiling";
 import { RelayGasNotice } from "./RelayGasNotice";
 import { PaymentRequestBanner, RequestPaymentCard } from "./PaymentRequest";
-import { queuePartnerJobs, registerLinkSpend, settlePartnerTx, usePartnerName } from "@/lib/partnerLinkClient";
+import { queuePartnerJobs, registerLinkSpend, settlePartnerTx, usePartnerLink } from "@/lib/partnerLinkClient";
+import { feeAssetOf, linkFee } from "@/lib/partnerFeeMath";
+import { coverProblem, feeAlreadyPaid, feeFlowKey, feeLine, payPartnerFee } from "@/lib/partnerFeeClient";
 import {
   claimNetworkProblem,
   isWalletRequest,
@@ -305,7 +307,8 @@ export function MoveView() {
         )
   );
   // A partner's link code (p=): their name from their Gloam account, once the server says the code is live.
-  const partnerName = usePartnerName(request?.partnerCode ?? null);
+  const partnerLink = usePartnerLink(request?.partnerCode ?? null);
+  const partnerName = partnerLink.name;
   // The first-payment nudge (FirstPaymentCard) opens Send with a small amount
   // in one stablecoin (?suggest=5&suggestAsset=0x…). A request link wins over
   // it. Read once; the URL is cleaned up below so a refresh starts blank.
@@ -1294,6 +1297,36 @@ export function MoveView() {
     savePrivatePref({ on });
   }
 
+  /**
+   * A partner's interface fee on a flow from its link (lib/partnerFeeMath): set by
+   * the partner, paid by the user on top, as one private payment to the partner
+   * before the payment or cash out. Shown in the review before anything is sent.
+   * `paid`: this browser already sent it for this flow (lib/partnerFeeClient
+   * feeAlreadyPaid), so it is never sent again.
+   */
+  function payLinkCode(): string | null {
+    return request?.partnerCode && request.toKind === "gloam" && payStyle === "direct" && payRecipient.kind !== "name" && recipientTag.trim() === request.to
+      ? request.partnerCode
+      : null;
+  }
+  function sendLinkFee(amount: bigint | null) {
+    const code = payLinkCode();
+    if (!selected || !code || amount == null || amount <= 0n) return null;
+    const f = linkFee(partnerLink.terms, "private_payment", network, feeAssetOf(network.chainId, selected.asset), amount);
+    if (!f) return null;
+    // the request's own Gloam address (payLinkCode checked the payee is it)
+    const paidKey = feeFlowKey({ chainId: network.chainId, code, kind: "private_payment", asset: selected.asset, payee: recipientTag.trim() });
+    return { ...f, code, paidKey, paid: feeAlreadyPaid(paidKey) };
+  }
+  function cashOutLinkFee(to: Address | null | undefined, amount: bigint) {
+    const from = requestPartner(to);
+    if (!selected || !from || !to || amount <= 0n) return null;
+    const f = linkFee(partnerLink.terms, "cash_out", network, feeAssetOf(network.chainId, selected.asset), amount);
+    if (!f) return null;
+    const paidKey = feeFlowKey({ chainId: network.chainId, code: from.code, kind: "cash_out", asset: selected.asset, payee: to });
+    return { ...f, code: from.code, paidKey, paid: feeAlreadyPaid(paidKey) };
+  }
+
   /** The Cash out privately switch: pieces when offered, else one send at a random later time. */
   function togglePrivate(on: boolean) {
     if (planOffered) {
@@ -1380,6 +1413,15 @@ export function MoveView() {
       void refetchFee();
       return;
     }
+    // the partner's fee from this link: the balance must cover the cash out and the fee
+    // one already sent for this flow from this browser is never sent again
+    const partnerFee = cashOutLinkFee(to, amount);
+    const feeDue = partnerFee && !partnerFee.paid ? partnerFee : null;
+    const cantCover = feeDue ? coverProblem(selected, amount, feeDue.amount, feeDue.name) : null;
+    if (cantCover) {
+      setError(cantCover);
+      return;
+    }
 
     setBusy(true);
     // the last payment's claim code (kept under Sent links) is not this cash out's success
@@ -1395,18 +1437,42 @@ export function MoveView() {
     setXSent(null);
 
     let splitDone = false;
+    let feePaid = false;
     try {
+      // The partner's fee first, as its own private payment: the rest comes back as a fresh note.
+      let base: LocalNote = selected;
+      if (feeDue) {
+        const feePath = await notePath(selected);
+        if (!feePath) throw new Error("Could not read your private balance. Refresh and try again.");
+        base = await payPartnerFee({
+          note: selected,
+          path: feePath as PoseidonMerklePath,
+          fee: feeDue.amount,
+          to: feeDue.to,
+          code: feeDue.code,
+          kind: "cash_out",
+          owner: address as Address,
+          net: network,
+          relayAvailable,
+          onStatus: setStatus,
+          paidKey: feeDue.paidKey,
+        });
+        feePaid = true;
+        refreshNotes();
+      }
+      const basePath = async () =>
+        base === selected ? await notePath(selected) : ((await freshPath(base.commitment, network))?.path ?? null);
       // A part of the balance: set it aside in its own private note first. A balance that
       // backed a proof of funds moves whole to a fresh note first, so the proof can't point
       // at this cash out, and so does one whose last swap reverted (lib/cashOutSplit spendPlanFor).
-      let target: LocalNote = selected;
+      let target: LocalNote = base;
       let path: PoseidonMerklePath | null;
-      const plan = spendPlanFor(selected, amount);
+      const plan = spendPlanFor(base, amount);
       if (plan !== "direct") {
-        const startPath = await notePath(selected);
+        const startPath = await basePath();
         if (!startPath) throw new Error("Could not read your private balance. Refresh and try again.");
         target = await splitForCashOut({
-          note: selected,
+          note: base,
           amount,
           path: startPath as PoseidonMerklePath,
           owner: address as Address,
@@ -1427,7 +1493,7 @@ export function MoveView() {
         refreshNotes();
         path = (await freshPath(target.commitment, network))?.path ?? null;
       } else {
-        path = await notePath(selected);
+        path = await basePath();
       }
       if (!path) throw new Error("Could not read your private balance. Refresh and try again.");
       // To another chain: a fresh price for exactly what the vault will pay, right before the
@@ -1531,7 +1597,13 @@ export function MoveView() {
     } catch (e) {
       const msg = walletErrorForPeople(e, "The cash out didn't go through. Try again.");
       // The first step landed: the amount is its own note in the balance now.
-      setError(splitDone ? `${msg} The amount is set aside in your private balance, so you can cash it out from there.` : msg);
+      setError(
+        splitDone
+          ? `${msg} The amount is set aside in your private balance, so you can cash it out from there.`
+          : feePaid
+            ? `${msg} The partner fee is paid; the rest is in your private balance, so you can cash out from there.`
+            : msg
+      );
       setBusy(false);
       setStatus(null);
       refreshNotes();
@@ -1647,7 +1719,19 @@ export function MoveView() {
       return;
     }
 
-    const note = selected;
+    // From a partner's link: the pieces that pay the request's own wallet carry its code to the relay as they are scheduled.
+    const fromLink = requestPartner(cashOutTo);
+    const toRequest = (a: Address) => Boolean(fromLink && cashOutTo && a.toLowerCase() === cashOutTo.toLowerCase());
+    // the partner's fee from this link, on what the pieces pay the request's wallet
+    const linkedOut = pieces.reduce((t, piece, i) => (toRequest(targets[i]!) ? t + piece : t), 0n);
+    const partnerFee = fromLink ? cashOutLinkFee(cashOutTo, linkedOut) : null;
+    const feeDue = partnerFee && !partnerFee.paid ? partnerFee : null;
+    const cantCover = feeDue ? coverProblem(selected, amount, feeDue.amount, feeDue.name) : null;
+    if (cantCover) {
+      setError(cantCover);
+      return;
+    }
+    let note = selected;
     setBusy(true);
     setShareBlob(null);
     setMemoPosted(false);
@@ -1657,11 +1741,34 @@ export function MoveView() {
     pendingAction.current = "cashout";
     pendingChange.current = null;
     setCashedOut(null);
+    try {
+      if (feeDue) {
+        const feePath = await notePath(selected);
+        if (!feePath) throw new Error("Could not read your private balance. Refresh and try again.");
+        note = await payPartnerFee({
+          note: selected,
+          path: feePath as PoseidonMerklePath,
+          fee: feeDue.amount,
+          to: feeDue.to,
+          code: feeDue.code,
+          kind: "cash_out",
+          owner: address as Address,
+          net: network,
+          relayAvailable,
+          onStatus: setStatus,
+          paidKey: feeDue.paidKey,
+        });
+        refreshNotes();
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The partner fee did not go out.");
+      setBusy(false);
+      setStatus(null);
+      refreshNotes();
+      return;
+    }
     setPlanRun(pieces.map((p, i) => ({ amount: p, to: targets[i]!, state: "waiting" })));
     setRunNote(note);
-    // From a partner's link: the pieces that pay the request's own wallet carry its code to the relay as they are scheduled.
-    const fromLink = requestPartner(cashOutTo);
-    const toRequest = (a: Address) => Boolean(fromLink && cashOutTo && a.toLowerCase() === cashOutTo.toLowerCase());
     try {
       const r = await runPrivateCashOut({
         note,
@@ -1847,16 +1954,42 @@ export function MoveView() {
         sealTag = still;
       }
 
-      const path = await notePath(selected);
+      // From a partner's link: its fee first, as its own private payment; the payment then spends the rest.
+      // One already sent for this flow from this browser is never sent again.
+      let src: LocalNote = selected;
+      const partnerFee = sendLinkFee(amountPay);
+      if (partnerFee && !partnerFee.paid) {
+        const cantCover = coverProblem(selected, amountPay, partnerFee.amount, partnerFee.name);
+        if (cantCover) throw new Error(cantCover);
+        const feePath = await notePath(selected);
+        if (!feePath) throw new Error("Could not read your private balance. Refresh and try again.");
+        src = await payPartnerFee({
+          note: selected,
+          path: feePath as PoseidonMerklePath,
+          fee: partnerFee.amount,
+          to: partnerFee.to,
+          code: partnerFee.code,
+          kind: "private_payment",
+          owner: address as Address,
+          net: network,
+          relayAvailable,
+          onStatus: setStatus,
+          paidKey: partnerFee.paidKey,
+        });
+        spentNoteId.current = src.id;
+        refreshNotes();
+      }
+
+      const path = src === selected ? await notePath(selected) : ((await freshPath(src.commitment, network))?.path ?? null);
       if (!path) throw new Error("Could not read your private balance. Refresh and try again.");
 
       setStatus("Proving your payment privately…");
       // The payee's secret is made from a 16-byte seed, so the claim link can be short (lib/claimLink).
       const w = await buildTransferWitness({
-        secretHex: selected.secret,
-        amountIn: BigInt(selected.amountWei),
+        secretHex: src.secret,
+        amountIn: BigInt(src.amountWei),
         amountPay,
-        asset: selected.asset,
+        asset: src.asset,
         path: path as PoseidonMerklePath,
         paySeed: randomNoteSeed().seed,
       });
@@ -1866,8 +1999,7 @@ export function MoveView() {
       // anything is sent. Through the relay, the code goes with the send. From the wallet, it is
       // registered now, before proving, bound to this payment's new note commitment, which only
       // this send has.
-      const linkCode =
-        request?.partnerCode && request.toKind === "gloam" && payStyle === "direct" && recipientTag.trim() === request.to ? request.partnerCode : null;
+      const linkCode = payLinkCode();
       partnerSend.current = linkCode ? { chainId: network.chainId } : null;
       if (linkCode && !relayOn) {
         registerLinkSpend({
@@ -1888,7 +2020,7 @@ export function MoveView() {
           id: `chg-${now}`,
           chainId: network.chainId,
           pool: network.pool,
-          asset: selected.asset,
+          asset: src.asset,
           amountWei: w.changeNote.amountWei,
           commitment: w.changeNote.commitment,
           secret: w.changeNote.secret,
@@ -3183,6 +3315,26 @@ export function MoveView() {
                         disabled={working}
                       />
                     )}
+                    {(() => {
+                      const amt = selected ? parseAssetAmount(sendAmount, selected.asset) : null;
+                      const f = sendLinkFee(amt);
+                      if (!f || !selected || amt == null) return null;
+                      if (f.paid)
+                        return (
+                          <p className="tnum mt-2 text-[13px] text-mute">
+                            {feeLine(f.name, f.amount, selected.asset)}: paid on an earlier try, not sent again.
+                          </p>
+                        );
+                      const short = coverProblem(selected, amt, f.amount, f.name);
+                      return (
+                        <p className={`tnum mt-2 text-[13px] ${short ? "text-warn" : "text-foreground"}`}>
+                          {feeLine(f.name, f.amount, selected.asset)}
+                          <span className="block text-[12px] text-mute">
+                            {short ? "Your balance can't cover the payment and this fee." : `Set by ${f.name} (${f.label}), paid privately before the payment.`}
+                          </span>
+                        </p>
+                      );
+                    })()}
                   </div>
 
                   <PayNoteField
@@ -3434,6 +3586,29 @@ export function MoveView() {
                             {formatFeePercent(cashOutFeeBps)} fee{planActive ? " in total" : ""}: {formatAssetLabel(outFee, selected.asset)}
                           </p>
                         )}
+                        {(() => {
+                          // the same base the cash out charges it on: in a plan, only the pieces paying the link's wallet
+                          const feeBase = planActive
+                            ? planPieceList.reduce((t, p, i) => (cashOutTo && pieceTargets[i]?.toLowerCase() === cashOutTo.toLowerCase() ? t + p : t), 0n)
+                            : cashOutAmount;
+                          const f = cashOutLinkFee(cashOutTo, feeBase);
+                          if (!f) return null;
+                          if (f.paid)
+                            return (
+                              <p className="tnum mt-1 text-[13px] text-mute">
+                                {feeLine(f.name, f.amount, selected.asset)}: paid on an earlier try, not sent again.
+                              </p>
+                            );
+                          const short = coverProblem(selected, cashOutAmount, f.amount, f.name);
+                          return (
+                            <p className={`tnum mt-1 text-[13px] ${short ? "text-warn" : "text-foreground"}`}>
+                              {feeLine(f.name, f.amount, selected.asset)}
+                              <span className="block text-[12px] text-mute">
+                                {short ? "Your balance can't cover the cash out and this fee." : `Set by ${f.name} (${f.label}), paid privately from your balance before the cash out.`}
+                              </span>
+                            </p>
+                          );
+                        })()}
                       </div>
                       )}
                       {/* Only when the vault really can't pay this out (rare): a balance in

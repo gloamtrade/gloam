@@ -158,7 +158,7 @@ export function RevenueTab({ side, bridgeFeeBps }: { side: Side; bridgeFeeBps: n
                       ? `On, ${(bridgeFeeBps / 100).toFixed(2)}%. Paid out by Relay, not read here`
                       : "Off. Bridging and swaps charge nothing on top of Relay",
                   ],
-                  ["Partner API fees", "", "", "", "", "Not charged yet. Would-be fees are on the Partners tab"],
+                  ["Partner interface fees", "", "", "", "", "Paid by users to partners, not Gloam revenue. On the Partners tab"],
                   [
                     <span key="t" className="font-medium text-foreground">
                       Total

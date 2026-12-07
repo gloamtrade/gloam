@@ -36,10 +36,10 @@ type Tab = "overview" | "links" | "keys" | "settings" | "quickstart";
 
 /** id, label, shorter label for phones, the page's one-line lead */
 const TABS: [Tab, string, string, string][] = [
-  ["overview", "Overview", "Overview", "What your key and links brought in. Nothing is charged yet; fees show what your setting would earn."],
+  ["overview", "Overview", "Overview", "What your key and links brought in, and the fees your users paid you."],
   ["keys", "API keys", "Keys", "A key is how a payment becomes yours. Keep it on your server."],
   ["links", "Link codes", "Links", "Put a code in a pay or swap link, and what people do from it counts to you."],
-  ["settings", "Fees and payouts", "Fees", "Set what each payment would earn you, and where it would be paid."],
+  ["settings", "Fees and payouts", "Fees", "Set your fee, and the Gloam address where it arrives on each network."],
   ["quickstart", "Quickstart", "Quickstart", "From a key to your first counted payment."],
 ];
 

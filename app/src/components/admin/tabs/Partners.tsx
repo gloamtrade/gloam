@@ -4,7 +4,6 @@ import { useState, type ReactNode } from "react";
 import { HowItWorks } from "@/components/ui/HowItWorks";
 import { BusyLabel } from "@/components/ui/Spinner";
 import { shortAddress } from "@/lib/chain";
-import { MAINNET_ENABLED } from "@/lib/networks";
 import { AdminBackfill, AdminPartnerDetail } from "../AdminPartnerDetail";
 import { useAdminResource, type Env } from "../data";
 import { fmtUsd, n } from "../format";
@@ -29,6 +28,10 @@ export type AdminPartner = {
   addresses?: { total: number; verified: number };
   /** "partial:<n>" when older activity outran what could be split into mainnet and testnet. */
   migration?: string | null;
+  /** Interface fees charged (lib/partnerFees), as reported with each fee's own private payment. */
+  feesCharged?: { count: number; usd: number } | null;
+  /** Where the partner's fees arrive, by chain or network (Gloam addresses). */
+  feeTo?: Record<string, string>;
   totals: {
     privatePayments: number;
     cashOuts: number;
@@ -208,7 +211,7 @@ export function PartnersTab({ tier }: { tier: Env }) {
           {
             label: "Vault fees",
             value: test ? "Not priced" : fmtUsd(t?.vaultFeeUsd ?? 0),
-            sub: `Gloam's cash-out fee on partner flows; would-be partner fees ${fmtUsd(t?.commissionUsd ?? 0)}, ${MAINNET_ENABLED ? "not charged" : "testnet"}`,
+            sub: `Gloam's cash-out fee on partner flows; partners charged ${test ? `${n(data.partners.reduce((s, p) => s + (p.feesCharged?.count ?? 0), 0))} fees` : fmtUsd(data.partners.reduce((s, p) => s + (p.feesCharged?.usd ?? 0), 0))} of their own, as reported`,
           },
         ]}
       />
@@ -302,7 +305,7 @@ export function PartnersTab({ tier }: { tier: Env }) {
                     <Fig k="Swaps" v={n(pt?.privateSwaps ?? 0)} />
                     <Fig k="Public volume" v={test ? "Not priced" : fmtUsd(pt?.publicVolumeUsd ?? 0)} />
                     <Fig k="Vault fees" v={test ? "Not priced" : fmtUsd(pt?.vaultFeeUsd ?? 0)} />
-                    <Fig k="Would-be fees" v={test ? "Not priced" : fmtUsd(pt?.commissionUsd ?? 0)} />
+                    <Fig k="Fees charged" v={test ? `${n(p.feesCharged?.count ?? 0)} fees` : `${fmtUsd(p.feesCharged?.usd ?? 0)} (${n(p.feesCharged?.count ?? 0)})`} />
                   </dl>
 
                   <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-3 text-[12.5px] text-mute">
@@ -400,7 +403,8 @@ export function PartnersTab({ tier }: { tier: Env }) {
               "Matched on chain: past cash outs to the partner's proven addresses.",
               "Name in links: shows only once approved. A rename needs approving again.",
               "Messages: approved keys get the relay's larger message budget.",
-              "Fee setting: per private payment, cash out, deposit.",
+              "Fee setting: per private payment, cash out, deposit. Users pay it on top, as one private payment to the partner's Gloam address, added by the app (links) or the partner's app (API key).",
+              "Fees charged: counted once each fee's private payment landed, with the amount reported beside it. Amounts are hidden on chain.",
               test ? "Testnet: counted, never valued." : "Mainnet only. Testnet is counted apart.",
               "Only public transaction facts are kept. Never a payer's wallet or IP.",
               `Store: ${data.backend}.`,

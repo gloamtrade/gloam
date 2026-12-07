@@ -26,6 +26,11 @@ const CLAIM_WINDOW_SEC = 24 * 60 * 60;
  * router), at most 24 hours old, and not yet attributed to anyone.
  * Only what the chain already shows is kept (asset, amount, time).
  *
+ * Advisory, never billed: nothing binds the depositor to the reporting partner,
+ * so the first report wins. A reported deposit adds to the partner's volume only,
+ * never to its fees charged (lib/partnerFees counts only fee transfers the relay
+ * sent and saw land), and Gloam pays nothing on it.
+ *
  * On Solana (chainId 792703809), txHash is the add's signature: one deposit
  * of a listed asset into the Privacy Rings pool, from the wallet that signed
  * it (lib/solanaRings/partnerAttribution attributeSolanaAdd).
