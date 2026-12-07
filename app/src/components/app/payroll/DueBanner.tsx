@@ -64,11 +64,14 @@ export function DueBanner({
             </span>
             <span>from your private balance.</span>
           </p>
-          <p className="mt-1.5 text-[12.5px] leading-relaxed text-mute">
-            {st.owed > 1 ? `${st.owed} paydays owed; each run covers one, oldest first. ` : ""}
-            {more > 0 ? `${more} more ${more === 1 ? "schedule is" : "schedules are"} due. ` : ""}
-            It runs from this browser, because only you hold the keys.
-          </p>
+          {/* why it doesn't run by itself is said once, under Schedules (SELF_CUSTODY_NOTE) */}
+          {(st.owed > 1 || more > 0) && (
+            <p className="mt-1.5 text-[12.5px] leading-relaxed text-mute">
+              {st.owed > 1 ? `${st.owed} paydays owed; each run covers one, oldest first.` : ""}
+              {st.owed > 1 && more > 0 ? " " : ""}
+              {more > 0 ? `${more} more ${more === 1 ? "schedule is" : "schedules are"} due.` : ""}
+            </p>
+          )}
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-2 max-sm:pl-9">

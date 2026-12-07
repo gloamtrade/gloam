@@ -101,6 +101,12 @@ await test("a seal opens with its key and what it is bound to, and with nothing 
     return p.join(".");
   };
   for (const i of [2, 3, 4]) assert.throws(() => unseal(flip(i), "job-1:4663"), JobSealError, `part ${i} tampered`);
+  // a tag cut short is refused: Node checks only as many tag bytes as it is handed, unless told 16
+  for (const n of [4, 8, 12, 15]) {
+    const p = [...parts];
+    p[4] = Buffer.from(parts[4]!, "base64url").subarray(0, n).toString("base64url");
+    assert.throws(() => unseal(p.join("."), "job-1:4663"), JobSealError, `a ${n}-byte tag`);
+  }
   assert.throws(() => unseal("not a seal", "x"), JobSealError);
   assert.throws(() => unseal(`${s}.extra`, "job-1:4663"), JobSealError);
   setKeys(KEY_B);

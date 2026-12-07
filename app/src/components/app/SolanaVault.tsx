@@ -291,8 +291,8 @@ export function SolanaAddView() {
   return (
     <div className="grid items-start gap-6">
       <section className="gl-card min-w-0 p-5 sm:p-7">
+        {/* titled by the page, and the form says from where to where itself, as on EVM */}
         <h2 className="gl-action-title t-title text-foreground">Add privately</h2>
-        <p className="mt-1 text-[14px] leading-relaxed text-mute">Move money from your Solana wallet into your private balance.</p>
 
         <div className="mt-6">
           <SolanaAmountCard
@@ -505,14 +505,8 @@ function SolanaSpendView({ kind, onReceive }: { kind: "pay" | "cashout"; onRecei
 
   return (
     <section className="gl-card min-w-0 p-5 sm:p-7">
+      {/* titled by the page; To and the amount say the rest, as on EVM */}
       <h2 className="gl-action-title t-title text-foreground">{title}</h2>
-      <p className="mt-1 text-[14px] leading-relaxed text-mute">
-        {kind === "pay"
-          ? SOLANA_CLAIM_LINKS_ENABLED
-            ? "Send from your private balance to a Gloam private account on Solana, or to anyone by claim link."
-            : "Send from your private balance to another Gloam private account on Solana."
-          : "From your private balance back to any Solana address."}
-      </p>
 
       {kind === "pay" && request && <SolanaRequestBanner request={request} onDismiss={() => setRequest(null)} />}
       {kind === "pay" && fromUrl.problem && (
@@ -781,7 +775,7 @@ function SolanaReceiveView({ claim }: { claim: string | null }) {
           <div className="flex items-center justify-between gap-3">
             <h3 className="text-[15px] font-medium text-foreground">Payments to you</h3>
             {/* -my-2: the button doesn't push this title below the one beside it */}
-            <button type="button" aria-busy={refreshing || undefined} onClick={() => !sol.task && void sol.refresh()} className="btn btn-ghost btn-sm -my-2 h-10">
+            <button type="button" aria-busy={refreshing || undefined} onClick={() => !sol.task && void sol.refresh()} className="btn btn-quiet btn-sm -my-2 -mr-2 h-10 text-mute">
               Check now
             </button>
           </div>

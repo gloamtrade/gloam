@@ -124,7 +124,7 @@ export function RequestPaymentCard({ tag }: { tag: string }) {
               }}
               placeholder="0"
               aria-invalid={amountError || typedProblem ? true : undefined}
-              aria-describedby="req-amount-hint"
+              aria-describedby={amountError || typedProblem ? "req-amount-hint" : undefined}
               className="tnum min-w-0 flex-1 bg-transparent text-[28px] font-light leading-[1.25] tracking-[-0.02em] text-foreground outline-none! placeholder:text-faint"
             />
             <AssetPicker
@@ -137,13 +137,10 @@ export function RequestPaymentCard({ tag }: { tag: string }) {
               }}
             />
           </div>
-          {amountError || typedProblem ? (
+          {/* "(optional)" already says an empty amount lets them choose: a line here only for a problem */}
+          {(amountError || typedProblem) && (
             <p id="req-amount-hint" role="alert" className="mt-2 text-[12.5px] leading-relaxed text-danger">
               {amountError ?? typedProblem}
-            </p>
-          ) : (
-            <p id="req-amount-hint" className="mt-2 text-[12.5px] leading-relaxed text-mute">
-              Leave it empty to let them choose how much.
             </p>
           )}
         </div>

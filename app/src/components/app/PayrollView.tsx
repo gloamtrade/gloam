@@ -1525,22 +1525,26 @@ export function PayrollView() {
                       {formatAssetAmount(bal.total, asset)} {token.symbol}
                     </span>
                   </div>
-                  <div className="mt-3">
-                    <Rail value={total > 0n ? coverage : 0} reduce={reduce} tone={covered ? "sealed" : "ink"} />
-                  </div>
-                  <p
-                    className={`mt-2.5 flex items-center gap-1.5 text-[12.5px] ${
-                      covered ? "text-sealed" : plan.shortfall > 0n && total > 0n ? "text-foreground" : "text-mute"
-                    }`}
-                  >
-                    {covered && <Icon name="check" className="h-3.5 w-3.5" />}
-                    {total === 0n
-                      ? "Payments come out of your private balance."
-                      : plan.shortfall === 0n
-                        ? "Covers this run."
-                        : // a deposit to make, so every unit: two places cut down reads less than the run needs (0.019 ETH read "0.01")
-                          `${formatAssetAmountExact(plan.shortfall, asset)} ${token.symbol} short. Add it as one deposit.`}
-                  </p>
+                  {/* the rail and its line say how far the balance covers a run: with no one added yet there is no run to cover
+                      (Pay in already says the money comes out of the private balance) */}
+                  {total > 0n && (
+                    <>
+                      <div className="mt-3">
+                        <Rail value={coverage} reduce={reduce} tone={covered ? "sealed" : "ink"} />
+                      </div>
+                      <p
+                        className={`mt-2.5 flex items-center gap-1.5 text-[12.5px] ${
+                          covered ? "text-sealed" : plan.shortfall > 0n ? "text-foreground" : "text-mute"
+                        }`}
+                      >
+                        {covered && <Icon name="check" className="h-3.5 w-3.5" />}
+                        {plan.shortfall === 0n
+                          ? "Covers this run."
+                          : // a deposit to make, so every unit: two places cut down reads less than the run needs (0.019 ETH read "0.01")
+                            `${formatAssetAmountExact(plan.shortfall, asset)} ${token.symbol} short. Add it as one deposit.`}
+                      </p>
+                    </>
+                  )}
                 </>
               )}
             </div>

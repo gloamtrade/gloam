@@ -859,19 +859,6 @@ export function VaultSwapView() {
                       {p === 100 ? "Max" : `${p}%`}
                     </button>
                   ))}
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      const el = document.getElementById("swap-amount") as HTMLInputElement | null;
-                      if (!el) return;
-                      el.focus();
-                      requestAnimationFrame(() => el.select());
-                    }}
-                    className="gl-chip gl-chip-raised"
-                  >
-                    Custom
-                  </button>
                 </div>
               </div>
               {held && payAsset && refundCap != null && refundCap < held.largest ? (

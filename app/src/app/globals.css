@@ -2403,11 +2403,12 @@ html.gl-lite .brand-card-float {
 }
 
 /* An action page of the Vault is titled by the page header (VaultShell), so a
-   card's own title for the same action steps aside; its one line stays and
-   leads the card. */
+   card's own title for the same action steps aside, and whatever comes next
+   leads the card: its one line where it has one (Swap, Starknet), else the
+   form itself (Pay, Cash out, Add funds). */
 .gl-titled .gl-action-title {
   display: none;
 }
-.gl-titled .gl-action-title + p {
+.gl-titled .gl-action-title + * {
   margin-top: 0;
 }
