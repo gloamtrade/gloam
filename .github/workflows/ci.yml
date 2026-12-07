@@ -58,6 +58,18 @@ jobs:
           NEXT_PUBLIC_ELYSIUM_ENABLED=0 ../mcp/node_modules/.bin/tsx scripts/selftest-claim-csp.mts
           NEXT_PUBLIC_BNB_ENABLED=1 NEXT_PUBLIC_BNB_POOL=0x89d3042390204f57b8b4F8949D3c2203E4002164 NEXT_PUBLIC_BNB_DEPLOY_BLOCK=134300000 NEXT_PUBLIC_BNB_LIVE_SINCE="21 November 2026" ../mcp/node_modules/.bin/tsx scripts/selftest-claim-csp.mts
 
+      # The relay's revert limits (one sender's share, one note's two tries an hour on
+      # every network) and screening on the bridge and cross-chain cash-out routes (a
+      # Solana recipient or payer screened too), against fake chains; private Montra
+      # launches and buys against the compiled launcher's own vectors. No network.
+      - name: App relay and screening self-tests
+        working-directory: app
+        run: |
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-relay-review.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-screening-routes.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-sweep-web.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-montra.mts
+
       # Solana (off by default): account derivation, the proxy allowlist and the relay
       # policy; money from another chain made private (the relay's deposit rule, the
       # flow and its retries against a fake chain); a wallet with no SOL adding a token,
@@ -83,6 +95,7 @@ jobs:
           ../mcp/node_modules/.bin/tsx scripts/selftest-solana-rings.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-solana-bridge-in.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-solana-relay-add.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-solana-relay-rent.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-solana-payroll.mts
           NEXT_PUBLIC_SOLANA_CLAIM_LINKS=1 ../mcp/node_modules/.bin/tsx scripts/selftest-solana-payroll.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-payroll-csv.mts
@@ -91,6 +104,8 @@ jobs:
           ../mcp/node_modules/.bin/tsx scripts/selftest-solana-zec.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-solana-zcash-in.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-solana-metrics.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-solana-partner-attribution.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-solana-rebroadcast.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-solana-claim-links.mts
           NEXT_PUBLIC_SOLANA_CLAIM_LINKS=1 ../mcp/node_modules/.bin/tsx scripts/selftest-solana-claim-links.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-prove-solana.mts
@@ -114,7 +129,13 @@ jobs:
       # signature or a Gloam root, keys, claim links, the calls the relay sends). The public
       # site's Starknet copy (docs, llms.txt, the hosted MCP, Glim), off and on. Prove:
       # the payments in one channel, read and signed on the in-memory pool, every
-      # tamper and wrong chain refused.
+      # tamper and wrong chain refused. Starknet Quest: the link hash, the account's own
+      # signature (every wrong key, account and wallet refused), open and deposit read from
+      # the pool's events counting only the relay's transactions, first link wins, the
+      # check's answer and its caches. /admin: the relay's real mainnet history (fixtures),
+      # each kind of relay transaction read from its receipt (adds, payments never summed,
+      # cash-outs, Circle bring-ins and burns, fees as charged), the figures and net in,
+      # the mainnet totals with Starknet in, reading the relay over reads, and the page.
       # No network. The devnet end to ends (scripts/e2e-starknet-devnet.mts,
       # scripts/e2e-starknet-sdk-devnet.mts for the SDK, scripts/e2e-starknet-prove-devnet.mts
       # for Prove) run locally.
@@ -123,12 +144,20 @@ jobs:
         run: |
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-core.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-routes.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-first-add.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-payroll.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-claim-links.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-requests.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-sdk.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-site.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-prove-starknet.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-cctp.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-keep.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-cctp-relay.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-cctp-solana.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-cctp-out.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-quest.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-metrics.mts
 
       # Every token amount the app shows: two places, cut down and never rounded up,
       # "<0.01" for dust, "0.00" for zero, thousands separators, 6- and 18-decimal

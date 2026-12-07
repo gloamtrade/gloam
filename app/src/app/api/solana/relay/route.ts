@@ -1,15 +1,19 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { getBase64Decoder, getBase64Encoder, getTransactionDecoder, getTransactionEncoder, partiallySignTransaction } from "@solana/kit";
 import { RINGS_RELAY_LOW_LAMPORTS, SOLANA_RINGS_ENABLED, SOLANA_RINGS_NETWORK } from "@/lib/solanaRings/config";
 import { RELAY_CALL_TIMEOUT_MS, RINGS_TREE, relayBroadcast, signatureOfWire, sigStatusFrom } from "@/lib/solanaRings/landing";
 import { SHIELDED_POOL_PROGRAM, USER_REGISTRY_PROGRAM, checkSponsoredTransaction } from "@/lib/solanaRings/relayPolicy";
-import { heliusRpcUrl, relayerSigner, ringsDepositorRate, ringsRelayAttempt, ringsRelayRate } from "@/lib/solanaRings/server";
+import { heliusRpcUrl, rebroadcastRpcUrl, relayerSigner, ringsDepositorRate, ringsRelayAttempt, ringsRelayRate } from "@/lib/solanaRings/server";
 import { screenOtherChainAddresses } from "@/lib/screeningServer";
+import { ApiError, authApiKey, requireKeyEnv } from "@/lib/partnersApi";
+import type { Partner } from "@/lib/partners";
+import { attributeRelayedSolana, solanaKeyEnv, solanaRpc } from "@/lib/solanaRings/partnerAttribution";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-// the check run, the first send and a few seconds of rebroadcasting (lib/solanaRings/landing relayBroadcast)
-export const maxDuration = 45;
+// the check run, the first send and a few seconds of rebroadcasting (lib/solanaRings/landing relayBroadcast);
+// with a partner's key, after() then waits for it to land (at most LANDING_MAX_MS) to count it
+export const maxDuration = 200;
 
 const NO_STORE = { "Cache-Control": "no-store" };
 const MAX_TX_BYTES = 8 * 1024;
@@ -34,6 +38,13 @@ const refuse = (status: number, code: string, message: string) =>
  * GET also gives Helius's recommended priority fee price (micro-lamports per
  * compute unit, what its staked connections ask for): the page sets each
  * transaction's fee from it, within the policy's cap, before anyone signs.
+ *
+ * A partner's app may send its Gloam API key (Authorization: Bearer
+ * gloam_live_..., a test key on devnet). A bad key is refused before anything
+ * is checked or sent. With a good one, the send goes exactly as without, and
+ * once it has landed it is counted to that partner from what the chain shows
+ * (lib/solanaRings/partnerAttribution); the answer says
+ * attribution: "on_landing".
  */
 export async function GET() {
   // The address is public (it is the fee payer on every transaction it sponsors), so
@@ -101,6 +112,17 @@ async function recommendedPrice(url: string): Promise<number | null> {
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
+const TOKEN_PROGRAMS = new Set(["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"]); // ggignore: public program ids
+
+/** An account already set up as a token account: owned by a token program, with at least a token account's 165 bytes. */
+function isTokenAccount(a: unknown): boolean {
+  const acct = a as { owner?: unknown; data?: unknown } | null;
+  if (!acct || typeof acct.owner !== "string" || !TOKEN_PROGRAMS.has(acct.owner)) return false;
+  const b64 = Array.isArray(acct.data) && typeof acct.data[0] === "string" ? (acct.data[0] as string) : "";
+  const bytes = Math.floor((b64.length * 3) / 4) - (b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0);
+  return bytes >= 165;
+}
+
 export async function POST(req: Request) {
   if (!SOLANA_RINGS_ENABLED) return refuse(404, "off", "Solana is not on here.");
   const site = req.headers.get("sec-fetch-site");
@@ -108,6 +130,19 @@ export async function POST(req: Request) {
   const url = heliusRpcUrl();
   const signer = await relayerSigner();
   if (!url || !signer) return refuse(503, "relay_off", "Gloam's Solana relay isn't set up yet.");
+
+  // A partner's key is optional; one that was sent must be good, so a typo never sends uncounted.
+  let partner: { partner: Partner; keyId: string } | null = null;
+  if (req.headers.get("authorization")) {
+    try {
+      const auth = await authApiKey(req);
+      requireKeyEnv(auth.key, solanaKeyEnv(), SOLANA_RINGS_NETWORK === "devnet" ? "Solana devnet" : "Solana");
+      partner = { partner: auth.partner, keyId: auth.key.id };
+    } catch (e) {
+      if (e instanceof ApiError) return refuse(e.status, e.code, e.message);
+      return refuse(503, "relay_unavailable", "Gloam's Solana relay is paused for a moment. Try again shortly.");
+    }
+  }
 
   let wire: Uint8Array;
   try {
@@ -128,14 +163,17 @@ export async function POST(req: Request) {
   if (attempt === "limited") return refuse(429, "rate_limited", "Too many requests. Try again in a little while.");
 
   // A cash out that creates the recipient's token account costs the relay rent,
-  // like a registration does: count it with them.
+  // like a registration does: count it with them. Anything at that address but a
+  // token account already set up counts as rent too: lamports sent there first make
+  // a bare account, and the token program still takes the rest of the rent from the
+  // relay to set it up (30 November sweep).
   let paysRent = verdict.kind === "register";
   if (!paysRent && verdict.ataAccounts.length) {
     try {
       const found = await rpc<{ value?: (unknown | null)[] }>(url, "getMultipleAccounts", [verdict.ataAccounts, { encoding: "base64", commitment: "confirmed" }]);
       const value = found.result?.value;
       if (!Array.isArray(value) || value.length !== verdict.ataAccounts.length) return refuse(502, "upstream_unavailable", "Solana is slow to answer. Try again.");
-      paysRent = value.some((a) => a === null);
+      paysRent = value.some((a) => !isTokenAccount(a));
     } catch {
       return refuse(502, "upstream_unavailable", "Solana is slow to answer. Try again.");
     }
@@ -184,10 +222,15 @@ export async function POST(req: Request) {
   }
 
   // Sent, then sent again until Solana has seen it (Helius: retries are ours, not the RPC's).
+  // The first send goes through Helius; the repeats through a public RPC
+  // (rebroadcastRpcUrl), so they never use up Helius's sendTransaction allowance.
   const sig = signature;
+  const again = rebroadcastRpcUrl();
+  let sends = 0;
   const out = await relayBroadcast({
     send: async () => {
-      const r = await rpc<string>(url, "sendTransaction", [signedBase64, { encoding: "base64", skipPreflight: true, maxRetries: 0 }], RELAY_CALL_TIMEOUT_MS);
+      const to = sends++ === 0 ? url : again;
+      const r = await rpc<string>(to, "sendTransaction", [signedBase64, { encoding: "base64", skipPreflight: true, maxRetries: 0 }], RELAY_CALL_TIMEOUT_MS);
       if (typeof r.result !== "string") throw new Error("not taken");
     },
     status: async () => {
@@ -199,5 +242,13 @@ export async function POST(req: Request) {
     now: () => Date.now(),
   });
   if (!out.accepted) return refuse(502, "send_failed", "Solana didn't take it. Try again.");
-  return NextResponse.json({ ok: true, signature: sig, tx: signedBase64 }, { headers: NO_STORE });
+  if (partner) {
+    const counted = { ...partner, signature: sig, signedTx: signedBase64, relay: signer.address };
+    // after the answer: wait for it to land, then count what the chain shows
+    after(async () => {
+      const r = await attributeRelayedSolana(counted, { rpc: solanaRpc(url), rebroadcastRpc: solanaRpc(again) });
+      if (!r.recorded && r.reason === "storage_error") console.error("gloam_solana_attribution_failed", sig.slice(0, 12));
+    });
+  }
+  return NextResponse.json({ ok: true, signature: sig, tx: signedBase64, ...(partner ? { attribution: "on_landing" } : {}) }, { headers: NO_STORE });
 }

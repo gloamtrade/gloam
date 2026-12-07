@@ -126,7 +126,7 @@ export type SendNowDeps = {
 const appSendDeps: SendNowDeps = {
   send: relayUnshield,
   wait: (hash) => waitForTx(hash, undefined, publicClientFor(getNetwork("robinhood-mainnet"))),
-  settle: (noteId, hash) => void updateLocalNote(noteId, { status: "recovered", txHash: hash }),
+  settle: (noteId, hash) => void updateLocalNote(noteId, { status: "recovered", movedBack: false, txHash: hash }),
   now: () => Date.now(),
 };
 

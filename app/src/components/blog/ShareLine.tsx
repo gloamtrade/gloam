@@ -23,11 +23,32 @@ function LinkMark() {
   );
 }
 
+function CheckMark() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 const item =
   "inline-flex h-10 items-center gap-2 rounded-full px-3.5 text-[14px] text-soft transition-colors hover:bg-surface hover:text-foreground";
 
-/** Share a post: on X, or copy its link. */
-export function ShareLine({ title, url, className = "" }: { title: string; url: string; className?: string }) {
+const iconItem =
+  "inline-flex h-10 w-10 items-center justify-center rounded-full text-mute transition-colors hover:bg-surface hover:text-foreground";
+
+/** Share a post: on X, or copy its link. `compact` draws the two as icons only. */
+export function ShareLine({
+  title,
+  url,
+  compact = false,
+  className = "",
+}: {
+  title: string;
+  url: string;
+  compact?: boolean;
+  className?: string;
+}) {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -46,6 +67,19 @@ export function ShareLine({ title, url, className = "" }: { title: string; url: 
   };
 
   const intent = `https://x.com/intent/post?text=${encodeURIComponent(title)}&url=${encodeURIComponent(url)}`;
+
+  if (compact) {
+    return (
+      <div className={`flex items-center ${className}`}>
+        <a href={intent} target="_blank" rel="noreferrer" className={iconItem} aria-label="Post on X">
+          <XMark />
+        </a>
+        <button type="button" onClick={onCopy} className={iconItem} aria-label={copied ? "Link copied" : "Copy link"}>
+          {copied ? <CheckMark /> : <LinkMark />}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className={`flex flex-wrap items-center gap-1 ${className}`}>

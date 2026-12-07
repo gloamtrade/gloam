@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { formatUnits, isAddress, type Address, type Hex } from "viem";
 import { useConfig, useReadContract, useWriteContract } from "wagmi";
 import { writeContract as writeContractNow } from "wagmi/actions";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
 import { AmountProblem } from "./AmountProblem";
 import { shortAddress } from "@/lib/chain";
 import { useAppAccount, useAppTxReceipt, useAppWriteContract, useDemo } from "@/lib/demo";
@@ -49,6 +49,7 @@ import {
 } from "@/lib/notePackage";
 import {
   getOrCreateReceiveIdentity,
+  isReceiveTag,
   isValidReceiveTag,
   encryptTicketForTag,
   rotateReceiveIdentity,
@@ -63,14 +64,13 @@ import {
 import {
   fetchPaymentMemos,
   isPayMemoLive,
-  MEMO_GAS_LIMIT,
   payMemoAddress,
   payMemoAbi,
   ticketToMemoBytes,
   type ScannedMemo,
 } from "@/lib/payMemo";
 import { useNetwork } from "./NetworkProvider";
-import { getNetwork, isNetworkKey } from "@/lib/networks";
+import { getNetwork, isNetworkKey, type NetworkKey } from "@/lib/networks";
 import {
   relayFor,
   relayMemo,
@@ -119,7 +119,7 @@ import {
   scheduledCashOutNotes,
   type CashOutWindow,
 } from "@/lib/cashOutLater";
-import { freshPath, networkOfNote, roundDownToWhole, spendPlanFor, spendWaitMessage, splitForCashOut } from "@/lib/cashOutSplit";
+import { freshPath, networkOfNote, spendPlanFor, spendWaitMessage, splitForCashOut } from "@/lib/cashOutSplit";
 import { CASH_OUT_EMPTY_HELP, readCashOutAmount } from "@/lib/cashOutAmount";
 import {
   findCashOutLink,
@@ -148,7 +148,7 @@ import {
   aboutTime,
   PrivateCashOutToggle,
 } from "./PrivateCashOut";
-import { cashOutPrivacyWarnings, depositWallets } from "@/lib/cashOutPrivacy";
+import { CASH_OUT_LINE, PAY_PRIVATE_LINE, cashOutPrivacyWarnings, depositWallets } from "@/lib/cashOutPrivacy";
 import { CashOutPercentChips, CashOutWarnings } from "./CashOutPrivacy";
 import { BalancePicker } from "./BalancePicker";
 import { heldBalance, payCardShows, withHeld } from "@/lib/heldBalance";
@@ -173,16 +173,17 @@ import {
   type CrossChainQuote,
 } from "@/lib/cashOutCrossChain";
 import { checkSweep, sweepVerdict, type SweepCheck, type SweepReader } from "@/lib/sweepCheck";
-import { EMBEDDED_CONNECTOR_ID, EMBEDDED_WALLETS } from "@/lib/embeddedWallet";
+import { EMBEDDED_CONNECTOR_ID, EMBEDDED_WALLETS, SIGN_IN_WORDS } from "@/lib/embeddedWallet";
 import { embeddedAvailability, onEmbeddedAvailability } from "@/lib/turnkeyBridge";
 import { moveModeFromParam, searchWithMoveMode } from "@/lib/vaultNav";
 import { OWN_GLOAM_ADDRESS_NOTE, cashOutHandoff, classifyPayRecipient, isOwnGloamAddress, isWalletRecipient } from "@/lib/payRecipient";
 import { useEnsAddress } from "@/hooks/useEnsAddress";
 import { lookupGloamName, useGloamName } from "@/hooks/useGloamName";
 import { GloamNameCard } from "./GloamNameCard";
-import { GLOAM_NAMES_ADDRESS } from "@/lib/gloamNames";
+import { GLOAM_NAMES_ADDRESS, nameStillPays } from "@/lib/gloamNames";
 import { BackupStep, useBackupGate } from "./RecoveryPanel";
 import { keepStorage } from "@/lib/backupGate";
+import { FitText } from "@/components/ui/FitText";
 
 /** How securing a claim ended (lib/claimSweep), or "error" when it threw. */
 type SweepStatus = SweepResult["status"] | "error";
@@ -225,18 +226,18 @@ const TO_KINDS = [
 
 const TO_PLACEHOLDER: Record<ToKind, string> = {
   name: "theirname",
-  gloam: "gloamr1…",
+  gloam: "gloamr…",
   wallet: "0x… or name.eth",
 };
 
 /**
  * The kind the text itself says, else the one picked. Only text that can be
- * nothing else switches it: a gloamr1 address, "@name", a full 0x address or
+ * nothing else switches it: a gloamr2 or gloamr1 address, "@name", a full 0x address or
  * an ENS name (it has a dot). "0xsam" could be a name, so the pick stands.
  */
 function toKindOf(text: string, picked: ToKind): ToKind {
   const t = text.trim();
-  if (t.startsWith("gloamr1.")) return "gloam";
+  if (isReceiveTag(t)) return "gloam";
   if (t.startsWith("@")) return "name";
   if (/^0x[0-9a-fA-F]{40}$/.test(t) || t.includes(".")) return "wallet";
   return picked;
@@ -409,7 +410,7 @@ export function MoveView() {
   const payRecipient = useMemo(() => classifyPayRecipient(recipientTag), [recipientTag]);
   /**
    * What the To box holds, picked in its dropdown: a Gloam name (typed without "@"),
-   * a Gloam address, or a wallet (0x or ENS). Pasting a gloamr1 or 0x address, or an
+   * a Gloam address, or a wallet (0x or ENS). Pasting a Gloam (gloamr) or 0x address, or an
    * ENS name, switches it by itself; plain text follows the pick. A name is kept as
    * "@name" underneath, so everything downstream reads it the same way.
    */
@@ -618,6 +619,16 @@ export function MoveView() {
     []
   );
 
+  // A request that changes under a request already shown: the page that opened this tab can
+  // change its fragment without a reload, after the payer read it (30 November sweep). The
+  // new one is shown, and Send waits for one deliberate tap on it first.
+  const [requestChangedFlag, setRequestChanged] = useState(false);
+  const requestChanged = requestChangedFlag && Boolean(request);
+  const shownRequest = useRef<PaymentRequest | null>(request);
+  useEffect(() => {
+    shownRequest.current = request;
+  }, [request]);
+
   // A request link opened in a tab that already shows Pay only changes the
   // fragment, so pick it up here too.
   useEffect(() => {
@@ -627,6 +638,13 @@ export function MoveView() {
         networkKey
       );
       if (!r) return;
+      const before = shownRequest.current;
+      if (
+        before &&
+        (before.to !== r.to || before.amount !== r.amount || before.asset?.address.toLowerCase() !== r.asset?.address.toLowerCase() || before.network !== r.network || before.note !== r.note)
+      ) {
+        setRequestChanged(true);
+      }
       requestSwitched.current = false;
       setRequest(r);
       setMode("send");
@@ -814,7 +832,8 @@ export function MoveView() {
       }
 
       if (spentNoteId.current) {
-        updateLocalNote(spentNoteId.current, { status: "recovered" });
+        // our own spend: provable even if the sync saw it first (claimSweep markSpentNote)
+        updateLocalNote(spentNoteId.current, { status: "recovered", movedBack: false });
         spentNoteId.current = null;
       }
 
@@ -875,7 +894,6 @@ export function MoveView() {
                 abi: payMemoAbi,
                 functionName: "postMemo",
                 args: [m.paymentCommitment, ticketToMemoBytes(m.ticket)],
-                gas: gasFor(network.chainId, MEMO_GAS_LIMIT),
                 chainId: network.chainId,
               });
               return;
@@ -902,7 +920,6 @@ export function MoveView() {
           abi: payMemoAbi,
           functionName: "postMemo",
           args: [m.paymentCommitment, ticketToMemoBytes(m.ticket)],
-          gas: gasFor(network.chainId, MEMO_GAS_LIMIT),
           chainId: network.chainId,
         });
         return;
@@ -1068,6 +1085,16 @@ export function MoveView() {
   const maxEth = selected
     ? formatUnits(BigInt(selected.amountWei), assetDecimals(selected.asset))
     : "0";
+  // A request for a token the payer holds none of fell back to another balance, its amount
+  // still filled in from the link ("1" USDC asked, "1" ETH ready to send): Send waits until
+  // they pick a balance themselves (30 November sweep).
+  const requestAssetMismatch =
+    mode === "send" &&
+    Boolean(request?.asset) &&
+    Boolean(selected) &&
+    !selectedId &&
+    !heldNote &&
+    String(selected!.asset).toLowerCase() !== request!.asset!.address.toLowerCase();
   const sendTypedWei = sendAmount.trim() && selected ? parseAssetAmount(sendAmount.trim(), selected.asset) : null;
 
   const cashOutAsset = selected?.asset as `0x${string}` | undefined;
@@ -1260,18 +1287,6 @@ export function MoveView() {
   const sweepNow = sweepKey ? (sweepResults[sweepKey] ?? null) : null;
   const sweepSays = sweepVerdict(sweepNow, { ownGloamWallet: ownGloamWallet(cashOutTo) });
   const sweepHold = sweepSays === "swept" && sweepOkFor !== sweepKey;
-
-  /** What Round it starts from and gives: the amount (or the whole balance) down to whole units. */
-  const roundFrom = cashOutAmountInvalid ? noteWei : cashOutAmount;
-  const roundsTo = selected ? roundDownToWhole(roundFrom, assetDecimals(selected.asset)) : 0n;
-
-  /** Round it: the amount down to whole units, so odd cents stay in the private balance. */
-  function roundCashOut() {
-    if (!selected) return;
-    const decimals = assetDecimals(selected.asset);
-    const whole = roundDownToWhole(cashOutAmountInvalid ? noteWei : cashOutAmount, decimals);
-    if (whole > 0n) setCashOutInput(formatUnits(whole, decimals));
-  }
 
   /** Privately or all at once, remembered in this browser for next time. */
   function choosePrivately(on: boolean) {
@@ -1819,13 +1834,16 @@ export function MoveView() {
         );
       }
       // a name is read again right before sealing: it pays whoever holds it now, not when it was typed
+      let sealTag = payTag;
       if (payStyle === "direct" && payRecipient.kind === "name") {
         const fresh = await lookupGloamName(payRecipient.name);
         if (fresh === "failed") throw new Error(`Could not check @${payRecipient.name} just now. Try again in a moment.`);
-        if (!fresh || fresh.tag !== payTag) {
+        const still = fresh ? nameStillPays(payTag, fresh) : null;
+        if (!still) {
           setNameRefresh((n) => n + 1);
           throw new Error(`@${payRecipient.name} just changed. Check who it pays, then try again.`);
         }
+        sealTag = still;
       }
 
       const path = await notePath(selected);
@@ -1910,10 +1928,10 @@ export function MoveView() {
       let share: string;
       let locked = false;
       if (payStyle === "direct") {
-        const tag = payTag;
+        const tag = sealTag;
         if (!isValidReceiveTag(tag)) {
           throw new Error(
-            "Paste their Gloam address (it starts with gloamr1) to pay them privately."
+            "Paste their Gloam address (it starts with gloamr) to pay them privately."
           );
         }
         const plain = encodeNotePackage(pack);
@@ -2269,7 +2287,7 @@ export function MoveView() {
     passphrase?: string
   ): Promise<{ label: string; note?: string; local: LocalNote; isNew: boolean; already: boolean; demo: boolean }> {
     if (!network.pool || !address) {
-      throw new Error("Connect a wallet first.");
+      throw new Error(`${SIGN_IN_WORDS} first.`);
     }
     // A claimed payment lives in this browser: ask it to keep its storage.
     keepStorage();
@@ -2584,6 +2602,8 @@ export function MoveView() {
    * The URL follows through selectMode (?mode=cashout), as for a tab click.
    */
   function payThisWallet(to: Address) {
+    // an ENS name resolves per chain: what was found here is only good on this network
+    ensHandoffNet.current = payRecipient.kind === "ens" ? networkKey : null;
     const h = cashOutHandoff(to, sendAmount);
     setCashOutDest(h.dest);
     setOtherTo(h.to);
@@ -2601,6 +2621,18 @@ export function MoveView() {
    * mode reaches the URL after the first render has synced it.
    */
   const handedOffRequest = useRef<PaymentRequest | null>(null);
+  /**
+   * The network an ENS name was resolved on when Pay handed its wallet to Cash out. A
+   * switch of network clears that wallet: the name may point elsewhere there (GHSA-wxv6),
+   * so it is looked up again from Pay (30 November sweep).
+   */
+  const ensHandoffNet = useRef<NetworkKey | null>(null);
+  useEffect(() => {
+    if (!ensHandoffNet.current || ensHandoffNet.current === networkKey) return;
+    ensHandoffNet.current = null;
+    handedOffTo.current = null;
+    setOtherTo("");
+  }, [networkKey]);
   /** The wallet a request was handed off to Cash out with: a cash out from a partner's link counts only when it pays this one. */
   const handedOffTo = useRef<Address | null>(null);
   useEffect(() => {
@@ -2611,6 +2643,7 @@ export function MoveView() {
     const t = window.setTimeout(() => {
       handedOffRequest.current = request;
       handedOffTo.current = to;
+      ensHandoffNet.current = payRecipient.kind === "ens" ? networkKey : null;
       const h = cashOutHandoff(to, amount);
       setCashOutDest(h.dest);
       setOtherTo(h.to);
@@ -2622,7 +2655,7 @@ export function MoveView() {
       setClaimPreview(null);
     }, 0);
     return () => window.clearTimeout(t);
-  }, [request, mode, payWalletTo, recipientTag, setImportOk]);
+  }, [request, mode, payWalletTo, recipientTag, setImportOk, networkKey, payRecipient.kind]);
 
   // The URL and the mode follow each other. The app nav's Pay privately,
   // Receive and Cash out links only change ?mode= on a page already showing
@@ -2699,7 +2732,7 @@ export function MoveView() {
       <p className="text-[14px] text-mute">
         {!isConnected
           ? signInOffered
-            ? `Sign in with your email or connect a wallet to ${action}.`
+            ? `Sign in to ${action}.`
             : `Connect a wallet to ${action}.`
           : `Switch to ${network.label} to ${action}.`}
       </p>
@@ -2719,7 +2752,7 @@ export function MoveView() {
           {/* A title and one line, like Add, Swap and Public send here and Pay and Cash out on Solana. Receive titles its own parts. */}
           {mode !== "receive" && (
             <div className="min-w-0">
-              <h2 className="t-title text-foreground">{mode === "cashout" ? "Cash out" : "Pay privately"}</h2>
+              <h2 className="gl-action-title t-title text-foreground">{mode === "cashout" ? "Cash out" : "Pay privately"}</h2>
               <p className="mt-1 text-[14px] leading-relaxed text-mute">
                 {mode === "cashout"
                   ? "From your private balance back to any wallet."
@@ -2744,6 +2777,11 @@ export function MoveView() {
               balanceHint={requestHint}
               partnerName={partnerName}
             />
+          )}
+          {request && requestChanged && mode === "send" && (
+            <p role="alert" className="mt-3 rounded-xl bg-warn-soft px-4 py-3 text-[13.5px] leading-relaxed text-warn">
+              This request just changed. Check who you&apos;re paying and how much before you send.
+            </p>
           )}
 
           {unsecured.length > 0 && poseidonMode && (
@@ -2884,7 +2922,7 @@ export function MoveView() {
                     <div
                       role="radiogroup"
                       aria-labelledby="pay-to"
-                      className="mt-2 grid grid-cols-2 gap-2"
+                      className="mt-2 grid grid-cols-1 gap-2 min-[400px]:grid-cols-2"
                     >
                       {(
                         [
@@ -2969,7 +3007,7 @@ export function MoveView() {
                         onChange={(e) => {
                           const v = toValue(e.target.value.trim(), pickedToKind);
                           setRecipientTag(v);
-                          if (v.startsWith("gloamr1.") || v.startsWith("@")) setPayStyle("direct");
+                          if (isReceiveTag(v) || v.startsWith("@")) setPayStyle("direct");
                           else if (v === "") setPayStyle("direct");
                         }}
                         placeholder={TO_PLACEHOLDER[toKind]}
@@ -3004,7 +3042,13 @@ export function MoveView() {
                         ) : (
                           <>
                             {payWalletTo && (
-                              <p className="text-[14.5px] leading-snug text-foreground">That&apos;s a wallet address</p>
+                              <p className="text-[14.5px] leading-snug text-foreground">
+                                That&apos;s a public wallet
+                                {/* the To field shows little of a pasted 0x on a phone: say which one, to check it */}
+                                {payRecipient.kind === "address" && (
+                                  <span className="tnum text-mute"> · {shortAddress(payWalletTo)}</span>
+                                )}
+                              </p>
                             )}
                             {payRecipient.kind === "ens" && (
                               <p aria-live="polite" className={`tnum text-[12.5px] leading-snug text-mute ${payWalletTo ? "mt-1" : ""}`}>
@@ -3040,14 +3084,14 @@ export function MoveView() {
                                   onClick={() => payThisWallet(payWalletTo)}
                                   className="btn btn-ink mt-3"
                                 >
-                                  Pay this wallet
+                                  Send to public wallet
                                 </button>
                               </>
                             )}
                           </>
                         )}
                       </div>
-                    ) : recipientTag.trim().startsWith("gloamr1.") && !isValidReceiveTag(recipientTag) ? (
+                    ) : isReceiveTag(recipientTag) && !isValidReceiveTag(recipientTag) ? (
                       <p role="alert" className="mt-2 text-[12.5px] leading-relaxed text-danger">
                         That Gloam address looks incomplete or mistyped. Copy it again from their Receive page.
                       </p>
@@ -3078,26 +3122,23 @@ export function MoveView() {
                         {OWN_GLOAM_ADDRESS_NOTE}
                       </p>
                     )}
-                    {(contacts.length > 0 || recipientTag.trim().startsWith("gloamr1.")) && (
+                    {(contacts.length > 0 || isReceiveTag(recipientTag)) && (
                       <div className="mt-3 flex flex-wrap items-center gap-1.5">
                         {contacts.map((c) => (
                           <button
                             key={c.id}
                             type="button"
+                            aria-pressed={recipientTag === c.tag}
                             onClick={() => setRecipientTag(c.tag)}
-                            className={`h-10 rounded-full px-3.5 text-[13px] transition-colors ${
-                              recipientTag === c.tag
-                                ? "bg-ink text-on-ink"
-                                : "bg-surface text-soft hover:bg-surface-2 hover:text-foreground"
-                            }`}
+                            className="gl-chip"
                           >
                             {c.label}
                           </button>
                         ))}
-                        {recipientTag.trim().startsWith("gloamr1.") && (
+                        {isReceiveTag(recipientTag) && (
                           <button
                             type="button"
-                            className="h-10 rounded-full px-3 text-[13px] font-medium text-foreground transition-colors hover:bg-surface"
+                            className="gl-chip bg-transparent! text-foreground!"
                             onClick={() => {
                               const label =
                                 window.prompt("Save contact as", request?.name ?? "Friend") ?? "";
@@ -3126,7 +3167,7 @@ export function MoveView() {
                         inputMode="decimal"
                         autoComplete="off"
                         value={sendAmount}
-                        onChange={(e) => setSendAmount(e.target.value)}
+                        onChange={(e) => setSendAmount(amountChars(e.target.value))}
                         placeholder="0"
                         className="tnum min-w-0 flex-1 bg-transparent text-[32px] font-light leading-[1.25] tracking-[-0.02em] text-foreground outline-none! placeholder:text-faint"
                       />
@@ -3194,16 +3235,26 @@ export function MoveView() {
                         !relayChecked ||
                         working ||
                         payToWallet ||
+                        requestAssetMismatch ||
                         (payStyle !== "bearer" && !recipientTag.trim()) ||
                         (payStyle === "direct" && payRecipient.kind === "name" && nameLookup.status !== "found")
                       }
                       onClick={() => {
+                        // a request that changed after it was read: this tap confirms it, the next one sends
+                        if (requestChanged) {
+                          setRequestChanged(false);
+                          return;
+                        }
                         if (recipientTag.trim()) setPayStyle("direct");
                         void onPrivateSend();
                       }}
                       className="btn btn-ink btn-lg btn-block"
                     >
-                      {working &&
+                      {requestChanged && !working ? (
+                        "I've checked the new request"
+                      ) : requestAssetMismatch && !working ? (
+                        `You have no private ${request?.asset?.symbol ?? "balance for this"}`
+                      ) : working &&
                       (busyAction === "send" ||
                         busyAction === "memo") ? (
                         <>
@@ -3221,6 +3272,12 @@ export function MoveView() {
                         "Send privately"
                       )}
                     </button>
+                  )}
+                  {/* Before the tap: what stays hidden and who makes the proof, in one quiet line (what shows of the wallet is the Hide my wallet card's line) */}
+                  {connectedOk && !payToWallet && (
+                    <p className="-mt-1 text-center text-[12.5px] text-mute">
+                      {payStyle === "bearer" && !recipientTag.trim() ? PAY_PRIVATE_LINE.bearer : PAY_PRIVATE_LINE.direct}
+                    </p>
                   )}
                   {treeError && !treeLoading && matchesChain !== false && (
                     <p className="flex flex-wrap items-center justify-center gap-x-2 text-center text-[12.5px] text-warn">
@@ -3307,7 +3364,7 @@ export function MoveView() {
                           // The whole balance is real text here until something else is typed. Cleared,
                           // the field is empty and cashes out nothing: a muted 0, never a value.
                           value={cashOutText}
-                          onChange={(e) => setCashOutInput(e.target.value)}
+                          onChange={(e) => setCashOutInput(amountChars(e.target.value))}
                           placeholder="0"
                           aria-describedby="cashout-amt-help"
                           className="tnum min-w-0 flex-1 bg-transparent text-[32px] font-light leading-[1.25] tracking-[-0.02em] text-foreground outline-none! placeholder:text-faint"
@@ -3341,14 +3398,6 @@ export function MoveView() {
                           requestAnimationFrame(() => el.select());
                         }}
                         disabled={working}
-                        extra={
-                          // only where it changes something: there are cents to drop and whole units left
-                          roundsTo > 0n && roundsTo !== roundFrom ? (
-                            <button type="button" className="gl-chip min-h-10" disabled={working} onClick={roundCashOut}>
-                              Round it
-                            </button>
-                          ) : null
-                        }
                       />
                       {!privateOn && <CashOutWarnings
                         warnings={amountWarnings}
@@ -3397,10 +3446,10 @@ export function MoveView() {
                       ) : (
                       <div className="mt-4 border-t border-line pt-3">
                         <p className="text-[13px] text-mute">You get</p>
-                        <p className="tnum mt-1.5 truncate text-[22px] font-light leading-tight text-foreground">
+                        <FitText min={16} className="tnum mt-1.5 text-[22px] font-light leading-tight text-foreground">
                           {formatAssetAmount(cashOutAmount - outFee, selected.asset)}{" "}
                           <span className="text-[14px] text-mute">{assetLabel(selected.asset)}</span>
-                        </p>
+                        </FitText>
                         {cashOutFeeBps > 0 && (
                           <p className="tnum mt-1 text-[12.5px] text-mute">
                             {formatFeePercent(cashOutFeeBps)} fee{planActive ? " in total" : ""}: {formatAssetLabel(outFee, selected.asset)}
@@ -3446,7 +3495,7 @@ export function MoveView() {
                     <div role="radiogroup" aria-labelledby="cashout-to" className="mt-2 grid grid-cols-2 gap-2">
                       {(
                         [
-                          ["mine", "My wallet", address ? shortAddress(address) : "Connect a wallet"],
+                          ["mine", "My wallet", address ? shortAddress(address) : SIGN_IN_WORDS],
                           ["other", "Another address", "A fresh one is best"],
                         ] as const
                       ).map(([dest, label, hint]) => {
@@ -3582,10 +3631,8 @@ export function MoveView() {
                         asset={selected.asset}
                         amount={planTotal}
                         avoiding={avoiding}
-                        tailMatch={plan.tailMatch}
                         run={planRun}
                         onReroll={working ? undefined : () => setPlanSeed((v) => v + 1)}
-                        onRound={roundCashOut}
                       />
                       <div>
                         {whereLine && <p className="text-[12.5px] leading-relaxed text-warn">{whereLine}</p>}
@@ -3696,7 +3743,7 @@ export function MoveView() {
                     </button>
                   )}
                   {connectedOk && !privateOn && (
-                    <p className="-mt-1 text-center text-[12.5px] text-mute">Cashing out is public.</p>
+                    <p className="-mt-1 text-center text-[12.5px] text-mute">{CASH_OUT_LINE}</p>
                   )}
                   {planActive && connectedOk && (
                     <div className="-mt-1 text-center">
@@ -3861,6 +3908,7 @@ export function MoveView() {
                         </button>
                       </div>
                     </div>
+                    {/* a name holds the P-256 key; a post-quantum address adds its ML-KEM half in GloamNamesPQ */}
                     <GloamNameCard tag={myIdentity.tag} />
                     <div className="mt-3">
                       <PaymentTicketShare
@@ -4119,7 +4167,10 @@ export function MoveView() {
       <SuccessModal
         open={showSuccess && Boolean(txHash)}
         title={successTitle}
-        hold={mustSaveCode && savedCode !== shareBlob ? "Save the code to finish" : null}
+        // A claim link to save: one screen, the amount, the link, nothing else.
+        compact={mustSaveCode}
+        amount={mustSaveCode ? shareAmountLabel?.shown : undefined}
+        hold={mustSaveCode && savedCode !== shareBlob ? "Copy or share to finish" : null}
         detail={
           mustSaveCode && shareBlob ? (
             <PaymentTicketShare
@@ -4133,7 +4184,13 @@ export function MoveView() {
           ) : undefined
         }
         body={
-          busyAction === "send" ||
+          mustSaveCode ? (
+            sentNote ? (
+              <p className="break-words">
+                Note: <span className="text-foreground">{sentNote}</span>
+              </p>
+            ) : null
+          ) : busyAction === "send" ||
           busyAction === "memo" ||
           shareBlob ? (
             <>
@@ -4146,7 +4203,6 @@ export function MoveView() {
                   <span className="text-foreground">{sentTo.amount}</span> to <span className="text-foreground">{sentTo.to}</span>
                 </p>
               )}
-              {!memoPosted && <p className="mt-3">This code is the money. Save or share it now.</p>}
               {sentNote && (
                 <p className="mt-3 break-words">
                   Note: <span className="text-foreground">{sentNote}</span>

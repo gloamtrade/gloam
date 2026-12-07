@@ -11,12 +11,16 @@
 
 export const PAYMENT_NOTE_MAX = 80;
 
-/** Drops control and direction-override characters, squeezes spaces, caps length. */
+/**
+ * Drops control characters and every invisible format character (Unicode Cf: direction
+ * overrides, zero-width marks, soft hyphens, word joiners, tag characters), squeezes
+ * spaces, caps length.
+ */
 export function cleanText(raw: unknown, max: number): string {
   if (typeof raw !== "string" || !raw) return "";
   return Array.from(
     raw
-      .replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩﻿]/g, " ")
+      .replace(/[\u0000-\u001f\u007f-\u009f\p{Cf}]/gu, " ")
       .replace(/\s+/g, " ")
       .trim()
   )

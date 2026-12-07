@@ -25,6 +25,7 @@ import { encodeFunctionData, keccak256, toBytes, type Address, type Hex } from "
 import {
   fieldToHex,
   hexToField,
+  isOwnReceiveTag,
   noteNullifierPoseidon,
   openGloamPaymentNote,
   settleGloamPayment,
@@ -197,6 +198,12 @@ export function gloamChargeChainFromClient(client: SdkPublicClient, params: Swee
 
 // ── replay store ─────────────────────────────────────────────────────────────
 
+/**
+ * How long a sent sweep whose note reads as spent, with neither its own output nor its own receipt seen yet, is
+ * treated as still landing (a lagging node) before the spend is taken as someone else's.
+ */
+export const SWEEP_LAND_GRACE_MS = 10 * 60_000;
+
 export interface GloamReplayRecord {
   /** settling: a request is working on it. sent: the sweep went out, outcome unknown. settled: final, served once. */
   state: "settling" | "sent" | "settled";
@@ -339,7 +346,9 @@ export async function validateGloamCharge(args: {
 }): Promise<ValidatedGloamCharge> {
   const { challenge, config } = args;
   const now = config.now?.() ?? Date.now();
-  if (isExpired(challenge, now)) throw new GloamChargeError("payment-expired", "This challenge has expired.");
+  // An expired challenge is refused below, once it is known whether this payment's own sweep is already under way
+  // for it: a sweep that confirms after the challenge ran out is still served (30 November sweep).
+  const expired = isExpired(challenge, now);
 
   const request = parseGloamChargeRequest(challenge.request);
   const md = request.methodDetails;
@@ -350,7 +359,8 @@ export async function validateGloamCharge(args: {
   // The vault and native ETH share their addresses across chains: only the reader's own chain id tells.
   const chain = chainFor(config, md.chainId);
   await requireChain(chain, md.chainId);
-  if (request.recipient.trim() !== config.receiveKey.tag.trim()) {
+  // its own tag, or the gloamr1 form of the same P-256 key a payer may still hold
+  if (!isOwnReceiveTag(request.recipient, config.receiveKey)) {
     throw fail("This charge pays a different receive tag than this server's.");
   }
 
@@ -376,6 +386,13 @@ export async function validateGloamCharge(args: {
     throw fail(`The payment note carries ${note.amountWei} base units; the charge is ${request.amount}.`);
   }
   if (!(await verifyPaymentNoteBinding(note))) throw fail("The payment note's amount does not bind to its commitment.");
+  if (expired) {
+    // Served past expiry only when this payment's own sweep is already under way for this very challenge.
+    const nul = fieldToHex(await noteNullifierPoseidon(hexToField(note.secret), hexToField(note.commitment)));
+    const [own, hold] = await Promise.all([replayStoreOf(config).get(nul), replayStoreOf(config).get(challengeKey(challenge.id))]);
+    const underWay = Boolean(own && (own.state === "sent" || own.state === "settling") && hold?.paymentNullifier === nul);
+    if (!underWay) throw new GloamChargeError("payment-expired", "This challenge has expired.");
+  }
   const expected = await challengeBinding({
     secret: note.secret,
     realm: challenge.realm,
@@ -553,6 +570,14 @@ export async function settleGloamCharge(args: {
       return receipt;
     }
     if (spent) {
+      // One lagging node can show the spend before the sweep's own output (30 November sweep): the sweep's own
+      // receipt decides, and with none yet the record is kept and the payer retries, for a while.
+      // Only the fresh note seen settles it (a sweep's own receipt can succeed while the transfer inside it
+      // reverted, GHSA-p2wm): a receipt that reverted ends the wait at once, anything else waits out the grace.
+      const own = existing.sweepHash ? await chain.getReceipt(existing.sweepHash).catch(() => null) : null;
+      if (!(own && own.status !== "success") && clock() - existing.at < SWEEP_LAND_GRACE_MS) {
+        throw fail("A sweep of this payment was sent and has not confirmed yet. Retry shortly with the same credential.", true);
+      }
       await replay.delete(key);
       await releaseChallenge();
       throw fail("The payment note was spent by someone else before this server's sweep landed. Do not grant access.");

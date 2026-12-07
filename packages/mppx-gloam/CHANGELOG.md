@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.0 (3 December 2026)
+
+- **Post-quantum recipients.** A charge's recipient may be a `gloamr2.…` tag (ML-KEM-768 and P-256). The server settles a charge to its own tag or to the old `gloamr1.…` form of the same key, and refuses any other tag.
+- Depends on `@gloamtrade/sdk` 0.12.0.
+
+## 0.6.1 (30 November 2026)
+
+Fixes from Gloam's 30 November review. In each case before, a payer could pay and not be served, or a route could be paid on another route's terms; none let anyone be served without paying.
+
+- **A sweep that confirms after its challenge expired is served.** The expiry check now runs after this payment's own sweep record is looked up, as the MCP's MPP check already did: a payment whose sweep was sent under this challenge is served when it lands, even if the challenge ran out meanwhile.
+- **One lagging node no longer cancels a sweep that landed.** A note read as spent with the payee's fresh note not seen yet is treated as still landing for `SWEEP_LAND_GRACE_MS` (10 minutes) unless the sweep's own receipt shows it reverted; only after that is it taken as someone else's spend. A sweep's successful receipt alone still never settles it (GHSA-p2wm).
+- **Route binding:** the terms a credential must match include the route's `supportedModes` and `externalId`, so a credential issued for another route at the same price is refused before anything is sent.
+- **Per-route decimals (mppx adapter):** a route that names another currency is priced in that asset's own decimals when the SDK knows it, never in the default asset's.
+
 ## 0.6.0 (19 November 2026)
 
 - **BNB Chain mainnet:** `"bnb-mainnet"` (chain `56`, gas in BNB), live since 19 November 2026, with USDT and USDC (18 decimals each), BNB and BDX. It is refused by name with an SDK that has no pool for it.

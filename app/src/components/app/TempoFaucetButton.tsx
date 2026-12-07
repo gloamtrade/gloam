@@ -1,6 +1,7 @@
 "use client";
 
 import { useTempoFaucet } from "@/hooks/useTempoFaucet";
+import { SIGN_IN_WORDS } from "@/lib/embeddedWallet";
 
 /**
  * Claims Tempo test stablecoins for the connected wallet and refetches balances.
@@ -47,7 +48,7 @@ export function TempoFaucetButton({
       title={
         ready
           ? "Fund your wallet with test stablecoins"
-          : "Connect a wallet to claim test stablecoins"
+          : `${SIGN_IN_WORDS} to claim test stablecoins`
       }
     >
       {status === "pending" && (

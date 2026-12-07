@@ -160,6 +160,27 @@ export async function withApiKey(
   handler: (ctx: KeyContext) => Promise<{ data: unknown; status?: number }>
 ): Promise<NextResponse> {
   const requestId = newRequestId();
+  const out: { headers?: Record<string, string> } = {};
+  try {
+    const { key, partner, rate } = await authApiKey(req, out);
+    const { data, status } = await handler({ requestId, key, partner, rate });
+    return apiOk(data, { requestId, status, headers: out.headers });
+  } catch (e) {
+    return apiFail(e, { requestId, headers: out.headers });
+  }
+}
+
+/**
+ * The bearer key on a request, checked: its shape, the per-IP limit before any
+ * lookup, the key itself, its per-minute limit, and its partner. Throws
+ * ApiError; the rate headers to send either way land in `out.headers`. Used by
+ * withApiKey, and by routes outside v1 that take a key as an option (the
+ * Solana relay counts a send to the partner whose key came with it).
+ */
+export async function authApiKey(
+  req: Request,
+  out: { headers?: Record<string, string> } = {}
+): Promise<{ key: AuthedKey; partner: Partner; rate: RateState }> {
   let headers: Record<string, string> | undefined;
   try {
     const secret = bearerKey(req.headers.get("authorization"));
@@ -182,10 +203,9 @@ export async function withApiKey(
     }
     const partner = await getPartner(key.partnerId);
     if (!partner) throw new ApiError(401, "invalid_key", "The account behind this key no longer exists.");
-    const { data, status } = await handler({ requestId, key, partner, rate });
-    return apiOk(data, { requestId, status, headers });
-  } catch (e) {
-    return apiFail(e, { requestId, headers });
+    return { key, partner, rate };
+  } finally {
+    out.headers = headers;
   }
 }
 

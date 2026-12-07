@@ -23,6 +23,15 @@
  *    changed pool or minter, a transaction that wouldn't run, a cost over the
  *    cap, the day's counts; the route refuses malformed bodies.
  *  - Circle's answer about a cash out: pending, signed, delivered.
+ *  - to Solana: the recipient is the wallet's USDC token account (derived as
+ *    @solana/web3.js derives it), Circle's hook in its 32-byte form or the
+ *    65-byte form that asks Circle to open that account (Circle's documented
+ *    layout), the relay's rule for both, the check against Solana (a faked
+ *    node: a new wallet, an existing account, a token account typed as the
+ *    wallet, another mint, a node that doesn't answer), the form's look at an
+ *    address, the browser refusing a server answer that differs, the fees
+ *    with and without opening an account, and a Solana signature as Circle's
+ *    delivery.
  *
  * Run from app/:  ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-cctp-out.mts
  */
@@ -46,6 +55,7 @@ delete env.UPSTASH_REDIS_REST_URL;
 delete env.UPSTASH_REDIS_REST_TOKEN;
 env.NEXT_PUBLIC_STARKNET_ENABLED = "1";
 env.NEXT_PUBLIC_STARKNET_NETWORK = "mainnet";
+env.NEXT_PUBLIC_STARKNET_CASHOUT_SOLANA = "1";
 env.STARKNET_RPC_URL = "https://node.selftest/rpc";
 env.STARKNET_RELAY_FEE = "0.25";
 const RELAY = "0x25a6c9f0c15ef30c139065096b4b8e563e6b86191fd600a4f0616df8f22fb77";
@@ -56,6 +66,9 @@ const cctp = await import("../src/lib/starknetPrivacy/cctp");
 const out = await import("../src/lib/starknetPrivacy/cctpOut");
 const outServer = await import("../src/lib/starknetPrivacy/cctpOutServer");
 const outClient = await import("../src/lib/starknetPrivacy/cctpOutClient");
+const outSol = await import("../src/lib/starknetPrivacy/cctpOutSolana");
+const outSolServer = await import("../src/lib/starknetPrivacy/cctpOutSolanaServer");
+const { PublicKey } = await import("@solana/web3.js");
 const config = await import("../src/lib/starknetPrivacy/config");
 const account = await import("../src/lib/starknetPrivacy/account");
 const { PrivacyPoolABI } = await import("@starkware-libs/starknet-privacy-sdk/abi");
@@ -86,8 +99,8 @@ const NOW = 1_800_000_000;
   eq(mine.contractAddress, MAIN.tokenMessengerMinter, "to Circle's minter");
   eq(mine.entrypoint, "deposit_for_burn_with_hook", "with a hook");
   eq((mine.calldata as string[]).map((x) => BigInt(x)), real.map((x) => BigInt(x)), "the same calldata as a real forwarded burn Circle delivered on Base");
-  eq(out.CCTP_DESTINATIONS.map((d) => d.domain), [6, 0, 3, 2, 7, 1, 10, 14, 11, 15, 19, 13, 37], "EVM destinations, Base first");
-  eq(out.cctpDestinationByDomain(5), null, "Solana is not one yet (it needs a token account)");
+  eq(out.CCTP_DESTINATIONS.map((d) => d.domain), [6, 0, 5, 3, 2, 7, 1, 10, 14, 11, 15, 19, 13, 37], "every source is a destination, Base first, Solana third");
+  eq(out.cctpDestinationByDomain(5)?.name, "Solana", "Solana is one (through its USDC token account)");
   eq(out.cctpDestinationByChain(1)?.name, "Ethereum", "by chain");
 }
 
@@ -179,7 +192,6 @@ const refused = (d: CctpBurnDecision, reason: string, msg: string) => eq(d.ok ? 
   refused(check(outside([ap!, { ...burn!, entrypoint: "deposit_for_burn" }, pay!])), "burn_shape", "a burn with no hook");
   refused(check(outside([{ ...ap!, calldata: [MAIN.tokenMessengerMinter, num.toHex(AMOUNT + 1n), "0x0"] }, burn!, pay!])), "burn_amount", "approve and burn disagree");
   refused(check(outside(calls({ domain: 16 }))), "destination_not_listed", "Sei isn't listed");
-  refused(check(outside(calls({ domain: 5 }))), "destination_not_listed", "Solana isn't yet");
   const cd = (c: Call) => [...(c.calldata as string[])];
   const withArg = (i: number, v: string) => {
     const x = cd(burn!);
@@ -263,6 +275,163 @@ const send = (chain: CctpChain, over: Partial<Parameters<typeof outServer.cctpBu
   eq(await code(fakeChain()), "sent", "and the same one can go again after a failed send");
 }
 
+/* ------------------------------------------------------------------ to Solana */
+{
+  // The hook: Circle's static 32 bytes, or the 65-byte form asking it to open the owner's USDC account.
+  const owner = new PublicKey("9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"); // ggignore
+  const ownerBytes = owner.toBytes();
+  const h = out.forwardHook(ownerBytes);
+  eq(h.length, 65, "the account-opening hook is 65 bytes");
+  eq(new TextDecoder().decode(h.subarray(0, 12)), "cctp-forward", "Circle's magic");
+  eq([...h.subarray(12, 32)], [...new Array(19).fill(0), 33], "padding, version 0, then length 33 (big-endian)");
+  eq(h[32], 1, "flag 1: open the account");
+  eq([...h.subarray(33)], [...ownerBytes], "then the owner's 32 bytes");
+  eq(out.readForwardHook(h)?.setupOwner && [...out.readForwardHook(h)!.setupOwner!], [...ownerBytes], "read back");
+  eq(out.readForwardHook(out.forwardHook()), { setupOwner: null }, "the static hook reads as no account");
+  const bad = (f: (b: Uint8Array) => void) => {
+    const b = h.slice();
+    f(b);
+    return out.readForwardHook(b);
+  };
+  eq(bad((b) => (b[32] = 2)), null, "another flag");
+  eq(bad((b) => (b[31] = 32)), null, "another length");
+  eq(bad((b) => b.fill(0, 33)), null, "no owner");
+  eq(out.readForwardHook(h.subarray(0, 64)), null, "a short hook");
+  for (const b of [out.forwardHook(), h, new Uint8Array(0), new Uint8Array(62).fill(7)]) {
+    eq([...out.bytesFromByteArray(cctp.byteArrayCalldata(b).map((x) => BigInt(x)))!], [...b], `a ByteArray of ${b.length} bytes reads back`);
+  }
+  eq(out.bytesFromByteArray([1n, 1n << 248n, 0n, 0n]), null, "a word wider than 31 bytes");
+  eq(out.bytesFromByteArray([0n, 0x1234n, 1n]), null, "a pending word wider than its length");
+
+  // The recipient: the wallet's USDC associated token account, as @solana/web3.js derives it.
+  const USDC_MINT = new PublicKey("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"); // ggignore
+  const TOKEN = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"); // ggignore
+  const ATA_PROG = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"); // ggignore
+  const web3Ata = (o: InstanceType<typeof PublicKey>) => PublicKey.findProgramAddressSync([o.toBytes(), TOKEN.toBytes(), USDC_MINT.toBytes()], ATA_PROG)[0].toBase58();
+  const ata = await outSol.solanaUsdcAta(owner.toBase58() as never);
+  eq(ata, web3Ata(owner), "the USDC account as web3.js derives it");
+  const offCurve = PublicKey.findProgramAddressSync([new TextEncoder().encode("vault")], TOKEN)[0];
+  eq(await outSol.solanaUsdcAta(offCurve.toBase58() as never), web3Ata(offCurve), "and for a program's PDA (off curve)");
+  eq(outSol.bytes32ToSolana(outSol.solanaToBytes32(ata)), ata, "32 bytes and back");
+  eq(outSol.solanaAddress("0x" + "ab".repeat(20)), null, "an EVM address isn't a Solana one");
+  eq(outSol.solanaAddress(" " + owner.toBase58() + " "), owner.toBase58(), "spaces trimmed");
+
+  // The relay's rule, to Solana.
+  const ATA32 = outSol.solanaToBytes32(ata);
+  const OWNER32 = outSol.solanaToBytes32(owner.toBase58() as never);
+  const solCalls = (hook?: Uint8Array) => calls({ domain: 5, recipient: ATA32, hook });
+  const d1 = check(outside(solCalls()));
+  ok(d1.ok, "a burn to an existing USDC account on Solana passes the shape");
+  if (d1.ok) eq([d1.domain, d1.recipient, d1.setupOwner], [5, ATA32, null], "to Solana, its 32 bytes, no account asked for");
+  const d2 = check(outside(solCalls(out.forwardHook(ownerBytes))));
+  ok(d2.ok, "a burn asking Circle to open the account passes the shape");
+  if (d2.ok) eq([d2.recipient, d2.setupOwner], [ATA32, OWNER32], "and names the owner");
+  refused(check(outside(calls({ hook: out.forwardHook(ownerBytes) }))), "not_forwarding", "the account-opening hook only to Solana");
+  const [sap, sburn, spay] = solCalls();
+  const sx = [...(sburn!.calldata as string[])];
+  sx[3] = num.toHex(1n << 128n);
+  refused(check(outside([sap!, { ...sburn!, calldata: sx }, spay!])), "recipient", "a recipient word wider than 128 bits");
+  eq((sburn!.calldata as string[]).length, 15, "the static hook keeps the burn at 15 felts");
+  eq((solCalls(out.forwardHook(ownerBytes))[1]!.calldata as string[]).length, 16, "the 65-byte hook makes it 16");
+
+  // Against Solana: a faked node.
+  type Acc = { owner: string; executable: boolean; data: unknown } | null;
+  const usdcAccount = (mint = USDC_MINT.toBase58()): Acc => ({ owner: TOKEN.toBase58(), executable: false, data: { parsed: { type: "account", info: { mint } } } });
+  const rpcOf = (state: Record<string, Acc>, fail = false) =>
+    (async <T,>(method: string, params: unknown[]): Promise<T> => {
+      if (fail) throw new Error("node down");
+      assert.equal(method, "getMultipleAccounts");
+      return { value: (params[0] as string[]).map((k) => state[k] ?? null) } as T;
+    }) as never;
+  const wallet = owner.toBase58();
+  eq(await outSolServer.checkSolanaBurn({ recipient: ATA32, setupOwner: OWNER32 }, rpcOf({})), "ok", "a new wallet: Circle opens its account");
+  eq(await outSolServer.checkSolanaBurn({ recipient: outSol.solanaToBytes32(web3Ata(offCurve) as never), setupOwner: OWNER32 }, rpcOf({})), { refused: "solana_not_owners_account" }, "an account that isn't the owner's");
+  eq(await outSolServer.checkSolanaBurn({ recipient: ATA32, setupOwner: OWNER32 }, rpcOf({ [wallet]: usdcAccount() })), { refused: "solana_owner_not_a_wallet" }, "a token account named as the owner");
+  eq(await outSolServer.checkSolanaBurn({ recipient: ATA32, setupOwner: OWNER32 }, rpcOf({ [wallet]: { owner: "BPFLoaderUpgradeab1e11111111111111111111111", executable: true, data: null } })), { refused: "solana_owner_not_a_wallet" }, "a program named as the owner"); // ggignore
+  eq(await outSolServer.checkSolanaBurn({ recipient: ATA32, setupOwner: null }, rpcOf({ [ata]: usdcAccount() })), "ok", "an existing USDC account");
+  eq(await outSolServer.checkSolanaBurn({ recipient: ATA32, setupOwner: null }, rpcOf({})), { refused: "solana_no_usdc_account" }, "no account and none asked for: Circle couldn't deliver");
+  eq(await outSolServer.checkSolanaBurn({ recipient: ATA32, setupOwner: null }, rpcOf({ [ata]: usdcAccount("Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB") })), { refused: "solana_no_usdc_account" }, "a token account of another mint"); // ggignore
+  eq(await outSolServer.checkSolanaBurn({ recipient: ATA32, setupOwner: null }, rpcOf({}, true)), "unavailable", "a node that doesn't answer refuses");
+
+  // The form's look at an address.
+  eq(await outSolServer.solanaRecipientState(wallet, rpcOf({})), { ok: true, owner: wallet, ata, hasAccount: false }, "a new wallet: no account yet");
+  eq(await outSolServer.solanaRecipientState(wallet, rpcOf({ [ata]: usdcAccount() })), { ok: true, owner: wallet, ata, hasAccount: true }, "a wallet with its USDC account");
+  eq((await outSolServer.solanaRecipientState(ata, rpcOf({ [ata]: usdcAccount() }))).ok, false, "the USDC account typed instead of the wallet");
+  eq((await outSolServer.solanaRecipientState("0x1234", rpcOf({}))).ok, false, "not an address");
+
+  // The server sends a Solana burn only once Solana agrees.
+  const solApply = applyOf([used(), to(ot0.address, AMOUNT + FEE), to(RELAY, 250_000n), write(), write(), write()]);
+  const solSend = async (fake: Parameters<typeof outServer.cctpBurnSend>[0]["solana"], o = outside(solCalls())) => {
+    const r = await send(fakeChain(), { apply: solApply, outside: o, solana: fake });
+    return r.ok ? "sent" : r.code;
+  };
+  eq(await solSend(async () => ({ refused: "solana_no_usdc_account" })), "not_relayable", "Solana says no: not sent");
+  {
+    const r = await send(fakeChain(), { apply: solApply, outside: outside(solCalls()), solana: async () => "ok", env: { ...ENV, NEXT_PUBLIC_STARKNET_CASHOUT_SOLANA: "" } });
+    eq(r.ok ? "sent" : r.code, "solana_off", "cashing out to Solana switched off: not sent");
+  }
+  eq(await solSend(async () => "unavailable"), "upstream_unavailable", "Solana doesn't answer: not sent");
+  let seen: unknown = null;
+  eq(
+    await solSend(async (d) => {
+      seen = d;
+      return "ok";
+    }, outside(solCalls(out.forwardHook(ownerBytes)))),
+    "sent",
+    "Solana agrees: sent"
+  );
+  eq(seen, { recipient: ATA32, setupOwner: OWNER32 }, "with what the burn names");
+
+  // The browser: derives the account itself and refuses a server answer that differs.
+  const realFetch = globalThis.fetch;
+  const answer = (body: unknown, status = 200) => {
+    globalThis.fetch = (async () => new Response(JSON.stringify(body), { status })) as typeof fetch;
+  };
+  try {
+    answer({ ok: true, owner: wallet, ata, hasAccount: false });
+    const r1 = await outClient.solanaBurnRecipient(wallet);
+    eq([r1.recipient, r1.setup, r1.hook && [...r1.hook]], [ATA32, true, [...h]], "no account yet: the hook asks Circle to open it");
+    answer({ ok: true, owner: wallet, ata, hasAccount: true });
+    const r2 = await outClient.solanaBurnRecipient(wallet);
+    eq([r2.recipient, r2.setup, r2.hook], [ATA32, false, undefined], "an account already: the static hook");
+    answer({ ok: true, owner: wallet, ata: web3Ata(offCurve), hasAccount: true });
+    await assert.rejects(outClient.solanaBurnRecipient(wallet), /didn't match/);
+    pass++;
+    answer({ ok: false, error: { code: "not_a_wallet", message: "That's a token account or a program, not a wallet." } }, 422);
+    await assert.rejects(outClient.solanaBurnRecipient(ata), /not a wallet/);
+    pass++;
+    await assert.rejects(outClient.solanaBurnRecipient("0x" + "ab".repeat(20)), /isn't an address on Solana/);
+    pass++;
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+
+  // Fees: with and without opening an account.
+  const info = {
+    destinations: [{ domain: 5, chainId: 792703809, fastBps: 12, forward: { low: "100363", med: "102717", high: "117801" }, forwardSetup: { low: "206034", med: "207524", high: "223487" } }],
+  };
+  eq(outClient.destinationFees(info, 5)?.forward.high, 117_801n, "to an existing account: about 0.12 USDC to deliver (2026-11-30)");
+  eq(outClient.destinationFees(info, 5, true)?.forward.high, 223_487n, "opening one: about 0.22 (rent included)");
+  eq(outClient.destinationFees({ destinations: [{ ...info.destinations[0]!, forwardSetup: null }] }, 5, true), null, "no price for opening one: none");
+  const urls: string[] = [];
+  const fees = await outServer.cctpOutFees({ iris: "https://iris.selftest" }, (async (u: string | URL | Request) => {
+    urls.push(String(u));
+    const setup = String(u).includes("includeRecipientSetup=true");
+    return new Response(JSON.stringify([{ finalityThreshold: 1000, minimumFee: 12, forwardFee: setup ? { low: 206034, med: 207524, high: 223487 } : { low: 100363, med: 102717, high: 117801 } }]), { status: 200 });
+  }) as typeof fetch, NOW * 1000 + 1);
+  eq([fees[5]?.forward?.high, fees[5]?.forwardSetup?.high], [117_801n, 223_487n], "Circle asked both ways for Solana");
+  eq(fees[6]?.forwardSetup, undefined, "and only for Solana");
+  eq(urls.filter((u) => u.includes("includeRecipientSetup")).length, 1, "one extra question");
+
+  // Circle's delivery on Solana is a signature.
+  const sig = "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW"; // ggignore
+  eq(
+    out.irisOutboundFrom({ messages: [{ status: "complete", forwardState: "COMPLETE", destinationMintTxHash: sig, decodedMessage: { sourceDomain: "25", destinationDomain: "5" } }] }),
+    { status: "complete", forwardState: "COMPLETE", destinationMintTxHash: sig, destinationDomain: 5 },
+    "delivered on Solana"
+  );
+}
+
 /* ------------------------------------------------------------------ the route and Circle's answer */
 {
   const route = await import("../src/app/api/starknet/cctp/burn/route");
@@ -274,6 +443,8 @@ const send = (chain: CctpChain, over: Partial<Parameters<typeof outServer.cctpBu
   eq(await post({ ...good, proof: { proofFacts: [], proof: "" } }), 400, "a proof");
   eq(await post({ ...good, deploy: "nope" }), 400, "a key or null");
   eq(await post(good, { "sec-fetch-site": "cross-site" }), 403, "same site only");
+  const solRoute = await import("../src/app/api/starknet/cctp/solana-recipient/route");
+  eq((await solRoute.GET(new Request("https://www.gloam.trade/api/starknet/cctp/solana-recipient?to=0xabc"))).status, 400, "the Solana look refuses what isn't an address");
 
   eq(out.irisOutboundFrom({ messages: [{ status: "pending_confirmations", decodedMessage: { sourceDomain: "25", destinationDomain: "6" } }] }), { status: "pending" }, "not signed yet");
   eq(

@@ -4,6 +4,7 @@ import { AppLink } from "@/components/AppLink";
 import { DocsLayout } from "@/components/DocsLayout";
 import { FlowDiagram } from "@/components/docs/FlowDiagram";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
+import { NAMES_PQ_ADDRESS } from "@/lib/gloamNames";
 import { SHOW_TESTNETS } from "@/lib/showTestnets";
 import { liveMainnetNames } from "@/lib/mainnet";
 import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
@@ -115,13 +116,13 @@ export default function DocsPayrollPage() {
       <p>One person per line. A header row is optional.</p>
       <pre>
         <code>{`name,gloam_address,amount
-Duke,gloamr1.7fQk...x9Wd,6000
+Duke,gloamr2.BMAW...x9Wd,6000
 Yomi,,4800
 Robin,gloamr1.3mPz...c4Ta,4200`}</code>
       </pre>
       <ul>
         <li>
-          <strong>Gloam address</strong> (starts with <code>gloamr1.</code>):
+          <strong>Gloam address</strong> (starts with <code>gloamr2.</code> or <code>gloamr1.</code>):
           they are paid directly, and the payment lands in their private
           balance on its own the next time their app is open.
         </li>
@@ -130,6 +131,13 @@ Robin,gloamr1.3mPz...c4Ta,4200`}</code>
           you load the list, then paid like their Gloam address. Each row shows
           the address the name points to, and a name nobody holds is flagged
           before anything is sent.
+          {NAMES_PQ_ADDRESS ? (
+            <>
+              {" "}Once its holder adds their post-quantum key to the name,
+              it pays their <code>gloamr2.</code> address, so the payment is
+              sealed twice.
+            </>
+          ) : null}
         </li>
         <li>
           <strong>Blank</strong>: they get a claim link after the run. Anyone

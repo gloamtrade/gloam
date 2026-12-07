@@ -27,7 +27,14 @@ export type CctpInfo = {
   /** Circle's fast fee per source domain in basis points (0: none; null: Circle didn't answer). */
   sources: { domain: number; chainId: number; fastBps: number | null }[];
   /** For a cash out to another chain: Circle's fast fee from Starknet and its forwarding fee there (base units, strings). */
-  destinations?: { domain: number; chainId: number; fastBps: number | null; forward: { low: string; med: string; high: string } | null }[];
+  destinations?: {
+    domain: number;
+    chainId: number;
+    fastBps: number | null;
+    forward: { low: string; med: string; high: string } | null;
+    /** To Solana: the forwarding fee when Circle also opens the recipient's USDC account (rent included). */
+    forwardSetup?: { low: string; med: string; high: string } | null;
+  }[];
 };
 
 export const CCTP_OFF: CctpInfo = { on: false, network: "", relayer: null, fee: "0", sources: [] };
@@ -94,7 +101,7 @@ export async function waitForCircle(p: Pick<PendingBringIn, "domain" | "tx">, op
       };
     }
     if (Date.now() - started > opts.timeoutMs) {
-      throw new StarknetRelayError("circle_slow", "Circle hasn't signed this transfer yet. It is still on its way: come back to this page and it carries on.");
+      throw new StarknetRelayError("circle_slow", "This transfer is still on its way. Come back to this page and it carries on.");
     }
   }
 }

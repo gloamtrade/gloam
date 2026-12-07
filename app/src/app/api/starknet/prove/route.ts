@@ -5,6 +5,7 @@ import { STARKNET_PROVE_MAX_BODY, STARKNET_PROVE_METHODS } from "@/lib/starknetP
 import { StarkscanProveError, starkscanProve } from "@/lib/starknetPrivacy/starkscanProver";
 import { serverConfig, starknetProveRate, starknetUpstream, starkscanAdmit, starkscanRounds } from "@/lib/starknetPrivacy/server";
 import { devnetMockProve } from "@/lib/starknetPrivacy/devnetProver";
+import { proveRequester } from "@/lib/starknetPrivacy/proveRequester";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -56,6 +57,10 @@ export async function POST(req: Request) {
   const cfg = serverConfig();
   const sender = (p.transaction as { sender_address?: unknown }).sender_address;
   if (!cfg.pool || typeof sender !== "string" || !sameStarknetAddress(sender, cfg.pool)) return rpcError(call.id, -32602, "Only the privacy pool's transactions are proved here.");
+  // Signed by the Gloam private account it names (lib/starknetPrivacy/proveRequester), or not proved:
+  // the prover budget is counted per account, and a body no account signed takes none of it.
+  const who = proveRequester(p.transaction, { pool: cfg.pool, chainId: cfg.chainId, accountClassHash: cfg.accountClassHash });
+  if (!who.ok) return rpcError(call.id, -32602, "Only a Gloam private account's own signed transaction is proved here.");
 
   const rate = await starknetProveRate(req);
   if (rate === "unavailable") return rpcError(call.id, -32005, "Proving is paused for a moment. Try again shortly.", 503);
@@ -79,7 +84,7 @@ export async function POST(req: Request) {
       const key = (process.env.STARKSCAN_API_KEY ?? "").trim();
       if (!key || !cfg.starkscanProveUrl) return rpcError(call.id, -32603, "Proving on Starknet isn't set up yet.");
       const result = await starkscanProve(
-        { url: cfg.starkscanProveUrl, apiKey: key, timeoutMs: STARKSCAN_WAIT_MS, rounds: starkscanRounds(), admit: starkscanAdmit(req) },
+        { url: cfg.starkscanProveUrl, apiKey: key, timeoutMs: STARKSCAN_WAIT_MS, rounds: starkscanRounds(), admit: starkscanAdmit(req, undefined, undefined, undefined, who.account) },
         p.block_id as never,
         p.transaction
       );

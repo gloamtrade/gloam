@@ -59,6 +59,10 @@ export type StarknetRelayInfo = {
   /** Base units per token address (lowercase hex). */
   fee: Record<string, string>;
   maxApprove: Record<string, string>;
+  /** Whether "your first private deposit on Starknet is on us" is on. Absent from an older relay: off. */
+  firstAddFree?: boolean;
+  /** Read for one account (?account=): whether its next add is free, and the least it must move (base units per token). */
+  firstAdd?: { free: boolean; min: Record<string, string> };
 };
 
 /** Names the step a money move is on: one of its steps by index, with an optional detail. */
@@ -77,8 +81,9 @@ export class StarknetRelayError extends Error {
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Gloam's relay, as the page sees it. */
-export async function readRelayInfo(base = ""): Promise<StarknetRelayInfo> {
-  const res = await fetch(`${base}${STARKNET_PROXY_PATHS.relay}`, { cache: "no-store" });
+export async function readRelayInfo(base = "", account?: string): Promise<StarknetRelayInfo> {
+  const q = account ? `?account=${encodeURIComponent(num.toHex(BigInt(account)))}` : "";
+  const res = await fetch(`${base}${STARKNET_PROXY_PATHS.relay}${q}`, { cache: "no-store" });
   if (!res.ok) throw new StarknetRelayError("relay_unavailable", "Gloam's Starknet relay can't be reached.");
   return (await res.json()) as StarknetRelayInfo;
 }
@@ -133,6 +138,13 @@ export class StarknetSession {
     return relayFee(this.relayNow, token);
   }
 
+  /** This account's free first add as the relay last said: free or not, and the least it must move. Null when the relay didn't say. */
+  firstAdd(token: StarknetToken): { free: boolean; min: bigint } | null {
+    const f = this.relayNow.firstAdd;
+    if (!this.relayNow.firstAddFree || !f) return null;
+    return { free: f.free, min: BigInt(f.min[num.toHex(BigInt(token.address))] ?? "0") };
+  }
+
   /** Most one add may move (the relay's cap on an approve). */
   maxAdd(token: StarknetToken): bigint {
     return BigInt(this.relayNow.maxApprove[num.toHex(BigInt(token.address))] ?? "0");
@@ -141,7 +153,7 @@ export class StarknetSession {
   /** Read the relay again; whether what a proof pays it changed (its fee on `token`, or its address). */
   async refreshRelay(token: StarknetToken | null = this.cfg.tokens[0] ?? null): Promise<boolean> {
     const was = this.relayNow;
-    const now = await readRelayInfo(this.origin);
+    const now = await readRelayInfo(this.origin, this.keys.address);
     this.relayNow = now;
     const fee = (r: StarknetRelayInfo) => (token ? (relayFee(r, token)?.amount ?? 0n) : 0n);
     return now.relayer !== was.relayer || fee(now) !== fee(was);
@@ -374,11 +386,20 @@ export class StarknetSession {
    * Add `amount` of what sits at the account's address to the private balance.
    * Steps: 0 approving, 1 waiting for Starknet, 2 adding privately. `approved`:
    * the pool's approve already landed (a bring-in sends it with the receive).
+   * `free`: the page showed this add as the account's free first deposit; the
+   * relay is asked again first, and if it no longer is, nothing moves.
    */
-  async add(token: StarknetToken, amount: bigint, step: StepReporter, opts: { approved?: boolean } = {}): Promise<string> {
+  async add(token: StarknetToken, amount: bigint, step: StepReporter, opts: { approved?: boolean; free?: boolean } = {}): Promise<string> {
     step(0);
     await this.checkRelay(token);
-    const fee = this.feeFor(token);
+    let fee = this.feeFor(token);
+    if (opts.free) {
+      const f = this.firstAdd(token);
+      if (!f?.free || amount < f.min) {
+        throw new StarknetRelayError("first_add_gone", "Your free first deposit isn't available any more. Nothing was sent. Check the fee and try again.");
+      }
+      fee = null;
+    }
     const cap = this.maxAdd(token);
     if (amount > cap) throw new StarknetRelayError("over_cap", "That is more than one add can move. Add it in smaller parts.");
     if (!opts.approved) await this.confirm(await this.relay([await this.outsideCall([approveCall(token.address, this.cfg.pool!, amount)])]));
@@ -393,6 +414,8 @@ export class StarknetSession {
         return await this.sendProven(r);
       } catch (e) {
         if (tries === 0 && e instanceof StarknetRelayError && e.code === "screening_expired") continue;
+        // The free add went to someone else first: read the relay again, so the page shows the fee.
+        if (e instanceof StarknetRelayError && (e.code === "first_add_used" || e.code === "first_add_gone")) await this.refreshRelay(token).catch(() => false);
         throw e;
       }
     }

@@ -177,8 +177,11 @@ export type AddVerdict = { ok: true; event: SolEvent } | { ok: false; reason: st
  * A wallet add (lib/solanaRings/client addToPrivate) checked on chain: it
  * landed in the last hour, it is one shielded-pool deposit of a listed asset,
  * and the depositing wallet is where the money came from. The depositor is the
- * fee payer, or, when Gloam's relay paid the fee (a wallet with no SOL), the
- * one other signer. Whether that depositor is a person's wallet or a Gloam
+ * deposit instruction's own signer (its second account: tree, depositor, pool,
+ * ...), whoever paid the fee: the wallet itself, Gloam's relay (a wallet with
+ * no SOL), or a partner's own fee sponsor (Oren's adds, 2026-11-30). Only when
+ * an RPC gives no instruction accounts is it read from the signers as before:
+ * the fee payer, or the one other signer when Gloam's relay paid. Whether that depositor is a person's wallet or a Gloam
  * private account bringing money in is decided with the relay's registrations
  * (metrics solanaFigures). The chain can't say a wallet-paid add was made in
  * Gloam (the pool is shared with every Privacy Rings app); this is what it can say.
@@ -191,14 +194,23 @@ export function parseAddTx(sig: string, tx: RpcTx | null, opts: { relays: readon
   const keys = keysOf(tx);
   const payer = keys[0];
   if (!payer) return { ok: false, reason: "no payer" };
-  let depositor = payer;
-  if (opts.relays.includes(payer)) {
-    const others = keys.slice(0, tx.transaction.message.header.numRequiredSignatures).filter((k) => !opts.relays.includes(k));
-    if (others.length !== 1) return { ok: false, reason: "no depositor" };
-    depositor = others[0]!;
-  }
+  const nSigners = tx.transaction.message.header.numRequiredSignatures;
+  const poolIxs = tx.transaction.message.instructions.filter((ix) => keys[ix.programIdIndex] === SHIELDED_POOL_PROGRAM);
   const pool = instructions(tx, keys).filter((x) => x.program === SHIELDED_POOL_PROGRAM);
   if (pool.length !== 1 || pool[0]!.tag !== DEPOSIT) return { ok: false, reason: "not one deposit" };
+  let depositor: string;
+  const at = poolIxs[0]?.accounts?.[1];
+  if (at !== undefined) {
+    // the deposit's own depositor, which must have signed: the money is theirs, whoever paid the fee
+    if (at >= nSigners || !keys[at]) return { ok: false, reason: "no depositor" };
+    depositor = keys[at]!;
+  } else if (opts.relays.includes(payer)) {
+    const others = keys.slice(0, nSigners).filter((k) => !opts.relays.includes(k));
+    if (others.length !== 1) return { ok: false, reason: "no depositor" };
+    depositor = others[0]!;
+  } else {
+    depositor = payer;
+  }
   const tokens = tokenMoves(tx, keys);
   const lamports = lamportMoves(tx, keys);
   const rises = poolMoves(tokens, lamports).filter((m) => m.delta > 0n);

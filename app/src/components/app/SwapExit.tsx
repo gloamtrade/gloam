@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * The way out for a swap's money when its refund can't land (lib/vaultSwapRun
- * exitVaultSwap). Waiting stays the default: the refund comes back privately by
+ * The way out for a swap's (or a Montra launch's or buy's) money when its refund
+ * can't land (lib/vaultSwapRun exitVaultSwap, lib/montraRun exitMontra). Waiting stays the default: the refund comes back privately by
  * itself once the vault has room. Taking it out now pays a public address, so the
  * page says that before anything goes.
  */
@@ -29,8 +29,13 @@ export function SwapExit({ note, onDone }: { note: LocalNote; onDone: () => void
     setBusy(true);
     setError(null);
     try {
-      const { exitVaultSwap } = await import("@/lib/vaultSwapRun");
-      await exitVaultSwap(note, clean as Address);
+      if (note.montra) {
+        const { exitMontra } = await import("@/lib/montraRun");
+        await exitMontra(note, clean as Address);
+      } else {
+        const { exitVaultSwap } = await import("@/lib/vaultSwapRun");
+        await exitVaultSwap(note, clean as Address);
+      }
       onDone();
     } catch (e) {
       setError(e instanceof Error ? e.message : "The exit didn't go through. Try again.");
@@ -49,7 +54,7 @@ export function SwapExit({ note, onDone }: { note: LocalNote; onDone: () => void
   return (
     <div className="mt-2 max-w-sm space-y-2">
       <p className="text-[12.5px] text-mute">
-        This pays a wallet in public. Anyone can see that address and the amount next to this swap, so this money stops being
+        This pays a wallet in public. Anyone can see that address and the amount next to this {note.montra ? (note.montra.launch ? "launch" : "buy") : "swap"}, so this money stops being
         private. A wallet you have never used keeps the rest of your balance apart from it. If you wait, it comes back privately
         by itself once the vault has room.
       </p>

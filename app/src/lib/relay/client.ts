@@ -7,6 +7,7 @@ import { getRhPublicClient } from "@/lib/rhClient";
 import { readDemo } from "@/lib/demoFlag";
 import { demoRelay, demoRelayStatus, demoWaitForTx } from "@/lib/demo/chain";
 import type { EscrowKey, PoolKey } from "@/lib/vaultSwap";
+import type { MontraBuyJson, MontraEscrowKey, MontraLaunchJson } from "@/lib/montra";
 
 export type RelayNetworkStatus = {
   chainId: number;
@@ -192,6 +193,33 @@ export async function relayNameClaim(p: {
   refund: { proof: Hex; commitment: Hex; amount: bigint };
 }): Promise<Hex> {
   return (await post({ action: "nameClaim", ...p })).hash;
+}
+
+/** A private launch or buy on Montra (lib/montraRun): one note in the Elysium vault pays Montra through the launcher. */
+export async function relayMontra(
+  p: {
+    chainId: number;
+    launcher: Address;
+    spend: { proof: Hex; root: Hex; nullifier: Hex; asset: Address; amount: bigint };
+    refund: { proof: Hex; commitment: Hex; amount: bigint };
+    exitKey: Address;
+    deadline: bigint;
+  } & ({ kind: "launch"; launch: MontraLaunchJson } | { kind: "buy"; buy: MontraBuyJson })
+): Promise<Hex> {
+  const { kind, ...rest } = p;
+  return (await post({ action: kind === "launch" ? "montraLaunch" : "montraBuy", ...rest })).hash;
+}
+
+/** Sends a launch's or a buy's waiting money to the address its exit key signed for (lib/montraRun exitMontra). */
+export async function relayMontraExit(p: {
+  chainId: number;
+  launcher: Address;
+  asset: Address;
+  key: MontraEscrowKey;
+  to: Address;
+  signature: Hex;
+}): Promise<Hex> {
+  return (await post({ action: "montraExit", ...p })).hash;
 }
 
 /** Sends a swap's waiting money to the address its exit key signed for (lib/vaultSwapRun exitVaultSwap). */

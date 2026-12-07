@@ -188,8 +188,10 @@ const paid = await paySolanaPrivately(account, { to: "<gloam private address>", 
 await cashOutSolana(account, { to: wallet.address, asset: "USDC", amount: 1_000_000n });
 
 // A send returns "landed", or "pending" after timeoutMs (default 120 s), never waiting forever.
-if (paid.state === "pending") await solanaTxStatus({ signature: paid.signature, blockhash: paid.blockhash });
+if (paid.state === "pending") await waitForSolanaTx({ signature: paid.signature, blockhash: paid.blockhash, signedTx: paid.signedTx });
 // -> landed | failed (nothing moved) | dropped (its blockhash expired unseen: safe to send again) | pending
+
+paid.fee; // { baseLamports, priorityLamports, totalLamports, paidBy: "relay" }
 ```
 
 | Call | What it does | Public on chain |
@@ -200,13 +202,17 @@ if (paid.state === "pending") await solanaTxStatus({ signature: paid.signature, 
 | `addToSolanaPrivate(account, { asset, amount })` | Deposit from the main wallet, which pays Solana's fee | The main wallet, the asset and the amount |
 | `paySolanaPrivately(account, { to, asset, amount })` | Pay another registered Gloam private account. The relay pays the fee | Both private accounts. Hidden: the asset and the amount |
 | `cashOutSolana(account, { to, asset, amount })` | Cash out to any Solana address. The relay pays the fee | The private account, the destination, the asset and the amount |
-| `solanaTxStatus` / `waitForSolanaTx` | Where a send stands, with a deadline | |
+| `solanaTxStatus` / `waitForSolanaTx` | Where a send stands, with a deadline. Pass `signedTx` and the wait rebroadcasts it | |
+| `solanaTxFee(wire)`, `solanaPriorityFeeFor(price, units)` | A transaction's fee in lamports; the priority fee the relay sets | |
 | `solanaRelayStatus()`, `isSolanaAccountRegistered()`, `buildSolanaRegistration()`, `closeSolanaAccount()` | The relay's state, registration, the signed registration (for checks), wiping keys | |
 
 - **Assets:** SOL, USDC, USDT and ZEC on mainnet (`SOLANA_ASSETS`), amounts in base units (9 decimals for SOL, 6 for the stablecoins, 8 for ZEC).
 - **ZEC** is Zcash bridged to Solana by NEAR's Omni Bridge (mint `A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS`, `SOLANA_ZEC_MINT`), a public SPL token there. Once it is private on Gloam, the token and the amount stay hidden like any Solana asset. The bridge itself and adding from a wallet are public.
 - **Endpoints:** every call goes to Gloam's endpoints at `https://www.gloam.trade/api/solana/*` (a Solana RPC and the Rings indexer and prover behind Gloam's Helius key, and Gloam's relay). `baseUrl` points elsewhere. They answer servers and gloam.trade's own pages; a page on another site gets a refusal, so in a browser app put your own server in between and pass its `baseUrl`.
 - **Fees:** the relay pays the fees of registering, paying and cashing out (and a new token account's rent on a cash out), so the private account never holds SOL. Adding money is the one transaction the main wallet pays for.
+- **Landing:** while a send is unconfirmed, the same signed transaction goes out again every 2 seconds until it is confirmed or its blockhash expires (Helius's advice: an RPC can take a send that never reaches a leader). It is the same transaction with the same signature, so it lands once at most and pays its fee once. The priority fee follows Helius's recommended price plus 20% (`solanaRelayStatus().priorityMicroLamports`), never under 10,000 lamports (`SOLANA_RELAYED_PRIORITY_FEE`) and never over the relay's cap of 50,000 (`SOLANA_RELAY_MAX_PRIORITY_FEE`); an add pays the same price per compute unit from the main wallet. A send is called dropped only once its blockhash has expired and it is still unseen on three reads after that, and then a registration, payment or cash out is built and sent once more by itself (`resent: true`; `resendOnDrop: false` turns that off). If the second try is dropped too, `SolanaTxError` says so.
+- **Partners:** pass your Gloam API key as `apiKey` to `openSolanaAccount` (a `gloam_live_` key; keep it on your server) and what your app does counts to your partner account. A payment or cash out through the relay counts once it lands, read from the chain (`attribution: "on_landing"`); an add is reported to `/api/v1/deposits` once it lands (`attribution: "counted"`). A malformed key throws when the account opens, and the relay refuses a bad one before sending anything. Without a key, `attribution` is null.
+- **What each send cost:** every send returns `fee`: `{ baseLamports, priorityLamports, totalLamports, paidBy }`, read from the transaction itself. `paidBy` is `"relay"` for registering, paying and cashing out (Gloam pays) and `"wallet"` for an add. `solanaTxFee(wire)` reads the same from any serialized transaction.
 - **Never sent twice:** a relay refusal is a `SolanaRelayError`; `maybeSent: false` means nothing went out, `maybeSent: true` means check `solanaTxStatus` (or the balance) before sending again. A send that failed or was dropped throws `SolanaTxError` and frees its funds.
 - **Balance snapshot:** pass `store` (`load()` / `save(text)`) to keep the account's sealed snapshot between runs, so a sync starts where the last one stopped. It is sealed with the account's viewing key.
 - **No dependencies at the root:** `@gloamtrade/sdk` itself exports only the facts (`solanaNetworkInfo()`, `SOLANA_PRIVACY_NOTE`, `SOLANA_PRIVACY`, `SOLANA_ASSETS`, `isSolanaAddress`, the derivation). `@heliuslabs/spr` and `@solana/kit` are optional peer dependencies, needed only for `@gloamtrade/sdk/solana`.
@@ -528,7 +534,7 @@ Agents pay for tools and data over HTTP 402. The pattern that won Colosseum (MCP
 
 Two rules keep the money safe:
 
-- **The payment note is sealed to the payee.** `payTo` must be the payee's receive tag (`gloamr1.…`). `buildGloamPayment` encrypts the payment note to it, so the agent, a proxy or a log that sees the `X-PAYMENT` header cannot open it. A `payTo` that is not a receive tag is refused.
+- **The payment note is sealed to the payee.** `payTo` must be the payee's receive tag (`gloamr2.…` or `gloamr1.…`). `buildGloamPayment` encrypts the payment note to it, so the agent, a proxy or a log that sees the `X-PAYMENT` header cannot open it. A `payTo` that is not a receive tag is refused.
 - **The payee sweeps before it serves.** The payer created the payment note, so it knows the secret too and could spend it back after being served. `settleGloamPayment` opens the note, verifies it, and moves it into a fresh note only the payee knows. Grant access only when it returns `grantAccess: true`. A `verifyGloamPayment` on its own always says `final: false`.
 - **The payment is bound to its payee (from 0.7.0).** `buildGloamPayment` adds `payload.binding`, an HMAC keyed by the payment note's secret over the chain, pool, receive tag and note. A sealed ticket can also be public (a payment made with the app or `buildPrivatePaymentWithReceipt` posts it on the payment board), and anyone could copy it into an X-PAYMENT header; it has no binding, so `settleGloamPayment` refuses it. A payer older than the binding sends none: pass `allowUnbound: true` to take such payments anyway. `checkGloamPaymentBinding` runs the check on its own.
 
@@ -546,7 +552,7 @@ import {
   artifactProver,
 } from "@gloamtrade/sdk";
 
-// Server, once: a receive key. Share the tag; keep privateJwk secret, server-side.
+// Server, once: a receive key. Share the tag; keep the whole key (privateJwk, mlkemSeed) secret, server-side.
 const seller = await generateReceiveKey();
 
 // Server: price a resource. This is the 402 challenge.
@@ -602,7 +608,7 @@ New in 0.6.0. Some x402 gateways pay out to a public address (a creator's splitt
 - **The 402** lists `{ scheme: "gloam-cashout", network: "eip155:4663", asset: USDG, payTo, amount: G, quoteId }` in `accepts`. G is gross: `ceil(price * 10000 / (10000 - bps)) + tag`, with `bps` the vault's live `withdrawFeeBps()` and a tag of 1 to 9999. The vault keeps `floor(G * bps / 10000)`; `payTo` gets the rest, at least the price.
 - **The agent** cashes out exactly G to `payTo` and retries with `X-PAYMENT` = base64 JSON `{ scheme, txHash, quoteId }`. `maxAmount` is required.
 - **The gateway** runs `verifyGloamCashout` and keeps its own store of used tx hashes.
-- **G must be unique among your open quotes to a `payTo`.** The chain shows a cash out of G to `payTo`, not the `quoteId`, so a payment matches every open quote with the same `payTo` and G, and the first to present it is served. A unique tag is not enough: at 50 bps, price 10000 with tag 7 and price 5000 with tag 5032 both give G = 10058, and a fee change can collide the same way. Pick tags with `reserveCashoutGross`, which claims `cashoutGrossKey(payTo, G)` in your store and skips any G already held, and hold that key until the quote is served or its window has passed. Pass `openQuoteIds` to `verifyGloamCashout` so a G held by more than one quote is refused (`ambiguous_quote`).
+- **G must be unique among your open quotes to a `payTo`.** The chain shows a cash out of G to `payTo`, not the `quoteId`, so a payment matches every open quote with the same `payTo` and G, and the first to present it is served. A unique tag is not enough: at 50 bps, price 10000 with tag 7 and price 5000 with tag 5032 both give G = 10058, and a fee change can collide the same way. Pick tags with `reserveCashoutGross`, which claims `cashoutGrossKey(payTo, G)` in your store and skips any G already held. Hold that key until the quote is served, or for its window plus a few minutes: a payment can land late, or in the window's last second, and a key freed right at `issuedAt + windowSec` lets the next quote take that G and claim it. Every gateway instance must use the same store (Redis or a database): two instances with their own in-memory map can hand out the same G, and `openQuoteIds` can't catch it because each instance sees one holder. Pass `openQuoteIds` to `verifyGloamCashout` so a G held by more than one quote is refused (`ambiguous_quote`). Without it the check behaves as it did in 0.6.0.
 
 ```ts
 import { findGloamCashoutRequirement, payGloamCashout, reserveCashoutGross, cashoutGrossKey, buildGloamCashoutRequirement, verifyGloamCashout } from "@gloamtrade/sdk";
@@ -613,7 +619,7 @@ const paid = await payGloamCashout({ requirement: req!, maxAmount: 1_010_000n, n
 await fetch(url, { headers: { "X-PAYMENT": paid.header } });
 
 // Gateway: quote with a G that no other open quote to this splitter holds.
-const open = new Map<string, string>(); // cashoutGrossKey(payTo, G) -> quoteId (or Redis SET key quoteId NX)
+const open = new Map<string, string>(); // cashoutGrossKey(payTo, G) -> quoteId; one process only: with more than one instance, a shared store (Redis SET key quoteId NX)
 const q = await reserveCashoutGross({ payTo: splitter, price, reserve: (key) => !open.has(key) && !!open.set(key, quoteId) }); // reads withdrawFeeBps live
 const entry = buildGloamCashoutRequirement({ payTo: splitter, gross: q.gross, quoteId });
 
@@ -624,7 +630,7 @@ const v = await verifyGloamCashout({
   quote: { payTo: splitter, gross: q.gross, price, issuedAt, windowSec: 300, quoteId },
   openQuoteIds: holder ? [holder] : [],
 });
-if (v.ok && markUsed(txHash)) { open.delete(q.key); serve(); } // the txHash store is yours; free keys of expired quotes too
+if (v.ok && markUsed(txHash)) { open.delete(q.key); serve(); } // the txHash store is yours; free an expired quote's key a few minutes after its window
 ```
 
 With both `gloam-private` and `gloam-cashout` offered, `chooseGloamX402Scheme` keeps `gloam-private` unless the caller prefers `gloam-cashout`; with only `gloam-cashout` (alone or next to `exact`), it picks `gloam-cashout`. `gloamCashoutProblem` refuses a wrong network, asset or vault, a `payTo` a cash out cannot reach, a zero or fractional amount, a missing `quoteId`, a missing or exceeded `maxAmount`, and an expired quote.
@@ -635,7 +641,7 @@ With both `gloam-private` and `gloam-cashout` offered, `chooseGloamX402Scheme` k
 
 New in 0.2.0. A service can ask to be paid privately, with a note on each payment (an invoice number, an agent ID), and credit each payment by its note. Only your key reads the note, and nothing on chain ties the payer to it.
 
-1. **Hold a receive key.** `generateReceiveKey()` gives you a Gloam address (`gloamr1.…`) to share and a private key to keep on your server.
+1. **Hold a receive key.** `generateReceiveKey()` gives you a Gloam address (`gloamr2.…`, post-quantum) to share and a private key to keep on your server.
 2. **Make a request link** with `buildPaymentRequestLink`: the same link the Gloam app makes, with your address, the network, the token, an optional amount and a note of up to 80 characters. A longer note is refused, not cut.
 3. **The payer pays it** from their private balance in Gloam. The note travels inside the payment, sealed to your address.
 4. **Find it.** Where the network has a payment-message board, `scanIncomingPayments` returns every payment sealed to your key, with its amount, token and note. It only returns payments that are in the vault and not yet spent, read at one block, and it splits any block range the node refuses. Resume from `scannedTo + 1`.
@@ -649,7 +655,7 @@ import {
 } from "@gloamtrade/sdk";
 
 const net = mainnetNetwork("robinhood")!;
-const key = await generateReceiveKey();       // keep key.privateJwk secret
+const key = await generateReceiveKey();       // keep the whole key secret, mlkemSeed included
 const usdg = findRequestAsset(net, "USDG")!;  // the token you credit
 
 const link = buildPaymentRequestLink({
@@ -889,8 +895,11 @@ verifyGloamCashout({ txHash, quote, openQuoteIds?, rpcUrl?, client? }) // gatewa
 ### Receive tags and sweeps
 
 ```ts
-generateReceiveKey(): Promise<ReceiveKey>                    // { tag: "gloamr1.…", privateJwk }
-isReceiveTag(s) / assertReceiveTag(s)                        // strict: gloamr1. + a P-256 public key
+generateReceiveKey(opts?): Promise<ReceiveKey>              // { tag: "gloamr2.…", privateJwk, mlkemSeed }; { postQuantum: false } for gloamr1
+upgradeReceiveKey(key): ReceiveKey                           // add the ML-KEM half; the old gloamr1 tag still opens
+classicReceiveTag(tag): string | null                        // the gloamr1 form of the same P-256 key
+isOwnReceiveTag(payTo, key): boolean                         // the key's tag, or its old gloamr1 form
+isReceiveTag(s) / isPostQuantumReceiveTag(s) / assertReceiveTag(s)  // strict: P-256 on the curve, ML-KEM key FIPS 203 checked
 sealToReceiveTag(text, tag) / openSealedTicket(sealed, key)  // gloam2t.… tickets, app-compatible
 encodeNotePackage / decodeNotePackage                        // gloam1.… note packages, app-compatible
 sweepReceivedNote(p): Promise<SweepResult>                   // move a received note into a fresh one

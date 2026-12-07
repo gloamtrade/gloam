@@ -6,7 +6,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { formatUnits, type Address } from "viem";
 import { TokenLogo } from "../TokenLogo";
 import { assetDecimals, formatAssetAmount, parseAssetAmount } from "@/lib/shield";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
 import { useModalFocus } from "@/hooks/useModalFocus";
 import { NAME_PENDING, PAYROLL_TEMPLATE, draftTotal, parsePayrollCsv } from "@/lib/payroll";
 import {
@@ -265,7 +265,7 @@ export function ScheduleEditor({
                   role="radio"
                   aria-checked={kind === k.kind}
                   onClick={() => setKind(k.kind)}
-                  className={`h-10 rounded-[10px] px-2 text-[13px] transition-colors duration-200 ${
+                  className={`gl-tap h-8 rounded-[10px] px-2 text-[13px] transition-colors duration-200 ${
                     kind === k.kind ? "bg-panel text-foreground shadow-card" : "text-mute hover:text-foreground"
                   }`}
                 >
@@ -302,11 +302,7 @@ export function ScheduleEditor({
                       aria-checked={weekday === d}
                       aria-label={weekdayName(d)}
                       onClick={() => setWeekday(d)}
-                      className={`h-10 min-w-[52px] rounded-full border px-3 text-[13px] transition-colors duration-200 ${
-                        weekday === d
-                          ? "border-foreground bg-panel text-foreground"
-                          : "border-line text-mute hover:border-line-strong hover:text-foreground"
-                      }`}
+                      className="gl-chip min-w-11"
                     >
                       {weekdayName(d, true)}
                     </button>
@@ -367,7 +363,7 @@ export function ScheduleEditor({
               <div className="relative">
                 <input
                   value={capInput}
-                  onChange={(e) => setCapInput(e.target.value)}
+                  onChange={(e) => setCapInput(amountChars(e.target.value))}
                   inputMode="decimal"
                   placeholder="0"
                   aria-label={`Cap per run, in ${symbol}`}

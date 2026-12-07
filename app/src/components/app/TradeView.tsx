@@ -40,6 +40,7 @@ import { SuccessModal } from "./SuccessModal";
 import { VaultTradePanel } from "./VaultTradePanel";
 import { TokenLogo } from "./TokenLogo";
 import { walletErrorForPeople } from "@/lib/walletErrors";
+import { amountChars } from "@/lib/amountText";
 
 type Side = "buy" | "sell";
 type InputMode = "token" | "usd";
@@ -816,7 +817,7 @@ export function TradeView() {
                       }}
                       disabled={!hasPool}
                       aria-pressed={mode === "swap" && side === "buy"}
-                      className={`h-10 rounded-full text-[14px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                      className={`gl-tap h-8 rounded-full text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                         mode === "swap" && side === "buy"
                           ? "bg-panel text-foreground shadow-card dark:bg-surface-2"
                           : "text-mute hover:text-foreground"
@@ -838,7 +839,7 @@ export function TradeView() {
                       aria-pressed={
                         (mode === "swap" && side === "sell") || mode === "transfer"
                       }
-                      className={`h-10 rounded-full text-[14px] font-medium transition-colors ${
+                      className={`gl-tap h-8 rounded-full text-[13px] font-medium transition-colors ${
                         (mode === "swap" && side === "sell") ||
                         mode === "transfer"
                           ? "bg-panel text-foreground shadow-card dark:bg-surface-2"
@@ -905,7 +906,7 @@ export function TradeView() {
                       inputMode="decimal"
                       placeholder="0"
                       value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
+                      onChange={(e) => setAmount(amountChars(e.target.value))}
                       aria-describedby="trade-amt-unit"
                       className="tnum w-full bg-transparent text-[34px] font-light leading-none tracking-[-0.02em] text-foreground outline-none placeholder:text-faint"
                     />

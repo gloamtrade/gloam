@@ -18,7 +18,7 @@
  *    link brought someone here before their account was open.
  */
 import { useEffect, useState } from "react";
-import { readAmountText } from "@/lib/amountText";
+import { readAmountText, amountChars } from "@/lib/amountText";
 import type { StarknetNetwork, StarknetToken } from "@/lib/starknetPrivacy/config";
 import type { Reach } from "@/lib/starknetPrivacy/payroll";
 import {
@@ -171,7 +171,7 @@ export function StarknetRequestCard({ token }: { token: StarknetToken }) {
               autoComplete="off"
               value={amount}
               onChange={(e) => {
-                setAmount(e.target.value);
+                setAmount(amountChars(e.target.value));
                 setError(null);
                 setMade(null);
               }}

@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { getNetwork, solanaSlot } from "@/lib/networks";
 import { SOLANA_RINGS_ENABLED } from "@/lib/solanaRings/config";
 import { solAccountUrl, solDeposited, type SolanaMetrics } from "@/lib/solanaRings/metrics";
+import { snAccountUrl, snDeposited, STARKNET_ADMIN_ON, type StarknetMetrics } from "@/lib/starknetPrivacy/metrics";
 import { shortAddress } from "@/lib/chain";
 import { HowItWorks } from "@/components/ui/HowItWorks";
 import { ArrowUpRight } from "@/components/ui/ArrowUpRight";
@@ -323,25 +324,32 @@ function solanaNote(sol: SolanaMetrics): string {
   return ` ${sol.label}: deposits are money added from a wallet plus money brought in from another chain by a Gloam private account. Adds Gloam's relay paid the fee for are read from its history; adds a wallet paid for itself are counted ${since ? `since ${since}` : "from the day this shipped"}, nothing before, since the chain can't tell them from another app's. Private payments are counted per transaction. Net in is added and brought in, less cashed out: what Gloam's users hold there sits in a pool shared with other apps, so it can't be read, and it is not in the held totals. Gloam charges no fee on ${sol.label} yet.`;
 }
 
+/** What the notes say about Starknet's figures, once, in plain words. */
+function starknetNote(sn: StarknetMetrics): string {
+  return ` ${sn.label}: read from the history of Gloam's relay, which sends every pool transaction there, from its first. Deposits are money a private account put into the pool, a bring-in when Circle minted it there from another chain first. Private payments are counted per transaction. A cash-out to another chain through Circle counts the amount burned for it, with no wallet. Fees are what the relay was paid, as charged. Net in is put in, less taken out (cash-outs and the fees inside the proofs): what Gloam's users hold there sits in a pool every Starknet app shares, so it can't be read, and it is not in the held totals.`;
+}
+
 export function OverviewTab({ side, go }: { side: Side; go: Go }) {
   const { agg, rev, oc, nets, nameOf, isMain, money, claim, funnel, days, peopleByDay, noPrice, heldNoPrice, data, liveRelay } = side;
   const sol = SOLANA_RINGS_ENABLED ? side.solana : null;
+  const sn = STARKNET_ADMIN_ON ? side.starknet : null;
   const volumeDays: VolumeDay[] = sideRevenueDays(side).map((d) => ({ day: d.day, inUsd: d.depositUsd, outUsd: d.cashoutUsd, txs: d.txs }));
   const movedIn = rev?.depositVolume.all ?? 0;
   const movedOut = rev?.cashoutVolume.all ?? 0;
-  // Solana's column sits right after Base, as in the network menu.
+  // Solana's column sits right after Base and Starknet's right after it, as in the network menu.
   const solAt = sol ? solanaSlot(nets.map((m) => m.key)) : nets.length;
+  const sides: (SolanaMetrics | StarknetMetrics)[] = [...(sol ? [sol] : []), ...(sn ? [sn] : [])];
   const byNetwork = (
     f: (m: (typeof nets)[number]) => ReactNode,
     total: (c: NonNullable<typeof agg>) => ReactNode,
-    solCell: (s: SolanaMetrics) => ReactNode = () => ""
+    solCell: (s: SolanaMetrics | StarknetMetrics) => ReactNode = () => ""
   ): ReactNode[] => [
     ...nets.slice(0, solAt).map((m) => f(m)),
-    ...(sol ? [solCell(sol)] : []),
+    ...sides.map((x) => solCell(x)),
     ...nets.slice(solAt).map((m) => f(m)),
     agg ? total(agg) : "",
   ];
-  const columns = [...nets.slice(0, solAt).map(nameOf), ...(sol ? [sol.label] : []), ...nets.slice(solAt).map(nameOf)];
+  const columns = [...nets.slice(0, solAt).map(nameOf), ...sides.map((x) => x.label), ...nets.slice(solAt).map(nameOf)];
 
   return (
     <>
@@ -384,14 +392,15 @@ export function OverviewTab({ side, go }: { side: Side; go: Go }) {
             ? ` Bridged and swapped through Gloam in 30 days: ${fmtUsd(liveRelay.last30.bridge.inUsd + liveRelay.last30.swap.inUsd)}, not added here: bridged money counts once it is deposited.`
             : ""}
           {sol ? ` ${sol.label}: adds a wallet paid for itself are counted ${sinceDay(sol.addsSince) ? `since ${sinceDay(sol.addsSince)}` : "from the day this shipped"}, nothing before.` : ""}
+          {sn ? ` ${sn.label}: read from the history of Gloam's relay, from its first transaction.` : ""}
         </Note>
       </Panel>
 
-      <ChainCards nets={nets} solana={sol} totalMoved={movedIn + movedOut} name={nameOf} />
+      <ChainCards nets={nets} solana={sol} starknet={sn} totalMoved={movedIn + movedOut} name={nameOf} />
 
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <Panel title="Latest activity" sub="Deposits and cash-outs show their amount; private payments never do">
-          <ActivityFeed rows={side.recentTx} name={adminName} solanaName={sol?.label} />
+          <ActivityFeed rows={side.recentTx} name={adminName} solanaName={sol?.label} starknetName={sn?.label} />
         </Panel>
         <Panel title="Claim links, last 14 days" sub={claim.mixed ? "Launch day before counting by network is listed apart" : "Totals only, counted without cookies or ids"}>
           <BarChart rows={claim.steps} />
@@ -480,6 +489,16 @@ export function OverviewTab({ side, go }: { side: Side; go: Go }) {
               `${fmtAmount(solDeposited(a))} (${a.addCount + a.bringCount})`,
               `${fmtAmount(a.cashedOut)} (${a.cashoutCount})`,
             ]),
+            ...(sn?.assets ?? [])
+              .filter((a) => a.addCount + a.bringCount + a.cashoutCount > 0)
+              .map((a) => [
+                sn!.label,
+                a.symbol,
+                "Shared pool",
+                "",
+                `${fmtAmount(snDeposited(a))} (${a.addCount + a.bringCount})`,
+                `${fmtAmount(a.cashedOut)} (${a.cashoutCount})`,
+              ]),
           ]}
           empty="Nothing held or moved yet"
           dense
@@ -491,6 +510,7 @@ export function OverviewTab({ side, go }: { side: Side; go: Go }) {
           {oc?.prices.stocks === "live" ? "" : ", not available right now"}. Deposited and cashed out are token amounts, counts in brackets; private swaps are not
           in them.
           {sol ? ` ${sol.label}'s money sits in a pool shared with other apps, so what Gloam's users hold there can't be read; its rows show what moved, added from a wallet and brought in from another chain together.` : ""}
+          {sn ? ` ${sn.label}'s the same: a pool every Starknet app shares, so its rows show what moved.` : ""}
         </Note>
       </Panel>
 
@@ -503,7 +523,9 @@ export function OverviewTab({ side, go }: { side: Side; go: Go }) {
             ["Cash-outs", ...byNetwork((m) => n(m.cashouts), (c) => n(c.cashouts), (x) => n(x.cashouts))],
             ["Private swaps and trades", ...byNetwork((m) => n(m.trades), (c) => n(c.trades))],
             ["Payment messages", ...byNetwork((m) => n(m.memos), (c) => n(c.memos))],
-            ...(sol ? [["Accounts opened", ...byNetwork(() => "", () => n(sol.accountsOpened), (x) => n(x.accountsOpened))]] : []),
+            ...(sides.length
+              ? [["Accounts opened", ...byNetwork(() => "", () => n(sides.reduce((a, x) => a + x.accountsOpened, 0)), (x) => n(x.accountsOpened))]]
+              : []),
             ["Depositor wallets", ...byNetwork((m) => n(m.depositors), (c) => n(c.depositors), (x) => n(x.depositors))],
             ["Active wallets", ...byNetwork((m) => n(m.activeWallets), (c) => n(c.activeWallets), (x) => n(x.activeWallets))],
             ["Held (priced)", ...byNetwork((m) => fmtUsd(m.heldUsd), (c) => fmtUsd(c.heldUsd), (x) => `Net in ${fmtUsd(x.netInUsd)}`)],
@@ -524,11 +546,11 @@ export function OverviewTab({ side, go }: { side: Side; go: Go }) {
               ),
             ],
             [
-              "Cash-out fees",
+              sn ? "Fees earned" : "Cash-out fees",
               ...byNetwork(
                 (m) => (m.revenue ? fmtUsd(m.revenue.fees.all) : ""),
                 (c) => (c.revenue ? fmtUsd(c.revenue.fees.all) : ""),
-                () => fmtUsd(0)
+                (x) => fmtUsd(x.revenue.fees.all)
               ),
             ],
             ["First activity", ...byNetwork((m) => fmtWhen(m.firstActivity), (c) => fmtWhen(c.firstActivity), (x) => fmtWhen(x.firstActivity))],
@@ -551,7 +573,13 @@ export function OverviewTab({ side, go }: { side: Side; go: Go }) {
                 () => "",
                 (x) =>
                   x.relays[0] ? (
-                    <a key="v" href={solAccountUrl(x.relays[0])} target="_blank" rel="noreferrer" className="text-mute transition-colors hover:text-foreground">
+                    <a
+                      key="v"
+                      href={x.key === "solana" ? solAccountUrl(x.relays[0]) : snAccountUrl(x.relays[0])}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-mute transition-colors hover:text-foreground"
+                    >
                       Relay {shortAddress(x.relays[0], 4)} <ArrowUpRight />
                     </a>
                   ) : (
@@ -559,7 +587,14 @@ export function OverviewTab({ side, go }: { side: Side; go: Go }) {
                   )
               ),
             ],
-            ["Read to block", ...byNetwork((m) => `#${m.scannedTo}`, () => "", (x) => (x.lastSlot ? `Slot #${x.lastSlot}` : ""))],
+            [
+              "Read to block",
+              ...byNetwork(
+                (m) => `#${m.scannedTo}`,
+                () => "",
+                (x) => (x.key === "solana" ? (x.lastSlot ? `Slot #${x.lastSlot}` : "") : x.lastBlock ? `Latest move #${x.lastBlock}` : "")
+              ),
+            ],
           ]}
           empty={isMain ? "No mainnet vault read yet" : "No testnet vault read yet"}
           dense
@@ -568,6 +603,7 @@ export function OverviewTab({ side, go }: { side: Side; go: Go }) {
           Current vaults only, {money}. Active wallets deposited or received a cash-out; transfers and trades carry no wallet. The total counts a wallet used on both
           networks once.
           {sol ? solanaNote(sol) : ""}
+          {sn ? starknetNote(sn) : ""}
         </Note>
       </Panel>
     </>

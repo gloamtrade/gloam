@@ -112,6 +112,17 @@ export const BUYBACKS: BuybackEntry[] = [
     toTreasury: "0",
     note: "This round was a founder top-up only, bought straight into the burn address, so the buy and the burn are one transaction. The week's fees stay in the treasury for the next round.",
   },
+  {
+    date: "2026-12-04",
+    chainId: 4663,
+    txHash: "0x8aab5b670ecb43d2344b2106875c667f4d8032f740dbe317d2ff339b1713b2f6",
+    buyTxs: ["0xc78d7d97fd3a0cdce8d95d881a1e167e0715f40555c12a6f7b82bd1355b9b29a"],
+    gloamBought: "281.988535094221185202",
+    fromFees: "0",
+    burned: "281.98853571780193904",
+    toTreasury: "0",
+    note: "This round was a founder top-up only, bought and sent to the burn address from the founder's wallet. Gloam's fees stay in the treasury.",
+  },
 ];
 
 /** A decimal token amount as base units (18 decimals). */

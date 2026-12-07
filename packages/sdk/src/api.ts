@@ -107,6 +107,21 @@ export interface ApiProofReport {
   claims: Record<string, unknown>;
   /** The network the proof names, when Gloam runs on it. `testnet: true` means test funds, never mainnet. */
   network?: { chainId: number; key: string; name: string; testnet: boolean } | null;
+  /**
+   * Whether the backing notes were unspent when the check ran: true or false for
+   * a proof of funds, null for the other kinds, which can't show it.
+   */
+  unspent?: boolean | null;
+  /** When the check ran (ISO 8601). */
+  checkedAt?: string;
+  /**
+   * Always false: a passing check is never settlement (as `GLOAM_NOT_FINAL` says
+   * for x402). Until the payee secures a payment in their own balance, the sender
+   * can still move it back. Left out by servers older than this field.
+   */
+  final?: false;
+  /** Why this result is not settlement, in a sentence. */
+  finality?: string;
 }
 
 export interface ApiPaymentRequest {
@@ -314,8 +329,13 @@ export class GloamApiClient {
     };
   }
 
-  /** Attribute a deposit your app made (at most 24 hours old), by its transaction hash. */
-  attributeDeposit(args: { chainId: number; txHash: Hex }) {
+  /**
+   * Attribute a deposit your app made (at most 24 hours old), by its transaction
+   * hash. On Solana pass chainId SOLANA_MAINNET_CHAIN_ID (792703809) and the
+   * add's signature as txHash; @gloamtrade/sdk/solana does this by itself for an
+   * add made with an apiKey.
+   */
+  attributeDeposit(args: { chainId: number; txHash: Hex | string }) {
     return this.request<{ activity: PartnerActivity; charged: boolean }>("POST", "/deposits", args);
   }
 

@@ -22,6 +22,8 @@ import {
   type CrossChainDestination,
   type CrossChainQuote,
 } from "@/lib/cashOutCrossChain";
+import { signInTo } from "@/lib/embeddedWallet";
+import { FitText } from "@/components/ui/FitText";
 
 function ChainLogo({ id, size = 18 }: { id: number; size?: number }) {
   return (
@@ -278,10 +280,10 @@ export function CrossChainQuoteCard({
         <p className="text-[13px] text-mute">{`You get on ${destination.chain}`}</p>
         {quote ? (
           <>
-            <p className="tnum mt-1.5 flex items-center gap-2 truncate text-[22px] font-light leading-tight text-foreground">
+            <FitText min={16} className="tnum mt-1.5 flex items-center gap-2 text-[22px] font-light leading-tight text-foreground">
               <ChainLogo id={destination.chainId} size={20} />
               {money(quote.receive.amount)} <span className="text-[14px] text-mute">{quote.destination.symbol}</span>
-            </p>
+            </FitText>
             <p className="tnum mt-1 text-[12.5px] leading-relaxed text-mute">
               {`At least ${money(quote.receive.minimum)} ${quote.destination.symbol}. Relay fee about $${quote.feeUsd.toFixed(2)}. ${quote.timeSec > 0 && quote.timeSec < 120 ? "Usually under a minute." : "Usually a few minutes."}`}
             </p>
@@ -299,7 +301,7 @@ export function CrossChainQuoteCard({
                       ? "Paste the Solana address to see the price."
                       : `Pick the address on ${destination.chain} to see the price.`
                     : !refundTo
-                      ? "Connect a wallet to see the price."
+                      ? signInTo("see the price")
                       : "Getting a price from Relay…"}
           </p>
         )}
@@ -356,9 +358,9 @@ export function CrossChainCashOutStatus({ quote, fromChain, fromChainId }: { quo
         {/* What arrives: the token's own mark and the amount, its status at the right */}
         <div className="flex items-center gap-3">
           <TokenLogo id={d.symbol.toLowerCase()} symbol={d.symbol} size={36} />
-          <p className="tnum min-w-0 flex-1 truncate text-[22px] font-light leading-none tracking-[-0.02em] text-foreground">
+          <FitText min={16} className="tnum min-w-0 flex-1 text-[22px] font-light leading-none tracking-[-0.02em] text-foreground">
             {money(quote.receive.amount)} <span className="text-[14px] tracking-normal text-mute">{d.symbol}</span>
-          </p>
+          </FitText>
           <span
             className={`inline-flex shrink-0 items-center gap-1.5 text-[12.5px] ${
               trouble ? "text-warn" : stage === "done" ? "font-medium text-sealed" : "text-mute"

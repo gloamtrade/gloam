@@ -95,8 +95,8 @@ export function addFeePayer(input: {
 
 /**
  * Where a Solana claim link opened in the app waits in this tab while the
- * wallet connects (lib/solanaRings/claimKeep). Here, with nothing else loaded,
- * because WelcomeModal's first-paint script reads it too. Never rename it.
+ * wallet connects (lib/solanaRings/claimKeep). Never rename it: a tab that
+ * kept a link under it would lose that link.
  */
 export const SOLANA_CLAIM_KEY = "gloam.solanaClaim";
 

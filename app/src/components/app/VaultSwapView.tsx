@@ -72,7 +72,7 @@ import {
   vaultSwapRouter,
   type SwapPlan,
 } from "@/lib/vaultSwap";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
 import { displayAmount, displayAmountNumber } from "@/lib/amountShort";
 import { SWAP_REFUNDED, runVaultSwap } from "@/lib/vaultSwapRun";
 import type { PoseidonMerklePath } from "@/lib/merklePoseidon";
@@ -775,7 +775,7 @@ export function VaultSwapView() {
     <div className="grid items-start gap-6">
       <div className="gl-card min-w-0 p-5 sm:p-7">
         <div className="min-w-0 pb-6">
-          <h2 className="t-title text-foreground">Swap</h2>
+          <h2 className="gl-action-title t-title text-foreground">Swap</h2>
           <p className="mt-1 text-[14px] leading-relaxed text-mute">
             Who swapped stays private. The tokens and amounts show, like any trade.
           </p>
@@ -812,7 +812,7 @@ export function VaultSwapView() {
                   You pay
                 </label>
                 {held && payAsset && (
-                  <span className="tnum truncate text-[12.5px] text-mute">
+                  <span className="tnum break-words text-[12.5px] text-mute">
                     Private balance {formatAssetAmount(held.total, payAsset)}
                   </span>
                 )}
@@ -826,7 +826,7 @@ export function VaultSwapView() {
                   value={amountInput}
                   disabled={busy}
                   onChange={(e) => {
-                    setAmountInput(e.target.value);
+                    setAmountInput(amountChars(e.target.value));
                     setDone(null);
                     setReceipt(null);
                   }}
@@ -847,14 +847,14 @@ export function VaultSwapView() {
               </div>
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                 <span className="tnum text-[13px] text-mute">{payUsd != null ? fmtUsd(payUsd) : " "}</span>
-                <div className="flex gap-2" role="group" aria-label="Amount presets">
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Amount presets">
                   {[25, 50, 75, 100].map((p) => (
                     <button
                       key={p}
                       type="button"
                       disabled={busy || !held}
                       onClick={() => setShare(p)}
-                      className="gl-chip min-h-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15"
+                      className="gl-chip gl-chip-raised"
                     >
                       {p === 100 ? "Max" : `${p}%`}
                     </button>
@@ -868,7 +868,7 @@ export function VaultSwapView() {
                       el.focus();
                       requestAnimationFrame(() => el.select());
                     }}
-                    className="gl-chip min-h-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15"
+                    className="gl-chip gl-chip-raised"
                   >
                     Custom
                   </button>
@@ -918,7 +918,7 @@ export function VaultSwapView() {
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[13px] text-mute">You receive</span>
                 {toAsset && holdings.get(toAsset.toLowerCase()) && (
-                  <span className="tnum truncate text-[12.5px] text-mute">
+                  <span className="tnum break-words text-[12.5px] text-mute">
                     Private balance {formatAssetAmount(holdings.get(toAsset.toLowerCase())!.total, toAsset)}
                   </span>
                 )}

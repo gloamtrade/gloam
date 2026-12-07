@@ -16,6 +16,8 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { SOLANA_CASH_OUT_FEE_BPS, cashOutSplit } from "@/lib/solanaRings/cashOutFee";
+import { bpsPercent } from "@/lib/cashOutFee";
 import { RINGS_PRIVACY_NOTE, SOLANA_CLAIM_LINKS_ENABLED, addFeePayer, ringsAssets, ringsExplorerTx, type RingsAsset } from "@/lib/solanaRings/config";
 import { canSignOnly } from "@/lib/solanaWallet";
 import { ADD_FIRST, addAssetHref, type VaultActionId, type VaultActionInfo } from "@/lib/vaultHub";
@@ -43,6 +45,7 @@ import { SolanaArrivals, SolanaBridgeIn } from "./SolanaBridgeIn";
 import { solanaBridgeVisible } from "@/lib/solanaRings/bridgeIn";
 import { claimLinkUrl, decodeClaim, decodeRequest, requestBodyFromHash, type SolanaRequest } from "@/lib/solanaRings/claimLink";
 import { SolanaClaimCard, SolanaLinkShare, SolanaRequestBanner, SolanaRequestCard, SolanaSentLinks, useSolanaClaimFromUrl } from "./SolanaLinks";
+import { FitText } from "@/components/ui/FitText";
 
 /** What a claim link shows on Solana, said where one is made. */
 const LINK_PRIVACY_NOTE =
@@ -284,7 +287,7 @@ export function SolanaAddView() {
   return (
     <div className="grid items-start gap-6">
       <section className="gl-card min-w-0 p-5 sm:p-7">
-        <h2 className="t-title text-foreground">Add privately</h2>
+        <h2 className="gl-action-title t-title text-foreground">Add privately</h2>
         <p className="mt-1 text-[14px] leading-relaxed text-mute">Move money from your Solana wallet into your private balance.</p>
 
         <div className="mt-6">
@@ -321,9 +324,9 @@ export function SolanaAddView() {
                 Only you
               </span>
             </div>
-            <p className="tnum mt-3 truncate text-[28px] font-light leading-none tracking-[-0.02em] text-foreground">
+            <FitText min={18} className="tnum mt-3 text-[28px] font-light leading-none tracking-[-0.02em] text-foreground">
               {value !== null ? typedAmount(amount) : displayAmountText("0")} <span className="text-[15px] tracking-normal text-mute">{asset.symbol}</span>
-            </p>
+            </FitText>
           </div>
         </div>
 
@@ -491,10 +494,12 @@ function SolanaSpendView({ kind, onReceive }: { kind: "pay" | "cashout"; onRecei
   const empty = sol.balances !== null && Object.values(sol.balances).every((v) => v === 0n);
   const title = kind === "pay" ? "Pay privately" : "Cash out";
   const toMine = kind === "cashout" && target === own;
+  // The cash-out fee (lib/solanaRings/cashOutFee), 0 while it is off or for a pay.
+  const fee = kind === "cashout" && value !== null && !problem ? cashOutSplit(value, target).fee : 0n;
 
   return (
     <section className="gl-card min-w-0 p-5 sm:p-7">
-      <h2 className="t-title text-foreground">{title}</h2>
+      <h2 className="gl-action-title t-title text-foreground">{title}</h2>
       <p className="mt-1 text-[14px] leading-relaxed text-mute">
         {kind === "pay"
           ? SOLANA_CLAIM_LINKS_ENABLED
@@ -612,6 +617,17 @@ function SolanaSpendView({ kind, onReceive }: { kind: "pay" | "cashout"; onRecei
               disabled={working}
             />
           </div>
+          {kind === "cashout" && fee > 0n && value !== null && (
+            <div className="mt-4 border-t border-line pt-3">
+              <p className="text-[13px] text-mute">{toMine ? "You get" : "They get"}</p>
+              <FitText min={16} className="tnum mt-1.5 text-[22px] font-light leading-tight text-foreground">
+                {formatSolAmount(value - fee, asset.decimals)} <span className="text-[14px] text-mute">{asset.symbol}</span>
+              </FitText>
+              <p className="tnum mt-1 text-[12.5px] text-mute">
+                {bpsPercent(SOLANA_CASH_OUT_FEE_BPS)} fee: {formatSolAmount(fee, asset.decimals)} {asset.symbol}
+              </p>
+            </div>
+          )}
 
           <p className="mt-4 text-[12.5px] leading-relaxed text-mute">
             {byLink ? LINK_PRIVACY_NOTE : kind === "pay" ? RINGS_PRIVACY_NOTE : "A cash out shows the address it goes to, the token and the amount. Gloam pays the network fee."}
@@ -644,7 +660,7 @@ function SolanaSpendView({ kind, onReceive }: { kind: "pay" | "cashout"; onRecei
                         ? `To ${shortSol(target)}. The token and the amount stay hidden on Solana.${dollars != null ? ` About ${usd(dollars)}.` : ""}`
                         : `To ${toMine ? "your Solana wallet" : shortSol(target)}. It shows on Solana like any transfer.`,
                     asset,
-                    amount: value,
+                    amount: kind === "cashout" ? value - fee : value,
                     sig,
                   });
                   setAmount("");
@@ -660,7 +676,9 @@ function SolanaSpendView({ kind, onReceive }: { kind: "pay" | "cashout"; onRecei
       <SuccessModal
         open={Boolean(made)}
         title="Claim link ready"
-        body="It is kept under Sent links in this browser too, so you can copy it again or take it back."
+        // One screen: the amount and the link. Sent links, under the form, keeps a copy.
+        compact
+        body={null}
         logo={made ? <TokenLogo id={made.asset.id} symbol={made.asset.symbol} size={56} /> : undefined}
         amount={made?.label}
         detail={made ? <SolanaLinkShare url={made.url} kind="claim" label={made.label} stacked /> : undefined}

@@ -75,9 +75,7 @@ export function FeedbackBox({ address }: { address: `0x${string}` }) {
             aria-checked={category === c}
             onClick={() => setCategory(c)}
             disabled={busy}
-            className={`min-h-10 rounded-full border px-4 text-[14px] transition-colors ${
-              category === c ? "border-foreground bg-foreground text-panel" : "border-line text-soft hover:border-line-strong hover:text-foreground"
-            }`}
+            className="gl-chip"
           >
             {c}
           </button>

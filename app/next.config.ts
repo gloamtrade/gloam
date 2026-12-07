@@ -13,6 +13,13 @@ import {
 const STATUS_HOST = [{ type: "host" as const, value: "status.gloam.trade" }];
 
 /**
+ * The bare domain. Phones read /.well-known there with no redirect (Apple follows
+ * none), for the app's passkeys and links, so the move to www is made here, around
+ * /.well-known, instead of by the domain setting.
+ */
+const APEX_HOST = [{ type: "host" as const, value: "gloam.trade" }];
+
+/**
  * When this package is the Vercel Root Directory (`app`), keep tracing
  * inside the monorepo without pointing output at a broken `.next` path.
  */
@@ -97,6 +104,8 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      // gloam.trade opens on www, except the files phones read from /.well-known.
+      { source: "/:path((?!\\.well-known/).*)", has: APEX_HOST, destination: "https://www.gloam.trade/:path", permanent: true },
       // The sealed trade is retired; its page now lives as a section of Private swaps.
       { source: "/docs/sealed-trade", destination: "/docs/private-swaps#sealed-trade", permanent: true },
       // status.gloam.trade is the status page alone: its root shows it (rewrites, below),

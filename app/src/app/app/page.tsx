@@ -7,13 +7,13 @@ import { SolanaPortfolioView } from "@/components/app/SolanaPortfolioView";
 import { StarknetPortfolioView } from "@/components/app/StarknetPortfolioView";
 
 export const metadata: Metadata = {
-  title: "Portfolio",
+  title: "Home",
 };
 
 export default function AppHomePage() {
   return (
     <AppShell
-      title="Portfolio"
+      title="Home"
       subtitle="Your private balance and your public wallet, side by side."
       subtitleTempo="Private stablecoin payments for people and agents. Your private balance and your public wallet, side by side."
       subtitleSolana="Your private balance and your Solana wallet, side by side."

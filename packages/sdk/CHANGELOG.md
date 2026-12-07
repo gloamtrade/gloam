@@ -1,5 +1,47 @@
 # Changelog
 
+## Unreleased
+
+- `ApiProofReport` (from `GloamApiClient.verifyProof`) types the fields `POST /api/v1/proofs/verify` returns: `unspent`, `checkedAt`, and now `final` (always false) and `finality`, a sentence on why a passing check is not settlement. All optional, so results from an older server still fit.
+
+## 0.12.0 (3 December 2026)
+
+**Post-quantum receive keys.** Payments to a Gloam address are sealed twice, with ML-KEM-768 (FIPS 203) and P-256, so opening one takes both. A payment recorded today stays closed to anyone who later breaks P-256 but not ML-KEM-768.
+
+- `generateReceiveKey()` makes a post-quantum key by default. Its tag is `gloamr2.…` (the P-256 point and the ML-KEM-768 encapsulation key, 1,674 characters) and it carries `mlkemSeed`: 64 random bytes, as secret as `privateJwk`. Store the whole key. `generateReceiveKey({ postQuantum: false })` still makes a classic `gloamr1.…` key.
+- `sealToReceiveTag` seals to a `gloamr2.…` tag with both: the AES-GCM key comes from HKDF-SHA256 over the ML-KEM and P-256 shared secrets, bound to both public keys and the ML-KEM ciphertext. Tickets stay `gloam2t.…`; a post-quantum one starts with a marker that an older SDK refuses as corrupt instead of misreading. Padding is as before; the largest ticket is 3,155 bytes (classic 1,739).
+- `upgradeReceiveKey(key)` adds an ML-KEM half to a classic key. The P-256 key stays, so payments to its old `gloamr1.…` tag still open. `classicReceiveTag(tag)` gives that form. `isOwnReceiveTag(payTo, key)` accepts a key's tag or its old `gloamr1.…` form, never another `gloamr2.…` tag.
+- `settleGloamPayment` settles a payment priced to the payee's old `gloamr1.…` tag with the upgraded key. Before, a key whose tag changed refused it.
+- `openSealedTicket` needs the whole key, `mlkemSeed` included, for a post-quantum ticket. A bare `privateJwk` is refused with a message that says so.
+- `isReceiveTag`, `assertReceiveTag` and the new `isPostQuantumReceiveTag` check that the P-256 point is on the curve and that the ML-KEM key passes the FIPS 203 modulus check.
+- A short request link carries the P-256 point only, so a `gloamr2.…` request keeps its long link.
+- **Payers need 0.12.0 or later to pay a `gloamr2.…` address.** Older SDKs refuse the tag before anything moves. `gloamr1.…` addresses work with every version.
+- New dependency: `@noble/post-quantum` 0.7.1.
+
+## 0.11.1 (30 November 2026)
+
+Security fixes from Gloam's 30 November review.
+
+- **gloam-cashout replay key:** `decodeGloamCashoutHeader` and `verifyGloamCashout` return the transaction hash in lowercase. A gateway that stored used hashes as presented, and compared them as strings, could be paid once and serve the same cash out again with the hash's letters in another case. Store the verdict's `txHash` (lowercase); `GLOAM_CASHOUT_REPLAY_NOTE` says so.
+- **Notes and names:** payment notes and request text drop every invisible format character (Unicode Cf: soft hyphens, word joiners, the Arabic letter mark, tag characters) as well as direction overrides and zero-width marks.
+
+## 0.11.0 (30 November 2026)
+
+**Solana counts to your partner account.** Asked for by Oren, whose partner key had nowhere to go on Solana.
+
+- `openSolanaAccount({ wallet, apiKey })`: a Gloam partner API key (`gloam_live_...`, or `gloam_test_...` on devnet). With it, payments and cash outs through Gloam's relay count to the key's partner account once they land, from what the chain shows, and an add is reported to `POST /api/v1/deposits` once it lands. A malformed key throws when the account opens; the relay refuses a bad key before sending anything.
+- Every send result gains `attribution`: `"on_landing"` (the relay counts it once it lands), `"counted"` (an add, counted), `"not_counted"`, or null without a key.
+- `GloamApiClient.attributeDeposit` takes a Solana signature as `txHash`, with `chainId: SOLANA_MAINNET_CHAIN_ID`. `SOLANA_DEVNET_PARTNER_CHAIN_ID` is Gloam's number for Solana devnet in partner records.
+
+## 0.10.1 (30 November 2026)
+
+**Solana sends land more often, and say what they cost.** Reported by Oren, who saw 4 of 14 sends dropped.
+
+- **Rebroadcast while waiting.** The relay already sent each transaction again for a few seconds; the SDK now keeps sending the same signed transaction every 2 seconds until it is confirmed or its blockhash expires, as the Gloam app does. Same transaction, same signature: it lands once at most and pays its fee once. `waitForSolanaTx` takes `signedTx` to do the same for a send that came back `pending`, and every send returns its `signedTx`.
+- **Priority fee follows Solana's load.** Registering, paying and cashing out used a flat 10,000 lamports; they now pay Helius's recommended price plus 20%, between 10,000 and the relay's cap of 50,000 lamports (`solanaPriorityFeeFor`, `SOLANA_RELAY_MAX_PRIORITY_FEE`, `solanaRelayStatus().priorityMicroLamports`). Gloam's relay pays it. An add offers the same price per compute unit (at least 20,000 micro-lamports) from the main wallet.
+- **One resend on a drop.** A registration, payment or cash out that is dropped (never seen, blockhash expired, so nothing moved) is built and sent once more by itself. The result says `resent: true`; `resendOnDrop: false` turns it off. Dropped is now said only after three unseen reads past the blockhash's expiry, and the error says why it happens: Solana never picked it up before its blockhash expired, usually because the network was busy.
+- **Fees in every result.** Each send returns `fee`: `{ baseLamports, priorityLamports, totalLamports, paidBy: "relay" | "wallet" }`. `solanaTxFee(wire)` reads the same from any serialized transaction. `registerSolanaAccount` also returns `state`, `blockhash`, `signedTx`, `fee` and `resent`.
+
 ## 0.10.0 (27 November 2026)
 
 **Starknet**, through Starknet's own privacy pool (STRK20), at the new subpath `@gloamtrade/sdk/starknet`. **Not open yet:** Gloam's Starknet routes refuse until Starknet opens on Gloam, and the client says so with `StarknetOffError`. It needs `starknet` (10.5) and `@starkware-libs/starknet-privacy-sdk` (0.14.4-rc.2) installed next to the SDK (optional peer dependencies; EVM and Solana users need neither). StarkWare publishes the privacy SDK on GitHub Packages only; the Gloam repo vendors the build it runs (`app/vendor/starknet-privacy`).
@@ -67,6 +109,7 @@ Security fixes. If you check payment receipts with `checkPaymentReceipt`, or run
 - **Testnet receipts are refused by default.** Up to 0.7.0, `checkPaymentReceipt` returned `ok: true` for a receipt from any Gloam network, testnets included. Base Sepolia and Ethereum Sepolia share the mainnet vault address and production keys, and the Robinhood Chain and Tempo testnets run development keys, so a checker that built its chain client from `record.chainId` could credit free or made-up test value as a real payment. The `vault` check now fails on a testnet chain unless you pass `allowTestnet: true`.
 - `ReceiptCheckResult` gains `network` (the record's Gloam network key, or null) and `testnet` (true, false, or null for an unknown chain).
 - Build the chain client from the chains you accept, not from the record's chain id.
+- Reported by 1nc0gn170 of Rektproof Security ([@1nc0gSec](https://x.com/1nc0gSec)).
 - **Elysium mainnet's payment-message board:** `0xB99DB19CdEAF3779013a75F2Cb7a13d0eecd075a` from block `6033047` (`payMemoBoardFor(99901)`, `ELYSIUM_MAINNET.payMemo`). It was deployed by Cloak from `GloamPayMemo` unchanged (same runtime code as the boards on the other chains, no owner), so payments on Elysium can now post a memo the payee finds. The board is refused as a cash-out address there, as on the other chains.
 
 **Gateways that take `gloam-cashout` payments**

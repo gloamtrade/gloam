@@ -195,7 +195,7 @@ if (MODE === "off") {
     ok(sendGasMost(n.chainId, "unshield") === 4_800_000n, `on: ${key} gets Orbit gas room, like Robinhood Chain`);
   }
   ok(nets.getNetwork("elysium").logRange === 1_000_000n, "on: 100 ms blocks, 1,000,000-block log reads");
-  ok(tokens.shieldTokensFor(CHAIN_ID).map((t) => t.symbol).join() === "USDC,KNTQ", "on: USDC and KNTQ on Elysium mainnet");
+  ok(tokens.shieldTokensFor(CHAIN_ID).map((t) => t.symbol).join() === "USDC,KNTQ,CLOAK", "on: USDC, KNTQ and CLOAK on Elysium mainnet");
   ok(tokens.shieldTokensFor(TESTNET_ID)[0]?.address === "0x7D29d8047B905000459c0E80c34a26CeedcB47b2", "on: test USDC on Elysium testnet");
   ok(hourlySpendWei(CHAIN_ID, {}) === 10n ** 18n, "on: the relay's hourly cap is 1 HYPE");
   // the testnets too, as /verify lists them while NEXT_PUBLIC_SHOW_TESTNETS is on (lib/showTestnets)

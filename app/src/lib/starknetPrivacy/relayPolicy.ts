@@ -75,6 +75,8 @@ export type RelayDecision =
       kind: "apply";
       fee: { token: string; amount: bigint } | null;
       deposits: number;
+      /** The add's deposit when the call carries exactly one: who it comes from, the token, the amount. */
+      deposit: { from: string; token: string; amount: bigint } | null;
       withdrawals: number;
       /** The screening attestation's issued_at (unix seconds), or null when the call carries none. */
       attestedAt: number | null;
@@ -219,6 +221,7 @@ function checkApply(entrypoint: string, cd: bigint[], ctx: RelayContext, proof?:
   if (actions.length > MAX_ACTIONS) return no("too_many_actions");
   let fee: { token: string; amount: bigint } | null = null;
   let deposits = 0;
+  let deposit: { from: string; token: string; amount: bigint } | null = null;
   let withdrawals = 0;
   let setup = true;
   for (const a of actions) {
@@ -226,10 +229,13 @@ function checkApply(entrypoint: string, cd: bigint[], ctx: RelayContext, proof?:
     if (v === "Invoke" || v === "InvokeWithComputation") return no("no_external_calls");
     if (!SETUP_ACTIONS.has(v)) setup = false;
     if (v === "TransferFrom" || v === "TransferTo") {
-      const x = a.unwrap() as { token: bigint | string; amount: bigint | string; to_addr?: bigint | string };
+      const x = a.unwrap() as { token: bigint | string; amount: bigint | string; to_addr?: bigint | string; from_addr?: bigint | string };
       const listed = listedToken(ctx.cfg, x.token);
       if (!listed) return no("token_not_listed");
-      if (v === "TransferFrom") deposits++;
+      if (v === "TransferFrom") {
+        deposits++;
+        deposit = deposits === 1 && x.from_addr !== undefined ? { from: key(x.from_addr), token: key(listed.address), amount: BigInt(x.amount) } : null;
+      }
       else {
         withdrawals++;
         if (x.to_addr !== undefined && sameStarknetAddress(x.to_addr, ctx.relay)) {
@@ -245,7 +251,7 @@ function checkApply(entrypoint: string, cd: bigint[], ctx: RelayContext, proof?:
     const min = ctx.minFee?.[fee.token] ?? 0n;
     if (min <= 0n || fee.amount < min) return no("fee_too_low");
   }
-  return { ok: true, kind: "apply", fee, deposits, withdrawals, attestedAt, setup };
+  return { ok: true, kind: "apply", fee, deposits, deposit: deposits === 1 ? deposit : null, withdrawals, attestedAt, setup };
 }
 
 /** What an account's open is made of: its viewing key and its channels, nothing spent or moved. */

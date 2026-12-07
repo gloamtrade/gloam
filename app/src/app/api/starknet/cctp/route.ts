@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { num, type Call } from "starknet";
 import { readCappedBody } from "@/lib/cspReport";
-import { STARKNET_ENABLED, sameStarknetAddress } from "@/lib/starknetPrivacy/config";
+import { STARKNET_ENABLED, sameStarknetAddress, starknetCashOutSolana } from "@/lib/starknetPrivacy/config";
 import { CCTP_SOURCES, starknetCctp, validAttestation } from "@/lib/starknetPrivacy/cctp";
 import { cctpFastFees, cctpReceiveRate, cctpReceiveSend, cctpSettings, starknetCctpChains } from "@/lib/starknetPrivacy/cctpServer";
 import { CCTP_DESTINATIONS } from "@/lib/starknetPrivacy/cctpOut";
@@ -50,9 +50,12 @@ export async function GET() {
       relayer: keys?.address ?? null,
       fee: settings.fee.toString(),
       sources: CCTP_SOURCES.map((s) => ({ domain: s.domain, chainId: s.chainId, fastBps: s.fast ? ((fees as Record<number, number | null>)[s.domain] ?? null) : 0 })),
-      destinations: CCTP_DESTINATIONS.map((d) => {
+      // Solana only once cashing out there is on (starknetCashOutSolana).
+      destinations: CCTP_DESTINATIONS.filter((d) => d.kind !== "svm" || starknetCashOutSolana()).map((d) => {
         const f = out[d.domain];
-        return { domain: d.domain, chainId: d.chainId, fastBps: f?.fastBps ?? null, forward: f?.forward ? { low: f.forward.low.toString(), med: f.forward.med.toString(), high: f.forward.high.toString() } : null };
+        const s = (x: { low: bigint; med: bigint; high: bigint } | null | undefined) => (x ? { low: x.low.toString(), med: x.med.toString(), high: x.high.toString() } : null);
+        // To Solana, forwardSetup is the fee when Circle also opens the recipient's USDC account.
+        return { domain: d.domain, chainId: d.chainId, fastBps: f?.fastBps ?? null, forward: s(f?.forward), ...(d.kind === "svm" ? { forwardSetup: s(f?.forwardSetup) } : {}) };
       }),
     },
     { headers: NO_STORE }

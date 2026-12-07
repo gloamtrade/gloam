@@ -33,6 +33,11 @@ import "server-only";
  *  - STARKNET_MAX_POOL_FEE: the most STRK the relay lets the pool take per
  *    apply_actions, in whole STRK (default 10). Mainnet's pool asked 4.5 on
  *    2026-11-26; above the cap the relay pauses instead of paying.
+ *  - STARKNET_FIRST_ADD_FREE_PER_DAY: mainnet only, how many accounts a UTC day
+ *    get their first private deposit (add) without the relay's fee (default 0:
+ *    none). Never above STARKSCAN_DAILY_PROOFS. One per account, ever.
+ *  - STARKNET_FIRST_ADD_MIN_USDC: the least that first add must move to be free,
+ *    in whole tokens (default 5). Below it the usual fee applies.
  */
 import { createHash, randomBytes } from "crypto";
 import { Account, RpcProvider, num, type Call } from "starknet";
@@ -182,6 +187,92 @@ export function relayCaps(network: StarknetNetwork, env: Env = process.env): Rel
 
 const DAY = 86_400;
 
+// ------------------------------------------------------------------ the first add is free
+
+/**
+ * "Your first private deposit on Starknet is on us": an account's first add
+ * goes without the relay's fee (it pays the network cost as usual), on mainnet,
+ * while the day's budget lasts, once it moves at least the minimum. Everything
+ * else about the add (its approve, the pool's checks, the day's caps) is as
+ * for any move. Without the shared store the add pays the fee (fail closed).
+ */
+export type FirstAddRule = { perDay: number; min: Record<string, bigint> };
+
+export const FIRST_ADD_MIN_DEFAULT = "5";
+
+export function firstAddRule(cfg: Pick<StarknetNetworkConfig, "network" | "tokens">, env: Env = process.env): FirstAddRule {
+  const main = cfg.network === "mainnet";
+  const per = main ? (countFrom(env.STARKNET_FIRST_ADD_FREE_PER_DAY) ?? 0) : 0;
+  const min: Record<string, bigint> = {};
+  for (const t of cfg.tokens) {
+    min[num.toHex(BigInt(t.address))] =
+      wholeToBase(env.STARKNET_FIRST_ADD_MIN_USDC, t.decimals) ?? (wholeToBase(FIRST_ADD_MIN_DEFAULT, t.decimals) as bigint);
+  }
+  // Each free add is a proof out of Starkscan's day: never promise more of them than there are.
+  return { perDay: Math.min(per, starkscanDailyProofs(env)), min };
+}
+
+/** Where the relay keeps who had their free add, and the day's count. Every call may throw (store down). */
+export type FirstAddStore = {
+  /** Whether `account` already had (or is having) its free add. */
+  used(account: string): Promise<boolean>;
+  /** Claim it for `account`, for good; false when it was already claimed. */
+  claim(account: string): Promise<boolean>;
+  /** The add landed: keep the claim, with its transaction. */
+  landed(account: string, txHash: string): Promise<void>;
+  /** The send failed: give the claim back. */
+  release(account: string): Promise<void>;
+  /** Free adds left today (without taking one). */
+  left(perDay: number, now: number): Promise<number>;
+  /** Take one of today's; false when the day's are used. */
+  take(perDay: number, now: number): Promise<boolean>;
+};
+
+const firstAddKey = (account: string) => relayKey("first-add", num.toHex(BigInt(account)));
+
+export const firstAddStore: FirstAddStore = {
+  async used(account) {
+    return (await kv1(["GET", firstAddKey(account)])) !== null;
+  },
+  async claim(account) {
+    return (await kv1(["SET", firstAddKey(account), "claimed", "NX"])) === "OK";
+  },
+  async landed(account, txHash) {
+    await kv1(["SET", firstAddKey(account), txHash]);
+  },
+  async release(account) {
+    await kv1(["DEL", firstAddKey(account)]);
+  },
+  async left(perDay, now) {
+    const n = await addRateCount("all", "sn-relay-first-add-day", 0, now, DAY, { failClosed: true });
+    return Math.max(0, perDay - n);
+  },
+  async take(perDay, now) {
+    return (await addRateCount("all", "sn-relay-first-add-day", 1, now, DAY, { failClosed: true })) <= perDay;
+  },
+};
+
+/**
+ * Whether `account`'s next add is free right now (GET /api/starknet/relay?account=):
+ * on, not used, and some of today's left. Store down: not free.
+ */
+export async function firstAddFreeFor(
+  cfg: Pick<StarknetNetworkConfig, "network" | "tokens">,
+  account: string,
+  env: Env = process.env,
+  store: FirstAddStore = firstAddStore,
+  now = starknetRelayClock.now()
+): Promise<boolean> {
+  const rule = firstAddRule(cfg, env);
+  if (rule.perDay <= 0) return false;
+  try {
+    if (await store.used(account)) return false;
+    return (await store.left(rule.perDay, now)) > 0;
+  } catch {
+    return false;
+  }
+}
+
 /** The clock the limits count by (self-tests hold it still across a burst). */
 export const starknetRelayClock = { now: (): number => Date.now() };
 
@@ -269,8 +360,12 @@ export function starkscanProofsPerIp(env: Env = process.env): number {
   return Math.min(per, starkscanDailyProofs(env));
 }
 
-/** What /api/starknet/prove asks before each Starkscan submit (lib/starknetPrivacy/starkscanProver). */
-export function starkscanAdmit(req: Request, now = () => starknetRelayClock.now(), network: StarknetNetwork = STARKNET_NETWORK, env: Env = process.env): StarkscanAdmit {
+/**
+ * What /api/starknet/prove asks before each Starkscan submit (lib/starknetPrivacy/starkscanProver).
+ * `account` is the private account that signed the request (proveRequester): its new jobs are
+ * counted like an IP's, so one account can't spend everyone's day.
+ */
+export function starkscanAdmit(req: Request, now = () => starknetRelayClock.now(), network: StarknetNetwork = STARKNET_NETWORK, env: Env = process.env, account?: string): StarkscanAdmit {
   const ip = clientIp(req);
   const strict = { failClosed: network === "mainnet" };
   return async (key) => {
@@ -279,6 +374,7 @@ export function starkscanAdmit(req: Request, now = () => starknetRelayClock.now(
       // A key already sent is the same job (Starkscan answers it again for free).
       if ((await addRateCount(key, "sn-prove-key", 0, t, DAY, strict)) > 0) return "ok";
       if ((await addRateCount(ip, "sn-prove-job", 1, t, DAY, strict)) > starkscanProofsPerIp(env)) return "limited";
+      if (account && (await addRateCount(num.toHex(BigInt(account)), "sn-prove-job-acct", 1, t, DAY, strict)) > starkscanProofsPerIp(env)) return "limited";
       if ((await addRateCount("all", "sn-prove-job-all", 1, t, DAY, strict)) > starkscanDailyProofs(env)) return "quota";
       await addRateCount(key, "sn-prove-key", 1, t, DAY, strict);
       return "ok";
@@ -307,6 +403,8 @@ export type RelayChain = {
   classHashAt(address: string): Promise<string | null>;
   poolFeeAmount(pool: string): Promise<bigint>;
   send(calls: Call[], proof?: RelayProof): Promise<string>;
+  /** The whole transaction's cost in STRK (FRI), with its proof when it carries one; throws when it wouldn't run. */
+  estimate(calls: Call[], proof?: RelayProof): Promise<bigint>;
 };
 
 /**
@@ -358,6 +456,10 @@ export function relayChain(upstream: string, keys: { address: string; secret: st
         await new Promise((res) => setTimeout(res, 250));
       }
       return r.transaction_hash;
+    },
+    async estimate(calls, proof) {
+      const fee = await account.estimateInvokeFee(calls, { blockIdentifier: "pre_confirmed", ...(proof ? { proofFacts: proof.proofFacts as string[], proof: proof.proof } : {}) });
+      return BigInt(fee.overall_fee);
     },
   };
 }
@@ -481,6 +583,35 @@ export function withPoolFee(apply: Call, pool: string, fee: bigint): Call[] {
 }
 
 /**
+ * An add that carries no fee for the relay is sent only as the account's free
+ * first add: mainnet, the rule on, exactly one deposit and nothing withdrawn,
+ * at least the minimum, and the account not had one yet. Null otherwise (the
+ * relay then refuses it as before: fee_missing), and null when the store can't
+ * answer.
+ */
+async function freeFirstAdd(
+  calls: Call[],
+  ctx: RelayContext,
+  proof: RelayProof | undefined,
+  env: Env | undefined,
+  store: FirstAddStore
+): Promise<{ decision: Extract<RelayDecision, { kind: "apply" }>; account: string; perDay: number } | null> {
+  if (ctx.cfg.network !== "mainnet") return null;
+  const rule = firstAddRule(ctx.cfg as StarknetNetworkConfig, env);
+  if (rule.perDay <= 0) return null;
+  const bare = checkRelayCall(calls, { ...ctx, minFee: {} }, proof);
+  if (!bare.ok || bare.kind !== "apply" || bare.setup || bare.withdrawals !== 0 || bare.fee !== null || !bare.deposit) return null;
+  const min = rule.min[bare.deposit.token];
+  if (min === undefined || bare.deposit.amount < min) return null;
+  try {
+    if (await store.used(bare.deposit.from)) return null;
+  } catch {
+    return null;
+  }
+  return { decision: bare, account: bare.deposit.from, perDay: rule.perDay };
+}
+
+/**
  * Check a proposed call against the relay's rules, then the chain (an approve
  * only from a Gloam account; for an apply or an approve the pool still the
  * class it was pinned to; its STRK fee under the cap, a deposit's screening
@@ -499,10 +630,22 @@ export async function relaySend(input: {
   rate: (kind: RelayRateKind) => Promise<StarknetRate>;
   /** How long to wait for another send to finish (withRelayLock). */
   lockWaitMs?: number;
+  /** Who had their free first add (firstAddStore; self-tests pass a fake one). */
+  firstAdd?: FirstAddStore;
 }): Promise<RelaySendResult> {
   const { cfg, chain } = input;
   const ctx = relayContext(cfg, input.relay, input.env, input.now);
-  const decision = checkRelayCall(input.calls, ctx, input.proof);
+  let decision = checkRelayCall(input.calls, ctx, input.proof);
+  // An add with no fee in it: sent only as the account's free first add (firstAddRule).
+  const store = input.firstAdd ?? firstAddStore;
+  let free: { account: string; perDay: number } | null = null;
+  if (!decision.ok && decision.reason === "fee_missing") {
+    const f = await freeFirstAdd(input.calls, ctx, input.proof, input.env, store);
+    if (f) {
+      decision = f.decision;
+      free = { account: f.account, perDay: f.perDay };
+    }
+  }
   if (!decision.ok) return { ok: false, status: 422, code: "not_relayable", message: `Gloam's relay doesn't send this: ${decision.reason}.` };
   // On mainnet a move pays the relay's fee: with none set, the relay would pay about 7 STRK for any
   // proven move, anyone's. It sends one only within a sponsored budget, and no approve (step one of an
@@ -548,12 +691,30 @@ export async function relaySend(input: {
     const cls = await chain.classHashAt(accountAddress(decision.publicKey, cfg.accountClassHash));
     if (cls) return { ok: false, status: 409, code: "already_deployed", message: "That account is already set up." };
   }
+  // Run it on the node first, its proof and signatures included: a call that wouldn't run (a fake
+  // proof, an approve with a forged signature) is refused here, before it counts against the day's
+  // caps it would otherwise use up for everyone at no cost (30 November sweep).
+  try {
+    await chain.estimate(send, input.proof);
+  } catch (e) {
+    return { ok: false, status: 422, code: "would_fail", message: `Starknet wouldn't run it: ${sendFailure(e)}` };
+  }
   const kind: RelayRateKind =
     decision.kind === "deploy" ? "deploy" : decision.kind === "approve" ? "approve" : decision.setup ? "open" : sponsored ? "sponsored" : "move";
   const rate = await input.rate(kind);
   if (rate === "unavailable") return { ok: false, status: 503, code: "relay_unavailable", message: "Gloam's Starknet relay is paused for a moment. Try again shortly." };
   if (rate === "limited") return { ok: false, status: 429, code: "rate_limited", message: "Too many requests. Try again in a little while." };
   if (rate === "day_used") return { ok: false, status: 503, code: "relay_day_used", message: "Gloam's Starknet relay has sent all it sends today. Try again tomorrow." };
+  const gone: RelaySendResult = { ok: false, status: 409, code: "first_add_gone", message: "Today's free first deposits are used up. Nothing was sent. Add again with Gloam's usual fee." };
+  if (free) {
+    let took = false;
+    try {
+      took = await store.take(free.perDay, input.now ?? starknetRelayClock.now());
+    } catch {
+      took = false;
+    }
+    if (!took) return gone;
+  }
 
   const digest = sendDigest(input.calls, input.proof);
   const out = await withRelayLock(
@@ -561,13 +722,28 @@ export async function relaySend(input: {
     async (): Promise<RelaySendResult> => {
       // The wait for the lock counts against a deposit's attestation too.
       if (cfg.poolClassHash && stale()) return expired;
+      // One free add per account, ever: claimed before the send, given back if it fails.
+      if (free) {
+        let claimed = false;
+        try {
+          claimed = await store.claim(free.account);
+        } catch {
+          return gone;
+        }
+        if (!claimed) return { ok: false, status: 409, code: "first_add_used", message: "This account already had its free first deposit. Nothing was sent. Add again with Gloam's usual fee." };
+      }
       // A second copy of a call already sent would revert, and the relay would still pay for it.
-      if (!(await markSent(digest))) return { ok: false, status: 409, code: "already_sent", message: "That was already sent." };
+      if (!(await markSent(digest))) {
+        if (free) await store.release(free.account).catch(() => {});
+        return { ok: false, status: 409, code: "already_sent", message: "That was already sent." };
+      }
       try {
-        const txHash = await chain.send(send, input.proof);
-        return { ok: true, txHash: num.toHex(BigInt(txHash)), decision };
+        const txHash = num.toHex(BigInt(await chain.send(send, input.proof)));
+        if (free) await store.landed(free.account, txHash).catch(() => {});
+        return { ok: true, txHash, decision };
       } catch (e) {
         await unmarkSent(digest);
+        if (free) await store.release(free.account).catch(() => {});
         // The node's reason, cut short; never the relay's key.
         return { ok: false, status: 502, code: "send_failed", message: `Starknet refused it: ${sendFailure(e)}` };
       }

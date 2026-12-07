@@ -265,12 +265,12 @@ const ctxBase = {
   const write = () => new CairoCustomEnum({ WriteOnce: { storage_address: "0x77", value: ["0x1", "0x2"] } });
   const fee = { [num.toHex(BigInt(USDC))]: 5_000n };
 
-  eq(policy.checkRelayCall([apply([write(), to(OUT, 250_000), to(RELAY, 5_000)])], { ...ctx, minFee: fee }, proof), { ok: true, kind: "apply", fee: { token: num.toHex(BigInt(USDC)), amount: 5_000n }, deposits: 0, withdrawals: 2, attestedAt: null, setup: false }, "a cash out with the relay's fee is sent");
-  eq(policy.checkRelayCall([apply([from("0x99", 1_000_000), write()])], ctx, proof), { ok: true, kind: "apply", fee: null, deposits: 1, withdrawals: 0, attestedAt: null, setup: false }, "an add with no fee asked is sent");
+  eq(policy.checkRelayCall([apply([write(), to(OUT, 250_000), to(RELAY, 5_000)])], { ...ctx, minFee: fee }, proof), { ok: true, kind: "apply", fee: { token: num.toHex(BigInt(USDC)), amount: 5_000n }, deposits: 0, deposit: null, withdrawals: 2, attestedAt: null, setup: false }, "a cash out with the relay's fee is sent");
+  eq(policy.checkRelayCall([apply([from("0x99", 1_000_000), write()])], ctx, proof), { ok: true, kind: "apply", fee: null, deposits: 1, deposit: { from: "0x99", token: num.toHex(BigInt(USDC)), amount: 1_000_000n }, withdrawals: 0, attestedAt: null, setup: false }, "an add with no fee asked is sent, and names its deposit");
   // An account's open (its viewing key and channels: WriteOnce, Append, EmitViewingKeySet) spends and moves
   // nothing, so it has nothing to pay a fee from. With a fee asked it was refused (fee_missing), so no one
   // could open an account while the relay charged one.
-  eq(policy.checkRelayCall([apply([write(), write()])], { ...ctx, minFee: fee }, proof), { ok: true, kind: "apply", fee: null, deposits: 0, withdrawals: 0, attestedAt: null, setup: true }, "an open owes no fee, even with one asked, and says it is an open");
+  eq(policy.checkRelayCall([apply([write(), write()])], { ...ctx, minFee: fee }, proof), { ok: true, kind: "apply", fee: null, deposits: 0, deposit: null, withdrawals: 0, attestedAt: null, setup: true }, "an open owes no fee, even with one asked, and says it is an open");
   const used = () => new CairoCustomEnum({ EmitNoteUsed: { nullifier: "0x5" } });
   eq(policy.checkRelayCall([apply([write(), used()])], { ...ctx, minFee: fee }, proof), { ok: false, reason: "fee_missing" }, "a move that spends a note is no open: it pays the fee");
   ok((policy.checkRelayCall([apply([write(), used()])], ctx, proof) as { setup?: boolean }).setup === false, "and isn't counted as one");
@@ -372,8 +372,11 @@ const ctxBase = {
   let relayAnswer: unknown = info("10000");
   const asked: string[] = [];
   const realFetch = globalThis.fetch;
+  let query = "";
   globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
-    const path = String(url).replace("https://gloam.test", "");
+    // The session reads the relay for its own account (?account=: whether its first add is free).
+    const [path, q = ""] = String(url).replace("https://gloam.test", "").split("?");
+    query = q;
     asked.push(`${init?.method ?? "GET"} ${path}`);
     if (path === "/api/starknet/relay" && (init?.method ?? "GET") === "GET") return Response.json(relayAnswer);
     throw new Error(`no network in this self-test: ${path}`);
@@ -393,6 +396,7 @@ const ctxBase = {
       await assert.rejects(s.cashOut(OUT, usdc, 1_000n, () => {}), (e: Error & { code?: string }) => e.code === "relay_changed");
       pass++;
       eq(asked, ["GET /api/starknet/relay"], "a changed fee stops a cash out before any proof or send");
+      eq(query, `account=${num.toHex(BigInt(s.address))}`, "the relay is read for this account");
       eq(s.feeFor(usdc)?.amount, 20_000n, "and the page then shows the new fee");
       relayAnswer = info("20000", { funded: false });
       await assert.rejects(s.pay(OUT, usdc, 1_000n, () => {}), (e: Error & { code?: string }) => e.code === "relay_paused");
@@ -403,6 +407,25 @@ const ctxBase = {
       relayAnswer = info("20000", { relayer: "0x123" });
       await assert.rejects(s.add(usdc, 10_000_000_001n, () => {}), (e: Error & { code?: string }) => e.code === "over_cap");
       pass++;
+    }
+    {
+      // The page showed a free first add, but the relay now says it isn't: nothing is approved, proved or sent.
+      const { s } = fresh();
+      const min = { [k]: "5000000" };
+      relayAnswer = info("10000", { firstAddFree: true, firstAdd: { free: false, min } });
+      asked.length = 0;
+      await assert.rejects(s.add(usdc, 10_000_000n, () => {}, { free: true }), (e: Error & { code?: string }) => e.code === "first_add_gone");
+      pass++;
+      eq(asked, ["GET /api/starknet/relay"], "a free add that no longer is stops before any approve or proof");
+      relayAnswer = info("10000", { firstAddFree: true, firstAdd: { free: true, min } });
+      asked.length = 0;
+      await assert.rejects(s.add(usdc, 4_000_000n, () => {}, { free: true }), (e: Error & { code?: string }) => e.code === "first_add_gone");
+      pass++;
+      eq(asked, ["GET /api/starknet/relay"], "and so does one below the minimum");
+      eq(s.firstAdd(usdc), { free: true, min: 5_000_000n }, "the session reads the free add and its minimum for the page");
+      relayAnswer = info("10000");
+      await s.refreshRelay(usdc);
+      eq(s.firstAdd(usdc), null, "an older relay that says nothing: no free add");
     }
     {
       // The relay sends no moves (mainnet, no fee set): an add, a payment and a cash out stop before any proof or send.

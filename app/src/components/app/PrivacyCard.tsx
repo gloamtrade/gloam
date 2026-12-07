@@ -44,7 +44,7 @@ export function PrivacyCard({
       >
         <span
           aria-hidden
-          className={`grid h-10 w-10 shrink-0 place-items-center rounded-full transition-colors ${
+          className={`grid h-10 w-10 shrink-0 place-items-center rounded-full transition-colors max-[359px]:hidden ${
             on && available ? "bg-sealed text-panel" : "bg-panel text-mute"
           }`}
         >

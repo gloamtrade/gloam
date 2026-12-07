@@ -241,7 +241,9 @@ function EvmWalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
   if (!isConnected || !address) {
     const connecting = isPending || isConnecting;
 
-    // Gloam wallets: email or passkey on every network, a browser wallet beside it.
+    // Gloam wallets: one Sign in. Its sheet offers email, Google, Apple or a
+    // passkey, and a browser wallet under them, so there is no second button
+    // beside it (a review, 7 Dec 2026: "isn't the sign in bringing both flows").
     if (offerEmbedded) {
       const plainConnect = (
         <button type="button" onClick={openWallet} disabled={!canUseWallet || connecting} className={primary}>
@@ -267,16 +269,6 @@ function EvmWalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
             onUseWallet={canUseWallet ? openWallet : undefined}
             walletLabel={wc ? "Use a wallet app" : "Use a browser wallet"}
           />
-          <button
-            type="button"
-            onClick={openWallet}
-            disabled={!canUseWallet || connecting}
-            className={`text-[13px] text-mute transition-colors hover:text-foreground disabled:opacity-60 ${
-              compact ? "h-9 px-1" : "h-9 w-full rounded-full hover:bg-surface"
-            }`}
-          >
-            {connecting ? "Connecting…" : compact ? "Use a wallet" : wc ? "Use a wallet app" : "Use a browser wallet"}
-          </button>
           {v === "inline" && (
             <p className="mt-1 text-center text-[12px] leading-snug text-mute">
               Sign in with your email or a passkey. No seed phrase.
@@ -353,7 +345,7 @@ function EvmWalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
     }
 
     return (
-      <div ref={root} className={compact ? "relative inline-flex" : undefined}>
+      <div ref={root} className={compact ? "relative inline-flex min-w-0" : undefined}>
         <button
           type="button"
           onClick={openWallet}
@@ -478,7 +470,7 @@ function EvmWalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
   }
 
   return (
-    <div ref={root} className={`relative ${sidebar ? "w-full" : "inline-flex"}`}>
+    <div ref={root} className={`relative ${sidebar ? "w-full" : "inline-flex min-w-0"}`}>
       {sidebar ? (
         <button
           type="button"
@@ -506,12 +498,12 @@ function EvmWalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
           onClick={() => setOpen((x) => !x)}
           aria-expanded={open}
           aria-haspopup="menu"
-          className={`inline-flex h-10 items-center gap-2 rounded-full border bg-panel pl-1 pr-3 text-foreground transition-colors hover:border-line-strong ${
+          className={`inline-flex h-10 min-w-0 max-w-full items-center gap-2 rounded-full border bg-panel pl-1 pr-3 text-foreground transition-colors hover:border-line-strong ${
             open ? "border-line-strong" : "border-line"
           }`}
         >
           <AddressSeal address={address} size={32} />
-          <span className="tnum whitespace-nowrap text-[13px] font-medium">
+          <span className="tnum min-w-0 truncate text-[13px] font-medium">
             {shortAddress(address)}
           </span>
           <ChevronGlyph
@@ -561,7 +553,7 @@ function EvmWalletMenu({ variant }: { variant?: WalletMenuVariant } = {}) {
           <div className="mx-1 h-px bg-line" />
           <div className="py-1">
             <MenuLink href="/app" onClick={() => setOpen(false)} icon={<GridGlyph />}>
-              Portfolio
+              Home
             </MenuLink>
             {embedded && (
               <button

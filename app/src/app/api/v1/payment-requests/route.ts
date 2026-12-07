@@ -17,7 +17,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Make a payment request link: { to: "gloamr1...", network: "robinhood" | "tempo",
+ * Make a payment request link: { to: "gloamr2..." or "gloamr1...", network: "robinhood" | "tempo",
  * asset: "USDG" | "0x...", amount?: "12.50", note?, name?, partnerCode? }. The
  * details ride after the # of the link, so the payer's browser never sends them
  * to a server. partnerCode, one of this key's account's live link codes, goes in
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
   return withApiKey(req, async ({ partner }) => {
     const body = await jsonBody(req);
     if (typeof body.to !== "string" || !isValidRequestTag(body.to)) {
-      throw new ApiError(400, "bad_tag", "to must be a complete Gloam address (gloamr1...).");
+      throw new ApiError(400, "bad_tag", "to must be a complete Gloam address (gloamr2... or gloamr1...).");
     }
     const network = body.network ?? "robinhood";
     if (typeof network !== "string" || !isNetworkKey(network)) {

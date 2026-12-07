@@ -242,7 +242,7 @@ export function StarknetScheduleSave({
             role="radio"
             aria-checked={kind === k.kind}
             onClick={() => setKind(k.kind)}
-            className={`h-10 rounded-[10px] px-2 text-[13px] transition-colors duration-200 ${kind === k.kind ? "bg-panel text-foreground shadow-card" : "text-mute hover:text-foreground"}`}
+            className={`gl-tap h-8 rounded-[10px] px-2 text-[13px] transition-colors duration-200 ${kind === k.kind ? "bg-panel text-foreground shadow-card" : "text-mute hover:text-foreground"}`}
           >
             {k.label}
           </button>
@@ -267,9 +267,7 @@ export function StarknetScheduleSave({
                 aria-checked={weekday === d}
                 aria-label={weekdayName(d)}
                 onClick={() => setWeekday(d)}
-                className={`h-10 min-w-[44px] rounded-full border px-2.5 text-[13px] transition-colors duration-200 ${
-                  weekday === d ? "border-foreground bg-panel text-foreground" : "border-line text-mute hover:border-line-strong hover:text-foreground"
-                }`}
+                className="gl-chip min-w-11"
               >
                 {weekdayName(d, true)}
               </button>

@@ -63,7 +63,7 @@ export function CodeTabs({ tabs }: { tabs: CodeTab[] }) {
               aria-selected={t.id === tab.id}
               aria-controls={`${base}-panel`}
               onClick={() => setActive(t.id)}
-              className={`h-9 shrink-0 rounded-full px-3 text-[13px] transition-colors sm:px-3.5 ${
+              className={`gl-tap h-8 shrink-0 rounded-full px-3 text-[13px] transition-colors sm:px-3.5 ${
                 t.id === tab.id
                   ? "bg-surface-2 text-foreground"
                   : "text-mute hover:text-foreground"

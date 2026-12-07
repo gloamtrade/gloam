@@ -59,6 +59,7 @@ import { StatusPill } from "./StatusPill";
 import { SuccessModal } from "./SuccessModal";
 import { WalletMenu } from "./WalletMenu";
 import { DevKeysBanner } from "./DevKeysBanner";
+import { SIGN_IN_WORDS } from "@/lib/embeddedWallet";
 
 type Side = "buy" | "sell";
 type Phase =
@@ -419,7 +420,7 @@ export function VaultTradePanel({
           unshieldDone.current = true;
           setNeedsRecovery(true);
           if (spentNoteId.current) {
-            updateLocalNote(spentNoteId.current, { status: "recovered" });
+            updateLocalNote(spentNoteId.current, { status: "recovered", movedBack: false });
             spentNoteId.current = null;
           }
           refreshNotes();
@@ -523,7 +524,7 @@ export function VaultTradePanel({
     handledHash.current = null;
 
     if (!selected || !address || !tokenAddress || !SHIELD_POOL_ADDRESS) {
-      setError("Connect a wallet and pick a vault balance.");
+      setError(`${SIGN_IN_WORDS} and pick a vault balance.`);
       return;
     }
     if (!hasPool) {
@@ -719,7 +720,7 @@ export function VaultTradePanel({
                   onClick={() => setSide(s)}
                   disabled={working}
                   aria-pressed={side === s}
-                  className={`h-10 truncate rounded-full px-2 text-[14px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                  className={`gl-tap h-8 truncate rounded-full px-2 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                     side === s
                       ? "bg-panel text-foreground shadow-card dark:bg-surface-2"
                       : "text-mute hover:text-foreground"
@@ -934,7 +935,7 @@ export function VaultTradePanel({
           </p>
         }
         primaryHref="/app"
-        primaryLabel="Portfolio"
+        primaryLabel="Home"
         onClose={() => {
           setShowSuccess(false);
           setPipeline("idle");

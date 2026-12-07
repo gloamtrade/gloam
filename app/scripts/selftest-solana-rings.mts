@@ -746,12 +746,15 @@ ok(await screening.screenOtherChainAddresses([cashOutTo, owner.address]), "other
   {
     env.GLOAM_SOLANA_RELAYER_SECRET = getBase58Decoder().decode(new Uint8Array([...seed, ...pub]));
     const realFetch = globalThis.fetch;
-    const calls: { method: string; params: unknown[] }[] = [];
+    const calls: { method: string; params: unknown[]; where: "helius" | "public" }[] = [];
     let statusReads = 0;
     globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
-      assert.ok(String(url).startsWith("https://mainnet.helius-rpc.com/"), "the relay only calls Helius");
+      const u = String(url);
+      const where = u.startsWith("https://mainnet.helius-rpc.com/") ? "helius" : u === "https://api.mainnet-beta.solana.com" ? "public" : null;
+      assert.ok(where, `the relay calls Helius, and the public RPC for repeats only (${u.slice(0, 40)})`);
       const c = JSON.parse(String(init?.body)) as { id: unknown; method: string; params: unknown[] };
-      calls.push({ method: c.method, params: c.params });
+      assert.ok(where === "helius" || c.method === "sendTransaction", "only repeat sends go to the public RPC");
+      calls.push({ method: c.method, params: c.params, where });
       const result =
         c.method === "getBalance"
           ? { value: 1_000_000_000 }
@@ -793,6 +796,7 @@ ok(await screening.screenOtherChainAddresses([cashOutTo, owner.address]), "other
     ok(res.status === 200 && body.ok === true, "relay POST: sent");
     ok(sends.length >= 2 && sends.every((c) => (c.params[1] as { maxRetries?: number; skipPreflight?: boolean }).maxRetries === 0), `relay POST: sent again until Solana saw it, retries its own (${sends.length} sends)`);
     ok(new Set(sends.map((c) => c.params[0])).size === 1 && sends[0]!.params[0] === body.tx, "relay POST: the same signed transaction every time, handed back to the page");
+    ok(sends[0]!.where === "helius" && sends.slice(1).every((c) => c.where === "public"), "relay POST: the first send through Helius, the repeats through the public RPC");
     ok(body.signature === L.signatureOfWire(signedBack) && body.signature !== "relayed-signature", "relay POST: its signature is the relay's own, read from what it signed");
     ok(Date.now() - t0 < L.RELAY_WINDOW_MS + 2_000, "relay POST: answered once Solana saw it, inside its window");
     globalThis.fetch = realFetch;
@@ -1076,6 +1080,43 @@ ok(await screening.screenOtherChainAddresses([cashOutTo, owner.address]), "other
   for (const m of [send.LAST_PAYMENT_LANDED, send.NOT_SENT, send.FAILED_ON_CHAIN, send.NOT_SURE, send.NOT_SAVED, send.STILL_CHECKING]) {
     ok(!/[\u2014\u2013]/.test(m) && !/happy to/i.test(m) && m.length < 160, `plain words: ${m.slice(0, 30)}`);
   }
+}
+
+// ---------------------------------------------------------------- the cash-out fee
+
+{
+  const fee = await import("../src/lib/solanaRings/cashOutFee");
+  const { CASH_OUT_FEE_BPS } = await import("../src/lib/cashOutFee");
+  const TO = "8KtxwyZ7n62z4Mjoi7doYNuav8FyqXk5MGhn4pBJedMn" as import("@solana/kit").Address;
+  ok(fee.GLOAM_SOLANA_TREASURY === "HzBmGsdh5WkKDg2ZAgn6yW9pyXR3qbUHNLL2Jb1F1gA8", "the fee goes to Gloam's Solana treasury");
+  ok([undefined, "", "0xB390", "not an address"].every((v) => fee.feeRecipientFrom(v) === fee.GLOAM_SOLANA_TREASURY), "nothing set, or not a Solana address: the treasury");
+  ok(fee.feeRecipientFrom(` ${TO} `) === TO, "a Solana address set in the env sends it there instead");
+  ok(fee.SOLANA_FEE_RECIPIENT === fee.GLOAM_SOLANA_TREASURY && fee.SOLANA_CASH_OUT_FEE_BPS === 50, "on: 0.5% to the treasury");
+  const split = (amount: bigint, to = "someone") => fee.cashOutSplit(amount, to, TO, CASH_OUT_FEE_BPS);
+  ok(CASH_OUT_FEE_BPS === 50, "the same 0.5% as every vault");
+  {
+    const s = split(10_000_000n); // 10 USDC
+    ok(s.fee === 50_000n && s.out === 9_950_000n, "10 USDC: 0.05 to Gloam, 9.95 to where it goes");
+  }
+  {
+    const s = split(5_025_000n);
+    ok(s.out + s.fee === 5_025_000n && s.fee === 25_125n, "the two add up to the amount cashed out");
+  }
+  ok(split(199n).fee === 0n && split(199n).out === 199n, "a fee that rounds to nothing is not sent (rounded down like the vaults)");
+  ok(split(200n).fee === 1n && split(200n).out === 199n, "the smallest fee that is something is sent");
+  ok(fee.cashOutSplit(10_000_000n, "someone", null).fee === 0n, "no fee address: all of it goes out");
+  ok(split(10_000_000n, TO).fee === 0n, "a cash out to the fee address itself pays no fee");
+  ok(split(0n).fee === 0n && split(0n).out === 0n, "nothing is nothing");
+
+  const { readFileSync } = await import("node:fs");
+  const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  const client = src("lib/solanaRings/client.ts").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+  ok(/const sig = await withdraw\(s, to, asset, out, opts\);\s*if \(fee > 0n && SOLANA_FEE_RECIPIENT\) \{\s*try \{\s*await withdraw\(s, SOLANA_FEE_RECIPIENT, asset, fee/.test(client), "the money goes out first, then the fee");
+  ok(/catch \(e\) \{\s*console\.warn\([^)]*\);\s*\}\s*\}\s*return sig;/.test(client), "a fee that fails never fails the cash out");
+  const vault = src("components/app/SolanaVault.tsx");
+  ok(/cashOutSplit\(value, target\)\.fee/.test(vault) && /\{toMine \? "You get" : "They get"\}/.test(vault), "the cash out shows what arrives and the fee");
+  ok(/amount: kind === "cashout" \? value - fee : value/.test(vault), "the receipt shows what arrived");
+  ok(!/[—–]/.test(src("lib/solanaRings/cashOutFee.ts")), "no em dashes");
 }
 
 a0.destroy();

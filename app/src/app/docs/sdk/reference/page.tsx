@@ -589,9 +589,13 @@ interface SyncedTree {
         disclosure.
       </p>
       <pre>
-        <code>{`// server, once: a receive key (share the tag, keep privateJwk)
-generateReceiveKey(): Promise<ReceiveKey>        // { tag: "gloamr1.…", privateJwk }
-isReceiveTag(s) / assertReceiveTag(s)
+        <code>{`// server, once: a receive key (share the tag, keep privateJwk and mlkemSeed)
+generateReceiveKey(opts?): Promise<ReceiveKey>   // { tag: "gloamr2.…", privateJwk, mlkemSeed }
+//   opts.postQuantum: false makes a classic gloamr1.… key
+upgradeReceiveKey(key): ReceiveKey               // add the ML-KEM half; the old gloamr1 tag still opens
+classicReceiveTag(tag): string | null            // the gloamr1 form of the same P-256 key
+isOwnReceiveTag(payTo, key): boolean             // the key's tag, or its old gloamr1 form
+isReceiveTag(s) / isPostQuantumReceiveTag(s) / assertReceiveTag(s)
 
 // server: the 402 challenge (payTo must be a receive tag)
 buildGloamPaymentRequirements(p): GloamPaymentRequirements

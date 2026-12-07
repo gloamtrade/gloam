@@ -238,3 +238,16 @@ export function cashOutPrivacyWarnings(p: {
   }
   return out;
 }
+
+/**
+ * The one quiet line under Pay's and Cash out's buttons, before the tap: what
+ * stays hidden, and on the vault networks, that this device makes the proof.
+ * What shows of the wallet is said by the Hide my wallet card above.
+ */
+export const PAY_PRIVATE_LINE = {
+  direct: "Who you paid and how much stay hidden. Your device makes the proof.",
+  bearer: "The amount and who claims it stay hidden. Your device makes the proof.",
+} as const;
+
+/** Under Cash out's button: public, and what still stays hidden. */
+export const CASH_OUT_LINE = "Cashing out is public. Which deposit it came from stays hidden.";

@@ -31,6 +31,7 @@ import {
   parseGloamChargePayload,
   parseGloamChargeRequest,
   settleGloamCharge,
+  SWEEP_LAND_GRACE_MS,
   toPaymentRequirements,
   fromPaymentRequirements,
   transfersInReceipt,
@@ -462,8 +463,11 @@ test("a sweep through a smart account that succeeds outside while the transfer i
     },
   });
   await rejects(settle(ch, paid.credential.payload, bundled), /not in the pool|has not confirmed/, true);
-  // The retry sees the payer's spend and refuses for good.
-  await rejects(settle(ch, paid.credential.payload, serverConfig(pool, { replay })), /spent by someone else|do not grant/i);
+  // The retry sees the payer's spend: no fresh note, so no receipt. A lagging node could show the same, so it waits
+  // out the grace first (the bundle's own receipt succeeded, which proves nothing about the transfer inside it).
+  await rejects(settle(ch, paid.credential.payload, serverConfig(pool, { replay })), /has not confirmed/, true);
+  const later = () => Date.now() + SWEEP_LAND_GRACE_MS + 1_000;
+  await rejects(settle(ch, paid.credential.payload, serverConfig(pool, { replay, now: later })), /spent by someone else|do not grant/i);
 });
 
 test("pull: a transfer whose funding note was spent elsewhere is refused, and nothing is paid", async () => {
@@ -706,7 +710,10 @@ test("a retry that reads a sent sweep as it lands serves the payment, and a spen
     chainId: CHAIN_ID,
   });
   await taken.pool.transfer(back.exec.args);
-  await rejects(settle(taken.ch, taken.paid.credential.payload, serverConfig(taken.pool, { replay: taken.replay })), /spent by someone else/);
+  // Within the grace a spend with no fresh note may be a lagging node: retry, never a receipt. After it, refused.
+  await rejects(settle(taken.ch, taken.paid.credential.payload, serverConfig(taken.pool, { replay: taken.replay })), /has not confirmed/, true);
+  const later = () => Date.now() + SWEEP_LAND_GRACE_MS + 1_000;
+  await rejects(settle(taken.ch, taken.paid.credential.payload, serverConfig(taken.pool, { replay: taken.replay, now: later })), /spent by someone else/);
 });
 
 test("a sweep that fails tells the client what to do, never the text of the failure", async () => {

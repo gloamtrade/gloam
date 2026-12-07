@@ -8,6 +8,7 @@
 import { getNetwork, isNetworkKey, solanaSlot } from "@/lib/networks";
 import { SOLANA_RINGS_ENABLED } from "@/lib/solanaRings/config";
 import type { SolanaMetrics } from "@/lib/solanaRings/metrics";
+import { STARKNET_ADMIN_ON, type StarknetMetrics } from "@/lib/starknetPrivacy/metrics";
 import { relayChainName } from "@/lib/bridge";
 import type { RecentRow } from "@/lib/onchainMetrics";
 import type { StoredEvent } from "@/lib/tractionStore";
@@ -27,21 +28,26 @@ const KIND_WORD: Record<RecentRow["kind"], string> = {
 
 const perDay = (v: number) => `${nShort(v)} a day`;
 
-/** Solana's row of marks: deposits, private payments and cash-outs (accounts opened are not vault transactions). */
-function SolanaTicks({ sol }: { sol: SolanaMetrics }) {
-  const marks: Mark[] = sol.recent
+/**
+ * The row of marks for a network kept apart from the EVM ones (Solana,
+ * Starknet): deposits, private payments and cash-outs (accounts opened are
+ * not vault transactions).
+ */
+function SideTicks({ net }: { net: SolanaMetrics | StarknetMetrics }) {
+  const rows: (SolanaMetrics | StarknetMetrics)["recent"][number][] = net.recent;
+  const marks: Mark[] = rows
     .filter((r) => r.kind !== "opened")
     .sort((a, b) => a.ts - b.ts || Number(a.block) - Number(b.block))
     .map((r) => ({
       tone: r.kind === "transfer" ? "private" : "public",
-      title: `${r.title}${r.kind === "deposit" || r.kind === "cashout" ? `, ${fmtAmountLabel(r.detail)}` : ""}${r.ts ? `, ${agoMs(r.ts * 1000)}` : `, slot ${r.block}`}`,
+      title: `${r.title}${r.kind === "deposit" || r.kind === "cashout" ? `, ${fmtAmountLabel(r.detail)}` : ""}${r.ts ? `, ${agoMs(r.ts * 1000)}` : `, ${net.key === "solana" ? "slot" : "block"} ${r.block}`}`,
     }));
   return (
     <TickRow
-      label={sol.label}
+      label={net.label}
       marks={marks}
-      right={sol.error && !sol.lastActivity ? "read failed" : sol.lastActivity ? agoMs(sol.lastActivity * 1000) : "none yet"}
-      rightTone={sol.error ? "danger" : "mute"}
+      right={net.error && !net.lastActivity ? "read failed" : net.lastActivity ? agoMs(net.lastActivity * 1000) : "none yet"}
+      rightTone={net.error ? "danger" : "mute"}
     />
   );
 }
@@ -50,8 +56,11 @@ function SolanaTicks({ sol }: { sol: SolanaMetrics }) {
 export function VaultStream({ side }: { side: Side }) {
   const { agg, nets, oc } = side;
   const sol = SOLANA_RINGS_ENABLED ? side.solana : null;
+  const sn = STARKNET_ADMIN_ON ? side.starknet : null;
   const solAt = sol ? solanaSlot(nets.map((m) => m.key)) : nets.length;
-  const networks = nets.length + (sol ? 1 : 0);
+  const networks = nets.length + (sol ? 1 : 0) + (sn ? 1 : 0);
+  // Solana's row and then Starknet's, right after Base, as in the network menu (Starknet last while Solana is off).
+  const sideRows = [...(sol ? [<SideTicks key="solana" net={sol} />] : []), ...(sn ? [<SideTicks key="starknet" net={sn} />] : [])];
   // Transactions a day: the money days (30) when read, else the chain's 14.
   const money = sideRevenueDays(side);
   const chainDays = side.isMain && agg?.sinceLaunch?.length ? agg.sinceLaunch.slice(-30) : (agg?.daily ?? []).filter((d) => !side.isMain || d.day >= MAINNET_DAY);
@@ -62,7 +71,7 @@ export function VaultStream({ side }: { side: Side }) {
         return { label: fmtDay(d.day), axis: dayOfMonth(d.day), value: v, display: `${n(v)} transactions` };
       });
   const total = agg ? agg.deposits + agg.transfers + agg.cashouts + agg.trades : 0;
-  const readFailed = nets.filter((m) => m.error).length + (sol?.error ? 1 : 0);
+  const readFailed = nets.filter((m) => m.error).length + (sol?.error ? 1 : 0) + (sn?.error ? 1 : 0);
   const windowTotal = points.reduce((a, p) => a + p.value, 0);
 
   if (!oc || !agg) {
@@ -115,10 +124,9 @@ export function VaultStream({ side }: { side: Side }) {
             rightTone={m.error ? "danger" : "mute"}
           />
         );
-        // Solana's row right after Base, as in the network menu
-        return sol && i === solAt - 1 ? [row, <SolanaTicks key="solana" sol={sol} />] : row;
+        return sideRows.length && i === solAt - 1 ? [row, ...sideRows] : row;
       })}
-      {sol && solAt === 0 && <SolanaTicks sol={sol} />}
+      {solAt === 0 && sideRows}
     </StreamCard>
   );
 }

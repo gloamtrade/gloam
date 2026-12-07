@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { DocsLayout } from "@/components/DocsLayout";
 import { VAULT_SWAP_V2_ROUTER, swapV3Live } from "@/lib/vaultSwap";
+import { ELYSIUM_ENABLED } from "@/lib/elysium";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 
 /** Private swaps v2 on Robinhood Chain (lib/vaultSwap VAULT_SWAP_V2_ROUTER): the page follows the switch. */
 const V2 = Boolean(VAULT_SWAP_V2_ROUTER[4663]);
 /** Private swaps v3 (lib/vaultSwap VAULT_SWAP_V3_LIVE): the page follows each chain's switch. */
-const V3_NEW_CHAINS = [...(swapV3Live(8453) ? ["Base"] : []), ...(swapV3Live(1) ? ["Ethereum"] : [])];
+const V3_NEW_CHAINS = [...(swapV3Live(8453) ? ["Base"] : []), ...(swapV3Live(1) ? ["Ethereum"] : []), ...(ELYSIUM_ENABLED && swapV3Live(99901) ? ["Elysium"] : [])];
+const and = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 const V3 = swapV3Live(4663) || swapV3Live(4217) || V3_NEW_CHAINS.length > 0;
 
 export const metadata: Metadata = {
@@ -61,8 +63,8 @@ const ACTORS: { who: string; can: string; cannot: string }[] = [
   },
   {
     who: "Someone who pays you",
-    can: "Spend the payment back before you claim it, since they made its secret.",
-    cannot: "Take it back once you have claimed it. Claiming moves it into a new note only you know.",
+    can: "Spend the payment back before you secure it, since they made its secret. Securing runs while the app is open. A payroll sender keeps the secret to each payment until its payee secures it.",
+    cannot: "Take it back once you have secured it. Securing moves it into a new note only you know.",
   },
   {
     who: "Anyone holding a claim link",
@@ -179,7 +181,7 @@ export default function DocsThreatModelPage() {
       {V2 ? (
         <p>
           <strong>What a router trusts.</strong>{" "}
-          No router can be upgraded, and no owner function moves money. On {["Robinhood Chain", ...V3_NEW_CHAINS].join(" and ")} the router trades only
+          No router can be upgraded, and no owner function moves money. On {and(["Robinhood Chain", ...V3_NEW_CHAINS])} the router trades only
           on Uniswap v4 pools on its allowlist. Its owner can add one only by queueing it, usable 3 days later and public on
           chain from the start, and can take one off at once; the owner can do nothing else. A swap names its route in its
           escrow address, so no pool added later can enter it. {swapV3Live(4663) ? "A note can be ETH or WETH, and the router converts at a route's ends exactly what a pool holding the other form trades." : "ETH sits in the vault as WETH, and the router unwraps or wraps exactly what a pool holding ETH trades."}{" "}
@@ -201,7 +203,7 @@ export default function DocsThreatModelPage() {
       )}
       <p>
         <strong>Price moves.</strong> The swap asks a little below the quote (0.5% on
-        Robinhood Chain, 0.1% on Tempo{V3_NEW_CHAINS.length > 0 ? `, and on ${V3_NEW_CHAINS.join(" and ")} 0.1% between two dollar stablecoins and 0.5% otherwise` : ""}). The app prices the swap again just before it goes
+        Robinhood Chain, 0.1% on Tempo{V3_NEW_CHAINS.length > 0 ? `, and on ${and(V3_NEW_CHAINS)} 0.1% between two dollar stablecoins and 0.5% otherwise` : ""}). The app prices the swap again just before it goes
         and binds the new note to an exact amount: the better of that price and the quote
         the person saw. The router delivers exactly that amount or nothing. A trader who
         moves the price before the swap lands can take up to the buffer, which would
@@ -210,7 +212,7 @@ export default function DocsThreatModelPage() {
       {V3_NEW_CHAINS.length > 0 && (
         <p>
           <strong>Thin pools and stablecoin pegs.</strong> A pool that runs out of liquidity near the market price keeps
-          filling further and further from it. On {V3_NEW_CHAINS.join(" and ")} the app refuses a quote that moves its pool by
+          filling further and further from it. On {and(V3_NEW_CHAINS)} the app refuses a quote that moves its pool by
           more than 2%, or that gives under 98 cents on the dollar between two dollar stablecoins, and it warns before that.
           These checks are in the app, not the router: the router only holds a swap to the amount the person agreed to.
         </p>
@@ -251,8 +253,11 @@ export default function DocsThreatModelPage() {
       <p>
         <strong>Limits and blocks.</strong> The new note and the refund note are deposits,
         so the deposit limits apply. If the vault is full for that token, a refund
-        waits at the escrow until there is room. The app shows it as held, outside the
-        balance, and keeps trying on each sync. If a token issuer blocks the treasury,
+        waits at the escrow until there is room. The vault&apos;s owner can lower a limit
+        at once (raising one waits on the timelock), so a lowered limit can hold a refund
+        too. The relay sends a new swap only while its refund note fits the limit as it
+        stands. The app shows a held refund as held, outside the balance, and keeps
+        trying on each sync. If a token issuer blocks the treasury,
         what it cannot take stays in the router; it never stops a swap or a refund.
       </p>
       {V3 && (

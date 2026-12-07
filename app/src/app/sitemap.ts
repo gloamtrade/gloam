@@ -35,6 +35,7 @@ const PAGES: { path: string; priority: number }[] = [
   { path: "/vote", priority: 0.5 },
   { path: "/xray", priority: 0.5 },
   { path: "/pitch", priority: 0.5 },
+  { path: "/blog/private-after-quantum", priority: 0.6 },
   { path: "/blog/live-on-solana", priority: 0.6 },
   { path: "/blog/build-with-gloam-at-the-near-hackathon", priority: 0.6 },
   { path: "/blog/agents-should-not-do-business-in-public", priority: 0.6 },
@@ -57,7 +58,7 @@ const PAGES: { path: string; priority: number }[] = [
   ...(FRESH_WALLET_ENABLED ? [{ path: "/docs/fresh-wallet", priority: 0.6 }] : []),
   { path: "/docs/chain", priority: 0.6 },
   // the Starknet guide only while Starknet is on (lib/starknetPrivacy/config)
-  ...(STARKNET_ENABLED ? [{ path: "/docs/starknet", priority: 0.6 }] : []),
+  ...(STARKNET_ENABLED ? [{ path: "/docs/starknet", priority: 0.6 }, { path: "/blog/live-on-starknet", priority: 0.6 }] : []),
   // the testnet guide only while people see the testnets (lib/showTestnets)
   ...(SHOW_TESTNETS ? [{ path: "/docs/testnet", priority: 0.6 }] : []),
   { path: "/docs/privacy-model", priority: 0.6 },
@@ -71,6 +72,7 @@ const PAGES: { path: string; priority: number }[] = [
   { path: "/docs/sdk/reference", priority: 0.5 },
   { path: "/docs/sdk/disclosure", priority: 0.5 },
   { path: "/brand", priority: 0.3 },
+  { path: "/support", priority: 0.4 },
   { path: "/privacy", priority: 0.2 },
   { path: "/terms", priority: 0.2 },
   { path: "/cookies", priority: 0.2 },

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useId, useMemo, useState } from "react";
 import { encodeProof, provePayment } from "@/lib/proofs";
 import { assetDecimals, assetLabel, formatAssetAmount, formatAssetAmountExact, parseAssetAmount, type LocalNote } from "@/lib/shield";
-import { amountTextError } from "@/lib/amountText";
+import { amountTextError, amountChars } from "@/lib/amountText";
 import { PaymentNoteLine } from "../PaymentNote";
 import {
   AssetMark,
@@ -222,7 +222,7 @@ export function PaymentFlow({ notes }: { notes: LocalNote[] }) {
                   >
                     <AssetMark id={logoIdFor(p.asset, p.chainId)} symbol={assetLabel(p.asset)} size={32} />
                     <span className="min-w-0 flex-1">
-                      <span className="tnum block truncate text-[16px] text-foreground">
+                      <span className="tnum block break-words text-[16px] text-foreground">
                         {formatAssetAmount(p.amountWei, p.asset)}{" "}
                         <span className="text-mute">{assetLabel(p.asset)}</span>
                       </span>
@@ -305,7 +305,7 @@ export function PaymentFlow({ notes }: { notes: LocalNote[] }) {
                   inputMode="decimal"
                   autoComplete="off"
                   value={minText}
-                  onChange={(e) => setMinText(e.target.value)}
+                  onChange={(e) => setMinText(amountChars(e.target.value))}
                   placeholder="0"
                   aria-describedby={`${ids}-min-hint`}
                   aria-invalid={Boolean(minText) && Boolean(minProblem)}

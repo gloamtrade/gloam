@@ -51,11 +51,16 @@ export function isPayMemoLive(): boolean {
 
 /**
  * GloamPayMemo.MAX_MEMO: the board rejects a memo longer than this. A sealed
- * ticket (gloam2t) is about 0.85 KB, and the longest private note (80 characters,
- * lib/paymentNote) takes it to 1739 bytes at most, so every ticket fits with
- * room to spare, and well inside MEMO_GAS_LIMIT (about 80k gas at the largest,
- * on Tempo). The Gloam relay posts no more than 2048 bytes
+ * ticket (gloam2t) to a gloamr1 address is 1739 bytes at most; one to a
+ * post-quantum gloamr2 address carries a 1088-byte ML-KEM ciphertext too and is
+ * 3155 at most (the longest private note, 80 characters, lib/paymentNote). Both
+ * fit with room to spare. The Gloam relay posts no more than 3584 bytes
  * (RELAY_MEMO_MAX_BYTES in lib/relay/server, with the arithmetic).
+ *
+ * A memo posted from the wallet has no fixed gas limit: postMemo reads no state,
+ * so a wallet's own estimate is safe right after the payment, and on Robinhood
+ * Chain the L1 data share moves with Ethereum's fees (an 864-byte memo used
+ * 264,596 gas on 3 Dec 2026, 44,923 on most days before), past any fixed limit.
  */
 export const PAY_MEMO_MAX_BYTES = 8192;
 
@@ -165,4 +170,3 @@ export async function fetchPaymentMemos(
   return out.reverse(); // newest first
 }
 
-export const MEMO_GAS_LIMIT = 200_000n;

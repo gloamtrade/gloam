@@ -18,7 +18,7 @@
  *    payment code (gloam3.)
  *  - a JWK with its private part ("d")
  *
- * A receive tag (gloamr1.) is public and is not matched.
+ * A receive tag (gloamr2. or gloamr1.) is public and is not matched.
  */
 import { english } from "viem/accounts";
 

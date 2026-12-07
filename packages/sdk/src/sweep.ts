@@ -22,7 +22,7 @@ import type { PoseidonMerklePath } from "./merkle.js";
 import { noteNullifierPoseidon } from "./note.js";
 import { fieldToHex, hexToField } from "./poseidon.js";
 import type { Prover } from "./prove.js";
-import type { ReceiveKey, ReceiveKeyJwk } from "./receiveTag.js";
+import { isOwnReceiveTag, type ReceiveKey, type ReceiveKeyJwk } from "./receiveTag.js";
 import { GloamRelayError, RELAY_MAYBE_SENT, relayIntent, type RelayOptions } from "./relay.js";
 import { createTreeSync, type TreeSync, type TreeSyncParams } from "./sync.js";
 import type { NoteExport } from "./witness.js";
@@ -418,7 +418,7 @@ export async function settleGloamPayment(params: SettleParams): Promise<SettleRe
   });
 
   const key = params.receiveKey;
-  if (key && "tag" in key && key.tag && key.tag.trim() !== String(req.payTo).trim()) {
+  if (key && "tag" in key && key.tag && !isOwnReceiveTag(String(req.payTo), key)) {
     return reject("These requirements ask for payment to a different receive tag than this key.");
   }
   let note: NoteExport;

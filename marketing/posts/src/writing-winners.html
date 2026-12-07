@@ -1,0 +1,117 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Writing contest winners</title><link rel="stylesheet" href="../../article-1/src/base.css">
+<style>
+html,body{width:1600px;height:900px;margin:0;background:#f6f7f6}
+.c{position:relative;width:1600px;height:900px;overflow:hidden;background:#f6f7f6;font-family:"Aeonik",system-ui,sans-serif}
+.glow{position:absolute;right:-300px;top:-480px;width:1250px;height:920px;background:radial-gradient(closest-side,rgba(143,211,173,.36),rgba(226,241,231,.22) 50%,rgba(246,247,246,0) 78%)}
+.top{position:absolute;left:84px;top:62px}
+.top .lockup{font-size:36px;gap:14px;color:#0b0c0e;font-weight:500}
+.top .lockup .tile{fill:#0b0c0e}.top .lockup .win{fill:#f6f7f6}
+.tag{position:absolute;right:84px;top:74px;font-size:24px;color:#5f636a}
+h1{position:absolute;left:84px;top:146px;margin:0;font-weight:300;font-size:92px;line-height:1;letter-spacing:-.045em;color:#0b0c0e}
+h1 span{color:#2e7d53}
+/* the desk the pages lie on */
+.desk{position:absolute;left:0;top:292px;width:1600px;height:318px;background:linear-gradient(100deg,#0b0c0e 0%,#123826 22%,#2e7d53 50%,#4fa877 64%,#2e7d53 78%,#123826 92%,#0b0c0e 100%);z-index:2;box-shadow:0 40px 70px -40px rgba(11,12,14,.55)}
+.desk::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,rgba(255,255,255,.035) 0 1px,transparent 1px 64px)}
+.pages{position:absolute;left:84px;right:84px;top:252px;display:grid;grid-template-columns:repeat(4,1fr);gap:28px;z-index:4}
+.pg{position:relative;height:372px;background:#fff;border-radius:6px;padding:22px 24px 0;box-sizing:border-box;box-shadow:0 1px 0 rgba(11,12,14,.04),0 26px 50px -22px rgba(0,0,0,.55);overflow:hidden}
+.pg:nth-child(1){transform:rotate(-2.2deg)}
+.pg:nth-child(2){transform:rotate(1.6deg) translateY(10px)}
+.pg:nth-child(3){transform:rotate(-1.2deg) translateY(4px)}
+.pg:nth-child(4){transform:rotate(2deg) translateY(12px)}
+/* a folded corner */
+.pg::before{content:"";position:absolute;right:0;top:0;width:34px;height:34px;background:linear-gradient(225deg,#f6f7f6 50%,#e7ebe8 50%);box-shadow:-3px 3px 6px -3px rgba(0,0,0,.18)}
+.cv{margin:-6px -8px 0;height:98px;border-radius:5px;overflow:hidden;background:#eef0ee}
+.cv img{width:100%;height:100%;object-fit:cover;display:block}
+.by{display:flex;align-items:center;gap:12px;margin-top:14px}
+.by img{width:52px;height:52px;border-radius:50%;object-fit:cover;flex:none}
+.by span{display:flex;flex-direction:column;min-width:0}
+.by b{font-size:20px;font-weight:500;color:#0b0c0e;letter-spacing:-.01em;white-space:nowrap}
+.by em{font-style:normal;font-size:15.5px;color:#5f636a}
+.ttl{margin-top:12px;font-size:20px;line-height:1.18;letter-spacing:-.018em;color:#0b0c0e;font-weight:400;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.lines{position:absolute;left:24px;right:24px;bottom:0;height:56px;background:repeating-linear-gradient(180deg,transparent 0 15px,#eef0ee 15px 17px)}
+.lines i{position:absolute;left:0;height:6px;border-radius:3px;background:#e4e8e5}
+/* the place, stamped in green ink */
+.stamp{position:absolute;right:16px;bottom:16px;width:78px;height:78px;border-radius:50%;border:3px solid #2e7d53;color:#2e7d53;display:grid;place-items:center;font-size:25px;font-weight:500;letter-spacing:-.02em;transform:rotate(-14deg);background:rgba(255,255,255,.88);box-shadow:inset 0 0 0 5px rgba(255,255,255,.88),inset 0 0 0 6px rgba(46,125,83,.55)}
+.pg.one .stamp{background:#2e7d53;color:#fff;box-shadow:inset 0 0 0 5px #2e7d53,inset 0 0 0 6px rgba(255,255,255,.7)}
+.confetti{position:absolute;inset:0;z-index:1;pointer-events:none}
+.confetti.front{z-index:5}
+.confetti i{position:absolute;display:block}
+.top,.tag,h1,.hm{z-index:3}
+/* honourable mentions */
+.hm{position:absolute;left:84px;right:84px;top:716px;display:flex;align-items:center;gap:32px;padding-top:26px;border-top:1px solid #dfe2e0}
+.hm .h{flex:none;width:200px;font-size:26px;line-height:1.15;color:#0b0c0e;letter-spacing:-.01em}
+.hm .p{display:flex;align-items:center;gap:16px;flex:1;min-width:0}
+.hm .p img{width:66px;height:66px;border-radius:50%;object-fit:cover;flex:none}
+.hm .p span{display:flex;flex-direction:column;gap:3px;min-width:0}
+.hm .p span b{font-size:21px;font-weight:500;color:#0b0c0e;white-space:nowrap}
+.hm .p span em{font-style:normal;font-size:16px;color:#5f636a}
+.hm .p .th{width:128px;height:48px;border-radius:6px;object-fit:cover;flex:none;margin-left:auto;box-shadow:0 6px 16px -10px rgba(0,0,0,.45)}
+.hm .p span q{quotes:none;font-size:16.5px;line-height:1.3;color:#34373c;max-width:330px}
+</style></head><body><div class="c">
+<div class="glow"></div>
+<div class="confetti" id="cf"></div>
+<div class="top"><div class="lockup"><svg class="mark" viewBox="0 0 32 32" width="44" height="44"><rect class="tile" width="32" height="32" rx="9"/><rect class="win" x="15" y="4" width="12" height="12" rx="3.5"/></svg>Gloam</div></div>
+<div class="tag">Gloam Writing Contest</div>
+<h1>The words <span>that won.</span></h1>
+<div class="desk"></div>
+<div class="pages">
+  <div class="pg one">
+    <div class="cv"><img src="assets/writing-winners/Pretoria01-cover.jpg"></div>
+    <div class="by"><img src="assets/writing-winners/Pretoria01.jpg"><span><b>Pretoria</b><em>@Pretoria01</em></span></div>
+    <div class="ttl">A Brief History of Things That Are Nobody’s Business</div>
+    <div class="lines"><i style="top:15px;width:62%"></i><i style="top:32px;width:48%"></i><i style="top:49px;width:56%"></i></div>
+    <div class="stamp">1st</div>
+  </div>
+  <div class="pg">
+    <div class="cv"><img src="assets/writing-winners/chainstellar-cover.jpg"></div>
+    <div class="by"><img src="assets/writing-winners/chainstellar.jpg"><span><b>villain</b><em>@chainstellar</em></span></div>
+    <div class="ttl">Beyond The Walls: The Case for Private Blockchain Transactions</div>
+    <div class="lines"><i style="top:15px;width:58%"></i><i style="top:32px;width:44%"></i><i style="top:49px;width:52%"></i></div>
+    <div class="stamp">2nd</div>
+  </div>
+  <div class="pg">
+    <div class="cv"><img src="assets/writing-winners/cryptotian25-cover.jpg"></div>
+    <div class="by"><img src="assets/writing-winners/cryptotian25.jpg"><span><b>Deelish</b><em>@cryptotian25</em></span></div>
+    <div class="ttl">Gloam: private payment infrastructure needed for the agentic economy</div>
+    <div class="lines"><i style="top:15px;width:60%"></i><i style="top:32px;width:50%"></i><i style="top:49px;width:42%"></i></div>
+    <div class="stamp">3rd</div>
+  </div>
+  <div class="pg">
+    <div class="cv"><img src="assets/writing-winners/MarvinSunday4-cover.jpg"></div>
+    <div class="by"><img src="assets/writing-winners/MarvinSunday4.jpg"><span><b>Marvin</b><em>@MarvinSunday4</em></span></div>
+    <div class="ttl">Privacy Is Normal</div>
+    <div class="lines"><i style="top:15px;width:54%"></i><i style="top:32px;width:60%"></i><i style="top:49px;width:46%"></i></div>
+    <div class="stamp">4th</div>
+  </div>
+</div>
+<div class="hm">
+  <div class="h">Honourable<br>mentions</div>
+  <div class="p"><img src="assets/writing-winners/mel_sol1.jpg"><span><b>0xJedi <em style="display:inline;margin-left:6px">@mel_sol1</em></b><q>My Wallet Was a Reality Show, Gloam Cancelled It.</q></span><img class="th" src="assets/writing-winners/mel_sol1-cover.jpg"></div>
+  <div class="p"><img src="assets/writing-winners/ChideraSolana.jpg"><span><b>chidera.skr <em style="display:inline;margin-left:6px">@ChideraSolana</em></b><q>On a Public Chain, Your Salary Is a Postcard</q></span><img class="th" src="assets/writing-winners/ChideraSolana-cover.jpg"></div>
+</div>
+<div class="confetti front" id="cf2"></div>
+</div><script>
+(function(){
+  let seed=20261130; const rnd=()=>{seed=(seed*1664525+1013904223)>>>0; return seed/4294967296;};
+  // keep clear of the lockup, the tag, the headline, the desk and pages, and the mentions
+  const keep=[[64,44,330,124],[1250,56,1550,112],[64,132,1010,264],[0,244,1600,650],[64,700,1536,880]];
+  const cols=['#2e7d53','#2e7d53','#4fa877','#8fd3ad','#b9f0cf','#0b0c0e','#1d4f35','#cfd2d6'];
+  const place=(el,count,yPow,bands)=>{ let n=0, tries=0;
+    while(n<count && tries<8000){ tries++;
+      const x=rnd()*1600, y=Math.pow(rnd(),yPow)*900;
+      if(bands && !bands.some(b=>y>b[0]&&y<b[1])) continue;
+      if(keep.some(k=>x>k[0]-20&&x<k[2]+20&&y>k[1]-20&&y<k[3]+20)) continue;
+      const e=document.createElement('i'); const t=rnd(); const c=cols[Math.floor(rnd()*cols.length)];
+      let w,h,r;
+      if(t<0.5){w=6+rnd()*7; h=12+rnd()*12; r='2px';}
+      else if(t<0.78){w=h=6+rnd()*6; r='50%';}
+      else {w=3; h=18+rnd()*16; r='3px';}
+      e.style.cssText=`left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;width:${w.toFixed(1)}px;height:${h.toFixed(1)}px;border-radius:${r};background:${c};opacity:${(0.55+rnd()*0.45).toFixed(2)};transform:rotate(${Math.floor(rnd()*360)}deg)`;
+      el.appendChild(e); n++;
+    }
+  };
+  // most of it falls through the top, a little drifts by the mentions
+  place(document.getElementById('cf'),110,1.4,null);
+  place(document.getElementById('cf2'),10,1,[[632,700]]);
+})();
+</script></body></html>

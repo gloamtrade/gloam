@@ -91,6 +91,7 @@ import { SuccessReceipt } from "./SuccessModal";
 import { ChainLogo, CostWarning, PoweredByRelay, SourceBalance, TokenMark, feeRows, fmtMoney, stableMax } from "./BridgeIn";
 import { WalletConnectSheet } from "./WalletConnectSheet";
 import { displayAmountNumber, typedAmount } from "@/lib/amountShort";
+import { amountChars } from "@/lib/amountText";
 
 type KV = { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void };
 
@@ -1179,7 +1180,7 @@ function BridgeSheet({
                 </div>
 
                 {chain.tokens.length > 1 && (
-                  <div role="radiogroup" aria-label="Token" className="flex flex-wrap gap-2">
+                  <div role="radiogroup" aria-label="Token" className="flex flex-wrap gap-1.5">
                     {chain.tokens.map((t) => (
                       <button
                         key={t.symbol}
@@ -1191,11 +1192,9 @@ function BridgeSheet({
                           setLanding(null);
                           setAmount("");
                         }}
-                        className={`inline-flex h-10 items-center gap-2 rounded-full border pl-1.5 pr-3.5 text-[14px] transition-colors ${
-                          t.symbol === token.symbol ? "border-foreground text-foreground" : "border-line text-soft hover:bg-surface"
-                        }`}
+                        className="gl-chip gl-chip-icon"
                       >
-                        <TokenMark src={t.logo} size={26} />
+                        <TokenMark src={t.logo} size={22} />
                         {t.symbol}
                       </button>
                     ))}
@@ -1204,7 +1203,7 @@ function BridgeSheet({
 
                 <div>
                   <p className="text-[13px] text-mute">To your private balance on Solana, as</p>
-                  <div role="radiogroup" aria-label="Lands as" className="mt-1.5 flex flex-wrap gap-2">
+                  <div role="radiogroup" aria-label="Lands as" className="mt-1.5 flex flex-wrap gap-1.5">
                     {shownLandingAssets(ready).map((a) => {
                       const off = ready[a.id] === false;
                       return (
@@ -1215,11 +1214,9 @@ function BridgeSheet({
                           aria-checked={a.id === landing}
                           disabled={off}
                           onClick={() => setLanding(a.id)}
-                          className={`inline-flex h-10 items-center gap-2 rounded-full border pl-1.5 pr-3.5 text-[14px] transition-colors disabled:opacity-40 ${
-                            a.id === landing ? "border-sealed/60 bg-sealed-soft text-foreground" : "border-line text-soft hover:bg-surface"
-                          }`}
+                          className="gl-chip gl-chip-icon"
                         >
-                          <TokenMark src={`/brand/tokens/${a.id}.png`} size={26} />
+                          <TokenMark src={`/brand/tokens/${a.id}.png`} size={22} />
                           {a.symbol}
                         </button>
                       );
@@ -1238,7 +1235,7 @@ function BridgeSheet({
                       autoComplete="off"
                       placeholder="0"
                       value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
+                      onChange={(e) => setAmount(amountChars(e.target.value))}
                       className="tnum min-w-0 flex-1 bg-transparent text-[16px] text-foreground outline-none! placeholder:text-faint"
                     />
                     <TokenMark src={token.logo} size={20} />
@@ -1499,7 +1496,7 @@ function ZcashForm({
             autoComplete="off"
             placeholder="0"
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={(e) => setAmount(amountChars(e.target.value))}
             className="tnum min-w-0 flex-1 bg-transparent text-[16px] text-foreground outline-none! placeholder:text-faint"
           />
           <TokenMark src={ZEC_LOGO} size={20} />
