@@ -126,9 +126,10 @@ const seedBytes = (h: Hex) => Uint8Array.from(h.slice(2).match(/../g)!.map((b) =
  * without one: an id the published SDK 0.7.0 doesn't know would make a HYPE
  * link unreadable to agents on it.
  */
+// Elysium's CLOAK (listed 2 Dec 2026) has none yet either; same reason.
 // BNB Chain's four have no ids yet (DEPLOY-BNB.md, "Short links"): ids are forever, so they are
 // given in a release of their own. Its links are written out in full until then.
-const NO_SHORT_ID_YET = new Set(["elysium-mainnet HYPE", "bnb-mainnet USDT", "bnb-mainnet USDC", "bnb-mainnet BNB", "bnb-mainnet BDX"]);
+const NO_SHORT_ID_YET = new Set(["elysium-mainnet HYPE", "elysium-mainnet CLOAK", "bnb-mainnet USDT", "bnb-mainnet USDC", "bnb-mainnet BNB", "bnb-mainnet BDX"]);
 
 const lengths: { kind: string; long: number; short: number }[] = [];
 for (const key of NETWORK_KEYS) {
@@ -301,7 +302,9 @@ console.log(`claim links: long ${longMin}+ chars; short ${Math.min(...lengths.ma
 // ---------------------------------------------------------------- request links
 
 {
-  const { tag } = await generateReceiveKey();
+  // A classic gloamr1 address packs into the short form; a post-quantum gloamr2 one (the
+  // default since SDK 0.12.0) is too long for it, so its request link stays long (checked below).
+  const { tag } = await generateReceiveKey({ postQuantum: false });
   const targets = [tag, "0x52908400098527886E0F7030069857D2E4169EE7", "robinhood.eth"];
   const reqLengths: number[] = [];
   let longReq = 0;
@@ -352,7 +355,15 @@ console.log(`claim links: long ${longMin}+ chars; short ${Math.min(...lengths.ma
   let refused = 0;
   for (let i = 0; i < body.length; i++) if (requestLinkFromShort(body.slice(0, i) + (body[i] === "Z" ? "Y" : "Z") + body.slice(i + 1), ORIGIN) === null) refused++;
   assert.equal(refused, body.length, "every one-character change is refused");
-  n += 6;
+  // A post-quantum gloamr2 address can't fit the short form: the link stays long and still reads in full.
+  const pq = (await generateReceiveKey()).tag;
+  assert.ok(pq.startsWith("gloamr2"), "the default receive key is post-quantum");
+  const pqDraft = { to: pq, network: "robinhood-mainnet" as NetworkKey, asset: requestAssetsFor("robinhood-mainnet")[0]!, amount: "25" };
+  const pqLink = buildShortPaymentRequestLink(pqDraft, ORIGIN);
+  assert.equal(pqLink, buildPaymentRequestLink(pqDraft, ORIGIN), "a gloamr2 request link falls back to the long link");
+  const pqUrl = new URL(pqLink);
+  assert.equal(readPaymentRequest(requestParamsFrom(pqUrl.search, pqUrl.hash), "robinhood-mainnet")?.to, pq, "and pays the gloamr2 address");
+  n += 9;
 }
 
 // The seeds the app draws are 16 random bytes that make a non-zero secret.
@@ -371,7 +382,7 @@ for (let i = 0; i < 20; i++) {
     ORIGIN,
   );
   const body = fragOf(claim).slice(1);
-  const reqBody = fragOf(buildShortPaymentRequestLink({ to: (await generateReceiveKey()).tag, network: "robinhood-mainnet", asset: requestAssetsFor("robinhood-mainnet")[0]!, amount: "5" }, ORIGIN)).slice(1);
+  const reqBody = fragOf(buildShortPaymentRequestLink({ to: (await generateReceiveKey({ postQuantum: false })).tag, network: "robinhood-mainnet", asset: requestAssetsFor("robinhood-mainnet")[0]!, amount: "5" }, ORIGIN)).slice(1);
   const mangled = (page: string, b: string, hash = "%23") => new URL(`${ORIGIN}/${page}${hash}${b}`).pathname;
   for (const [path, want] of [
     [mangled("c", body), `/c#${body}`],
