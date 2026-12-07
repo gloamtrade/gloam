@@ -207,6 +207,14 @@ for (const [label, asset] of [
   const r = await checkPayrollProof(p, deps());
   assert(!r.ok && stateOf(r, "Total and count") === "fail", `${label} fails`);
 }
+// A named transaction is a 32-byte hash; a short or odd one fails here, before any lookup.
+for (const [label, txHash] of [["a short transaction hash", "0x1234"], ["a transaction hash with no 0x", "ab".repeat(32)]]) {
+  const p = clone(good);
+  p.payments[0].txHash = txHash;
+  let looked = 0;
+  const r = await checkPayrollProof(p, { ...deps(), findPayment: async () => { looked++; return { state: "not-found" }; } });
+  assert(!r.ok && stateOf(r, "Total and count") === "fail" && looked === 0, `${label} fails with nothing looked up`);
+}
 
 // ── swapped commitment / reordered list / dropped payment ──
 {
