@@ -126,6 +126,14 @@ const post = (url: string, body: unknown, ip = "203.0.113.7") =>
     commitment: "0x" + "ab".repeat(32),
     proof: "0x" + "cd".repeat(256),
   };
+  // Deposits paused (lib/depositsPause): refused before any screening, vault read or Relay order.
+  seen.length = 0;
+  const paused = await proute.POST(post("http://x/api/bridge/private", { ...common, recipient: "0x1111111111111111111111111111111111111111", sender: "11111111111111111111111111111112" }, "198.51.100.2"));
+  console.log(`private, deposits paused -> ${paused.status} (no RPC or Relay call: ${seen.length === 0})`);
+  assert.equal(paused.status, 409, "deposits paused: a private bring-in is refused");
+  assert.equal(seen.length, 0, "and nothing was read or ordered");
+  process.env.NEXT_PUBLIC_DEPOSITS_OPEN = "1";
+
   seen.length = 0;
   const blocked = await proute.POST(post("http://x/api/bridge/private", { ...common, recipient: ofacEvm, sender: "11111111111111111111111111111112" }, "198.51.100.3"));
   console.log(`private, clean Solana payer, sanctioned EVM recipient -> ${blocked.status} (no RPC or Relay call: ${seen.length === 0})`);
@@ -138,7 +146,7 @@ const post = (url: string, body: unknown, ip = "203.0.113.7") =>
   console.log(`private, SANCTIONED Solana payer, clean recipient     -> ${res.status} after ${rpcCalls} vault RPC reads; Relay order asked with user=${q?.user} refundTo=${q?.refundTo} txs=${q?.txs?.length} (approve+shieldBound)`);
   assert.equal(res.status, 403, "FIXED 2: sanctioned Solana payer refused");
   assert.equal(q, undefined, "and no Relay order was built");
-  
+  delete process.env.NEXT_PUBLIC_DEPOSITS_OPEN;
 }
 
 // =====================================================================

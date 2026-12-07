@@ -57,6 +57,7 @@ import { faucetFor } from "@/lib/faucet";
 import { TempoFaucetButton } from "./TempoFaucetButton";
 import { BackupStep, useBackupGate } from "./RecoveryPanel";
 import { keepStorage } from "@/lib/backupGate";
+import { DEPOSITS_PAUSED_MESSAGE, DEPOSITS_PAUSED_TITLE, depositsPaused } from "@/lib/depositsPause";
 import { signInTo } from "@/lib/embeddedWallet";
 import { FitText } from "@/components/ui/FitText";
 
@@ -76,6 +77,8 @@ export const DEPOSIT_MAYBE_SENT =
 export function ShieldView() {
   const { address, isConnected, chainId, demo } = useAppAccount();
   const { network } = useNetwork();
+  // Deposits paused from the app (lib/depositsPause); a demo runs as before.
+  const paused = !demo && depositsPaused(network);
   // the wallet keeps switching accounts and the page can't reload yet (lib/accountScope "leaving")
   const scopeLeaving = useAccountScope().phase === "leaving";
   // The network the page shows now. Work that outlives the render it started in
@@ -623,6 +626,7 @@ export function ShieldView() {
   }
 
   function validate(): string | null {
+    if (paused) return DEPOSITS_PAUSED_MESSAGE;
     if (!deployed) return "Pool not configured.";
     if (!isConnected || !onProduct) return network.testnet ? "Connect and switch to testnet." : `Connect and switch to ${network.label}.`;
     const value = parseAmount();
@@ -1080,6 +1084,8 @@ export function ShieldView() {
   const liveLimit = typedValue !== null && typedValue > BigInt(0) ? limitProblem(typedValue) : null;
   const ctaStop: string | null = working
     ? null
+    : paused
+      ? "Deposits are paused"
     : scopeLeaving
       ? "Reload the page to add money"
     : walletBalance === BigInt(0)
@@ -1135,6 +1141,12 @@ export function ShieldView() {
 
           {/* titled by the page (Add funds), and the form says from where to where itself */}
           <h2 className="gl-action-title t-title text-foreground">Add privately</h2>
+          {paused && (
+            <p role="status" className="mt-3 text-[13.5px] text-mute">
+              <span className="font-medium text-foreground">{DEPOSITS_PAUSED_TITLE}.</span> Your private balance,
+              payments and cash out work as usual.
+            </p>
+          )}
 
           <div className="mt-6">
             {/* from: your wallet */}
@@ -1349,7 +1361,7 @@ export function ShieldView() {
           <p className="mt-4 text-center text-[12.5px] text-mute">Adding money is public. What you do after stays private.</p>
         </form>
 
-          {bridgeVisible(network) && (!demo || process.env.NEXT_PUBLIC_BRIDGE_PREVIEW === "1") && (
+          {!paused && bridgeVisible(network) && (!demo || process.env.NEXT_PUBLIC_BRIDGE_PREVIEW === "1") && (
             <BridgeInCard
               recipient={address ?? undefined}
               startOpen={searchParams.get("bridge") === "open"}

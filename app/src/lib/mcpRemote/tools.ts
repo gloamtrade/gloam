@@ -7,6 +7,7 @@
  * library. Every call is screened for secrets first (./safety).
  */
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
+import { DEPOSITS_PAUSED_MESSAGE, depositsPaused } from "@/lib/depositsPause";
 import { faucetFor } from "@/lib/faucet";
 import { EMBEDDED_WALLETS } from "@/lib/embeddedWallet";
 import { MAINNET_ENABLED, getNetwork, NETWORK_KEYS, isNetworkKey, networkName, type GloamNetwork, type NetworkKey } from "@/lib/networks";
@@ -687,6 +688,8 @@ async function verifyProof(args: Args, ctx: ToolContext): Promise<CallToolResult
 function planDeposit(args: Args, ctx: ToolContext): CallToolResult {
   const network = optNetwork(args, "tempo")!;
   const n = getNetwork(network);
+  // Deposits paused from the app (lib/depositsPause): no plan that ends at a closed Add page.
+  if (depositsPaused(n)) return fail(DEPOSITS_PAUSED_MESSAGE);
   const assetIn = optString(args, "asset", 64)?.trim();
   const asset = assetIn ? findRequestAsset(network, assetIn) : (requestAssetsFor(network).find((a) => a.stable) ?? null);
   if (!asset) {
