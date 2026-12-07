@@ -11,7 +11,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { PRIVATE_LINE, publicLine, type CashOutSender, type CashOutWarning, type PresetAmount } from "@/lib/cashOutPrivacy";
 
-/** Round amounts and Max as small chips, with one line on why round amounts help. */
+/** Round amounts and Max as small chips. */
 export function CashOutAmountChips({
   presets,
   current,
@@ -58,11 +58,6 @@ export function CashOutAmountChips({
           Max
         </button>
       </div>
-      {presets.length > 0 && (
-        <p className="mt-2 text-[12.5px] leading-relaxed text-mute">
-          Round amounts are common, so they are harder to match to your deposit.
-        </p>
-      )}
     </div>
   );
 }
@@ -78,8 +73,8 @@ export function percentOf(balance: bigint, pct: number, decimals: number): bigin
 }
 
 /**
- * 25%, 50%, 75%, Max and Custom under a cash-out amount. Custom puts the
- * cursor in the field to type any amount.
+ * 25%, 50%, 75% and Max under an amount field. Any other amount is typed in
+ * the field itself, so no chip stands for it.
  */
 export function CashOutPercentChips({
   balance,
@@ -88,7 +83,6 @@ export function CashOutPercentChips({
   maxActive,
   onPick,
   onMax,
-  onCustom,
   disabled,
 }: {
   /** The whole balance this cash out spends, base units. */
@@ -101,13 +95,11 @@ export function CashOutPercentChips({
   /** A share was picked: the amount as plain text for the field. */
   onPick: (value: string) => void;
   onMax: () => void;
-  onCustom: () => void;
   disabled?: boolean;
 }) {
   const shares = PERCENTS.map((pct) => ({ pct, wei: percentOf(balance, pct, decimals) })).filter((s) => s.wei > 0n);
   const shareOn = shares.find((s) => !maxActive && current === s.wei)?.pct ?? null;
-  const customOn = !maxActive && shareOn === null && current !== null;
-    return (
+  return (
     <div className="mt-3">
       <div role="group" aria-label="Amount" className="flex flex-wrap gap-1.5">
         {shares.map((s) => (
@@ -124,9 +116,6 @@ export function CashOutPercentChips({
         ))}
         <button type="button" disabled={disabled} aria-pressed={maxActive} onClick={onMax} className="gl-chip">
           Max
-        </button>
-        <button type="button" disabled={disabled} aria-pressed={customOn} onClick={onCustom} className="gl-chip">
-          Custom
         </button>
       </div>
     </div>

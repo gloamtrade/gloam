@@ -281,11 +281,6 @@ export function StarknetAmountCard({
           maxActive={typed !== null && typed === balance}
           onPick={onAmount}
           onMax={() => onAmount(plainStarkAmount(balance, token.decimals))}
-          onCustom={() => {
-            const el = document.getElementById(id) as HTMLInputElement | null;
-            el?.focus();
-            requestAnimationFrame(() => el?.select());
-          }}
           disabled={disabled}
         />
       )}
