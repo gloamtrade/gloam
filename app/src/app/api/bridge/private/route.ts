@@ -40,6 +40,7 @@ import { serverTransport } from "@/lib/serverRpc";
 import { buildSolanaTx, type RelaySolanaInstruction } from "@/lib/solanaTx";
 import { screenAddresses, screenOtherChainAddresses } from "@/lib/screeningServer";
 import { SCREEN_BLOCKED_MESSAGE } from "@/lib/screening";
+import { DEPOSITS_PAUSED_MESSAGE, depositsPaused } from "@/lib/depositsPause";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -120,6 +121,8 @@ export async function POST(req: Request) {
   if (typeof body.network !== "string" || !isNetworkKey(body.network)) return fail(400, "Pick a Gloam network.");
   const network = getNetwork(body.network);
   if (network.chain.testnet || !network.pool) return fail(400, "Bringing money in privately works on mainnet.");
+  // Deposits paused from the app (lib/depositsPause): nothing is quoted or paid.
+  if (depositsPaused(network)) return fail(409, DEPOSITS_PAUSED_MESSAGE);
   const dest = BRIDGE_DESTINATIONS[network.family];
   if (!dest) return fail(400, `Bringing money over isn't on ${network.label} yet.`);
   const asset = dest.token.address as Address;
