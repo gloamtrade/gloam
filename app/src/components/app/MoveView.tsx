@@ -49,6 +49,7 @@ import {
 } from "@/lib/notePackage";
 import {
   getOrCreateReceiveIdentity,
+  isPostQuantumAddress,
   isReceiveTag,
   isValidReceiveTag,
   encryptTicketForTag,
@@ -1847,7 +1848,8 @@ export function MoveView() {
       // a name is read again right before sealing: it pays whoever holds it now, not when it was typed
       let sealTag = payTag;
       if (payStyle === "direct" && payRecipient.kind === "name") {
-        const fresh = await lookupGloamName(payRecipient.name);
+        // a gloamr2 address stays sealed twice: a dropped GloamNamesPQ read is "failed", never gloamr1
+        const fresh = await lookupGloamName(payRecipient.name, { strictPostQuantum: isPostQuantumAddress(payTag) });
         if (fresh === "failed") throw new Error(`Could not check @${payRecipient.name} just now. Try again in a moment.`);
         const still = fresh ? nameStillPays(payTag, fresh) : null;
         if (!still) {

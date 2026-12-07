@@ -16,6 +16,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { lookupGloamName } from "@/hooks/useGloamName";
+import { isPostQuantumAddress } from "@/lib/receiveTag";
 import {
   applyPayrollNames,
   NAME_PENDING,
@@ -67,7 +68,14 @@ export function usePayrollNames(raw: DraftRow[]) {
   async function confirm(paying: DraftRow[]): Promise<PayrollNameChange[]> {
     const named = [...new Set(paying.filter((r) => r.payName && !r.error).map((r) => r.payName!))];
     if (named.length === 0) return [];
-    const fresh = await Promise.all(named.map(async (n) => [n, answerOf(await lookupGloamName(n))] as const));
+    // a name shown at a gloamr2 address is read strictly: a dropped GloamNamesPQ read is "failed", never gloamr1
+    const wasPostQuantum = (n: string) => {
+      const a = answers.get(n);
+      return Boolean(a && typeof a === "object" && isPostQuantumAddress(a.tag));
+    };
+    const fresh = await Promise.all(
+      named.map(async (n) => [n, answerOf(await lookupGloamName(n, { strictPostQuantum: wasPostQuantum(n) }))] as const)
+    );
     const changes = payrollNameChanges(fresh, answers);
     if (changes.length) {
       setAnswers((prev) => {
