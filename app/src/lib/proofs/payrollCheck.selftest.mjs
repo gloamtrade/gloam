@@ -196,6 +196,17 @@ const good = await makeProof([run]);
   const r = await checkPayrollProof(p, deps());
   assert(!r.ok && stateOf(r, "Total and count") === "fail", "tampered count fails");
 }
+// The asset counts only as 0x hex: BigInt would read "" as 0 and take a decimal or padded copy.
+for (const [label, asset] of [
+  ["the asset in decimal", BigInt(good.asset).toString()],
+  ["the asset with a space in front", ` ${good.asset}`],
+  ["an empty asset", ""],
+]) {
+  const p = clone(good);
+  p.asset = asset;
+  const r = await checkPayrollProof(p, deps());
+  assert(!r.ok && stateOf(r, "Total and count") === "fail", `${label} fails`);
+}
 
 // ── swapped commitment / reordered list / dropped payment ──
 {
