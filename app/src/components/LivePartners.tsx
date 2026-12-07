@@ -6,8 +6,9 @@ import Link from "next/link";
  * Raeto, Agent Wormhole, Motion, Killfloor, Autonomo and Blocktronics are drawn inline so they follow the theme:
  * Raeto's ring takes the text colour, the others keep their own grounds.
  * Zedkr's mark and VEYA's wordmark are rendered files, so each ships as a light and a
- * dark PNG and the theme picks one. Oak's medallion is one round PNG that holds on both, and OffRouter's
- * glass mark is their own dark tile, edged in the text colour. Static copies of the first five live in public/brand/partners.
+ * dark PNG and the theme picks one. Oak's medallion is one round PNG that holds on both, as does Oren's bot, whose
+ * bright rim reads on either ground. OffRouter's glass mark and Cloak's hood are their own dark tiles, edged in the
+ * text colour. Static copies of the first five live in public/brand/partners.
  */
 
 /** Raeto's mark: an open ring, a centre dot and the green dot in the gap. */
@@ -147,6 +148,25 @@ export function OffRouterMark({ size = 40 }: { size?: number }) {
   );
 }
 
+/** Oren's mark: their own bot from oren.finance (icon.svg, drawn to a clear PNG); its gradient rim holds on both grounds. */
+export function OrenMark({ size = 40 }: { size?: number }) {
+  return <Image src="/brand/partners/oren-mark.png" alt="" width={size} height={size} className="block" />;
+}
+
+/** Cloak's mark: their hood on their night tile, the logo their CLOAK token contract points at, edged in the text colour so the tile holds on dark grounds. */
+export function CloakMark({ size = 40 }: { size?: number }) {
+  return (
+    <span className="relative block overflow-hidden" style={{ width: size, height: size, borderRadius: size * 0.22 }}>
+      <Image src="/brand/partners/cloak-mark.png" alt="" width={size} height={size} className="block" />
+      <span
+        aria-hidden
+        className="absolute inset-0"
+        style={{ borderRadius: "inherit", boxShadow: "inset 0 0 0 1.5px color-mix(in srgb, currentColor 40%, transparent)" }}
+      />
+    </span>
+  );
+}
+
 type Partner = {
   name: string;
   href: string;
@@ -170,6 +190,8 @@ export const LIVE_PARTNERS: Partner[] = [
   { name: "Oak", href: "https://oakagentkit.org", line: "Private payments from your AI assistant", kind: "Assistants", Mark: OakMark },
   { name: "Blocktronics", href: "https://blocktronics.xyz", line: "Token checks before a private swap", kind: "Token data", Mark: BlocktronicsMark },
   { name: "OffRouter", href: "https://offrouter.org", line: "Agents buy AI inference privately", kind: "AI inference", Mark: OffRouterMark },
+  { name: "Oren", href: "https://oren.finance", line: "A private USDC balance for AI stock trading", kind: "Trading", Mark: OrenMark },
+  { name: "Cloak", href: "https://oncloak.xyz", line: "Private balances and trades on Elysium", kind: "Launchpad", Mark: CloakMark },
 ];
 
 /** "raeto.cc" from "https://raeto.cc": the address as people would type it. */
@@ -262,8 +284,8 @@ export function LivePartnersStrip() {
 /**
  * /partners: who already runs on Gloam, as one ruled grid (the hairlines are
  * the grid's own gaps): each team's mark, name, what it does with Gloam and
- * where to find it. Two across on phones and tablets, five across on wide screens, so
- * every row of ten fills.
+ * where to find it. Two across on phones and tablets, four across on wide screens, so
+ * every row of twelve fills.
  */
 export function LivePartnersSection() {
   return (
@@ -274,7 +296,7 @@ export function LivePartnersSection() {
         </h2>
         <p className="tnum text-[13px] text-mute">{LIVE_PARTNERS.length} teams</p>
       </div>
-      <ul className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-[18px] border border-line bg-line lg:grid-cols-5">
+      <ul className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-[18px] border border-line bg-line lg:grid-cols-4">
         {LIVE_PARTNERS.map((p) => (
           <li key={p.name} className="bg-panel">
             <a
