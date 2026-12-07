@@ -25,7 +25,7 @@ export function pqFilesFor(circuit: PqCircuit, base = "/circuits"): PqFileSet {
   return {
     r1cs: { url: `${root}/${PQ_ARTIFACTS.r1cs[circuit].file}`, sha256: PQ_ARTIFACTS.r1cs[circuit].sha256 },
     wasm: { url: `${root}/${circuit}.wasm`, sha256: CIRCUIT_SHA256.wasm[circuit] },
-    prover: { url: `${root}/${PQ_ARTIFACTS.prover.wasm}`, sha256: PQ_ARTIFACTS.prover.sha256.wasm },
+    prover: { url: `${root}/${PQ_ARTIFACTS.prover.file}`, sha256: PQ_ARTIFACTS.prover.sha256 },
   };
 }
 

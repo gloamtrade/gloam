@@ -90,11 +90,12 @@ export function proofSystemOf(chainId: number, pool: string | null | undefined, 
 export const PQ_ARTIFACTS: {
   /** The prover's source revision the files were built from. */
   source: string | null;
-  prover: { js: string; wasm: string; sha256: { js: string; wasm: string } };
+  /** The prover and verifier, compiled to WebAssembly (packages/pq-prover, plain C ABI). */
+  prover: { file: string; sha256: string };
   r1cs: Record<PqCircuit, { file: string; sha256: string }>;
 } = {
   source: null,
-  prover: { js: "pq/gloam_pq.js", wasm: "pq/gloam_pq_bg.wasm", sha256: { js: "", wasm: "" } },
+  prover: { file: "pq/pq_prover.wasm", sha256: "" },
   r1cs: {
     shield: { file: "pq/shield.r1cs", sha256: "" },
     transfer: { file: "pq/transfer.r1cs", sha256: "" },
@@ -107,8 +108,7 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
 /** True once every hash-based prover file is pinned in this version. */
 export function pqArtifactsReady(a: typeof PQ_ARTIFACTS = PQ_ARTIFACTS): boolean {
   return (
-    SHA256_HEX.test(a.prover.sha256.js) &&
-    SHA256_HEX.test(a.prover.sha256.wasm) &&
+    SHA256_HEX.test(a.prover.sha256) &&
     (Object.keys(a.r1cs) as PqCircuit[]).every((c) => SHA256_HEX.test(a.r1cs[c].sha256))
   );
 }

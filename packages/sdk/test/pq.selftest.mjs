@@ -69,7 +69,8 @@ eq(pqNetwork(net).proofSystem, "groth16", "with no new vault the network stays a
 
 // --- artifacts
 eq(pqArtifactsReady(), false, "no prover files are pinned until the prover lands");
-ok(pqArtifactsReady({ ...PQ_ARTIFACTS, prover: { ...PQ_ARTIFACTS.prover, sha256: { js: "a".repeat(64), wasm: "b".repeat(64) } }, r1cs: { shield: { file: "x", sha256: "c".repeat(64) }, transfer: { file: "x", sha256: "d".repeat(64) }, unshield: { file: "x", sha256: "e".repeat(64) } } }), "ready once every file is pinned");
+eq(pqArtifactsReady({ ...PQ_ARTIFACTS, prover: { ...PQ_ARTIFACTS.prover, sha256: "b".repeat(64) } }), false, "the prover alone is not enough: every R1CS too");
+ok(pqArtifactsReady({ ...PQ_ARTIFACTS, prover: { ...PQ_ARTIFACTS.prover, sha256: "b".repeat(64) }, r1cs: { shield: { file: "x", sha256: "c".repeat(64) }, transfer: { file: "x", sha256: "d".repeat(64) }, unshield: { file: "x", sha256: "e".repeat(64) } } }), "ready once every file is pinned");
 
 // --- public inputs and the prover adapter
 const shieldIn = { commitment: "7", amount: "1000000", asset: BigInt(USDC).toString(), secret: "5" };

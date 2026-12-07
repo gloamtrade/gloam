@@ -87,4 +87,4 @@ export function proofSystemFor(net: { chainId: number; pool: string | null; proo
  * estimate until the verifier's gas is measured on each chain: the wallet pays
  * only for the gas used, so headroom costs nothing.
  */
-export const PQ_VERIFY_GAS = 6_000_000n;
+export const PQ_VERIFY_GAS = 10_000_000n;

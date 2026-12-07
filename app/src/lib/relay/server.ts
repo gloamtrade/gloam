@@ -149,6 +149,7 @@ import {
 } from "@/lib/relay/spendCap";
 import { GAS_STATION_CHAIN_ID, GAS_STATION_FACTORY, gasStationAbi, gasStationFactoryAbi, readStationState } from "@/lib/gasStation";
 import { VAULT_MOVE_ROUTER_ABI } from "@gloamtrade/sdk";
+import { PQ_VERIFY_GAS, movedToPq } from "@/lib/pqVaults";
 import {
   STATION_BAD_STEP_MESSAGE,
   STATION_BUSY_MESSAGE,
@@ -777,7 +778,7 @@ const SEND_GAS_MOST: Partial<Record<Call["kind"], bigint>> = {
   montraExit: 400_000n,
   // a move to the post-quantum vault: an old-vault cash out (Groth16, ~0.4M with the
   // tree) and a new-vault deposit whose proof check is hash-based (a few million gas)
-  move: 9_000_000n,
+  move: 12_000_000n,
 };
 // Elysium (99901, testnet 99801) is an Arbitrum Orbit chain like Robinhood Chain: its
 // estimates carry a parent-chain (HyperEVM) cost too, so it gets the same room.
@@ -787,7 +788,9 @@ export const GAS_TOO_MUCH_MESSAGE = "This costs more gas than the relay pays. Se
 export function sendGasMost(chainId: number, kind: Call["kind"]): bigint | null {
   const most = SEND_GAS_MOST[kind];
   if (!most || isTempoChain(chainId)) return null;
-  return most * (GAS_MOST_FACTOR[chainId] ?? 1n);
+  // A cash out from a post-quantum vault checks a hash-based proof (lib/pqVaults PQ_VERIFY_GAS).
+  const pq = kind === "unshield" && movedToPq(chainId) ? PQ_VERIFY_GAS : 0n;
+  return (most + pq) * (GAS_MOST_FACTOR[chainId] ?? 1n);
 }
 
 function padGas(est: bigint) {
