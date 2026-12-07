@@ -60,7 +60,35 @@ contract PQInputCheck is IVerifier {
         for (uint256 i = 0; i < publicInputs.length; i++) {
             if (publicInputs[i] >= R) return false;
         }
-        (bool ok, bytes memory ret) = address(inner).staticcall(abi.encodeCall(IVerifier.verify, (proof, publicInputs)));
-        return ok && ret.length == 32 && abi.decode(ret, (uint256)) == 1;
+        return _ask(proof, publicInputs);
+    }
+
+    /**
+     * @dev inner.verify(proof, publicInputs) in its canonical ABI encoding, built
+     *      with calldatacopy: abi.encodeCall copies a large proof word by word, about
+     *      0.6M gas for a 160 KB proof against 0.07M here. True only for a call that
+     *      succeeded and answered exactly the 32-byte word 1. Uses memory from the
+     *      free pointer on and returns at once, so nothing after it reads that memory.
+     */
+    function _ask(bytes calldata proof, uint256[] calldata publicInputs) private view returns (bool yes) {
+        address target = address(inner);
+        bytes4 selector = IVerifier.verify.selector;
+        assembly {
+            let ptr := mload(0x40)
+            let plen := proof.length
+            let ppad := and(add(plen, 31), not(31))
+            let n := publicInputs.length
+            mstore(ptr, selector)
+            mstore(add(ptr, 0x04), 0x40) // the proof's offset
+            mstore(add(ptr, 0x24), add(0x60, ppad)) // the inputs' offset
+            mstore(add(ptr, 0x44), plen)
+            calldatacopy(add(ptr, 0x64), proof.offset, plen)
+            mstore(add(add(ptr, 0x64), plen), 0) // zero padding, before the inputs' length goes in
+            let q := add(add(ptr, 0x64), ppad)
+            mstore(q, n)
+            calldatacopy(add(q, 0x20), publicInputs.offset, mul(n, 0x20))
+            let ok := staticcall(gas(), target, ptr, add(add(0x84, ppad), mul(n, 0x20)), 0, 0x20)
+            yes := and(and(ok, eq(returndatasize(), 0x20)), eq(mload(0), 1))
+        }
     }
 }

@@ -222,9 +222,131 @@ contract PQMigrateTest is PQBase {
         Move memory m = _move(_f("nul"), address(usd), amount, "victim");
         vm.prank(attacker);
         router.migrate(m.s, m.d);
+        // refused before CREATE2, whose collision would burn the sender's gas
+        uint256 g = gasleft();
+        vm.expectRevert(GloamVaultMigrate.EscrowUsed.selector);
+        router.migrate{gas: 10_000_000}(m.s, m.d);
+        assertLt(g - gasleft(), 500_000, "a cheap refusal, not the 10M sent");
+        assertEq(nv.pool.deposited(address(usd)), m.d.amount);
+    }
+
+    // ───────────────────────────────────────────────────────────── a cash out sent alone
+
+    /// A copier sends the old-vault cash out alone, to the escrow. A stranger (not
+    /// the owner, not the relay) finishes the move from the public calldata, into
+    /// the owner's note; the old vault's nullifier stops the escrow being paid
+    /// twice, and only after the finish does the escrow count as used.
+    function test_a_cash_out_sent_alone_is_finished_by_anyone_into_the_owners_note() public {
+        uint256 amount = 1_000e18;
+        _oldNote(address(usd), amount, "n");
+        Move memory m = _move(_f("nul"), address(usd), amount, "victim");
+
+        vm.prank(attacker);
+        oldVault.unshield(m.s.proof, m.s.root, m.s.nullifier, address(usd), m.escrow, amount);
+        vm.prank(attacker);
+        vm.expectRevert(ShieldPoolCore.AlreadySpent.selector);
+        oldVault.unshield(m.s.proof, m.s.root, m.s.nullifier, address(usd), m.escrow, amount);
+        assertEq(usd.balanceOf(m.escrow), m.d.amount, "paid once");
+
+        address stranger = makeAddr("stranger");
+        vm.prank(stranger);
+        assertEq(router.migrate(m.s, m.d), 0);
+        assertTrue(nv.pool.commitmentSeen(m.d.commitment), "the owner's note");
+        assertEq(_bal(address(usd), address(nv.pool)), m.d.amount);
+        assertEq(usd.balanceOf(stranger), 0);
+        assertEq(usd.balanceOf(address(router)), 0);
+
+        vm.prank(stranger);
         vm.expectRevert(GloamVaultMigrate.EscrowUsed.selector);
         router.migrate(m.s, m.d);
+    }
+
+    /// Tokens sent to the escrow address before the move go out with it, to the
+    /// treasury; the move and the owner's note are the same.
+    function test_token_dust_sent_to_the_escrow_first_goes_to_the_treasury() public {
+        uint256 amount = 1_000e18;
+        _oldNote(address(usd), amount, "n");
+        Move memory m = _move(_f("nul"), address(usd), amount, "victim");
+        usd.mint(m.escrow, 7);
+        uint256 before = usd.balanceOf(TREASURY);
+        vm.prank(attacker);
+        uint256 surplus = router.migrate(m.s, m.d);
+        assertEq(surplus, 7);
+        assertEq(usd.balanceOf(TREASURY) - before, 7);
         assertEq(nv.pool.deposited(address(usd)), m.d.amount);
+        assertEq(usd.balanceOf(address(router)), 0);
+    }
+
+    /// Dust first, then the cash out sent alone, then anyone finishes.
+    function test_dust_then_a_cash_out_sent_alone_still_finishes() public {
+        uint256 amount = 2 ether;
+        _oldNote(NATIVE, amount, "n");
+        Move memory m = _move(_f("nul"), NATIVE, amount, "victim");
+        vm.deal(m.escrow, 3 wei);
+        vm.prank(attacker);
+        oldVault.unshield(m.s.proof, m.s.root, m.s.nullifier, NATIVE, m.escrow, amount);
+        assertEq(m.escrow.balance, m.d.amount + 3);
+        uint256 before = TREASURY.balance;
+        vm.prank(makeAddr("stranger"));
+        assertEq(router.migrate(m.s, m.d), 3);
+        assertEq(TREASURY.balance - before, 3);
+        assertEq(nv.pool.deposited(NATIVE), m.d.amount);
+        assertEq(address(router).balance, 0);
+    }
+
+    /// Native coin sent to a token move's escrow stays there (the sender's loss);
+    /// the move is the same.
+    function test_native_sent_to_a_token_escrow_does_not_stop_the_move() public {
+        uint256 amount = 1_000e18;
+        _oldNote(address(usd), amount, "n");
+        Move memory m = _move(_f("nul"), address(usd), amount, "victim");
+        vm.deal(m.escrow, 1 ether);
+        assertEq(router.migrate(m.s, m.d), 0);
+        assertTrue(nv.pool.commitmentSeen(m.d.commitment));
+        assertEq(address(router).balance, 0);
+    }
+
+    /// The old fee went up (3-day notice) after a cash out was sent alone, so less
+    /// waits at the escrow than the new note holds. Anyone sends the shortfall to
+    /// the escrow address and finishes the move.
+    function test_fee_raised_after_a_cash_out_sent_alone_is_topped_up_and_finished() public {
+        uint256 amount = 1_000e18;
+        _oldNote(address(usd), amount, "n");
+        Move memory m = _move(_f("nul"), address(usd), amount, "victim");
+        bytes memory call_ = abi.encodeCall(ShieldPoolCore.setWithdrawFee, (100, TREASURY));
+        oldVault.queueChange(call_);
+        vm.warp(block.timestamp + 3 days + 1);
+        oldVault.executeChange(call_);
+
+        vm.prank(attacker);
+        oldVault.unshield(m.s.proof, m.s.root, m.s.nullifier, address(usd), m.escrow, amount);
+        uint256 waiting = usd.balanceOf(m.escrow);
+        assertEq(waiting, amount - amount / 100);
+        vm.expectRevert(abi.encodeWithSelector(GloamVaultMigrate.ShortArrival.selector, waiting, m.d.amount));
+        router.migrate(m.s, m.d);
+
+        usd.mint(address(this), m.d.amount - waiting);
+        usd.transfer(m.escrow, m.d.amount - waiting);
+        assertEq(router.migrate(m.s, m.d), 0);
+        assertTrue(nv.pool.commitmentSeen(m.d.commitment));
+    }
+
+    /// The asset refuses the escrow's transfer (a pause, a block): the move reverts
+    /// whole, the old note stays unspent, and it goes through once the asset moves.
+    function test_an_asset_that_refuses_the_escrow_reverts_the_move_whole() public {
+        uint256 amount = 1_000e18;
+        _oldNote(address(usd), amount, "n");
+        Move memory m = _move(_f("nul"), address(usd), amount, "victim");
+        vm.mockCallRevert(
+            address(usd), abi.encodeWithSelector(usd.transfer.selector, address(router), m.d.amount), "paused"
+        );
+        vm.expectRevert(GloamVaultMigrate.EscrowNotOpened.selector);
+        router.migrate(m.s, m.d);
+        assertFalse(oldVault.isSpent(m.s.nullifier));
+        assertEq(m.escrow.code.length, 0);
+        vm.clearMockedCalls();
+        router.migrate(m.s, m.d);
+        assertTrue(nv.pool.commitmentSeen(m.d.commitment));
     }
 
     /// A note already cashed out the ordinary way: the escrow is empty, the move stops.
