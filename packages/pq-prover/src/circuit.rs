@@ -438,6 +438,13 @@ fn build_blob(
         out.extend_from_slice(&to_word(v));
     }
     let span = n_wires - 1 - n_pub + 7;
+    // value field = index into the verifier's table [eqc (span + nPub + 1) | v | gamma v | gamma^2 v]
+    let table_base = span + n_pub + 1;
+    // a zero word after the three coefficient tables; padding terms point at it (column 0)
+    let zero_slot = table_base + 3 * values.len();
+    if zero_slot >= 0x10000 {
+        return Err(Error::Format("value table too large"));
+    }
     let compact = |c: u32| -> u32 {
         let c = c as usize;
         if c < p.n_w() {
@@ -452,21 +459,30 @@ fn build_blob(
                 return Err(Error::Format("row too long"));
             }
         }
-        let len = 1 + r[0].len() + r[1].len() + r[2].len();
+        // header + terms, padded with zero terms to whole 16-byte blocks
+        let len = (1 + r[0].len() + r[1].len() + r[2].len() + 3) / 4 * 4;
         // a row never crosses a data-contract chunk: pad to the next chunk boundary
         if (out.len() % CHUNK_BYTES) + 4 * len > CHUNK_BYTES {
             let pad = CHUNK_BYTES - out.len() % CHUNK_BYTES;
             out.extend(std::iter::repeat(0u8).take(pad));
         }
         out.extend_from_slice(&(0xff00_0000u32 | ((r[0].len() as u32) << 16) | ((r[1].len() as u32) << 8) | r[2].len() as u32).to_be_bytes());
-        for lc in r {
+        for (m, lc) in r.iter().enumerate() {
             for (c, v) in lc {
                 let cc = compact(*c);
                 if cc as usize > span + n_pub || cc >= 0x10000 {
                     return Err(Error::Format("column out of range"));
                 }
-                out.extend_from_slice(&((cc << 16) | index[&to_word(v)] as u32).to_be_bytes());
+                let vf = table_base + m * values.len() + index[&to_word(v)] as usize;
+                if vf >= 0x10000 {
+                    return Err(Error::Format("value table too large"));
+                }
+                out.extend_from_slice(&((cc << 16) | vf as u32).to_be_bytes());
             }
+        }
+        let used = 1 + r[0].len() + r[1].len() + r[2].len();
+        for _ in used..len {
+            out.extend_from_slice(&(zero_slot as u32).to_be_bytes());
         }
     }
     while out.len() % 32 != 0 {
@@ -496,8 +512,14 @@ pub fn parse_blob(blob: &[u8]) -> Option<ParsedBlob> {
         }
         Some(u64::from_be_bytes(w[24..32].try_into().unwrap()) as usize)
     };
+    let n_pub = num(7)?;
+    let n_wires = num(8)?;
     let num_rows = num(BLOB_HEADER_WORDS - 2)?;
     let num_values = num(BLOB_HEADER_WORDS - 1)?;
+    if n_wires < 1 + n_pub {
+        return None;
+    }
+    let table_base = n_wires - 1 - n_pub + 7 + n_pub + 1;
     let mut values = Vec::with_capacity(num_values);
     for i in 0..num_values {
         values.push(from_word(&word(BLOB_HEADER_WORDS + i)?)?);
@@ -521,21 +543,31 @@ pub fn parse_blob(blob: &[u8]) -> Option<ParsedBlob> {
         }
         let counts = [(h >> 16) & 0xff, (h >> 8) & 0xff, h & 0xff];
         let total: usize = counts.iter().map(|c| *c as usize).sum();
-        if pos + 4 * (1 + total) > chunk_end {
+        let padded = (1 + total + 3) / 4 * 4;
+        if pos + 4 * padded > chunk_end {
             return None;
         }
+        let row_end = pos + 4 * padded;
         pos += 4;
         let mut row: [Vec<(u32, u16)>; 3] = Default::default();
         for (m, cnt) in counts.iter().enumerate() {
             for _ in 0..*cnt {
                 let it = item(pos)?;
                 pos += 4;
-                let vi = (it & 0xffff) as u16;
-                if vi as usize >= num_values {
+                let vf = (it & 0xffff) as usize;
+                let lo = table_base + m * num_values;
+                if vf < lo || vf >= lo + num_values || (it >> 16) as usize >= table_base {
                     return None;
                 }
-                row[m].push((it >> 16, vi));
+                row[m].push((it >> 16, (vf - lo) as u16));
             }
+        }
+        // padding: exactly the zero-slot term
+        while pos < row_end {
+            if item(pos)? as usize != table_base + 3 * num_values {
+                return None;
+            }
+            pos += 4;
         }
         rows.push(row);
     }

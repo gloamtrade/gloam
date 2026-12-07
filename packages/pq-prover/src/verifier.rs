@@ -117,6 +117,12 @@ fn verify_inner(c: &Circuit, proof: &[u8], pubs: &[F]) -> Option<()> {
     let mut cq = cp.clone();
     cq.extend_from_slice(&q);
     tr.absorb(&cq);
+    let z = tr.challenge();
+    // H = Q + z cp: one Horner per query instead of two
+    let mut hpoly = q.clone();
+    for (i, c) in cp.iter().enumerate() {
+        hpoly[i] += z * c;
+    }
 
     // grinding
     let nonce = rd.word()?;
@@ -152,7 +158,6 @@ fn verify_inner(c: &Circuit, proof: &[u8], pubs: &[F]) -> Option<()> {
         for i in 0..rows_n {
             comb += beta[i] * col[i];
         }
-        ensure(horner(&cp, eta) == comb)?;
         // linear check
         let mut wsum = F::zero();
         for i in 0..m {
@@ -161,7 +166,7 @@ fn verify_inner(c: &Circuit, proof: &[u8], pubs: &[F]) -> Option<()> {
         let es = estar_at(eta, eta_inv, &ry[..p.log_k], k);
         let bgs = eta.pow([(k - lg) as u64]) * horner_rev(&bg[..lg], eta);
         let rhs = es * wsum + bgs * col[p.row_g()] + col[p.row_m0()] + eta.pow([k as u64]) * col[p.row_m1()];
-        ensure(horner(&q, eta) == rhs)?;
+        ensure(horner(&hpoly, eta) == rhs + z * comb)?;
     }
     let mut sib = Vec::with_capacity(sib_len);
     for _ in 0..sib_len {

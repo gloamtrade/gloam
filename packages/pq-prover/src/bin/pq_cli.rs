@@ -5,6 +5,10 @@
 //!   pq-cli verify <circuit> <circuit.pqc|.r1cs> <proof> <pub0> <pub1> ...
 //!   pq-cli bench <circuit> <circuit.pqc|.r1cs> <in.wtns> [runs]
 //!   pq-cli public <circuit> <circuit.pqc|.r1cs> <in.wtns>
+//!   pq-cli fixtures <circuit> <circuit.pqc|.r1cs> <in.wtns> <out dir>
+//!     writes <circuit>.pqc, <circuit>.proof, <circuit>.proof2 (same statement, fresh
+//!     randomness), <circuit>.pub (public inputs as 32-byte words) and prints the constants
+//!     the Solidity verifier pins (digest, omega, omega^-1, chunk count).
 
 use gloam_pq::field::{from_word, to_word};
 use gloam_pq::{Circuit, CircuitKind, Fr};
@@ -89,6 +93,35 @@ fn main() {
             for p in gloam_pq::public_inputs(&c, &w) {
                 println!("0x{}", hex(&to_word(&p)));
             }
+        }
+        Some("fixtures") => {
+            let k = kind(&a[2]);
+            let c = load(k, &a[3]);
+            let w = gloam_pq::parse_wtns(&std::fs::read(&a[4]).unwrap()).unwrap();
+            let dir = std::path::Path::new(&a[5]);
+            std::fs::create_dir_all(dir).unwrap();
+            let name = &a[2];
+            let p1 = gloam_pq::prove(&c, &w, os_seed()).unwrap();
+            let p2 = gloam_pq::prove(&c, &w, os_seed()).unwrap();
+            let pubs = gloam_pq::public_inputs(&c, &w);
+            assert!(gloam_pq::verify(&c, &p1, &pubs) && gloam_pq::verify(&c, &p2, &pubs) && p1 != p2);
+            let mut pub_bytes = Vec::new();
+            for x in &pubs {
+                pub_bytes.extend_from_slice(&to_word(x));
+            }
+            std::fs::write(dir.join(format!("{name}.pqc")), &c.blob).unwrap();
+            std::fs::write(dir.join(format!("{name}.proof")), &p1).unwrap();
+            std::fs::write(dir.join(format!("{name}.proof2")), &p2).unwrap();
+            std::fs::write(dir.join(format!("{name}.pub")), &pub_bytes).unwrap();
+            let n = c.params.n();
+            let om = gloam_pq::verifier::omega(n);
+            let omi = ark_ff::Field::inverse(&om).unwrap();
+            let chunks = (c.blob.len() + gloam_pq::circuit::CHUNK_BYTES - 1) / gloam_pq::circuit::CHUNK_BYTES;
+            println!("{name}: proof {} bytes, blob {} bytes in {} chunks", p1.len(), c.blob.len(), chunks);
+            println!("  digest   0x{}", hex(&c.digest));
+            println!("  omega    0x{}", hex(&to_word(&om)));
+            println!("  omegaInv 0x{}", hex(&to_word(&omi)));
+            println!("  nWires {} nRows {} nValues {}", c.n_wires, c.rows.len(), c.values.len());
         }
         Some("verify") => {
             let c = load(kind(&a[2]), &a[3]);

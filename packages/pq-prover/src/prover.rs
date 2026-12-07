@@ -359,6 +359,8 @@ pub fn prove(c: &Circuit, witness: &[F], seed: [u8; 32]) -> Result<Vec<u8>, Erro
         w.field(*x);
     }
     tr.absorb(&cq);
+    // z folds the two column checks into one polynomial H = Q + z cp
+    let _z = tr.challenge();
 
     // grinding
     let mut nonce = [0u8; 32];
