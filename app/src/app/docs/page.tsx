@@ -6,6 +6,7 @@ import { PoolPicture } from "@/components/docs/FlowDiagram";
 import { joinNames, liveMainnetNames, mainnetPool } from "@/lib/mainnet";
 import { ELYSIUM_ENABLED } from "@/lib/elysium";
 import { BNB_ENABLED } from "@/lib/bnb";
+import { ARC_ENABLED } from "@/lib/arc";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 import { SHOW_TESTNETS } from "@/lib/showTestnets";
 import { RINGS_PRIVACY_NOTE, SOLANA_NAME, SOLANA_RINGS_ENABLED, ringsAssets } from "@/lib/solanaRings/config";
@@ -110,7 +111,8 @@ export default function DocsOverviewPage() {
         </li>
         <li>
           Send public balances: ETH{ELYSIUM_ENABLED ? " (HYPE on Elysium)" : ""}
-          {BNB_ENABLED ? " (BNB on BNB Chain)" : ""} and every token listed on the network
+          {BNB_ENABLED ? " (BNB on BNB Chain)" : ""}
+          {ARC_ENABLED ? " (USDC on Arc)" : ""} and every token listed on the network
         </li>
         <li>
           Add privately: USDG, $GLOAM, PONS, CASHCAT, ETH, AI and ORBIO
@@ -119,7 +121,8 @@ export default function DocsOverviewPage() {
           {BASE_LIVE ? " USDC, EURC, USDT and ETH on Base mainnet;" : ""}
           {ETHEREUM_LIVE ? " USDC, USDT, USDG, PYUSD, EURC and ETH on Ethereum mainnet;" : ""}
           {ELYSIUM_ENABLED ? " USDC on Elysium mainnet;" : ""}
-          {BNB_ENABLED ? " USDT, USDC, BNB and BDX on BNB Chain mainnet;" : ""} test
+          {BNB_ENABLED ? " USDT, USDC, BNB and BDX on BNB Chain mainnet;" : ""}
+          {ARC_ENABLED ? " USDC on Arc mainnet;" : ""} test
           ETH, stock tokens and stablecoins on the testnets
         </li>
         <li>

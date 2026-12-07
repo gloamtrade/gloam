@@ -88,6 +88,8 @@ const BLOCKS_PER_DAY: Record<number, number> = {
   56: 192_000,
   99901: 864_000,
   99801: 864_000,
+  // Arc: a block about every 0.51 s (2 Dec 2026)
+  5042: 170_000,
 };
 
 /**

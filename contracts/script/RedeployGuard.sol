@@ -98,6 +98,8 @@ abstract contract RedeployGuard is DeployerBroadcast {
         if (chainId == 99901) return ("deployments/elysium-mainnet.json", ".contracts.ShieldPoolPayments");
         // BNB Chain: the file is in before the deploy and names no vault until bnb-mainnet-after-deploy.sh writes it.
         if (chainId == 56) return ("deployments/bnb-mainnet.json", ".contracts.ShieldPoolPayments");
+        // Arc: the same, until arc-mainnet-after-deploy.sh writes it.
+        if (chainId == 5042) return ("deployments/arc-mainnet.json", ".contracts.ShieldPoolPayments");
     }
 
     /// @dev The recorded vault, or zero while the file names none.

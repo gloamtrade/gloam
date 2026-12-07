@@ -130,6 +130,7 @@ const MAINNET_PROP_TEXT: Partial<Record<NetworkKey, string>> = {
   "ethereum-mainnet": '"ethereum-mainnet" (Ethereum mainnet: USDC, USDT, USDG, PYUSD, EURC, ETH)',
   "elysium-mainnet": '"elysium-mainnet" (Elysium mainnet: USDC, HYPE and KNTQ, and CLOAK once its queued deposit limit lands; gas in HYPE)',
   "bnb-mainnet": '"bnb-mainnet" (BNB Chain mainnet: USDT and USDC with 18 decimals, BNB, and BDX capped at 100,000 per deposit; gas in BNB)',
+  "arc-mainnet": '"arc-mainnet" (Arc mainnet: USDC through its ERC-20 0x3600...0000, 6 decimals; gas in USDC)',
 };
 
 /** What each live mainnet takes as a deposit, for the networks tool. */
@@ -141,6 +142,7 @@ const MAINNET_DEPOSITS_TEXT = (
     ["ethereum-mainnet", "USDC, USDT, USDG, PYUSD, EURC and ETH on Ethereum"],
     ["elysium-mainnet", "USDC on Elysium, with HYPE and KNTQ once their queued deposit limits land"],
     ["bnb-mainnet", "USDT, USDC (18 decimals each), BNB and BDX on BNB Chain"],
+    ["arc-mainnet", "USDC on Arc (its ERC-20 0x3600...0000, 6 decimals)"],
   ] as const
 )
   .filter(([k]) => (NETWORK_KEYS as readonly string[]).includes(k))
@@ -435,7 +437,9 @@ function networkView(key: NetworkKey, origin: string) {
           ? "HYPE (Elysium's gas coin). Deposits: USDC, and HYPE and KNTQ once their queued deposit limits land (depositLimit above 0)."
           : n.family === "bnb"
             ? "BNB (BNB Chain's gas coin), also a pool asset. Deposits: USDT and USDC (18 decimals each), BNB, and BDX (9 decimals, capped at 100,000 per deposit and 2,000,000 in total)."
-            : "ETH",
+            : n.family === "arc"
+              ? "USDC (Arc's gas coin, 18 decimals natively). Deposits: USDC through its ERC-20 0x3600...0000 (6 decimals) only, never the native coin; it is the same money, so keep some back for gas."
+              : "ETH",
     // The relay pays the gas of relayed payments; over this price it waits (Ethereum)
     relayMaxGasGwei: (() => {
       const c = maxGasPriceWei(n.chainId);
@@ -937,6 +941,9 @@ function nativeStableLine(n: GloamNetwork): McpAsset {
   }
   const t = shieldTokensFor(n.chainId).find((x) => x.kind === "stablecoin");
   const dec = t?.decimals ?? 18;
+  if (n.family === "arc") {
+    return { import: "ARC_MAINNET", line: "      currency: ARC_MAINNET.usdc.address, decimals: ARC_MAINNET.usdc.decimals, // USDC on Arc, its 6-decimal ERC-20", currency: "ARC_MAINNET.usdc.address", decimals: 6, symbol: "USDC" };
+  }
   if (n.family === "elysium") {
     return { import: "ELYSIUM_MAINNET", line: "      currency: ELYSIUM_MAINNET.usdc!, decimals: ELYSIUM_MAINNET.usdcDecimals, // USDC on Elysium", currency: "ELYSIUM_MAINNET.usdc!", decimals: dec, symbol: "USDC" };
   }

@@ -41,7 +41,8 @@ Settings
                             tempo-mainnet, robinhood-mainnet, base-mainnet, ethereum-mainnet,
                             elysium-mainnet (gas in HYPE) and bnb-mainnet (gas in BNB; its
                             public RPCs keep about a day of logs, so set GLOAM_RPC_URL_56 to
-                            one that keeps them all). Testnet: tempo, robinhood (the default),
+                            one that keeps them all), and arc-mainnet (gas in USDC) once a
+                            release has its pool. Testnet: tempo, robinhood (the default),
                             base (Base Sepolia) and ethereum (Ethereum Sepolia); elysium
                             (Elysium testnet) once a release has its pool.
                             A mainnet here also puts the Tempo access key on Tempo mainnet.
