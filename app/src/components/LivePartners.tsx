@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { ELYSIUM } from "@/lib/elysium";
 
 /**
  * Partners already live on Gloam: a plain logo row on the landing page and /partners.
@@ -191,7 +192,7 @@ export const LIVE_PARTNERS: Partner[] = [
   { name: "Blocktronics", href: "https://blocktronics.xyz", line: "Token checks before a private swap", kind: "Token data", Mark: BlocktronicsMark },
   { name: "OffRouter", href: "https://offrouter.org", line: "Agents buy AI inference privately", kind: "AI inference", Mark: OffRouterMark },
   { name: "Oren", href: "https://oren.finance", line: "A private USDC balance for AI stock trading", kind: "Trading", Mark: OrenMark },
-  { name: "Cloak", href: "https://oncloak.xyz", line: "Private balances and trades on Elysium", kind: "Launchpad", Mark: CloakMark },
+  { name: "Cloak", href: "https://oncloak.xyz", line: ELYSIUM ? "Private balances and trades on Elysium" : "Private balances and trades", kind: "Launchpad", Mark: CloakMark },
 ];
 
 /** "raeto.cc" from "https://raeto.cc": the address as people would type it. */
