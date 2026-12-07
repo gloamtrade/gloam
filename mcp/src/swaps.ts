@@ -61,7 +61,7 @@ import {
 import { KNOWN_ASSETS, type Spend } from "./policy.js";
 import { authorizeSpend, settleSpend } from "./spendGuard.js";
 import { deadCheckDue, heldMessage, isHeld, noteView, type NoteStore, type StoredNote } from "./noteStore.js";
-import { describeNetwork, networkByChainId, networkByKey, type McpNetwork, type NetworkKey } from "./networks.js";
+import { describeNetwork, networkByChainId, networkByKey, networkForNote, type McpNetwork, type NetworkKey } from "./networks.js";
 import { poolTreeParams, type PoolTree } from "./poolTree.js";
 
 type Env = Record<string, string | undefined>;
@@ -178,6 +178,15 @@ function quoteView(net: McpNetwork, q: SwapQuote, from: AssetRef, to: AssetRef) 
     relayFloorUsd: q.floorUsd,
     spends: ONE_NOTE,
     public: SWAP_PRIVACY,
+  };
+}
+
+/** Swaps run through the old vault's router, so they pause on a network whose balances are moving to its new vault. */
+function movedNotLive(net: McpNetwork) {
+  return {
+    status: "not_live",
+    network: net.key,
+    message: `Private swaps are paused on ${describeNetwork(net)} while balances move to its new vault. Move with gloam_move_to_new_vault.`,
   };
 }
 
@@ -325,7 +334,8 @@ export async function refreshSwapNotes(ctx: SwapToolContext, store: NoteStore): 
   const out: string[] = [];
   const open = store.list().filter((n) => n.origin === "swap_refund" && n.swap && (n.status === "pending" || (n.status === "dead" && deadCheckDue(n))));
   for (const refund of open) {
-    const net = networkByChainId(refund.chainId);
+    // a swap from a moved network's old vault finishes there
+    const net = networkForNote(refund);
     if (!net) continue;
     try {
       const outcome = await readSwapOutcome(ctx.client(net), refund.swap!);
@@ -388,7 +398,7 @@ export type MoveResult =
 export async function moveHeldNote(ctx: SwapToolContext, store: NoteStore, handle: string): Promise<MoveResult> {
   const note = store.get(handle);
   if (!note || !isHeld(note)) return { moved: false, maybeSent: false, message: `note ${handle} is not waiting to move` };
-  const net = networkByChainId(note.chainId);
+  const net = networkForNote(note);
   if (!net) return { moved: false, maybeSent: false, message: `this server has no network for chain ${note.chainId}` };
   const spent = await ctx
     .client(net)
@@ -461,6 +471,7 @@ export function registerSwapTools(server: McpServer, ctx: SwapToolContext): void
     async ({ network, from, to, amount, note, maxImpactBps }) => {
       const net = networkByKey(network);
       if (!swapRouterFor(net.chainId)) return text(notLive(net));
+      if (net.legacyVault) return text(movedNotLive(net));
       const client = ctx.client(net);
       let amountWei: bigint | null = null;
       let fromInput = from;
@@ -518,6 +529,7 @@ export function registerSwapTools(server: McpServer, ctx: SwapToolContext): void
     async ({ network, from, to, amount, note, maxImpactBps }) => {
       const net = networkByKey(network);
       if (!swapRouterFor(net.chainId)) return text(notLive(net));
+      if (net.legacyVault) return text(movedNotLive(net));
       const client = ctx.client(net);
       const opened = ctx.openStore();
       if (!opened.ok) return text({ status: "error", error: opened.error });
@@ -810,7 +822,7 @@ export function registerSwapTools(server: McpServer, ctx: SwapToolContext): void
       let refund = store.get(note);
       if (refund?.origin === "swap" && refund.swapPair) refund = store.get(refund.swapPair);
       if (!refund?.swap) return text({ status: "error", error: `"${note}" is not a swap's note. Call gloam_list_notes.` });
-      const net = networkByChainId(refund.chainId);
+      const net = networkForNote(refund);
       if (!net) return text({ status: "error", error: `This server has no network for chain ${refund.chainId}.` });
       const client = ctx.client(net);
       const rec = refund.swap;

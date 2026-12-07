@@ -98,14 +98,15 @@ export const PQ_ARTIFACTS: {
   source: string | null;
   /** The prover and verifier, compiled to WebAssembly (packages/pq-prover, plain C ABI). */
   prover: { file: string; sha256: string };
+  /** Each circuit's preprocessed R1CS blob (packages/pq-prover/artifacts/<circuit>.pqc; its loadCircuit takes it). */
   r1cs: Record<PqCircuit, { file: string; sha256: string }>;
 } = {
   source: null,
   prover: { file: "pq/pq_prover.wasm", sha256: "" },
   r1cs: {
-    shield: { file: "pq/shield.r1cs", sha256: "" },
-    transfer: { file: "pq/transfer.r1cs", sha256: "" },
-    unshield: { file: "pq/unshield.r1cs", sha256: "" },
+    shield: { file: "pq/shield.pqc", sha256: "" },
+    transfer: { file: "pq/transfer.pqc", sha256: "" },
+    unshield: { file: "pq/unshield.pqc", sha256: "" },
   },
 };
 

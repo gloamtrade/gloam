@@ -12,12 +12,29 @@
  * shield backs gloam_execute_shield. transfer backs the private send that
  * settles an x402 or MPP payment and the payee's sweep; unshield backs cash out;
  * receipt backs the proof of a payment that VEYA anchors.
+ *
+ * A network moved to its post-quantum vault proves with the hash-based prover
+ * instead: its R1CS blob (pq/<circuit>.pqc) and the same circom witness
+ * generator, pinned in the SDK's PQ_ARTIFACTS. Until those pins are in, every
+ * post-quantum proof is refused before anything is built (PQ_NOT_READY_MESSAGE).
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, existsSync, readFileSync, rmSync, writeFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { GLOAM_ARTIFACTS_URL, circuitArtifactFiles, type CeremonyKind, type GloamCircuit } from "@gloamtrade/sdk";
+import {
+  GLOAM_ARTIFACTS_URL,
+  PQ_ARTIFACTS,
+  PQ_NOT_READY_MESSAGE,
+  circuitArtifactFiles,
+  pqArtifactsReady,
+  pqProver,
+  type CeremonyKind,
+  type GloamCircuit,
+  type PqBackend,
+  type PqCircuit,
+  type Prover,
+} from "@gloamtrade/sdk";
 
 const SOURCE = (process.env.GLOAM_ARTIFACTS_SOURCE || GLOAM_ARTIFACTS_URL).replace(/\/+$/, "");
 // Per user (~/.gloam/circuits), not a shared temp dir another local user could write to
@@ -76,4 +93,36 @@ export function unshieldArtifacts(ceremony: CeremonyKind = "dev") {
 /** Receipt circuit artifacts (the proof of a payment, checked off chain). */
 export function receiptArtifacts(ceremony: CeremonyKind = "dev") {
   return circuitArtifacts("receipt", ceremony);
+}
+
+/** The hash-based prover's files for a circuit: its R1CS blob and the circom witness generator, each checked against its pin. */
+export async function pqCircuitFiles(circuit: PqCircuit, ceremony: CeremonyKind = "dev"): Promise<{ r1cs: Uint8Array; wasm: Uint8Array }> {
+  if (!pqArtifactsReady()) throw new Error(PQ_NOT_READY_MESSAGE);
+  const blob = PQ_ARTIFACTS.r1cs[circuit];
+  const witness = circuitArtifactFiles(circuit, ceremony);
+  const [r1cs, wasm] = await Promise.all([ensure(blob.file, blob.sha256), ensure(witness.wasm, witness.sha256.wasm)]);
+  return { r1cs: readFileSync(r1cs), wasm: readFileSync(wasm) };
+}
+
+/**
+ * The hash-based prover in node. This version ships without it, so it refuses
+ * every proof (PQ_NOT_READY_MESSAGE). The prover's own wasm takes its place once
+ * its files are pinned in the SDK.
+ */
+export function pqNodeBackend(): PqBackend {
+  return {
+    kind: "pq",
+    async prove() {
+      throw new Error(PQ_NOT_READY_MESSAGE);
+    },
+    async verify() {
+      return false;
+    },
+  };
+}
+
+/** A post-quantum prover for a circuit, or a refusal before anything is built while the prover is not in this version. */
+export function pqCircuitProver(circuit: PqCircuit, ceremony: CeremonyKind = "dev", backend: PqBackend = pqNodeBackend()): Prover {
+  if (!pqArtifactsReady()) throw new Error(PQ_NOT_READY_MESSAGE);
+  return pqProver({ backend, circuit, load: () => pqCircuitFiles(circuit, ceremony) });
 }

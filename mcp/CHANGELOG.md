@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.14.0 (unreleased)
+
+**Post-quantum vaults.** Once the SDK names a network's new vault, that network moves to it: deposits and new notes go there, and its proofs are post-quantum (hash-based). Every network stays on its vault until then, and `GLOAM_PQ_VAULTS=0` keeps every network on its old vault.
+
+- New tool `gloam_move_to_new_vault`: moves this server's notes from a network's old vault to fresh notes in its new vault, one whole note per transaction through the network's move router. The old note's proof is Groth16, the new note's post-quantum; the fresh note is kept before anything is sent. The old vault keeps its cash-out fee on the way out. Each note comes back moved, held (the new vault does not take it now), retired (empty or already spent) or failed (nothing moved). A move whose old note was spent without its deposit is finished into the same fresh note on the next call. Through the relay with `GLOAM_USE_RELAY=1` or `GLOAM_RELAY_URL`, else from the agent's wallet. A move is not a payment, so it does not pass the spending limits.
+- `gloam_list_notes` lists notes still in an old vault apart (`vault: "old"`, and `oldVault` balances), and reads them there on refresh. A swap, held note or payment from the old vault finishes there, with Groth16.
+- `gloam_info` gives each network's proofs, and on a moved network its old vault and move router.
+- Private swaps pause on a moved network, since they run through the old vault's router.
+- The post-quantum prover is not in this version: a proof for a new vault is refused before anything is kept or sent ("Post-quantum proofs are not ready in this version yet.") until its files are pinned in the SDK.
+- Built with `@gloamtrade/sdk` 0.13.0.
+
 ## 0.13.0 (3 December 2026)
 
 **Post-quantum receive tag.** Payments to this server are sealed with ML-KEM-768 and P-256.

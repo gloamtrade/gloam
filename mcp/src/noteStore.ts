@@ -46,8 +46,9 @@ export type NoteStatus = "unspent" | "pending" | "spent" | "dead";
  * marked spent (handed over). "swap" is the new note a private swap makes, and
  * "swap_refund" the refund note made with it: one of the two lands, the other
  * never does, and the refund note keeps what finishes the swap any way it ends.
+ * "move" is the fresh note in a network's new vault that a note in its old vault moved into.
  */
-export type NoteOrigin = "shield" | "change" | "received" | "payment" | "swap" | "swap_refund";
+export type NoteOrigin = "shield" | "change" | "received" | "payment" | "swap" | "swap_refund" | "move";
 export type KeySource = "GLOAM_NOTE_KEY" | "signer";
 
 /**
@@ -132,6 +133,12 @@ export type StoredNote = {
    * on it until it is spent. `swap` is the swap's refund note; `tries` and `triedAt` space out the moves.
    */
   moveFirst?: { at: string; swap: string; tries: number; triedAt?: string };
+  /**
+   * A note made by moving one from a network's old vault to its new vault (gloam_move_to_new_vault):
+   * the old note's nullifier and amount. If the old note's spend lands without the deposit, the
+   * money waits at the move's escrow and only this same note can take it, so these finish it.
+   */
+  movedFrom?: { nullifier: Hex; amountIn: string };
   createdAt: string;
   updatedAt: string;
 };
