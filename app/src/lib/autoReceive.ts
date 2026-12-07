@@ -33,7 +33,7 @@ import { readDemo } from "./demoFlag";
 import { decodeNotePackage } from "./notePackage";
 import { noteCommitmentPoseidon, noteNullifierPoseidon } from "./notePoseidon";
 import { fetchPaymentMemos } from "./payMemo";
-import { fieldToHex, hexToField } from "./poseidon";
+import { fieldToHex, getPoseidon, hexToField } from "./poseidon";
 import { claimNetworkProblem } from "./paymentRequest";
 import { publicClientFor } from "./rhClient";
 import { dataKeyLocked, getAllNotes } from "./noteVault";
@@ -160,6 +160,9 @@ export async function receiveWaitingPayments(
     );
     const found: { local: Omit<LocalNote, "id" | "leafIndex" | "unfunded">; label: string; note?: string }[] = [];
     const movedBack: MovedBackPayment[] = [];
+    // The hash is loaded up front, so a failure to load it fails this pass (the cursor
+    // stays) instead of reading every message below as a broken code and moving on.
+    if (memos.length) await getPoseidon();
     for (const m of memos) {
       const commitmentNamed = m.paymentCommitment.toLowerCase();
       if (mine.has(commitmentNamed)) continue;
@@ -172,16 +175,21 @@ export async function receiveWaitingPayments(
       // Anyone who knows a Gloam address can post to it: only a real payment counts.
       if (claimNetworkProblem(net, pack)) continue;
       if (pack.pool && pack.pool.toLowerCase() !== pool.toLowerCase()) continue;
+      // A code that opens here but names no real note (a secret that is not a number)
+      // is skipped. Thrown, it would end every pass at this message: the cursor would
+      // never move, and nothing sent to this address on this network would land again.
       let amount: bigint;
+      let commitment: Hex;
+      let nullifier: Hex;
       try {
         amount = BigInt(pack.amountWei);
+        if (amount <= 0n) continue;
+        commitment = fieldToHex(await noteCommitmentPoseidon(hexToField(pack.secret), amount, pack.asset)).toLowerCase() as Hex;
+        if (commitment !== commitmentNamed) continue;
+        nullifier = fieldToHex(await noteNullifierPoseidon(hexToField(pack.secret), hexToField(commitment))) as Hex;
       } catch {
         continue;
       }
-      if (amount <= 0n) continue;
-      const commitment = fieldToHex(await noteCommitmentPoseidon(hexToField(pack.secret), amount, pack.asset)).toLowerCase() as Hex;
-      if (commitment !== commitmentNamed) continue;
-      const nullifier = fieldToHex(await noteNullifierPoseidon(hexToField(pack.secret), hexToField(commitment))) as Hex;
       const [inVault, spent] = await Promise.all([
         client.readContract({ address: pool, abi: shieldPoolAbi, functionName: "commitmentSeen", args: [commitment] }),
         client.readContract({ address: pool, abi: shieldPoolAbi, functionName: "isSpent", args: [nullifier] }),
