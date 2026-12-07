@@ -39,6 +39,12 @@
  *   [55..59] check: FNV-1a 32 over [0..55)
  * Unlocking gives back the claim with the same secret, so the one-time
  * account, the claim, Sent links and Take back all run as before.
+ *
+ * Versions 3 (unlocked) and 4 (locked) are laid out as 1 and 2, and say the
+ * one-time account's seed names its network (claimSeedV2): a link's secret
+ * then holds an account on its own network only, so a testnet link can't
+ * open the same account on mainnet. New links are 3 or 4. Links from before
+ * (1 and 2) keep their seed (claimSeed) and open as they always did.
  */
 import { LOCK_SALT_BYTES, LOCK_SEALED_BYTES, newLockSalt, openSecret, sealSecret } from "@/lib/claimLock";
 import type { StarknetNetwork } from "./config";
@@ -49,6 +55,9 @@ export const CLAIM_KEY = "sn";
 const VERSION = 1;
 /** A link locked with a phrase. */
 const LOCKED_VERSION = 2;
+/** Versions 1 and 2 with the seed per network (claimSeedV2). */
+const VERSION_V2_SEED = 3;
+const LOCKED_VERSION_V2_SEED = 4;
 export const SECRET_BYTES = 16;
 const BODY_BYTES = 3 + 8 + SECRET_BYTES + 4;
 const LOCKED_BYTES = 3 + 8 + LOCK_SALT_BYTES + LOCK_SEALED_BYTES + 4;
@@ -107,7 +116,12 @@ export type StarknetClaim = {
   /** Base units, what was sent (for display). */
   amount: bigint;
   secret: Uint8Array;
+  /** 2: the account's seed names its network (claimSeedV2), as every new link's does. Absent on links from before. */
+  seed?: 2;
 };
+
+/** What opens a link's one-time account: its secret, and which seed it uses. */
+export type StarknetLinkKey = Pick<StarknetClaim, "secret" | "seed">;
 
 /** The link's body (base58). */
 export function claimBody(c: StarknetClaim): string {
@@ -115,7 +129,7 @@ export function claimBody(c: StarknetClaim): string {
   if (c.amount < 0n || c.amount > U64_MAX) throw new Error("That amount is too large for a link.");
   if (!Number.isInteger(c.token) || c.token < 0 || c.token > 255) throw new Error("Invalid token.");
   const b = new Uint8Array(BODY_BYTES);
-  b[0] = VERSION;
+  b[0] = c.seed === 2 ? VERSION_V2_SEED : VERSION;
   b[1] = NETWORK_CODES[c.network];
   b[2] = c.token;
   new DataView(b.buffer).setBigUint64(3, c.amount, true);
@@ -132,12 +146,13 @@ export function claimLinkUrl(c: StarknetClaim, origin = "https://www.gloam.trade
 /** A body back to its claim, or null when it isn't one (cut short, mistyped, another version). */
 export function readClaimBody(body: string): StarknetClaim | null {
   const b = unbase58(body.trim());
-  if (!b || b.length !== BODY_BYTES || b[0] !== VERSION) return null;
+  if (!b || b.length !== BODY_BYTES || (b[0] !== VERSION && b[0] !== VERSION_V2_SEED)) return null;
   const sum = check(b.subarray(0, 27));
   if (!sum.every((x, i) => x === b[27 + i])) return null;
   const network = (Object.keys(NETWORK_CODES) as StarknetNetwork[]).find((k) => NETWORK_CODES[k] === b[1]);
   if (!network) return null;
-  return { network, token: b[2]!, amount: new DataView(b.buffer, b.byteOffset).getBigUint64(3, true), secret: b.slice(11, 27) };
+  const claim: StarknetClaim = { network, token: b[2]!, amount: new DataView(b.buffer, b.byteOffset).getBigUint64(3, true), secret: b.slice(11, 27) };
+  return b[0] === VERSION_V2_SEED ? { ...claim, seed: 2 } : claim;
 }
 
 /** The claim in a "#sn=" fragment (or a pasted link that has one), or null. */
@@ -155,12 +170,13 @@ export type StarknetLockedClaim = Omit<StarknetClaim, "secret"> & { body: string
 export function readLockedBody(body: string): StarknetLockedClaim | null {
   const t = body.trim();
   const b = unbase58(t);
-  if (!b || b.length !== LOCKED_BYTES || b[0] !== LOCKED_VERSION) return null;
+  if (!b || b.length !== LOCKED_BYTES || (b[0] !== LOCKED_VERSION && b[0] !== LOCKED_VERSION_V2_SEED)) return null;
   const sum = check(b.subarray(0, LOCKED_BYTES - 4));
   if (!sum.every((x, i) => x === b[LOCKED_BYTES - 4 + i])) return null;
   const network = (Object.keys(NETWORK_CODES) as StarknetNetwork[]).find((k) => NETWORK_CODES[k] === b[1]);
   if (!network) return null;
-  return { network, token: b[2]!, amount: new DataView(b.buffer, b.byteOffset).getBigUint64(3, true), body: t };
+  const locked: StarknetLockedClaim = { network, token: b[2]!, amount: new DataView(b.buffer, b.byteOffset).getBigUint64(3, true), body: t };
+  return b[0] === LOCKED_VERSION_V2_SEED ? { ...locked, seed: 2 } : locked;
 }
 
 /** What a "#sn=" fragment (or a pasted link) carries: a claim, a locked claim, or nothing. */
@@ -183,7 +199,8 @@ export function linkFromHash(hash: string): StarknetLinkRead | null {
 export async function lockClaimBody(c: StarknetClaim, phrase: string, random?: (n: number) => Uint8Array): Promise<string> {
   claimBody(c); // the same checks as an unlocked link
   const head = new Uint8Array(11 + LOCK_SALT_BYTES);
-  head[0] = LOCKED_VERSION;
+  // the version, and so the seed, is in the head the lock binds: it can't be changed without the phrase
+  head[0] = c.seed === 2 ? LOCKED_VERSION_V2_SEED : LOCKED_VERSION;
   head[1] = NETWORK_CODES[c.network];
   head[2] = c.token;
   new DataView(head.buffer).setBigUint64(3, c.amount, true);
@@ -203,7 +220,9 @@ export async function unlockClaimBody(body: string, phrase: string): Promise<Sta
   const b = unbase58(locked.body)!;
   const head = b.subarray(0, 11 + LOCK_SALT_BYTES);
   const secret = await openSecret({ context: LOCK_CONTEXT, head, salt: head.subarray(11), phrase, sealed: b.subarray(head.length, LOCKED_BYTES - 4) });
-  return secret ? { network: locked.network, token: locked.token, amount: locked.amount, secret } : null;
+  if (!secret) return null;
+  const claim: StarknetClaim = { network: locked.network, token: locked.token, amount: locked.amount, secret };
+  return locked.seed === 2 ? { ...claim, seed: 2 } : claim;
 }
 
 /** The locked link itself: gloam.trade/c#sn=<locked body>. */
@@ -224,17 +243,36 @@ export function appClaimPathFor(body: string): string {
 const enc = new TextEncoder();
 const ab = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 
-/**
- * The one-time account's 32-byte seed from the link's secret: HKDF-SHA256
- * (salt "gloam/starknet-claim/v1", info "account"). Its keys and address come
- * from it as any private account's do (lib/starknetPrivacy/account keysFromSeed),
- * with this salt so no other account ever shares them.
- */
-export async function claimSeed(secret: Uint8Array): Promise<Uint8Array> {
+async function seedFrom(secret: Uint8Array, salt: string, info: string): Promise<Uint8Array> {
   if (secret.length !== SECRET_BYTES) throw new Error("A claim secret is 16 bytes.");
   const subtle = globalThis.crypto.subtle;
   const key = await subtle.importKey("raw", ab(secret), "HKDF", false, ["deriveBits"]);
-  return new Uint8Array(await subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: ab(enc.encode("gloam/starknet-claim/v1")), info: ab(enc.encode("account")) }, key, 256));
+  return new Uint8Array(await subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: ab(enc.encode(salt)), info: ab(enc.encode(info)) }, key, 256));
+}
+
+/**
+ * The one-time account's 32-byte seed from the secret of a link from before
+ * (versions 1 and 2): HKDF-SHA256 (salt "gloam/starknet-claim/v1", info
+ * "account"). Its keys and address come from it as any private account's do
+ * (lib/starknetPrivacy/account keysFromSeed), with this salt so no other
+ * account ever shares them. It names no network, so the same secret holds the
+ * same address on every network.
+ */
+export function claimSeed(secret: Uint8Array): Promise<Uint8Array> {
+  return seedFrom(secret, "gloam/starknet-claim/v1", "account");
+}
+
+/**
+ * The seed of every new link (versions 3 and 4): salt "gloam/starknet-claim/v2",
+ * info "account/<network>", as Solana's claim seeds name theirs.
+ */
+export function claimSeedV2(secret: Uint8Array, network: StarknetNetwork): Promise<Uint8Array> {
+  return seedFrom(secret, "gloam/starknet-claim/v2", `account/${network}`);
+}
+
+/** The seed of a link's one-time account on `network`, the network it is opened on. */
+export function linkAccountSeed(link: StarknetLinkKey, network: StarknetNetwork): Promise<Uint8Array> {
+  return link.seed === 2 ? claimSeedV2(link.secret, network) : claimSeed(link.secret);
 }
 
 /** A fresh secret for a new link. */

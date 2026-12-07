@@ -39,7 +39,7 @@ import type { PayrollStore } from "@/lib/starknetPrivacy/payrollStore";
 import type { ScheduleStore } from "@/lib/starknetPrivacy/payrollSchedule";
 import type { SentLinksStore } from "@/lib/starknetPrivacy/sentLinks";
 import type { ClaimResult, LinkHolding } from "@/lib/starknetPrivacy/claim";
-import { isStarknetClaimHash } from "@/lib/starknetPrivacy/claimLink";
+import { isStarknetClaimHash, type StarknetLinkKey } from "@/lib/starknetPrivacy/claimLink";
 import { bridgeChain } from "@/lib/bridge";
 import type { RouteStop } from "./RouteStream";
 
@@ -105,9 +105,9 @@ export type StarknetLinksEngine = {
   /** The link step payroll runs take (keep a link, open its account, mark it paid); `phrase` locks the link it makes. */
   linkDeps(opts?: { phrase?: string }): Promise<Required<Pick<PayrollDeps, "newLink" | "openLink" | "onPaid">>>;
   /** What a link's one-time account holds now. */
-  read(secret: Uint8Array): Promise<LinkHolding>;
+  read(link: StarknetLinkKey): Promise<LinkHolding>;
   /** Move what a link holds into this account: a claim, or the sender taking it back. Steps: 0 waiting, 1 claiming. */
-  claim(secret: Uint8Array, step: (at: number, detail?: string) => void): Promise<ClaimResult>;
+  claim(link: StarknetLinkKey, step: (at: number, detail?: string) => void): Promise<ClaimResult>;
 };
 
 /** Showing the payments in one channel (components/app/prove/StarknetProve); the keys stay in the session. */
@@ -509,7 +509,7 @@ export function StarknetAccountProvider({ children }: { children: ReactNode }) {
       const [st, sl] = await Promise.all([import("@/lib/starknetPrivacy/payrollStore"), import("@/lib/starknetPrivacy/sentLinks")]);
       return { st, sl, store: sl.sentLinksStore({ key: sl.sentLinksKey(STARKNET_NETWORK, s.address), cipher: await st.runCipher(s.keys.viewingKey, s.address, sl.SENT_LINKS_DOMAIN) }) };
     };
-    const linkOf = async (secret: Uint8Array) => (await import("@/lib/starknetPrivacy/claimSession")).linkSession(s.cfg, s.relayInfo, window.location.origin, secret);
+    const linkOf = async (link: StarknetLinkKey) => (await import("@/lib/starknetPrivacy/claimSession")).linkSession(s.cfg, s.relayInfo, window.location.origin, link);
     return {
       sentLinks: async () => (await stores()).store,
       linkRuns: async () => {
@@ -520,11 +520,11 @@ export function StarknetAccountProvider({ children }: { children: ReactNode }) {
         const [{ store }, cs] = await Promise.all([stores(), import("@/lib/starknetPrivacy/claimSession")]);
         return cs.starknetLinkDeps(s, t, store, window.location.origin, undefined, opts);
       },
-      read: async (secret) => (await import("@/lib/starknetPrivacy/claimSession")).readLink(await linkOf(secret), t),
-      claim: async (secret, step) => {
+      read: async (link) => (await import("@/lib/starknetPrivacy/claimSession")).readLink(await linkOf(link), t),
+      claim: async (link, step) => {
         const cs = await import("@/lib/starknetPrivacy/claimSession");
         try {
-          return await cs.claimInto(await linkOf(secret), s.address, t, step);
+          return await cs.claimInto(await linkOf(link), s.address, t, step);
         } finally {
           await readBalances(s).catch(() => {});
         }
