@@ -81,23 +81,42 @@ export function searchWithMoveMode(search: string, mode: MoveMode): string | nul
 }
 
 /**
- * How the app nav groups the actions (review, 1 Dec 2026: seven rows under
- * Vault were a lot to take in at once). Vault folds only the private money
- * moves, money in before money out. Swap, Trade and Agent top-ups are places
- * of their own at the top level. Public send is a public wallet action, so it
- * lives on the Portfolio's "In your wallet" card instead of the nav. The Vault
- * page itself still lists every action (VAULT_ACTIONS keeps its order).
+ * How the app nav lists the actions (review, 7 Dec 2026: with the money moves
+ * folded under Vault, everything hung off one word and Cash out sat a tap too
+ * deep). Each move is now a place of its own, by what you came to do: paying
+ * and getting paid first, then money in and out. Swap, Trade and Agent top-ups
+ * follow as tools. Vault stays the name of the private balance (its overview
+ * page), not a menu to decode. Public send is a public wallet action, so it
+ * lives on Home's "In your wallet" card. The Vault page still keeps every
+ * action (VAULT_ACTIONS keeps its order).
  */
-export const NAV_VAULT_GROUP: readonly VaultActionId[] = ["shield", "receive", "pay", "cashout"];
+export const NAV_MONEY: readonly VaultActionId[] = ["pay", "receive", "shield", "cashout"];
 
-/** The actions that stand at the top level of the nav, by the label the nav shows. */
-export const NAV_TOP_LEVEL: Readonly<Partial<Record<VaultActionId, string>>> = {
+/** The tools after the money moves, where the network has them. */
+export const NAV_TOOLS: readonly VaultActionId[] = ["swap", "trade", "topups"];
+
+/** The name the nav (and the page header) gives each action. */
+export const NAV_LABEL: Readonly<Record<VaultActionId, string>> = {
+  pay: "Pay",
+  receive: "Receive",
+  shield: "Add funds",
+  cashout: "Cash out",
   swap: "Swap",
   trade: "Trade",
   topups: "Agents",
+  send: "Public send",
 };
 
-/** The Vault group's rows from the actions this network has, in the nav's order. */
-export function navVaultGroup<A extends { id: VaultActionId }>(actions: readonly A[]): A[] {
-  return NAV_VAULT_GROUP.flatMap((id) => actions.filter((a) => a.id === id));
+/** The Vault overview's line under its header. */
+export const VAULT_OVERVIEW_LINE = "Your private balance: add to it, pay from it, and cash out to any wallet.";
+
+/**
+ * The Vault page's header for a URL: the action's own name, so Pay reads as
+ * Pay and not as a tab inside something else, or "Vault" for the overview.
+ * Agent top-ups keeps its full name on its page.
+ */
+export function vaultPageTitle(tab: string | null, mode: string | null): string {
+  const id = vaultActionFromParams(tab, mode);
+  if (id === null) return "Vault";
+  return id === "topups" ? "Agent top-ups" : NAV_LABEL[id];
 }

@@ -481,7 +481,7 @@ sent.attribution; // "on_landing": counted once it lands`}</code>
           <code>Authorization: Bearer</code> header to{" "}
           <code>POST /api/solana/relay</code>.
         </li>
-        <li>Gloam keeps no fee on Solana, so a Solana cash out&apos;s vault fee is 0.</li>
+        <li>A Solana cash out through the SDK pays Gloam no fee, so its vault fee is 0.</li>
       </ul>
 
       <h2>Your volume and fees</h2>
@@ -558,6 +558,13 @@ sent.attribution; // "on_landing": counted once it lands`}</code>
         proof holds the money: see{" "}
         <Link href="/docs/proofs#snapshot">a proof is a snapshot</Link>.
       </p>
+      <p>
+        Every result also carries <code>final: false</code> and a one-line{" "}
+        <code>finality</code>. A passing check is never settlement: until the
+        payee secures a payment in their own balance, the sender can still move
+        it back, and that goes for each payment in a payroll total too. To rely
+        on money, wait until it shows as secured in your own Gloam balance.
+      </p>
       <pre>
         <code>{`curl https://gloam.trade/api/v1/proofs/verify \\
   -H "Authorization: Bearer $GLOAM_API_KEY" \\
@@ -569,7 +576,8 @@ sent.attribution; // "on_landing": counted once it lands`}</code>
 #               { "label": "Made for \\"Acme Bank\\"", "state": "pass", ... }, ... ],
 #   "claims": { "chainId": 4663, "asset": "0x5fc5...", "threshold": "1000000000", "nullifiers": [ "0x1c3f..." ], ... },
 #   "network": { "chainId": 4663, "key": "robinhood-mainnet", "name": "Robinhood Chain", "testnet": false },
-#   "unspent": true, "checkedAt": "2026-12-01T18:00:00.000Z" }`}</code>
+#   "unspent": true, "checkedAt": "2026-12-01T18:00:00.000Z", "final": false,
+#   "finality": "Not a hold. The holder can spend these funds right after this check." }`}</code>
       </pre>
 
       <h2>Payment request links</h2>
@@ -584,11 +592,11 @@ sent.attribution; // "on_landing": counted once it lands`}</code>
         <code>{`curl https://gloam.trade/api/v1/payment-requests \\
   -H "Authorization: Bearer $GLOAM_API_KEY" \\
   -H "Content-Type: application/json" \\
-  -d '{ "to": "gloamr1.AbC...", "network": "robinhood-mainnet", "asset": "USDG",
+  -d '{ "to": "gloamr2.AbC...", "network": "robinhood-mainnet", "asset": "USDG",
         "amount": "1250", "note": "Invoice 042", "name": "Acme",
         "partnerCode": "<your link code>" }'
 
-# 201: data.url = "https://gloam.trade/app/vault?tab=move&mode=pay#to=gloamr1...&amount=1250&asset=0x5fc5...&p=<your link code>"`}</code>
+# 201: data.url = "https://gloam.trade/app/vault?tab=move&mode=pay#to=gloamr2...&amount=1250&asset=0x5fc5...&p=<your link code>"`}</code>
       </pre>
       <p>
         <code>partnerCode</code> is optional: one of your account&apos;s live link

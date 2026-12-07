@@ -260,11 +260,11 @@ export const TOOLS: Tool[] = [
     name: "gloam_create_payment_request",
     title: "Create a payment request link",
     description:
-      "Make a link that asks someone to pay your Gloam address privately. It opens Pay in the Gloam app with the address, amount, asset and note filled in; the payer checks and sends. The details ride after the # of the link, so the payer's browser never sends them to a server. Needs your public Gloam address (gloamr1.…), never a key.",
+      "Make a link that asks someone to pay your Gloam address privately. It opens Pay in the Gloam app with the address, amount, asset and note filled in; the payer checks and sends. The details ride after the # of the link, so the payer's browser never sends them to a server. Needs your public Gloam address (gloamr2.… or gloamr1.…), never a key.",
     inputSchema: {
       type: "object",
       properties: {
-        to: { type: "string", description: "Your Gloam address to be paid at, gloamr1.… (public; find it in the app under Receive)." },
+        to: { type: "string", description: "Your Gloam address to be paid at, gloamr2.… or gloamr1.… (public; find it in the app under Receive)." },
         network: { ...NETWORK_PROP, default: "robinhood" },
         asset: {
           type: "string",
@@ -282,7 +282,7 @@ export const TOOLS: Tool[] = [
     name: "gloam_verify_proof",
     title: "Verify a Gloam proof",
     description:
-      "Check a Gloam proof someone shared with you: proof of funds (gloamfunds1:), proof of payment (gloampay1:), payroll total (gloamroll1:) or exact balance (gloambal1:). Runs the same checks as gloam.trade/verify on the server: the zero-knowledge proof, that it was made on Gloam's vault, who it is for, expiry, and the live vault state. The result names the network: `network.testnet` true means the proof was made with test funds, not on mainnet. A proof of payment shows a private payment was made, not who paid whom; a payroll total shows a run of payments the prover funded, not who was paid. Every proof is a snapshot, never a hold on the money: an exact balance or a payment shows the note was made, not that it is still unspent (`unspent` is null for them), and even a proof of funds, the only kind that checks unspent (`unspent` true), can be spent right after. Pass `expectVerifier` to fail a proof made for another reader. The older gloamdisc1 balance disclosure is never verified: anyone can copy one from a public deposit. Proofs are meant to be shared; they hold no secrets.",
+      "Check a Gloam proof someone shared with you: proof of funds (gloamfunds1:), proof of payment (gloampay1:), payroll total (gloamroll1:) or exact balance (gloambal1:). Runs the same checks as gloam.trade/verify on the server: the zero-knowledge proof, that it was made on Gloam's vault, who it is for, expiry, and the live vault state. The result names the network: `network.testnet` true means the proof was made with test funds, not on mainnet. A proof of payment shows a private payment was made, not who paid whom; a payroll total shows a run of payments the prover funded, not who was paid. Every proof is a snapshot, never a hold on the money: an exact balance or a payment shows the note was made, not that it is still unspent (`unspent` is null for them), and even a proof of funds, the only kind that checks unspent (`unspent` true), can be spent right after. Every result has `final: false` and a one-line `finality`: a payment or payroll payout is not settlement, since until the payee secures it in their own balance the sender can still move it back. Pass `expectVerifier` to fail a proof made for another reader. The older gloamdisc1 balance disclosure is never verified: anyone can copy one from a public deposit. Proofs are meant to be shared; they hold no secrets.",
     inputSchema: {
       type: "object",
       properties: {
@@ -602,7 +602,7 @@ function paymentRequest(args: Args, ctx: ToolContext): CallToolResult {
   const to = optString(args, "to", 600)?.trim();
   if (!to || !isValidRequestTag(to)) {
     return fail(
-      `to must be your full Gloam address, starting gloamr1. It is public and safe to share. Find it in the app under Receive: ${ctx.origin}/app/vault?tab=move&mode=receive`
+      `to must be your full Gloam address, starting gloamr2. or gloamr1. It is public and safe to share. Find it in the app under Receive: ${ctx.origin}/app/vault?tab=move&mode=receive`
     );
   }
   const network = optNetwork(args, "robinhood")!;
@@ -678,6 +678,8 @@ async function verifyProof(args: Args, ctx: ToolContext): Promise<CallToolResult
     network: r.network,
     unspent: r.unspent,
     checkedAt: r.checkedAt,
+    final: r.final,
+    finality: r.finality,
     checkInBrowser: `${ctx.origin}/verify`,
   });
 }
@@ -837,7 +839,7 @@ function mppHowTo(args: Args): CallToolResult {
       : `      network: "robinhood",                               // ETH by default; for USDG:\n      currency: "${USDG}", decimals: 6,`;
   const charge = {
     steps: [
-      "Make a receive key once with generateReceiveKey() from @gloamtrade/sdk and keep it on the server. Its tag (gloamr1.…) is what payers pay to; the key itself never leaves your server.",
+      "Make a receive key once with generateReceiveKey() from @gloamtrade/sdk and keep it on the server. Its tag (gloamr2.…, post-quantum) is what payers pay to; the key itself never leaves your server.",
       "Add the gloam method to mppx. Routes answer 402 with a WWW-Authenticate: Payment challenge, then check the payer's credential.",
       "Before serving, the server sweeps the payment into a fresh note only it knows (save that note in beforeSubmit: it is the money). Until the sweep confirms, the payer could spend the payment back, so access waits for it.",
     ],
@@ -1002,7 +1004,7 @@ function mppHowToMainnet(role: "pay" | "charge" | "both", network: NetworkKey): 
 if (!net) throw new Error("${where} pool not published yet");`;
   const charge = {
     steps: [
-      "Make a receive key once with generateReceiveKey() from @gloamtrade/sdk and keep it on the server. Its tag (gloamr1.…) is what payers pay to; the key itself never leaves your server.",
+      "Make a receive key once with generateReceiveKey() from @gloamtrade/sdk and keep it on the server. Its tag (gloamr2.…, post-quantum) is what payers pay to; the key itself never leaves your server.",
       "Add the gloam method to mppx. Routes answer 402 with a WWW-Authenticate: Payment challenge, then check the payer's credential.",
       "Before serving, the server sweeps the payment into a fresh note only it knows (save that note in beforeSubmit: it is the money). Until the sweep confirms, the payer could spend the payment back, so access waits for it.",
       "The sweep is proved with the final keys, as on every mainnet vault: circuitArtifactUrls(\"transfer\", net.chainId) names them. In Node, snarkjs reads local files only, so download them first, check them against CIRCUIT_SHA256, and pass their paths to artifactProver.",

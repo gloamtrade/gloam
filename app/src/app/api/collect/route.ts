@@ -27,7 +27,7 @@ const SENSITIVE_KEY =
 const NUMERIC_KEY = /^(chainId|count|[a-z]+Count)$/;
 
 /** Values that look like an address, hash, Gloam address, or a long hex/base64 blob. */
-const SENSITIVE_VALUE = /0x[0-9a-f]{8,}|gloamr1|[A-Za-z0-9+/_-]{40,}/i;
+const SENSITIVE_VALUE = /0x[0-9a-f]{8,}|gloamr[12]|[A-Za-z0-9+/_-]{40,}/i;
 
 /**
  * Meta is kinds, counts, chain ids and booleans only. Anything that could be an

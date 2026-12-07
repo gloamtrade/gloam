@@ -21,9 +21,10 @@ import { ELYSIUM_FLAG, ELYSIUM_TESTNET_FLAG } from "./elysium";
 import { BNB_FLAG } from "./bnb";
 import { ARC_FLAG } from "./arc";
 import { SHOW_TESTNETS } from "./showTestnets";
-import { GLOAM_NAMES_ADDRESS } from "./gloamNames";
+import { GLOAM_NAMES_ADDRESS, NAMES_PQ_ADDRESS } from "./gloamNames";
 import { GLOAM_NAMES_DEPLOY_BLOCK } from "./nameStats";
 import { NAMES_REGISTRAR_ADDRESS } from "./nameClaim";
+import { MONTRA_CHAIN_ID, MONTRA_LAUNCHER_ADDRESS } from "./montra";
 
 /**
  * The owner wallet. It owned the four first mainnet vaults at launch (and still
@@ -140,6 +141,8 @@ export type DirectoryRole =
   | "deployer"
   | "names_registry"
   | "names_registrar"
+  | "montra_launcher"
+  | "names_pq"
   | "proof_checker"
   | "deposit_proof_checker"
   | "cash_out_proof_checker"
@@ -269,6 +272,29 @@ function appRows(n: GloamNetwork): DirectoryRow[] {
         source: "app",
       });
     }
+    if (NAMES_PQ_ADDRESS) {
+      rows.push({
+        role: "names_pq",
+        name: "Names post-quantum keys",
+        contract: "GloamNamesPQ",
+        what: "Holds the ML-KEM-768 half a name's holder adds, so the name pays a post-quantum address. Holds no balances. No owner, no admin, no upgrade.",
+        address: getAddress(NAMES_PQ_ADDRESS),
+        deployBlock: null,
+        source: "app",
+      });
+    }
+  }
+  // Private Montra launches and buys: on Elysium only (lib/montra), once deployed.
+  if (n.chainId === MONTRA_CHAIN_ID && MONTRA_LAUNCHER_ADDRESS) {
+    rows.push({
+      role: "montra_launcher",
+      name: "Montra launcher",
+      contract: "GloamMontraLauncher",
+      what: "Launches or buys a Montra token from one private balance, so Montra sees the launcher, not your wallet. Holds nothing between calls. No owner, no admin, no upgrade.",
+      address: getAddress(MONTRA_LAUNCHER_ADDRESS),
+      deployBlock: null,
+      source: "app",
+    });
   }
   const own = BORN_GUARDED[n.key];
   if (n.paymentsPool && own) {

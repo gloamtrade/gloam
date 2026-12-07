@@ -49,6 +49,7 @@ import {
 } from "@/lib/notePackage";
 import {
   getOrCreateReceiveIdentity,
+  isReceiveTag,
   isValidReceiveTag,
   encryptTicketForTag,
   rotateReceiveIdentity,
@@ -63,7 +64,6 @@ import {
 import {
   fetchPaymentMemos,
   isPayMemoLive,
-  MEMO_GAS_LIMIT,
   payMemoAddress,
   payMemoAbi,
   ticketToMemoBytes,
@@ -148,7 +148,7 @@ import {
   aboutTime,
   PrivateCashOutToggle,
 } from "./PrivateCashOut";
-import { cashOutPrivacyWarnings, depositWallets } from "@/lib/cashOutPrivacy";
+import { CASH_OUT_LINE, PAY_PRIVATE_LINE, cashOutPrivacyWarnings, depositWallets } from "@/lib/cashOutPrivacy";
 import { CashOutPercentChips, CashOutWarnings } from "./CashOutPrivacy";
 import { BalancePicker } from "./BalancePicker";
 import { heldBalance, payCardShows, withHeld } from "@/lib/heldBalance";
@@ -173,14 +173,14 @@ import {
   type CrossChainQuote,
 } from "@/lib/cashOutCrossChain";
 import { checkSweep, sweepVerdict, type SweepCheck, type SweepReader } from "@/lib/sweepCheck";
-import { EMBEDDED_CONNECTOR_ID, EMBEDDED_WALLETS } from "@/lib/embeddedWallet";
+import { EMBEDDED_CONNECTOR_ID, EMBEDDED_WALLETS, SIGN_IN_WORDS } from "@/lib/embeddedWallet";
 import { embeddedAvailability, onEmbeddedAvailability } from "@/lib/turnkeyBridge";
 import { moveModeFromParam, searchWithMoveMode } from "@/lib/vaultNav";
 import { OWN_GLOAM_ADDRESS_NOTE, cashOutHandoff, classifyPayRecipient, isOwnGloamAddress, isWalletRecipient } from "@/lib/payRecipient";
 import { useEnsAddress } from "@/hooks/useEnsAddress";
 import { lookupGloamName, useGloamName } from "@/hooks/useGloamName";
 import { GloamNameCard } from "./GloamNameCard";
-import { GLOAM_NAMES_ADDRESS } from "@/lib/gloamNames";
+import { GLOAM_NAMES_ADDRESS, nameStillPays } from "@/lib/gloamNames";
 import { BackupStep, useBackupGate } from "./RecoveryPanel";
 import { keepStorage } from "@/lib/backupGate";
 
@@ -225,18 +225,18 @@ const TO_KINDS = [
 
 const TO_PLACEHOLDER: Record<ToKind, string> = {
   name: "theirname",
-  gloam: "gloamr1…",
+  gloam: "gloamr…",
   wallet: "0x… or name.eth",
 };
 
 /**
  * The kind the text itself says, else the one picked. Only text that can be
- * nothing else switches it: a gloamr1 address, "@name", a full 0x address or
+ * nothing else switches it: a gloamr2 or gloamr1 address, "@name", a full 0x address or
  * an ENS name (it has a dot). "0xsam" could be a name, so the pick stands.
  */
 function toKindOf(text: string, picked: ToKind): ToKind {
   const t = text.trim();
-  if (t.startsWith("gloamr1.")) return "gloam";
+  if (isReceiveTag(t)) return "gloam";
   if (t.startsWith("@")) return "name";
   if (/^0x[0-9a-fA-F]{40}$/.test(t) || t.includes(".")) return "wallet";
   return picked;
@@ -409,7 +409,7 @@ export function MoveView() {
   const payRecipient = useMemo(() => classifyPayRecipient(recipientTag), [recipientTag]);
   /**
    * What the To box holds, picked in its dropdown: a Gloam name (typed without "@"),
-   * a Gloam address, or a wallet (0x or ENS). Pasting a gloamr1 or 0x address, or an
+   * a Gloam address, or a wallet (0x or ENS). Pasting a Gloam (gloamr) or 0x address, or an
    * ENS name, switches it by itself; plain text follows the pick. A name is kept as
    * "@name" underneath, so everything downstream reads it the same way.
    */
@@ -831,7 +831,8 @@ export function MoveView() {
       }
 
       if (spentNoteId.current) {
-        updateLocalNote(spentNoteId.current, { status: "recovered" });
+        // our own spend: provable even if the sync saw it first (claimSweep markSpentNote)
+        updateLocalNote(spentNoteId.current, { status: "recovered", movedBack: false });
         spentNoteId.current = null;
       }
 
@@ -892,7 +893,6 @@ export function MoveView() {
                 abi: payMemoAbi,
                 functionName: "postMemo",
                 args: [m.paymentCommitment, ticketToMemoBytes(m.ticket)],
-                gas: gasFor(network.chainId, MEMO_GAS_LIMIT),
                 chainId: network.chainId,
               });
               return;
@@ -919,7 +919,6 @@ export function MoveView() {
           abi: payMemoAbi,
           functionName: "postMemo",
           args: [m.paymentCommitment, ticketToMemoBytes(m.ticket)],
-          gas: gasFor(network.chainId, MEMO_GAS_LIMIT),
           chainId: network.chainId,
         });
         return;
@@ -1846,13 +1845,16 @@ export function MoveView() {
         );
       }
       // a name is read again right before sealing: it pays whoever holds it now, not when it was typed
+      let sealTag = payTag;
       if (payStyle === "direct" && payRecipient.kind === "name") {
         const fresh = await lookupGloamName(payRecipient.name);
         if (fresh === "failed") throw new Error(`Could not check @${payRecipient.name} just now. Try again in a moment.`);
-        if (!fresh || fresh.tag !== payTag) {
+        const still = fresh ? nameStillPays(payTag, fresh) : null;
+        if (!still) {
           setNameRefresh((n) => n + 1);
           throw new Error(`@${payRecipient.name} just changed. Check who it pays, then try again.`);
         }
+        sealTag = still;
       }
 
       const path = await notePath(selected);
@@ -1937,10 +1939,10 @@ export function MoveView() {
       let share: string;
       let locked = false;
       if (payStyle === "direct") {
-        const tag = payTag;
+        const tag = sealTag;
         if (!isValidReceiveTag(tag)) {
           throw new Error(
-            "Paste their Gloam address (it starts with gloamr1) to pay them privately."
+            "Paste their Gloam address (it starts with gloamr) to pay them privately."
           );
         }
         const plain = encodeNotePackage(pack);
@@ -2296,7 +2298,7 @@ export function MoveView() {
     passphrase?: string
   ): Promise<{ label: string; note?: string; local: LocalNote; isNew: boolean; already: boolean; demo: boolean }> {
     if (!network.pool || !address) {
-      throw new Error("Connect a wallet first.");
+      throw new Error(`${SIGN_IN_WORDS} first.`);
     }
     // A claimed payment lives in this browser: ask it to keep its storage.
     keepStorage();
@@ -2741,7 +2743,7 @@ export function MoveView() {
       <p className="text-[14px] text-mute">
         {!isConnected
           ? signInOffered
-            ? `Sign in with your email or connect a wallet to ${action}.`
+            ? `Sign in to ${action}.`
             : `Connect a wallet to ${action}.`
           : `Switch to ${network.label} to ${action}.`}
       </p>
@@ -2761,7 +2763,7 @@ export function MoveView() {
           {/* A title and one line, like Add, Swap and Public send here and Pay and Cash out on Solana. Receive titles its own parts. */}
           {mode !== "receive" && (
             <div className="min-w-0">
-              <h2 className="t-title text-foreground">{mode === "cashout" ? "Cash out" : "Pay privately"}</h2>
+              <h2 className="gl-action-title t-title text-foreground">{mode === "cashout" ? "Cash out" : "Pay privately"}</h2>
               <p className="mt-1 text-[14px] leading-relaxed text-mute">
                 {mode === "cashout"
                   ? "From your private balance back to any wallet."
@@ -3016,7 +3018,7 @@ export function MoveView() {
                         onChange={(e) => {
                           const v = toValue(e.target.value.trim(), pickedToKind);
                           setRecipientTag(v);
-                          if (v.startsWith("gloamr1.") || v.startsWith("@")) setPayStyle("direct");
+                          if (isReceiveTag(v) || v.startsWith("@")) setPayStyle("direct");
                           else if (v === "") setPayStyle("direct");
                         }}
                         placeholder={TO_PLACEHOLDER[toKind]}
@@ -3051,7 +3053,7 @@ export function MoveView() {
                         ) : (
                           <>
                             {payWalletTo && (
-                              <p className="text-[14.5px] leading-snug text-foreground">That&apos;s a wallet address</p>
+                              <p className="text-[14.5px] leading-snug text-foreground">That&apos;s a public wallet</p>
                             )}
                             {payRecipient.kind === "ens" && (
                               <p aria-live="polite" className={`tnum text-[12.5px] leading-snug text-mute ${payWalletTo ? "mt-1" : ""}`}>
@@ -3087,14 +3089,14 @@ export function MoveView() {
                                   onClick={() => payThisWallet(payWalletTo)}
                                   className="btn btn-ink mt-3"
                                 >
-                                  Pay this wallet
+                                  Send to public wallet
                                 </button>
                               </>
                             )}
                           </>
                         )}
                       </div>
-                    ) : recipientTag.trim().startsWith("gloamr1.") && !isValidReceiveTag(recipientTag) ? (
+                    ) : isReceiveTag(recipientTag) && !isValidReceiveTag(recipientTag) ? (
                       <p role="alert" className="mt-2 text-[12.5px] leading-relaxed text-danger">
                         That Gloam address looks incomplete or mistyped. Copy it again from their Receive page.
                       </p>
@@ -3125,7 +3127,7 @@ export function MoveView() {
                         {OWN_GLOAM_ADDRESS_NOTE}
                       </p>
                     )}
-                    {(contacts.length > 0 || recipientTag.trim().startsWith("gloamr1.")) && (
+                    {(contacts.length > 0 || isReceiveTag(recipientTag)) && (
                       <div className="mt-3 flex flex-wrap items-center gap-1.5">
                         {contacts.map((c) => (
                           <button
@@ -3141,7 +3143,7 @@ export function MoveView() {
                             {c.label}
                           </button>
                         ))}
-                        {recipientTag.trim().startsWith("gloamr1.") && (
+                        {isReceiveTag(recipientTag) && (
                           <button
                             type="button"
                             className="h-10 rounded-full px-3 text-[13px] font-medium text-foreground transition-colors hover:bg-surface"
@@ -3278,6 +3280,12 @@ export function MoveView() {
                         "Send privately"
                       )}
                     </button>
+                  )}
+                  {/* Before the tap: what stays hidden and who makes the proof, in one quiet line (what shows of the wallet is the Hide my wallet card's line) */}
+                  {connectedOk && !payToWallet && (
+                    <p className="-mt-1 text-center text-[12.5px] text-mute">
+                      {payStyle === "bearer" && !recipientTag.trim() ? PAY_PRIVATE_LINE.bearer : PAY_PRIVATE_LINE.direct}
+                    </p>
                   )}
                   {treeError && !treeLoading && matchesChain !== false && (
                     <p className="flex flex-wrap items-center justify-center gap-x-2 text-center text-[12.5px] text-warn">
@@ -3503,7 +3511,7 @@ export function MoveView() {
                     <div role="radiogroup" aria-labelledby="cashout-to" className="mt-2 grid grid-cols-2 gap-2">
                       {(
                         [
-                          ["mine", "My wallet", address ? shortAddress(address) : "Connect a wallet"],
+                          ["mine", "My wallet", address ? shortAddress(address) : SIGN_IN_WORDS],
                           ["other", "Another address", "A fresh one is best"],
                         ] as const
                       ).map(([dest, label, hint]) => {
@@ -3753,7 +3761,7 @@ export function MoveView() {
                     </button>
                   )}
                   {connectedOk && !privateOn && (
-                    <p className="-mt-1 text-center text-[12.5px] text-mute">Cashing out is public.</p>
+                    <p className="-mt-1 text-center text-[12.5px] text-mute">{CASH_OUT_LINE}</p>
                   )}
                   {planActive && connectedOk && (
                     <div className="-mt-1 text-center">
@@ -3918,6 +3926,7 @@ export function MoveView() {
                         </button>
                       </div>
                     </div>
+                    {/* a name holds the P-256 key; a post-quantum address adds its ML-KEM half in GloamNamesPQ */}
                     <GloamNameCard tag={myIdentity.tag} />
                     <div className="mt-3">
                       <PaymentTicketShare

@@ -114,7 +114,7 @@ export default function DocsCommitmentsPage() {
 const net = mainnetNetwork("robinhood")!;
 
 const pay = await buildPrivatePaymentWithReceipt({
-  payTo: supplierTag,                      // the payee's gloamr1.… address
+  payTo: supplierTag,                      // the payee's gloamr2.… address
   chainId: net.chainId,
   asset: usdg.address,
   amountWei: parseUnits("25", 6),

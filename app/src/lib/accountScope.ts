@@ -47,7 +47,7 @@
 import { isAddress, keccak256, toBytes } from "viem";
 import { bindSlot, boundAccount, boundSlot, keyInSlot, setAccountSignedIn } from "./accountSlot";
 import { isSealedValue, notesSettled, openJson, sealJson } from "./noteVault";
-import { RECEIVE_TAG_PREFIX } from "./receiveTag";
+import { RECEIVE_TAG_PREFIX, tagOfStored } from "./receiveTag";
 import type { LocalNote } from "./shield";
 
 /** The sealed record of who an account's data belongs to, in each account's own keys. */
@@ -220,8 +220,14 @@ export async function firstAccountFacts(): Promise<FirstAccountFacts> {
 
 /** The first account's Gloam address, for the question. Null when it has none (or it doesn't open). */
 export async function firstAccountTag(): Promise<string | null> {
-  const value = (await readValue(PRIVATE_KEYS.receive)) as { publicSpkiB64?: unknown } | null | undefined;
-  return typeof value?.publicSpkiB64 === "string" ? RECEIVE_TAG_PREFIX + value.publicSpkiB64 : null;
+  const value = (await readValue(PRIVATE_KEYS.receive)) as
+    | { publicSpkiB64?: unknown; privateJwk?: JsonWebKey; mlkemSeed?: unknown }
+    | null
+    | undefined;
+  if (typeof value?.publicSpkiB64 !== "string") return null;
+  const mlkemSeed = typeof value.mlkemSeed === "string" ? value.mlkemSeed : undefined;
+  if (mlkemSeed && value.privateJwk) return tagOfStored({ publicSpkiB64: value.publicSpkiB64, privateJwk: value.privateJwk, mlkemSeed });
+  return RECEIVE_TAG_PREFIX + value.publicSpkiB64;
 }
 
 /* ---------------------------------------------------------------- records */

@@ -250,7 +250,7 @@ export function parseStarknetPayrollCsv(text: string, token: Pick<StarknetToken,
     const link = !error && !typed && opts.links === true;
     if (!error && !typed && !link) error = "Add their private account on Starknet.";
     else if (!error && typed && !address) {
-      error = typed.startsWith("gloamr1") ? "That is a Gloam address for the other networks. Use their private account on Starknet." : "Not a Starknet address. Copy their private account again from Gloam.";
+      error = typed.startsWith("gloamr") ? "That is a Gloam address for the other networks. Use their private account on Starknet." : "Not a Starknet address. Copy their private account again from Gloam.";
     }
     const read = readPayrollAmount(amountInput, token.decimals);
     const amount = !error && "amount" in read ? read.amount : null;

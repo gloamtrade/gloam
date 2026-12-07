@@ -1,7 +1,7 @@
 /**
  * Payee side: find the payments sent to your Gloam address, and read their notes.
  *
- * When someone pays a Gloam address (gloamr1.…), their app seals the payment
+ * When someone pays a Gloam address (gloamr2.… or gloamr1.…), their app seals the payment
  * (gloam2t.…) so only that address's key opens it. Where the network has a
  * payment-message board (GloamPayMemo), the sealed payment is posted there
  * next to the payment's commitment, and the payee finds it by scanning the
@@ -135,7 +135,7 @@ export interface ScanIncomingParams {
   client: PublicClient;
   /** The network to scan: mainnetNetwork("robinhood"), GLOAM_NETWORKS.tempo, and so on. */
   network: GloamNetwork;
-  /** Your receive key (the one behind your gloamr1. address). Keep it server-side. */
+  /** Your receive key (the one behind your Gloam address), mlkemSeed included for a gloamr2 one. Keep it server-side. */
   receiveKey: ReceiveKey | ReceiveKeyJwk;
   /** First block to scan. Default: where the board (or the pool, if later) was deployed. Pass the last scannedTo + 1 to resume. */
   fromBlock?: bigint;

@@ -484,8 +484,8 @@ export function SolanaAccountProvider({ children }: { children: ReactNode }) {
           try {
             s = await l.reopenRingsAccount({ wallet: watchedWallet(m.wallet, hook), account: m.account, index, network, seed });
           } catch {
-            // A kept seed that no longer opens: forget it, and the wallet signs as usual.
-            await forgetAccount(db).catch(() => {});
+            // A kept seed that no longer opens: forget this wallet's record, and the wallet signs as usual.
+            await forgetAccount(db, { network, owner, index }).catch(() => {});
             return false;
           }
           step(1);
@@ -497,6 +497,11 @@ export function SolanaAccountProvider({ children }: { children: ReactNode }) {
             throw e;
           }
           setSession(s);
+          // Sealed again from today: an account in use never runs out.
+          const again = seed.slice();
+          void keepAccount(db, { network, owner, index, seed: again })
+            .catch(() => {})
+            .finally(() => again.fill(0));
           return true;
         });
         return Boolean(ok);
@@ -507,17 +512,10 @@ export function SolanaAccountProvider({ children }: { children: ReactNode }) {
     [demo, network, run]
   );
 
-  /** Remember `account` of wallet `w` as the one to reconnect; another account than the last one's drops what was kept for it. */
-  const keepMain = useCallback(
-    async (w: SolanaWallet, account: SolanaAccount) => {
-      const storage = browserStorage();
-      const last = keptWallet(storage);
-      const db = browserKeepDb();
-      if (db && last && last.address !== account.address) await forgetAccount(db).catch(() => {});
-      keepWallet(storage, { name: w.name, address: account.address });
-    },
-    []
-  );
+  /** Remember `account` of wallet `w` as the one to reconnect. Each wallet's kept account stays for when it comes back. */
+  const keepMain = useCallback(async (w: SolanaWallet, account: SolanaAccount) => {
+    keepWallet(browserStorage(), { name: w.name, address: account.address });
+  }, []);
 
   const connect = useCallback(
     async (w: SolanaWallet) => {
@@ -650,7 +648,11 @@ export function SolanaAccountProvider({ children }: { children: ReactNode }) {
   /** A sign out asked for while a wait ran (the wallet switched accounts mid-send): it runs once the wait ends. */
   const signOutLater = useRef<boolean | null>(null);
 
-  /** Close the account and forget this device's sign-in: the kept wallet and the kept account. */
+  /**
+   * Close the account and forget the wallet to reconnect. Sign out (`tellWallet`)
+   * also forgets every account kept on this device; a wallet switching accounts
+   * keeps them, so coming back to one opens it with no new signature.
+   */
   const signOut = useCallback((tellWallet: boolean) => {
     if (busy.current) {
       signOutLater.current = (signOutLater.current ?? false) || tellWallet;
@@ -665,7 +667,7 @@ export function SolanaAccountProvider({ children }: { children: ReactNode }) {
     // a claim link this tab held goes too, so the next person here never sees it
     void import("@/lib/solanaRings/claimKeep").then((k) => k.dropSolanaClaim()).catch(() => undefined);
     const db = browserKeepDb();
-    if (db) void forgetAccount(db).catch(() => {});
+    if (db && tellWallet) void forgetAccount(db).catch(() => {});
     restoreTried.current = true;
     setSession(null);
     setDemoOpen(false);
@@ -686,7 +688,7 @@ export function SolanaAccountProvider({ children }: { children: ReactNode }) {
     signOut(signOutLater.current);
   }, [task, signOut]);
 
-  // The wallet switching to another account signs this one out: its kept account is not the new one's.
+  // The wallet switching to another account signs this one out (its kept account stays for when it comes back).
   useEffect(() => {
     if (!main || demo) return;
     const mine = main.account.address;

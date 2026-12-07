@@ -12,7 +12,7 @@
  *    claimShareTexts), and a button says Copied only once the clipboard holds
  *    it (lib/copyText). `stacked` is the success dialog's form: no tile, the QR
  *    above, small enough that the dialog fits a phone screen without scrolling.
- *  - A Gloam address (`gloamr1.`): the parent already shows the address and its
+ *  - A Gloam address (`gloamr2.` or `gloamr1.`): the parent already shows the address and its
  *    copy button, so this adds the scannable QR plus download and share.
  */
 
@@ -20,6 +20,8 @@ import { useEffect, useState } from "react";
 import { useNetwork } from "@/components/app/NetworkProvider";
 import { claimShareTexts } from "@/lib/claimLink";
 import { copyText } from "@/lib/copyText";
+import { qrErrorCorrection, qrIsDense } from "@/lib/qrFit";
+import { isReceiveTag } from "@/lib/receiveTag";
 
 /** A code longer than this (a locked one) shows its first lines; Copy code still copies all of it. */
 const CODE_SHOWN_WHOLE = 96;
@@ -50,7 +52,7 @@ export function PaymentTicketShare({
   // The QR made for one text; a QR for an earlier code never shows for a new one.
   const [qr, setQr] = useState<{ text: string; url: string | null; error: string | null } | null>(null);
   const { networkKey } = useNetwork();
-  const isAddress = code.startsWith("gloamr1.");
+  const isAddress = isReceiveTag(code);
   const origin = typeof window === "undefined" ? "https://www.gloam.trade" : window.location.origin;
   // The link opens the claim page; the code is the short gloam3 form when the
   // payment has a short link (the same body), else the full code.
@@ -59,6 +61,8 @@ export function PaymentTicketShare({
   const shown = texts?.code ?? code;
 
   const qrText = link ?? shown;
+  // A post-quantum address is long: its code shows larger (lib/qrFit).
+  const dense = qrIsDense(qrText);
   const qrDataUrl = qr?.text === qrText ? qr.url : null;
   const qrError = qr?.text === qrText ? qr.error : null;
 
@@ -69,8 +73,8 @@ export function PaymentTicketShare({
         const QR = await import("qrcode");
         const url = await QR.toDataURL(qrText, {
           margin: 2,
-          width: 240,
-          errorCorrectionLevel: "M",
+          width: qrIsDense(qrText) ? 744 : 240,
+          errorCorrectionLevel: qrErrorCorrection(qrText),
           color: { dark: "#0a0a0a", light: "#ffffff" },
         });
         if (!cancelled) setQr({ text: qrText, url, error: null });
@@ -134,12 +138,14 @@ export function PaymentTicketShare({
     <img
       src={qrDataUrl}
       alt={isAddress ? "QR code for your Gloam address" : "QR code for this claim link"}
-      width={136}
-      height={136}
-      className="gl-sheet-qr h-[136px] w-[136px] shrink-0 rounded-[14px] shadow-card"
+      width={dense ? 248 : 136}
+      height={dense ? 248 : 136}
+      className={`gl-sheet-qr shrink-0 rounded-[14px] shadow-card ${dense ? "gl-qr-dense h-[248px] w-[248px]" : "h-[136px] w-[136px]"}`}
     />
   ) : (
-    <div className="gl-sheet-qr grid h-[136px] w-[136px] shrink-0 place-items-center rounded-[14px] bg-panel px-3 text-center text-[11px] leading-snug text-mute">
+    <div
+      className={`gl-sheet-qr grid shrink-0 place-items-center rounded-[14px] bg-panel px-3 text-center text-[11px] leading-snug text-mute ${dense ? "gl-qr-dense h-[248px] w-[248px]" : "h-[136px] w-[136px]"}`}
+    >
       {qrError ?? "Making QR…"}
     </div>
   );

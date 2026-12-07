@@ -47,6 +47,7 @@ import { addChainPeople } from "./peopleStore";
 import { hasUiMultiplier, holdableTokens, SWAP_LANDABLE, swapTokenPrice } from "./vaultAssets";
 import { dailyMeans, priceAt, usdSeries } from "./priceHistory";
 import { SOLANA_ADMIN_ON, type SolanaMetrics } from "./solanaRings/metrics";
+import { STARKNET_ADMIN_ON, type StarknetMetrics } from "./starknetPrivacy/metrics";
 
 // Moved to lib/vaultAssets so the browser's read on /transparency uses them too.
 export { holdableTokens, swapTokenPrice };
@@ -252,6 +253,12 @@ export type OnchainMetrics = {
    * mainnet totals (withSolana). Absent while Solana is off.
    */
   solana?: SolanaMetrics;
+  /**
+   * Gloam on Starknet (lib/starknetPrivacy/metrics), kept apart the same way:
+   * the admin page adds it to its mainnet totals (withStarknet). Absent while
+   * Starknet is off or not on mainnet.
+   */
+  starknet?: StarknetMetrics;
   /** Both networks, newest first. */
   recent: RecentRow[];
 };
@@ -1418,6 +1425,15 @@ async function readAll(): Promise<OnchainMetrics> {
           return null;
         })
     : Promise.resolve(null);
+  // Starknet the same way: read from its relay's history, never throws, waits a set time at most.
+  const starknetRead = STARKNET_ADMIN_ON
+    ? import("./starknetPrivacy/metricsServer")
+        .then((m) => m.readStarknetMetrics(days, revenueDays, daysSince(MAINNET_LAUNCH_MS)))
+        .catch((e: unknown) => {
+          console.warn("gloam_starknet_metrics", errText(e).split("\n")[0].slice(0, 120));
+          return null;
+        })
+    : Promise.resolve(null);
   const reads = await Promise.all(nets.map((n) => readNetwork(n, days, revenueDays)));
   // People counts (lib/peopleStore): the public depositor and cash-out wallets, one-way. Never holds up the figures.
   await withTimeout(
@@ -1438,6 +1454,7 @@ async function readAll(): Promise<OnchainMetrics> {
   const networks = reads.map((r) => r.metrics(prices));
   const creator = await creatorRead;
   const solana = await solanaRead;
+  const starknet = await starknetRead;
 
   const all = combine(networks, reads.map((r) => r.state.events), days, revenueDays);
   const part = (testnet: boolean) => {
@@ -1467,6 +1484,7 @@ async function readAll(): Promise<OnchainMetrics> {
     testnet: part(true),
     ...(creator ? { creator } : {}),
     ...(solana ? { solana } : {}),
+    ...(starknet ? { starknet } : {}),
     recent: networks
       .flatMap((m) => m.recent)
       .sort((a, b) => b.ts - a.ts || Number(b.block) - Number(a.block))

@@ -16,6 +16,8 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { SOLANA_CASH_OUT_FEE_BPS, cashOutSplit } from "@/lib/solanaRings/cashOutFee";
+import { bpsPercent } from "@/lib/cashOutFee";
 import { RINGS_PRIVACY_NOTE, SOLANA_CLAIM_LINKS_ENABLED, addFeePayer, ringsAssets, ringsExplorerTx, type RingsAsset } from "@/lib/solanaRings/config";
 import { canSignOnly } from "@/lib/solanaWallet";
 import { ADD_FIRST, addAssetHref, type VaultActionId, type VaultActionInfo } from "@/lib/vaultHub";
@@ -284,7 +286,7 @@ export function SolanaAddView() {
   return (
     <div className="grid items-start gap-6">
       <section className="gl-card min-w-0 p-5 sm:p-7">
-        <h2 className="t-title text-foreground">Add privately</h2>
+        <h2 className="gl-action-title t-title text-foreground">Add privately</h2>
         <p className="mt-1 text-[14px] leading-relaxed text-mute">Move money from your Solana wallet into your private balance.</p>
 
         <div className="mt-6">
@@ -491,10 +493,12 @@ function SolanaSpendView({ kind, onReceive }: { kind: "pay" | "cashout"; onRecei
   const empty = sol.balances !== null && Object.values(sol.balances).every((v) => v === 0n);
   const title = kind === "pay" ? "Pay privately" : "Cash out";
   const toMine = kind === "cashout" && target === own;
+  // The cash-out fee (lib/solanaRings/cashOutFee), 0 while it is off or for a pay.
+  const fee = kind === "cashout" && value !== null && !problem ? cashOutSplit(value, target).fee : 0n;
 
   return (
     <section className="gl-card min-w-0 p-5 sm:p-7">
-      <h2 className="t-title text-foreground">{title}</h2>
+      <h2 className="gl-action-title t-title text-foreground">{title}</h2>
       <p className="mt-1 text-[14px] leading-relaxed text-mute">
         {kind === "pay"
           ? SOLANA_CLAIM_LINKS_ENABLED
@@ -612,6 +616,17 @@ function SolanaSpendView({ kind, onReceive }: { kind: "pay" | "cashout"; onRecei
               disabled={working}
             />
           </div>
+          {kind === "cashout" && fee > 0n && value !== null && (
+            <div className="mt-4 border-t border-line pt-3">
+              <p className="text-[13px] text-mute">{toMine ? "You get" : "They get"}</p>
+              <p className="tnum mt-1.5 truncate text-[22px] font-light leading-tight text-foreground">
+                {formatSolAmount(value - fee, asset.decimals)} <span className="text-[14px] text-mute">{asset.symbol}</span>
+              </p>
+              <p className="tnum mt-1 text-[12.5px] text-mute">
+                {bpsPercent(SOLANA_CASH_OUT_FEE_BPS)} fee: {formatSolAmount(fee, asset.decimals)} {asset.symbol}
+              </p>
+            </div>
+          )}
 
           <p className="mt-4 text-[12.5px] leading-relaxed text-mute">
             {byLink ? LINK_PRIVACY_NOTE : kind === "pay" ? RINGS_PRIVACY_NOTE : "A cash out shows the address it goes to, the token and the amount. Gloam pays the network fee."}
@@ -644,7 +659,7 @@ function SolanaSpendView({ kind, onReceive }: { kind: "pay" | "cashout"; onRecei
                         ? `To ${shortSol(target)}. The token and the amount stay hidden on Solana.${dollars != null ? ` About ${usd(dollars)}.` : ""}`
                         : `To ${toMine ? "your Solana wallet" : shortSol(target)}. It shows on Solana like any transfer.`,
                     asset,
-                    amount: value,
+                    amount: kind === "cashout" ? value - fee : value,
                     sig,
                   });
                   setAmount("");

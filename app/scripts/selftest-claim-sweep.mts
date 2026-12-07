@@ -5,7 +5,8 @@
  * pool that follows ShieldPoolPoseidon.transfer's rules (known root, nullifier
  * spent once, both outputs inserted); proofs are not checked here, the SDK's
  * sweep self-test proves one for real. Covers: a clean secure, the payer
- * spending it back first, a closed wallet prompt and a retry, a relay that
+ * spending it back first (the page told when a background secure or the sync
+ * finds that, and the payment no longer provable), a closed wallet prompt and a retry, a relay that
  * sent the move but lost its reply, a receipt that timed out, a payment not in
  * the vault yet (kept, listed apart, never counted until it lands: review
  * finding 6, 23 Oct 2026), the wrong network, and a backup restored before or
@@ -38,9 +39,20 @@ const {
   saveLocalNote,
   sumByAsset,
   unfundedClaims,
+  updateLocalNote,
 } = await import("../src/lib/shield");
-const { backupSpentCheck, claimFunded, claimNoteId, isUnsecuredClaim, reconcileClaims, reconcileUnfunded, secureClaim } =
-  await import("../src/lib/claimSweep");
+const {
+  PAYMENTS_MOVED_BACK_EVENT,
+  backupSpentCheck,
+  claimFunded,
+  claimNoteId,
+  isUnsecuredClaim,
+  markSpentNote,
+  reconcileClaims,
+  reconcileUnfunded,
+  secureClaim,
+} = await import("../src/lib/claimSweep");
+const { isReceivedPayment } = await import("../src/components/app/prove/proofUtils");
 type LocalNote = import("../src/lib/shield").LocalNote;
 type ClaimEnv = import("../src/lib/claimSweep").ClaimEnv;
 
@@ -171,6 +183,12 @@ const noWallet = async (): Promise<Hex> => {
   throw new Error("wallet should not be used");
 };
 
+/** What the page was told was moved back (PAYMENTS_MOVED_BACK_EVENT), in order. */
+const movedBack: { amountWei: string; note?: string }[][] = [];
+(globalThis.window as unknown as EventTarget).addEventListener(PAYMENTS_MOVED_BACK_EVENT, (e) =>
+  movedBack.push((e as CustomEvent).detail)
+);
+
 /** One sync, in the order hooks/useLocalShieldNotes runs it, with the spent check on the mock vault. */
 async function syncAsTheAppDoes(pool: ReturnType<typeof mockPool>, env: ClaimEnv) {
   await reconcileUnfunded(env);
@@ -221,6 +239,78 @@ await test("payer spends it back first: the claim is dropped, nothing counted", 
   assert.equal(byId(claim.id).secured, undefined);
   assert.equal(freshOf(claim).length, 0, "nothing proved or saved for a spent note");
   assert.equal(total(counted(claim)), 0n);
+  assert.equal(movedBack.length, 0, "a secure someone asked for says so on its own screen, not in the page notice");
+  assert.equal(isReceivedPayment(byId(claim.id)), false, "and a payment moved back can't be proved");
+});
+
+await test("payer spends it back before a background secure: the page is told, once", async () => {
+  const pool = mockPool();
+  const claim = await claimed(pool, 8_000_000n);
+  pool.spent.add(lc(claim.nullifier!));
+  const before = movedBack.length;
+  const r = await secureClaim({ note: claim, relay: true, background: true, sendWithWallet: noWallet }, pool.env());
+  assert.equal(r.status, "already_spent");
+  assert.equal(byId(claim.id).status, "recovered");
+  assert.equal(movedBack.length, before + 1, "the payee is told");
+  assert.deepEqual(movedBack.at(-1), [{ chainId: net.chainId, pool: POOL, asset: ASSET, amountWei: "8000000", note: "Invoice 042" }]);
+  // the sync finds it spent next: marked already, so nothing is said twice
+  markSpentNote(claim.id);
+  assert.equal(movedBack.length, before + 1);
+});
+
+await test("the sync finds a claim spent before it was secured: the page is told, once", async () => {
+  const pool = mockPool();
+  const claim = await claimed(pool, 6_000_000n);
+  assert.equal(isReceivedPayment(byId(claim.id)), true, "claimed and not moved: it can be proved");
+  pool.spent.add(lc(claim.nullifier!));
+  const before = movedBack.length;
+  markSpentNote(claim.id);
+  assert.equal(byId(claim.id).status, "recovered");
+  assert.equal(movedBack.length, before + 1, "the payee is told");
+  assert.equal(movedBack.at(-1)![0]!.amountWei, "6000000");
+  markSpentNote(claim.id);
+  assert.equal(movedBack.length, before + 1, "and only once (another view's sync)");
+  assert.equal(isReceivedPayment(byId(claim.id)), false, "it can no longer be proved");
+});
+
+await test("the payee spends a payment before securing it: it can still be proved", async () => {
+  const pool = mockPool();
+  // our own send marks it spent first (MoveView): the sync then has nothing to say
+  const claim = await claimed(pool, 5_000_000n);
+  const before = movedBack.length;
+  await updateLocalNote(claim.id, { status: "recovered", movedBack: false });
+  pool.spent.add(lc(claim.nullifier!));
+  markSpentNote(claim.id);
+  assert.equal(movedBack.length, before, "nothing said");
+  assert.equal(isReceivedPayment(byId(claim.id)), true, "our own spend: still provable");
+  // the sync sees our spend before the send marks it: told once, then provable again
+  const raced = await claimed(pool, 3_500_000n);
+  pool.spent.add(lc(raced.nullifier!));
+  markSpentNote(raced.id);
+  assert.equal(isReceivedPayment(byId(raced.id)), false, "looks moved back for a moment");
+  await updateLocalNote(raced.id, { status: "recovered", movedBack: false });
+  assert.equal(isReceivedPayment(byId(raced.id)), true, "our send lands: provable again");
+});
+
+await test("a spent note that is no claim, or a claim with our own move on its way, is marked with no word", async () => {
+  const pool = mockPool();
+  const before = movedBack.length;
+  // a secured claim: its fresh note is spent later, by us
+  const claim = await claimed(pool, 4_000_000n);
+  const r = await secureClaim({ note: claim, relay: true, sendWithWallet: noWallet }, pool.env());
+  assert.equal(r.status, "swept");
+  const [fresh] = freshOf(claim);
+  markSpentNote(fresh!.id);
+  assert.equal(byId(fresh!.id).status, "recovered");
+  assert.equal(isReceivedPayment(byId(claim.id)), true, "a secured payment still counts once spent");
+  // a claim whose move went out and isn't settled yet: that move is what spent it
+  const pending = await claimed(pool, 2_000_000n);
+  const move = `swp-${Date.now()}`;
+  await saveLocalNote({ ...pending, id: move, commitment: `0x${"ab".repeat(32)}` as Hex, sweepPending: true, sweptFrom: { id: pending.id, nullifier: pending.nullifier! } });
+  markSpentNote(pending.id);
+  assert.equal(byId(pending.id).status, "recovered");
+  assert.equal(movedBack.length, before, "nothing said");
+  await setAllNotes(getAllNotes().filter((n) => n.id !== move));
 });
 
 await test("wallet prompt closed, then a retry through the relay", async () => {

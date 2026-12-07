@@ -60,13 +60,15 @@ jobs:
 
       # The relay's revert limits (one sender's share, one note's two tries an hour on
       # every network) and screening on the bridge and cross-chain cash-out routes (a
-      # Solana recipient or payer screened too), against fake chains. No network.
+      # Solana recipient or payer screened too), against fake chains; private Montra
+      # launches and buys against the compiled launcher's own vectors. No network.
       - name: App relay and screening self-tests
         working-directory: app
         run: |
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-relay-review.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-screening-routes.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-sweep-web.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-montra.mts
 
       # Solana (off by default): account derivation, the proxy allowlist and the relay
       # policy; money from another chain made private (the relay's deposit rule, the
@@ -130,7 +132,10 @@ jobs:
       # tamper and wrong chain refused. Starknet Quest: the link hash, the account's own
       # signature (every wrong key, account and wallet refused), open and deposit read from
       # the pool's events counting only the relay's transactions, first link wins, the
-      # check's answer and its caches.
+      # check's answer and its caches. /admin: the relay's real mainnet history (fixtures),
+      # each kind of relay transaction read from its receipt (adds, payments never summed,
+      # cash-outs, Circle bring-ins and burns, fees as charged), the figures and net in,
+      # the mainnet totals with Starknet in, reading the relay over reads, and the page.
       # No network. The devnet end to ends (scripts/e2e-starknet-devnet.mts,
       # scripts/e2e-starknet-sdk-devnet.mts for the SDK, scripts/e2e-starknet-prove-devnet.mts
       # for Prove) run locally.
@@ -147,10 +152,12 @@ jobs:
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-site.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-prove-starknet.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-cctp.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-keep.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-cctp-relay.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-cctp-solana.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-cctp-out.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-quest.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-metrics.mts
 
       # Every token amount the app shows: two places, cut down and never rounded up,
       # "<0.01" for dust, "0.00" for zero, thousands separators, 6- and 18-decimal

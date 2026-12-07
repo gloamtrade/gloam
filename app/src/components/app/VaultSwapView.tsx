@@ -775,7 +775,7 @@ export function VaultSwapView() {
     <div className="grid items-start gap-6">
       <div className="gl-card min-w-0 p-5 sm:p-7">
         <div className="min-w-0 pb-6">
-          <h2 className="t-title text-foreground">Swap</h2>
+          <h2 className="gl-action-title t-title text-foreground">Swap</h2>
           <p className="mt-1 text-[14px] leading-relaxed text-mute">
             Who swapped stays private. The tokens and amounts show, like any trade.
           </p>

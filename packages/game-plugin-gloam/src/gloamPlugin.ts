@@ -37,7 +37,7 @@ const DESCRIPTION = `A worker that holds and moves money privately with Gloam, a
 It can:
 - show the agent's private balance and Gloam address
 - add money from the agent's wallet to its private balance (a public deposit; spending from it is private)
-- pay privately to a Gloam address (gloamr1.…), a Gloam payment request link, or by claim link for someone with no Gloam address
+- pay privately to a Gloam address (gloamr2.… or gloamr1.…), a Gloam payment request link, or by claim link for someone with no Gloam address
 - receive: share its Gloam address, make a payment request link, pick up payments sent to it, or claim a claim link
 - cash out from the private balance to a public 0x address (the cash out itself is public)
 - prove it holds at least an amount privately, for one named reader, without showing the balance
@@ -112,7 +112,7 @@ class GloamPlugin {
     return new GameFunction({
       name: "gloam_pay_privately",
       description:
-        'Pay privately from the private balance. `to` is a Gloam address (gloamr1.…), a Gloam payment request link (https://gloam.trade/app/vault?…#to=…), or the words "claim link" to pay someone who has no Gloam address (the link goes to the owner, or sealed to seal_to). The chain shows a shielded transfer, not the amount or the parties. Refused when over the owner\'s limits.',
+        'Pay privately from the private balance. `to` is a Gloam address (gloamr2.… or gloamr1.…), a Gloam payment request link (https://gloam.trade/app/vault?…#to=…), or the words "claim link" to pay someone who has no Gloam address (the link goes to the owner, or sealed to seal_to). The chain shows a shielded transfer, not the amount or the parties. Refused when over the owner\'s limits.',
       args: [
         { name: "to", description: 'A Gloam address, a payment request link, or "claim link".', type: "string" },
         { name: "amount", description: "How much, in the asset's units. Leave out when the payment request names it.", type: "string", optional: true },

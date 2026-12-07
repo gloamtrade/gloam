@@ -59,6 +59,8 @@ export function emailProblem(raw: string): string | null {
   const e = cleanEmail(raw);
   if (!e) return "Enter your email.";
   if (e.length > 254 || !/^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[^\s@.]{2,}$/.test(e)) return "Enter a full email, like you@example.com.";
+  // Turnkey treats @example.com as a test contact in production too (no mail, code always 000000), so anyone could open one.
+  if (e.toLowerCase().endsWith("@example.com")) return "Use your own email address.";
   return null;
 }
 

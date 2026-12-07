@@ -87,7 +87,7 @@ An ACP agent's Privy smart wallet can be the sender instead of a local key:
 |---|---|---|
 | `gloam_private_balance` | Private balance per asset, wallet balance, Gloam address, limits left today | Nothing |
 | `gloam_add_privately` | Deposit from the wallet into the private balance | The deposit: wallet, asset, amount |
-| `gloam_pay_privately` | Pay a Gloam address (`gloamr1.…`), a payment request link, or by claim link | A shielded transfer only |
+| `gloam_pay_privately` | Pay a Gloam address (`gloamr2.…` or `gloamr1.…`), a payment request link, or by claim link | A shielded transfer only |
 | `gloam_receive` | `address`, `request` (a payment request link), `check` (pick up payments sent to it), `claim` (a claim link or a code sealed to the agent) | A shielded transfer only |
 | `gloam_cash_out` | Private balance to a 0x address (0.5% fee on mainnet, 0.25% on Base Sepolia) | The exit: asset, amount, recipient |
 | `gloam_prove_funds` | A proof it holds at least an amount, for one named reader | Nothing (the proof itself carries the backing notes' nullifiers) |
@@ -222,7 +222,7 @@ forgets a note once a send has started:
 - `gloam_receive` with `claim` takes `claim_link` from the planner. A plain
   claim link is a bearer secret, and it passes through Virtuals' hosted planner
   on its way in. The safe ways: have payers pay the agent's Gloam address
-  (`gloamr1.…`, nothing secret); or have them seal the link to that address and
+  (`gloamr2.…`, nothing secret); or have them seal the link to that address and
   pass the sealed code (`gloam2t.…`), which only this agent opens; or claim in
   your own code with `plugin.agent.claim(link)`, outside GAME.
 

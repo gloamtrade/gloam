@@ -377,7 +377,7 @@ const { proofBytes, publicSignals } = await prover(circomInput);`}</code>
       <ol>
         <li>
           <strong>Hold a receive key.</strong> <code>generateReceiveKey()</code>{" "}
-          gives you a Gloam address (<code>gloamr1.…</code>) to share and a
+          gives you a Gloam address (<code>gloamr2.…</code>) to share and a
           private key to keep on your server.
         </li>
         <li>
@@ -413,7 +413,7 @@ const { proofBytes, publicSignals } = await prover(circomInput);`}</code>
 } from "@gloamtrade/sdk";
 
 const net = mainnetNetwork("robinhood")!;
-const key = await generateReceiveKey();       // keep key.privateJwk secret
+const key = await generateReceiveKey();       // keep the whole key secret, mlkemSeed included
 const usdg = findRequestAsset(net, "USDG")!;  // the token you credit
 
 const link = buildPaymentRequestLink({
@@ -446,6 +446,25 @@ for (const p of payments) {
         <code>openIncomingPayment</code>, which says whether the payment is
         ready, has not landed yet, or was already spent. A complete, runnable
         version is in <code>packages/sdk/examples/receive-and-credit.ts</code>.
+      </p>
+
+      <h3 id="post-quantum">Post-quantum addresses</h3>
+      <p>
+        From 0.12.0, <code>generateReceiveKey()</code> makes a{" "}
+        <code>gloamr2.…</code> address. Payments to it are sealed twice, with
+        ML-KEM-768 and P-256, so opening one takes both halves of your key.
+        Store the whole <code>ReceiveKey</code>: its <code>mlkemSeed</code> is
+        as secret as <code>privateJwk</code>.
+      </p>
+      <p>
+        A key made before 0.12.0 keeps working. <code>upgradeReceiveKey(key)</code>{" "}
+        adds the ML-KEM half to the same P-256 key, and payments to its old{" "}
+        <code>gloamr1.…</code> address still open with it.{" "}
+        <code>classicReceiveTag(tag)</code> gives that older form, and{" "}
+        <code>isOwnReceiveTag(payTo, key)</code> accepts either. Payers need SDK
+        0.12.0 or later to pay a <code>gloamr2.…</code> address;{" "}
+        <code>generateReceiveKey({"{ postQuantum: false }"})</code> still makes
+        a classic key.
       </p>
 
       <h2>Public inputs are pinned</h2>

@@ -201,7 +201,7 @@ export async function runPrivateNameClaim(args: {
     .readContract({ address: network.pool, abi: shieldPoolAbi, functionName: "commitmentSeen", args: [refundNote.commitment] })
     .catch(() => null);
   // either way the note is spent
-  updateLocalNote(target.id, { status: "recovered", txHash: hash });
+  updateLocalNote(target.id, { status: "recovered", movedBack: false, txHash: hash });
   // unread: the refund note stays pending until a sync sees which it was
   if (refunded === null) throw new Error(CLAIM_MAYBE_SENT);
   if (refunded) {

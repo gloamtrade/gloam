@@ -8,6 +8,7 @@ import { readDemo } from "@/lib/demoFlag";
 import { unlockNoteVault, syncFromDisk, onNotesSaved, notesKey } from "@/lib/noteVault";
 import {
   isUnsecuredClaim,
+  markSpentNote,
   reconcileClaims,
   reconcileUnfunded,
   reopenGhostEthNotes,
@@ -93,11 +94,12 @@ export function useLocalShieldNotes(address?: string | null) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wallet, network.key, shownAccount]);
 
-  // every note asked at once (lib/spentCheck), not one read after another
+  // every note asked at once (lib/spentCheck), not one read after another; a claimed
+  // payment found spent before it was secured is said on the page (lib/claimSweep markSpentNote)
   const reconcileSpent = useCallback(
     async (notes: LocalNote[], net: GloamNetwork) => {
       if (!net.pool) return;
-      const any = await markSpentNotes(publicClientFor(net), notes, net).catch(() => false);
+      const any = await markSpentNotes(publicClientFor(net), notes, net, markSpentNote).catch(() => false);
       if (any && shownKey.current === net.key) {
         setLocal(loadWalletNotes(address, net));
       }

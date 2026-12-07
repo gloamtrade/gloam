@@ -1,7 +1,7 @@
 /**
  * Payments to your Gloam address land in your private balance on their own.
  *
- * Someone who pays a Gloam address (gloamr1…, or a name that points to one)
+ * Someone who pays a Gloam address (gloamr2… or gloamr1…, or a name that points to one)
  * posts the payment's code, encrypted to that address, on the network's
  * payment-memo board. Only the browser holding the address's receive key can
  * open it. This reads the board and, for every payment that opens with this
@@ -16,10 +16,16 @@
  * account and vault), a few blocks back in case of a reorg, and at most once a
  * minute. Nothing is sent anywhere: the board is read like any other log, and
  * every payment is checked against the vault before it is counted.
+ *
+ * A payment already spent when it is found is never saved. If it was posted
+ * since this page last read the board, and no note here came from it, the page
+ * says it was moved back before it was secured (lib/claimSweep
+ * announceMovedBack). A first read (a new page, a new device, a restore) says
+ * nothing about what it finds spent: that is history, most of it secured long ago.
  */
 import type { Address, Hex, PublicClient } from "viem";
 import { keepStorage } from "./backupGate";
-import { CLAIM_PREFIX } from "./claimSweep";
+import { CLAIM_PREFIX, announceMovedBack, type MovedBackPayment } from "./claimSweep";
 import { accountShown } from "./accountSlot";
 import { receiveCursorEpoch, receiveCursorKey } from "./receiveCursor";
 import { knownTokens } from "./tokens";
@@ -47,6 +53,8 @@ export type ReceivedPayment = {
   networkKey: NetworkKey;
   asset: Address;
   amountWei: string;
+  /** The note it was saved as (receivedNoteId), so the page can say once it is secured. */
+  noteId?: string;
 };
 
 /** Blocks read again each time, in case the last ones were reorganised away. */
@@ -88,6 +96,13 @@ export function receivedNoteId(commitment: string): string {
   return `${CLAIM_PREFIX}rx-${commitment.toLowerCase()}`;
 }
 
+/** Whether a note here came from this payment: a secure or split of it, made in this browser or restored from a backup. */
+function movedFromHere(commitment: Hex, nullifier: Hex): boolean {
+  const id = receivedNoteId(commitment);
+  const spend = nullifier.toLowerCase();
+  return getAllNotes().some((n) => n.sweptFrom != null && (n.sweptFrom.id === id || n.sweptFrom.nullifier.toLowerCase() === spend));
+}
+
 function readCursor(key: string): bigint | null {
   try {
     const v = window.localStorage.getItem(key);
@@ -124,6 +139,8 @@ export async function receiveWaitingPayments(
   const now = opts.now ?? Date.now();
   if (running.has(runKey)) return [];
   if (!opts.force && now - (lastRun.get(runKey) ?? 0) < RECEIVE_EVERY_MS) return [];
+  // this page has read this board before: a payment posted since is news, not history
+  const readBefore = lastRun.has(runKey);
   running.add(runKey);
   lastRun.set(runKey, now);
   // a reset during this pass (keys restored, new address) wins: its cursor isn't written over
@@ -142,6 +159,7 @@ export async function receiveWaitingPayments(
         .map((n) => n.commitment.toLowerCase())
     );
     const found: { local: Omit<LocalNote, "id" | "leafIndex" | "unfunded">; label: string; note?: string }[] = [];
+    const movedBack: MovedBackPayment[] = [];
     for (const m of memos) {
       const commitmentNamed = m.paymentCommitment.toLowerCase();
       if (mine.has(commitmentNamed)) continue;
@@ -168,7 +186,13 @@ export async function receiveWaitingPayments(
         client.readContract({ address: pool, abi: shieldPoolAbi, functionName: "commitmentSeen", args: [commitment] }),
         client.readContract({ address: pool, abi: shieldPoolAbi, functionName: "isSpent", args: [nullifier] }),
       ]);
-      if (!inVault || spent) continue;
+      if (!inVault) continue;
+      if (spent) {
+        if (readBefore && cursor != null && m.blockNumber != null && m.blockNumber > cursor && !movedFromHere(commitment, nullifier)) {
+          movedBack.push({ chainId: net.chainId, pool, asset: pack.asset, amountWei: pack.amountWei, ...(pack.note ? { note: pack.note } : {}) });
+        }
+        continue;
+      }
       mine.add(commitment);
       found.push({
         label: receivedLabel(net, pack.amountWei, pack.asset),
@@ -224,8 +248,10 @@ export async function receiveWaitingPayments(
       networkKey: net.key,
       asset: f.local.asset,
       amountWei: f.local.amountWei,
+      noteId: receivedNoteId(f.local.commitment),
     }));
     if (landed.length) window.dispatchEvent(new CustomEvent<ReceivedPayment[]>(PAYMENTS_RECEIVED_EVENT, { detail: landed }));
+    announceMovedBack(movedBack);
     return landed;
   } catch {
     // a failed read changes nothing: the cursor stays, and the next pass reads the same blocks
