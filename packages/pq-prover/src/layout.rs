@@ -35,23 +35,27 @@ pub struct Layout {
     /// constraint row -> row position
     pub rowmap: Vec<u32>,
     pub templates: Vec<Template>,
-    /// per constraint row: the group whose internal and constant terms the template covers
-    pub covered: Vec<u32>,
-    /// per compact private column: its group
-    pub group_of: Vec<u32>,
+    /// per constraint row and matrix: terms a template covers
+    pub covered: Vec<[Vec<bool>; 3]>,
+    /// template terms an instance lacks, to subtract: (row position, matrix, W position or
+    /// CONST for the constant wire, negated value)
+    pub cancel: Vec<(u32, u8, i64, F)>,
 }
 
-/// Group key from a Circom signal name: the path up to the first array index
-/// (`main.tree.hashers[3]`), else the first two components (`main.commitH`).
-fn group_key(name: &str) -> &str {
-    if let Some(i) = name.find(']') {
-        return &name[..=i];
+/// Marker for the constant wire in `Layout::cancel`.
+pub const CONST_COL: i64 = -1;
+
+/// Group key from a Circom signal name: the component path through the first array-indexed
+/// component within two levels (`main.tree.hashers[3]`), else the top-level component
+/// (`main.commitH`, `main.rcPay`). Array indexes on the signal itself do not count.
+fn group_key(name: &str) -> String {
+    let parts: Vec<&str> = name.split('.').collect();
+    for i in 1..parts.len().min(3) {
+        if i + 1 < parts.len() && parts[i].contains('[') {
+            return parts[..=i].join(".");
+        }
     }
-    let mut dots = name.match_indices('.');
-    match (dots.next(), dots.next()) {
-        (Some(_), Some((j, _))) => &name[..j],
-        _ => name,
-    }
+    parts[..parts.len().min(2)].join(".")
 }
 
 /// Group of each compact private column from a Circom .sym file (`label,wire,component,name`).
@@ -73,11 +77,80 @@ pub fn groups_from_sym(sym: &str, n_pub: usize, n_comp: usize) -> Result<Vec<u32
         if out[i] != NONE {
             continue;
         }
-        let key = group_key(name).to_string();
         let next = ids.len() as u32;
-        out[i] = *ids.entry(key).or_insert(next);
+        out[i] = *ids.entry(group_key(name)).or_insert(next);
     }
     Ok(out)
+}
+
+/// A group's rows in canonical form: per row, sorted (matrix, local column or CONST, value).
+type Form = Vec<Vec<(u8, i64, Word)>>;
+const CONST: i64 = -1;
+
+/// Terms in the multiset difference `a - b` of two sorted rows, after shifting b's columns.
+fn row_diff(a: &[(u8, i64, Word)], b: &[(u8, i64, Word)]) -> (usize, usize) {
+    // returns (|a - b|, |b - a|)
+    let (mut i, mut j, mut only_a, mut only_b) = (0, 0, 0, 0);
+    while i < a.len() && j < b.len() {
+        match a[i].cmp(&b[j]) {
+            std::cmp::Ordering::Equal => {
+                i += 1;
+                j += 1;
+            }
+            std::cmp::Ordering::Less => {
+                only_a += 1;
+                i += 1;
+            }
+            std::cmp::Ordering::Greater => {
+                only_b += 1;
+                j += 1;
+            }
+        }
+    }
+    (only_a + a.len() - i, only_b + b.len() - j)
+}
+
+fn shifted(row: &[(u8, i64, Word)], dc: i64) -> Vec<(u8, i64, Word)> {
+    let mut v: Vec<(u8, i64, Word)> =
+        row.iter().map(|(m, c, w)| (*m, if *c == CONST { CONST } else { c + dc }, *w)).collect();
+    v.sort();
+    v
+}
+
+/// Template rows (inside the slot) of a reference form.
+fn template_of(form: &Form, slot: i64) -> Form {
+    form.iter()
+        .take(slot as usize)
+        .map(|r| r.iter().filter(|(_, c, _)| *c == CONST || *c < slot).cloned().collect())
+        .collect()
+}
+
+/// Terms that do not cancel between a template and an instance placed with shifts (dr, dc).
+fn diff_cost(tmpl: &Form, inst: &Form, dr: i64, dc: i64, slot: i64) -> usize {
+    let mut cost = 0;
+    let mut seen = vec![false; tmpl.len()];
+    for (i, row) in inst.iter().enumerate() {
+        let j = i as i64 + dr;
+        if j < 0 || j >= slot {
+            cost += row.len();
+            continue;
+        }
+        let sh = shifted(row, dc);
+        if (j as usize) < tmpl.len() {
+            seen[j as usize] = true;
+            let (a, b) = row_diff(&tmpl[j as usize], &sh);
+            cost += a + b;
+        } else {
+            cost += sh.len();
+        }
+    }
+    cost + tmpl.iter().zip(&seen).filter(|(_, s)| !**s).map(|(r, _)| r.len()).sum::<usize>()
+}
+
+struct Instance {
+    group: usize,
+    dr: i64,
+    dc: i64,
 }
 
 /// Plan the layout. `rows` use compact columns (private `i < n_comp`, public `PUB | w`); the
@@ -92,8 +165,7 @@ pub fn plan(
 ) -> Result<Layout, Error> {
     let l = 8.min(mu).min(nu);
     let slot = 1usize << l;
-    let none = vec![NONE; n_comp];
-    let group_of: Vec<u32> = groups.map(|g| g.to_vec()).unwrap_or(none);
+    let group_of: Vec<u32> = groups.map(|g| g.to_vec()).unwrap_or_else(|| vec![NONE; n_comp]);
     let n_groups = group_of.iter().filter(|g| **g != NONE).map(|g| *g as usize + 1).max().unwrap_or(0);
 
     // wires of each group, ascending; local index = rank
@@ -103,10 +175,10 @@ pub fn plan(
             wires[*g as usize].push(i as u32);
         }
     }
-    let mut local = vec![0u32; n_comp];
+    let mut local = vec![0i64; n_comp];
     for ws in &wires {
         for (j, w) in ws.iter().enumerate() {
-            local[*w as usize] = j as u32;
+            local[*w as usize] = j as i64;
         }
     }
     // each Circom row belongs to the group holding most of its private wires
@@ -126,49 +198,70 @@ pub fn plan(
             group_rows[*g as usize].push(r);
         }
     }
-    // canonical internal form of each group: local column (or the constant), matrix, value
-    let internal = |r: usize, c: u32| -> Option<u32> {
+    // the group-internal terms of a row: local column (or CONST), with the term's place
+    let internal = |r: usize, c: u32| -> Option<i64> {
         if c == PUB {
-            Some(slot as u32)
+            Some(CONST)
         } else if c & PUB == 0 && group_of[c as usize] == row_group[r] {
             Some(local[c as usize])
         } else {
             None
         }
     };
-    type Form = Vec<Vec<(u8, u32, Word)>>;
-    let mut buckets: HashMap<Form, Vec<u32>> = HashMap::new();
-    for g in 0..n_groups {
-        let rs = &group_rows[g];
-        if rs.len() * 4 < slot || rs.len() > slot || wires[g].len() > slot {
-            continue;
-        }
-        let mut form: Form = Vec::with_capacity(rs.len());
-        for &r in rs {
-            let mut f: Vec<(u8, u32, Word)> = Vec::new();
-            for (m, lc) in rows[r].iter().enumerate() {
-                for (c, v) in lc {
-                    if let Some(lcol) = internal(r, *c) {
-                        f.push((m as u8, lcol, to_word(v)));
+    let form_of = |g: usize| -> Form {
+        group_rows[g]
+            .iter()
+            .map(|&r| {
+                let mut f: Vec<(u8, i64, Word)> = Vec::new();
+                for (m, lc) in rows[r].iter().enumerate() {
+                    for (c, v) in lc {
+                        if let Some(lc) = internal(r, *c) {
+                            f.push((m as u8, lc, to_word(v)));
+                        }
+                    }
+                }
+                f.sort();
+                f
+            })
+            .collect()
+    };
+    // candidates: blocks of 64..512 rows; each joins the first template it nearly matches
+    // (shifts up to 8 rows/columns, at most 5% of the template's terms left over), else starts one
+    let mut cands: Vec<usize> = (0..n_groups)
+        .filter(|&g| group_rows[g].len() * 4 >= slot && group_rows[g].len() <= 2 * slot && wires[g].len() <= 2 * slot)
+        .collect();
+    cands.sort_by_key(|&g| group_rows[g][0]);
+    let mut tmpls: Vec<(Form, Vec<Instance>)> = Vec::new();
+    for &g in &cands {
+        let form = form_of(g);
+        let mut placed = false;
+        for (tf, insts) in tmpls.iter_mut() {
+            let terms: usize = tf.iter().map(|r| r.len()).sum();
+            let mut best = (usize::MAX, 0, 0);
+            for dr in -8i64..=8 {
+                for dc in -8i64..=8 {
+                    let cost = diff_cost(tf, &form, dr, dc, slot as i64);
+                    if cost < best.0 {
+                        best = (cost, dr, dc);
                     }
                 }
             }
-            f.sort();
-            form.push(f);
+            if best.0 * 20 <= terms {
+                insts.push(Instance { group: g, dr: best.1, dc: best.2 });
+                placed = true;
+                break;
+            }
         }
-        buckets.entry(form).or_default().push(g as u32);
+        if !placed {
+            tmpls.push((template_of(&form, slot as i64), vec![Instance { group: g, dr: 0, dc: 0 }]));
+        }
     }
-    // templates: forms with two or more instances, ordered by their first row
-    let mut tmpl_groups: Vec<Vec<u32>> = buckets.into_values().filter(|gs| gs.len() >= 2).collect();
-    for gs in tmpl_groups.iter_mut() {
-        gs.sort_by_key(|g| group_rows[*g as usize][0]);
-    }
-    tmpl_groups.sort_by_key(|gs| group_rows[gs[0] as usize][0]);
+    tmpls.retain(|(_, insts)| insts.len() >= 2);
     let max_slots = 1usize << (mu.min(nu) - l);
     let mut total = 0;
-    tmpl_groups.retain(|gs| {
-        if total + gs.len() <= max_slots {
-            total += gs.len();
+    tmpls.retain(|(_, insts)| {
+        if total + insts.len() <= max_slots {
+            total += insts.len();
             true
         } else {
             false
@@ -179,34 +272,86 @@ pub fn plan(
     let mut colmap = vec![NONE; n_comp];
     let mut row_used = vec![false; 1 << mu];
     let mut col_used = vec![false; 1 << nu];
-    let mut covered = vec![NONE; rows.len()];
+    // per row and matrix: which terms the template covers
+    let mut covered: Vec<[Vec<bool>; 3]> =
+        rows.iter().map(|r| [vec![false; r[0].len()], vec![false; r[1].len()], vec![false; r[2].len()]]).collect();
+    // template terms an instance lacks: (slot row, matrix, slot column or CONST, value), subtracted
+    let mut cancel: Vec<(u32, u8, i64, F)> = Vec::new();
     let mut templates = Vec::new();
     let mut s = 0u32;
-    for gs in &tmpl_groups {
-        let first = gs[0] as usize;
-        let mut trows = Vec::with_capacity(group_rows[first].len());
-        for &r in &group_rows[first] {
+    for (tf, insts) in &tmpls {
+        let width = tf.iter().flatten().filter(|(_, c, _)| *c != CONST).map(|(_, c, _)| *c + 1).max().unwrap_or(0);
+        let mut trows: Vec<[Vec<(u32, F)>; 3]> = Vec::with_capacity(tf.len());
+        for r in tf {
             let mut tr: [Vec<(u32, F)>; 3] = Default::default();
-            for (m, lc) in rows[r].iter().enumerate() {
-                for (c, v) in lc {
-                    if let Some(lcol) = internal(r, *c) {
-                        tr[m].push((lcol, *v));
-                    }
-                }
+            for (m, c, w) in r {
+                let col = if *c == CONST { slot as u32 } else { *c as u32 };
+                tr[*m as usize].push((col, crate::field::from_word(w).unwrap()));
             }
             trows.push(tr);
         }
-        let mut slots = Vec::with_capacity(gs.len());
-        for &g in gs {
+        let mut slots = Vec::with_capacity(insts.len());
+        for inst in insts {
             let base = s as usize * slot;
-            for (j, &r) in group_rows[g as usize].iter().enumerate() {
-                rowmap[r] = (base + j) as u32;
+            for j in 0..tf.len() {
                 row_used[base + j] = true;
-                covered[r] = g;
             }
-            for (j, &w) in wires[g as usize].iter().enumerate() {
-                colmap[w as usize] = (base + j) as u32;
-                col_used[base + j] = true;
+            for c in 0..width as usize {
+                col_used[base + c] = true;
+            }
+            let mut seen = vec![false; tf.len()];
+            for (i, &r) in group_rows[inst.group].iter().enumerate() {
+                let j = i as i64 + inst.dr;
+                if j < 0 || j >= slot as i64 {
+                    continue;
+                }
+                rowmap[r] = (base as i64 + j) as u32;
+                row_used[(base as i64 + j) as usize] = true;
+                if j as usize >= tf.len() {
+                    continue;
+                }
+                seen[j as usize] = true;
+                // match this row's internal terms against template row j (multiset)
+                let mut avail: HashMap<(u8, i64, Word), usize> = HashMap::new();
+                for t in &tf[j as usize] {
+                    *avail.entry(t.clone()).or_default() += 1;
+                }
+                for (m, lc) in rows[r].iter().enumerate() {
+                    for (k, (c, v)) in lc.iter().enumerate() {
+                        if let Some(lcol) = internal(r, *c) {
+                            let sc = if lcol == CONST { CONST } else { lcol + inst.dc };
+                            if sc != CONST && (sc < 0 || sc >= slot as i64) {
+                                continue;
+                            }
+                            let key = (m as u8, sc, to_word(v));
+                            if let Some(n) = avail.get_mut(&key) {
+                                if *n > 0 {
+                                    *n -= 1;
+                                    covered[r][m][k] = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                for ((m, c, w), n) in avail {
+                    for _ in 0..n {
+                        cancel.push(((base as i64 + j) as u32, m, if c == CONST { CONST } else { base as i64 + c }, -crate::field::from_word(&w).unwrap()));
+                    }
+                }
+            }
+            for (j, sn) in seen.iter().enumerate() {
+                if !sn {
+                    for (m, c, w) in &tf[j] {
+                        cancel.push(((base + j) as u32, *m, if *c == CONST { CONST } else { base as i64 + c }, -crate::field::from_word(w).unwrap()));
+                    }
+                }
+            }
+            for (i, &w) in wires[inst.group].iter().enumerate() {
+                let c = i as i64 + inst.dc;
+                if c >= 0 && c < slot as i64 {
+                    colmap[w as usize] = (base as i64 + c) as u32;
+                    col_used[(base as i64 + c) as usize] = true;
+                }
             }
             slots.push(s);
             s += 1;
@@ -240,13 +385,5 @@ pub fn plan(
             col_used[next] = true;
         }
     }
-    Ok(Layout { l, colmap, rowmap, templates, covered, group_of })
-}
-
-impl Layout {
-    /// Is term column `c` of row `r` covered by the row's template?
-    pub fn is_covered(&self, r: usize, c: u32) -> bool {
-        let g = self.covered[r];
-        g != NONE && (c == PUB || (c & PUB == 0 && self.group_of[c as usize] == g))
-    }
+    Ok(Layout { l, colmap, rowmap, templates, covered, cancel })
 }

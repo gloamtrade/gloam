@@ -326,28 +326,35 @@ impl Circuit {
                 lay.colmap[c as usize]
             }
         };
-        // rows by position, and the residual (terms no template covers)
+        // rows by position, and the residual: terms no template covers, plus the negated
+        // template terms an instance lacks
         let mut rows: Vec<[Vec<Term>; 3]> = vec![Default::default(); 1 << params.mu];
-        let mut residual: Vec<(u32, [Vec<(u32, F)>; 3])> = Vec::new();
+        let mut res_map: HashMap<u32, [Vec<(u32, F)>; 3]> = HashMap::new();
         for (r, row) in crow.iter().enumerate() {
             let pos = lay.rowmap[r];
-            let mut res: [Vec<(u32, F)>; 3] = Default::default();
             for m in 0..3 {
-                for (c, v) in &row[m] {
+                for (k, (c, v)) in row[m].iter().enumerate() {
                     rows[pos as usize][m].push((pos_col(*c), *v));
-                    if !lay.is_covered(r, *c) {
-                        res[m].push((pos_col(*c), *v));
+                    if !lay.covered[r][m][k] {
+                        res_map.entry(pos).or_default()[m].push((pos_col(*c), *v));
                     }
                 }
             }
-            if res.iter().any(|x| !x.is_empty()) {
-                residual.push((pos, res));
-            }
         }
+        for (pos, m, c, v) in &lay.cancel {
+            let col = if *c == layout::CONST_COL { nw as u32 } else { *c as u32 };
+            res_map.entry(*pos).or_default()[*m as usize].push((col, *v));
+        }
+        let mut residual: Vec<(u32, [Vec<(u32, F)>; 3])> = res_map.into_iter().collect();
         residual.sort_by_key(|x| x.0);
         let blob = build_blob(&params, n_pub, f.n_wires, &lay, &residual)?;
         let digest = keccak(&[&blob]);
-        let values = parse_blob(&blob).ok_or(Error::Internal("blob does not parse"))?.values;
+        let pb = parse_blob(&blob).ok_or(Error::Internal("blob does not parse"))?;
+        // the blob must describe exactly the permuted Circom matrices
+        if !same_matrices(&pb.expand(), &rows) || pb.colmap != lay.colmap {
+            return Err(Error::Internal("blob does not match the circuit"));
+        }
+        let values = pb.values;
         Ok(Circuit { kind, params, n_wires: f.n_wires, n_pub, n_priv, colmap: lay.colmap, rows, values, blob, digest })
     }
 
@@ -399,6 +406,23 @@ impl Circuit {
     pub fn nnz(&self) -> usize {
         self.rows.iter().map(|r| r[0].len() + r[1].len() + r[2].len()).sum()
     }
+}
+
+/// Do two row lists describe the same matrices (sums per row, matrix and column)?
+fn same_matrices(a: &[[Vec<Term>; 3]], b: &[[Vec<Term>; 3]]) -> bool {
+    let sum = |rows: &[[Vec<Term>; 3]]| -> HashMap<(usize, usize, u32), F> {
+        let mut out: HashMap<(usize, usize, u32), F> = HashMap::new();
+        for (r, row) in rows.iter().enumerate() {
+            for m in 0..3 {
+                for (c, v) in &row[m] {
+                    *out.entry((r, m, *c)).or_insert(F::zero()) += v;
+                }
+            }
+        }
+        out.retain(|_, v| !v.is_zero());
+        out
+    };
+    sum(a) == sum(b)
 }
 
 /// Header words: mu, nu, m, k, t, n, grind, nPub, nWires, l, nValues, nResCols, nTemplates,
