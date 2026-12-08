@@ -123,9 +123,13 @@ export function proofSystemFor(net: { chainId: number; pool: string | null; proo
 }
 
 /**
- * Gas a post-quantum proof check adds over Groth16 on a vault call, for the
- * chains where the app gives the wallet a fixed limit (lib/shield gasFor). An
- * estimate until the verifier's gas is measured on each chain: the wallet pays
- * only for the gas used, so headroom costs nothing.
+ * Gas a post-quantum proof check adds over Groth16 on a vault call: on the
+ * chains where the app gives the wallet a fixed limit (lib/shield gasFor, never
+ * above the chain's per-transaction cap) and in the most the relay pays for a
+ * cash out (lib/relay/server sendGasMost). On a Base fork with the real
+ * verifiers (pq/core 1f20b08b, 8 Dec) a whole vault call took: deposit 5.7M,
+ * cash out 15.3M, private send 17.6M (over the 2^24 cap until the verifier's
+ * cut lands), move 6.2M; Groth16 calls take 0.4M to 2M. The wallet pays only
+ * for the gas used, so headroom costs nothing.
  */
-export const PQ_VERIFY_GAS = 10_000_000n;
+export const PQ_VERIFY_GAS = 16_000_000n;

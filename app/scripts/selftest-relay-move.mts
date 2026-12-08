@@ -13,7 +13,8 @@
  *  - a finish of a move whose unshield landed alone goes out when the escrow holds the money
  *  - a dry run's revert in plain words, the vaults' errors included (bubbled up
  *    through the router); a used escrow reads as already moved; an estimate
- *    above the chain's per-transaction cap is refused before anything is sent
+ *    above the chain's per-transaction cap is refused before anything is sent;
+ *    the relay's gas room covers a post-quantum cash out as measured on a fork
  *  - vaultNetwork / jobNetwork: the old vault by address, an unknown vault refused,
  *    a scheduled cash out saved before the move goes to the old vault
  * fetch is stubbed: nothing reaches any host.
@@ -36,7 +37,7 @@ process.env.NEXT_PUBLIC_PQ_VAULTS_DEV = JSON.stringify({ "46630": { pool: NEW, d
 
 const { PQ_PROOF_MAX_BYTES, VAULT_MOVE_ROUTER_ABI } = await import("@gloamtrade/sdk");
 const { getNetwork } = await import("../src/lib/networks");
-const { RelayError, asProof, jobNetwork, legacyNetwork, relayMove, vaultNetwork } = await import("../src/lib/relay/server");
+const { RelayError, asProof, jobNetwork, legacyNetwork, relayMove, sendGasMost, vaultNetwork } = await import("../src/lib/relay/server");
 
 let n = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
@@ -287,6 +288,11 @@ await test("an estimate above the chain's per-transaction cap is refused before 
   reset();
   chain.gas = 9_000_000n;
   assert.equal(await relayMove(net, body()), TX_HASH, "a move of a few million gas still goes");
+});
+await test("the relay pays for a post-quantum cash out as measured on a fork (15.3M), a Groth16 one as before", () => {
+  assert.ok(sendGasMost(46630, "unshield")! >= 15_297_614n, "moved: the hash-based check fits");
+  assert.equal(sendGasMost(46630, "move"), 48_000_000n, "a move: 12M, with Orbit room (the chain's cap still applies)");
+  assert.equal(sendGasMost(1, "unshield"), 1_200_000n, "a chain that has not moved");
 });
 
 // ---------------------------------------------------------------- which vault
