@@ -13,8 +13,11 @@ export declare const CIRCUIT_IDS: Readonly<Record<PqCircuit, number>>;
  */
 export declare function init(wasmBytes?: Uint8Array | ArrayBuffer): Promise<void>;
 
-/** Parse and pin a circuit's R1CS. Throws if its digest is not the pinned one. */
-export declare function loadCircuit(circuit: PqCircuit, r1csBytes: Uint8Array): Promise<void>;
+/**
+ * Load a circuit blob (packages/pq-prover/artifacts/<circuit>.pqc, the bytes the verifier's data
+ * contracts hold). Throws unless its Keccak is the pinned digest (artifacts/digests.txt).
+ */
+export declare function loadCircuit(circuit: PqCircuit, blob: Uint8Array): Promise<void>;
 
 /**
  * Prove. Runs the Circom witness generator on `input`, then the hash-based prover.
@@ -22,7 +25,7 @@ export declare function loadCircuit(circuit: PqCircuit, r1csBytes: Uint8Array): 
  */
 export declare function prove(
   circuit: PqCircuit,
-  r1csBytes: Uint8Array,
+  blob: Uint8Array,
   witnessGenWasm: Uint8Array,
   input: Record<string, unknown>,
 ): Promise<{ proof: Uint8Array; publicInputs: bigint[] }>;
@@ -36,8 +39,19 @@ export declare function calculateWitness(witnessGenWasm: Uint8Array, input: Reco
 /** Prove from a ready witness (wire 0 = 1). */
 export declare function proveWitness(
   circuit: PqCircuit,
-  r1csBytes: Uint8Array,
+  blob: Uint8Array,
   witness: bigint[],
+): Promise<{ proof: Uint8Array; publicInputs: bigint[] }>;
+
+/**
+ * Tests only: the proof for a given 32-byte seed (the native prover gives the same bytes for the
+ * same seed). Reusing a seed for two real proofs breaks zero knowledge.
+ */
+export declare function proveWitnessWithSeed(
+  circuit: PqCircuit,
+  blob: Uint8Array,
+  witness: bigint[],
+  seed: Uint8Array,
 ): Promise<{ proof: Uint8Array; publicInputs: bigint[] }>;
 
 /** Proof as 0x hex, for contract calls. */

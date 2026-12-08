@@ -14,6 +14,9 @@ pub enum CircuitKind {
     Unshield,
 }
 
+/// `<circuit> 0x<keccak of artifacts/<circuit>.pqc>` per line.
+pub const PINNED_DIGESTS: &str = include_str!("../artifacts/digests.txt");
+
 impl CircuitKind {
     pub fn id(self) -> u8 {
         match self {
@@ -29,6 +32,20 @@ impl CircuitKind {
             3 => Some(CircuitKind::Unshield),
             _ => None,
         }
+    }
+    /// Keccak of the circuit blob the verifiers pin (artifacts/digests.txt, the same as each
+    /// Solidity verifier's CIRCUIT_DIGEST; scripts/check-circuits.sh checks both).
+    pub fn pinned_digest(self) -> Word {
+        let line = PINNED_DIGESTS
+            .lines()
+            .find(|l| l.split_whitespace().next() == Some(self.name()))
+            .expect("pinned digest");
+        let h = line.split_whitespace().nth(1).expect("pinned digest").trim_start_matches("0x");
+        let mut out = [0u8; 32];
+        for i in 0..32 {
+            out[i] = u8::from_str_radix(&h[2 * i..2 * i + 2], 16).expect("pinned digest hex");
+        }
+        out
     }
     pub fn name(self) -> &'static str {
         match self {
