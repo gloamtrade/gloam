@@ -72,8 +72,8 @@ abstract contract PQVerifier is IVerifier {
         // static bounds the verifier's memory layout relies on
         if (
             c.logM + c.logK != c.nu || c.mu > 14 || c.nu > 14 || c.mu < 2 || c.nu < 2 || c.logM < 1
-                || (1 << c.logM) + 4 > 64 || c.t > 128 || c.t == 0 || c.logN > 14 || c.logN < 2 || c.grind > 64 || c.nPub == 0
-                || c.nPub > 8 || c.nWires < c.nPub + 1 || c.nWires > 0xffff || c.nValues > 0xffff
+                || (1 << c.logM) + 4 > 64 || c.t > 128 || c.t == 0 || c.logN > 14 || c.logN < 2 || c.grind > 64
+                || c.nPub == 0 || c.nPub > 8 || c.nWires < c.nPub + 1 || c.nWires > 0xffff || c.nValues > 0xffff
                 || 4 * c.mu + 3 * (c.nu + 1) > (1 << c.logK) || nChunks == 0 || nChunks > MAX_CHUNKS || c.id == 0
                 || c.id > 255
         ) revert BadParams();
@@ -242,7 +242,9 @@ abstract contract PQVerifier is IVerifier {
 
             function fe(ptr) -> v {
                 v := calldataload(ptr)
-                if iszero(lt(v, 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)) { fail(1) }
+                if iszero(lt(v, 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)) {
+                    fail(1)
+                }
             }
 
             // h = H(h || nw calldata words at src); region [0, 32 (nw + 1)) is scratch
@@ -261,7 +263,11 @@ abstract contract PQVerifier is IVerifier {
 
             // R = 32 (ZS + 1 + 768), ZS = 2^l + 1 + nResCols + 3 nValues
             function regBase(pk) -> R {
-                let zs := add(add(add(shl(and(shr(112, pk), 0xff), 1), 1), and(shr(120, pk), 0xffff)), mul(3, and(shr(96, pk), 0xffff)))
+                let zs :=
+                    add(
+                        add(add(shl(and(shr(112, pk), 0xff), 1), 1), and(shr(120, pk), 0xffff)),
+                        mul(3, and(shr(96, pk), 0xffff))
+                    )
                 R := shl(5, add(zs, 769))
             }
 
@@ -364,7 +370,7 @@ abstract contract PQVerifier is IVerifier {
                 let size := 1
                 for { let b := 0 } lt(b, len) { b := add(b, 1) } {
                     let rb := mload(add(r, shl(5, b)))
-                    for { let j := size } j { } {
+                    for { let j := size } j {} {
                         j := sub(j, 1)
                         let v := mload(add(dst, shl(5, j)))
                         let hv := mulmod(v, rb, P)
@@ -680,16 +686,18 @@ abstract contract PQVerifier is IVerifier {
                 if iszero(shr(224, w)) { o, w := nextChunk(R) }
                 {
                     let h := shr(224, w)
-                    next := add(o, shl(4, shr(2, add(add(add(and(shr(16, h), 0xff), and(shr(8, h), 0xff)), and(h, 0xff)), 4))))
-                }
-                acc :=
-                    add(
-                        add(
-                            mulmod(mload(and(shr(203, w), 0x1fffe0)), mload(and(shr(187, w), 0x1fffe0)), P),
-                            mulmod(mload(and(shr(171, w), 0x1fffe0)), mload(and(shr(155, w), 0x1fffe0)), P)
-                        ),
-                        mulmod(mload(and(shr(139, w), 0x1fffe0)), mload(and(shr(123, w), 0x1fffe0)), P)
+                    next := add(
+                        o,
+                        shl(4, shr(2, add(add(add(and(shr(16, h), 0xff), and(shr(8, h), 0xff)), and(h, 0xff)), 4)))
                     )
+                }
+                acc := add(
+                    add(
+                        mulmod(mload(and(shr(203, w), 0x1fffe0)), mload(and(shr(187, w), 0x1fffe0)), P),
+                        mulmod(mload(and(shr(171, w), 0x1fffe0)), mload(and(shr(155, w), 0x1fffe0)), P)
+                    ),
+                    mulmod(mload(and(shr(139, w), 0x1fffe0)), mload(and(shr(123, w), 0x1fffe0)), P)
+                )
                 acc := sumBlocks(add(o, 16), next, acc)
             }
 
@@ -700,14 +708,16 @@ abstract contract PQVerifier is IVerifier {
                 if iszero(shr(224, w)) { o, w := nextChunk(R) }
                 {
                     let h := shr(224, w)
-                    next := add(o, shl(4, shr(2, add(add(add(and(shr(16, h), 0xff), and(shr(8, h), 0xff)), and(h, 0xff)), 5))))
+                    next := add(
+                        o,
+                        shl(4, shr(2, add(add(add(and(shr(16, h), 0xff), and(shr(8, h), 0xff)), and(h, 0xff)), 5)))
+                    )
                 }
                 rp := and(shr(192, w), 0xffffffff)
-                acc :=
-                    add(
-                        mulmod(mload(and(shr(171, w), 0x1fffe0)), mload(and(shr(155, w), 0x1fffe0)), P),
-                        mulmod(mload(and(shr(139, w), 0x1fffe0)), mload(and(shr(123, w), 0x1fffe0)), P)
-                    )
+                acc := add(
+                    mulmod(mload(and(shr(171, w), 0x1fffe0)), mload(and(shr(155, w), 0x1fffe0)), P),
+                    mulmod(mload(and(shr(139, w), 0x1fffe0)), mload(and(shr(123, w), 0x1fffe0)), P)
+                )
                 acc := sumBlocks(add(o, 16), next, acc)
             }
 
@@ -717,21 +727,20 @@ abstract contract PQVerifier is IVerifier {
                 s := acc
                 for {} lt(o, next) { o := add(o, 16) } {
                     let w := mload(o)
-                    s :=
-                        addmod(
-                            s,
+                    s := addmod(
+                        s,
+                        add(
                             add(
-                                add(
-                                    mulmod(mload(and(shr(235, w), 0x1fffe0)), mload(and(shr(219, w), 0x1fffe0)), P),
-                                    mulmod(mload(and(shr(203, w), 0x1fffe0)), mload(and(shr(187, w), 0x1fffe0)), P)
-                                ),
-                                add(
-                                    mulmod(mload(and(shr(171, w), 0x1fffe0)), mload(and(shr(155, w), 0x1fffe0)), P),
-                                    mulmod(mload(and(shr(139, w), 0x1fffe0)), mload(and(shr(123, w), 0x1fffe0)), P)
-                                )
+                                mulmod(mload(and(shr(235, w), 0x1fffe0)), mload(and(shr(219, w), 0x1fffe0)), P),
+                                mulmod(mload(and(shr(203, w), 0x1fffe0)), mload(and(shr(187, w), 0x1fffe0)), P)
                             ),
-                            P
-                        )
+                            add(
+                                mulmod(mload(and(shr(171, w), 0x1fffe0)), mload(and(shr(155, w), 0x1fffe0)), P),
+                                mulmod(mload(and(shr(139, w), 0x1fffe0)), mload(and(shr(123, w), 0x1fffe0)), P)
+                            )
+                        ),
+                        P
+                    )
                 }
             }
 
@@ -886,7 +895,6 @@ abstract contract PQVerifier is IVerifier {
                 mstore(add(R, 0x3c0), h)
             }
 
-
             // bg[4i + d] = lam1 rx_i^d (d < 4), bg[4 mu + 3i + d] = lam2 ry_i^d (d < 3)
             function bgTable(R) {
                 let mu := mload(add(R, 0x100))
@@ -941,7 +949,6 @@ abstract contract PQVerifier is IVerifier {
                 acc := mod(acc, P)
             }
 
-
             // comb = sum_i beta_i col_i, wsum = sum_{i < m} a_i col_i; every value must be < p
             function colSums(R, colp) -> comb, wsum {
                 let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
@@ -962,7 +969,6 @@ abstract contract PQVerifier is IVerifier {
                 }
             }
 
-
             // E*(eta) = eta^(k-1) prod_b ((1 - r_b) + r_b eta^(-2^b)); also returns eta^k
             function estar(R, j, etaInv) -> es, etak {
                 let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
@@ -976,7 +982,6 @@ abstract contract PQVerifier is IVerifier {
                     pw := mulmod(pw, pw, P)
                 }
             }
-
 
             // BG*(eta) = eta^(k - lg) sum_j bg_j eta^(lg - 1 - j), eta = omega^j
             function bgstar(R, eta, j) -> v {
@@ -1054,7 +1059,9 @@ abstract contract PQVerifier is IVerifier {
                 let depth := mload(add(R, 0x1a0))
                 for { let level := 0 } lt(level, depth) { level := add(level, 1) } { cnt := mlevel(R, cnt) }
                 let base := shl(5, mload(add(R, 0x320)))
-                if iszero(and(eq(mload(add(R, 0x6c0)), mload(add(R, 0x660))), eq(mload(add(base, 32)), mload(add(R, 0x5a0))))) {
+                if iszero(
+                    and(eq(mload(add(R, 0x6c0)), mload(add(R, 0x660))), eq(mload(add(base, 32)), mload(add(R, 0x5a0))))
+                ) {
                     fail(61)
                 }
             }
