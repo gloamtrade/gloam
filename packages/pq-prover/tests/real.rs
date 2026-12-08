@@ -35,7 +35,8 @@ fn blob_matches_r1cs_when_available() {
     for kind in ALL {
         let r1cs = format!("{dir}/../../contracts/circuits/build/{0}/{0}.r1cs", kind.name());
         if let Ok(b) = std::fs::read(&r1cs) {
-            let from_r1cs = Circuit::from_r1cs(kind, &b).unwrap();
+            let sym = std::fs::read_to_string(r1cs.replace(".r1cs", ".sym")).ok();
+            let from_r1cs = Circuit::from_r1cs_sym(kind, &b, sym.as_deref()).unwrap();
             let (c, _) = load(kind);
             assert_eq!(from_r1cs.blob, c.blob);
         }

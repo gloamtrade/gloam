@@ -5,6 +5,7 @@
 pub mod circuit;
 pub mod field;
 pub mod hash;
+pub mod layout;
 pub mod proof;
 pub mod prover;
 pub mod security;

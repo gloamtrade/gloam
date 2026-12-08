@@ -1,6 +1,8 @@
 //! pq-cli: build circuit blobs, prove, verify, benchmark, and export Solidity fixtures.
 //!
-//!   pq-cli blob <circuit> <in.r1cs> <out.pqc>
+//!   pq-cli blob <circuit> <in.r1cs> <out.pqc> [in.sym]
+//!     the .sym groups repeated components into aligned template slots (much cheaper on-chain
+//!     matrix evaluation); without it every row is listed explicitly
 //!   pq-cli prove <circuit> <circuit.pqc|.r1cs> <in.wtns> <out.proof>
 //!   pq-cli verify <circuit> <circuit.pqc|.r1cs> <proof> <pub0> <pub1> ...
 //!   pq-cli bench <circuit> <circuit.pqc|.r1cs> <in.wtns> [runs]
@@ -61,7 +63,20 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     match a.get(1).map(|s| s.as_str()) {
         Some("blob") => {
-            let c = Circuit::from_r1cs(kind(&a[2]), &std::fs::read(&a[3]).unwrap()).unwrap();
+            let sym = a.get(5).map(|p| std::fs::read_to_string(p).expect("read sym"));
+            let c = Circuit::from_r1cs_sym(kind(&a[2]), &std::fs::read(&a[3]).unwrap(), sym.as_deref()).unwrap();
+            let pb = gloam_pq::circuit::parse_blob(&c.blob).unwrap();
+            let tterms: usize = pb.templates.iter().map(|(r, _)| r.iter().map(|x| x[0].len() + x[1].len() + x[2].len()).sum::<usize>()).sum();
+            let rterms: usize = pb.residual.iter().map(|(_, x)| x[0].len() + x[1].len() + x[2].len()).sum();
+            println!(
+                "{} templates {:?} template terms {} residual rows {} residual terms {} residual columns {}",
+                a[2],
+                pb.templates.iter().map(|(r, s)| (r.len(), s.len())).collect::<Vec<_>>(),
+                tterms,
+                pb.residual.len(),
+                rterms,
+                pb.res_cols.len()
+            );
             std::fs::write(&a[4], &c.blob).unwrap();
             println!(
                 "{} blob {} bytes digest 0x{} rows {} nnz {} values {} nWires {}",
@@ -121,7 +136,11 @@ fn main() {
             println!("  digest   0x{}", hex(&c.digest));
             println!("  omega    0x{}", hex(&to_word(&om)));
             println!("  omegaInv 0x{}", hex(&to_word(&omi)));
-            println!("  nWires {} nRows {} nValues {}", c.n_wires, c.rows.len(), c.values.len());
+            let h = gloam_pq::circuit::parse_blob(&c.blob).unwrap().head;
+            println!(
+                "  nWires {} l {} nValues {} nResCols {} nTemplates {} nSlots {} nResRows {} nTemplateRows {}",
+                h[8], h[9], h[10], h[11], h[12], h[13], h[14], h[15]
+            );
         }
         Some("verify") => {
             let c = load(kind(&a[2]), &a[3]);
