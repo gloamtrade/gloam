@@ -29,9 +29,10 @@ import {GloamVaultMigrate} from "../src/pq/GloamVaultMigrate.sol";
  *
  * Gate before anything is sent (forge simulates the whole run first): each
  * verifier named in the environment accepts pq/core's real proof for its
- * circuit from test/fixtures/pq-gate-proofs.json and refuses the same proof
- * with one byte changed, with an input changed, and a stand-in proof. With no
- * gate file the run stops: no verifier is trusted on its address alone.
+ * circuit (test/fixtures/pq/<circuit>.proof with its public inputs in
+ * <circuit>.pub, from pq-core's prover) and refuses the same proof with one byte
+ * changed, with an input changed, and a stand-in proof. Without those files the
+ * run stops: no verifier is trusted on its address alone.
  * After the broadcast every setting is read back from the chain, the gate
  * proofs are run through the vault's own checkers, and any mismatch fails the
  * run; then do not announce the vault: deploy a fresh one.
@@ -52,7 +53,7 @@ abstract contract PQVaultDeploy is DeployerBroadcast {
     using stdJson for string;
 
     string internal constant PLAN = "deployments/pq-plan.json";
-    string internal constant GATE = "test/fixtures/pq-gate-proofs.json";
+    string internal constant GATE = "test/fixtures/pq/";
     uint256 internal constant R = 21888242871839275222246405745257275088548364400416034343698204186575808495617;
 
     struct Plan {
@@ -254,14 +255,23 @@ abstract contract PQVaultDeploy is DeployerBroadcast {
         return ok && ret.length == 32 && abi.decode(ret, (uint256)) == 1;
     }
 
+    /// @dev pq-core's fixture for `circuit`: the proof bytes, and the public inputs
+    ///      as 32-byte big-endian words.
     function _gateProof(string memory circuit) internal view returns (GateProof memory g) {
-        require(vm.exists(GATE), "no test/fixtures/pq-gate-proofs.json: pq/core's verifiers are not merged yet");
-        string memory json = vm.readFile(GATE);
-        string memory c = string.concat(".", circuit);
-        g.proof = json.readBytes(string.concat(c, ".proof"));
-        string[] memory raw = json.readStringArray(string.concat(c, ".inputs"));
-        g.inputs = new uint256[](raw.length);
-        for (uint256 i = 0; i < raw.length; i++) g.inputs[i] = vm.parseUint(raw[i]);
+        string memory proofFile = string.concat(GATE, circuit, ".proof");
+        string memory pubFile = string.concat(GATE, circuit, ".pub");
+        require(vm.exists(proofFile) && vm.exists(pubFile), string.concat("no ", proofFile, ": pq/core's verifiers are not merged"));
+        g.proof = vm.readFileBinary(proofFile);
+        bytes memory pub = vm.readFileBinary(pubFile);
+        require(pub.length % 32 == 0, string.concat(pubFile, " is not whole words"));
+        g.inputs = new uint256[](pub.length / 32);
+        for (uint256 i = 0; i < g.inputs.length; i++) {
+            uint256 w;
+            assembly {
+                w := mload(add(add(pub, 32), shl(5, i)))
+            }
+            g.inputs[i] = w;
+        }
     }
 
     function _largestGateProof() internal view returns (uint256 n) {

@@ -6,9 +6,9 @@ pragma solidity ^0.8.24;
 //
 //  1. The new stack is wired by the deploy's own code (script/PQVaultDeploy.sol)
 //     from deployments/pq-plan.json: the live poseidon, controller, fee and
-//     limits, and stand-in hash-based checkers in place of pq-core's (strict:
-//     keccak of the inputs, never always-true). The new vault's runtime code is
-//     the live old vault's, byte for byte.
+//     limits, and pq-core's hash-based verifiers (src/verifiers/pq, circuit data
+//     written to the fork from test/fixtures/pq/*.pqc). The new vault's runtime
+//     code is the live old vault's, byte for byte.
 //  2. A note is made in the live old vault with a real deposit proof
 //     (ceremony final keys, through circuits/scripts/pq-migrate-prove.mjs), its
 //     path read from the fork's tree, and a real cash-out proof made to the
@@ -16,26 +16,29 @@ pragma solidity ^0.8.24;
 //  3. A copier of that proof can't take it: not through the router with another
 //     note, not straight from the old vault, and sending the cash out alone
 //     leaves the money for the owner's move.
-//  4. The move lands: old note spent, the old vault keeps its fee, the new vault
-//     holds the rest under the fresh note, the router holds nothing, and the
-//     note cashes out of the new vault.
+//  4. The move lands (a real hash-based deposit proof from pq-core's prover):
+//     old note spent, the old vault keeps its fee, the new vault holds the rest
+//     under the fresh note, the router holds nothing. Then the new vault's other
+//     calls with real hash-based proofs: the moved note is sent privately
+//     (transfer), the change cashes out (unshield), and a fresh deposit comes in
+//     (shieldBound). Each refuses a copier's changed call first.
 //  5. The fee calls in test/fixtures/pq-fee-calls.json run as the guard's real
 //     controller (through the Safe's own code where it is a Safe): the fee goes
 //     to 0, a second note moves whole, and the fee comes back after the 3-day
 //     notice.
-//  6. Gas: the move's execution, its calldata, and what is left under the
-//     chain's per-transaction cap for pq-core's shield check. The stand-in
-//     check's own cost is measured and taken out (labelled in the log).
+//  6. Gas, measured: each call's transaction gas (Foundry runs each top-level
+//     call as its own transaction: 21k, calldata, cold reads), the verifier's
+//     own share, and the chain's per-transaction cap. One GAS line per call.
 //
-// Off by default (it reads mainnets over RPC and runs node). From contracts/:
+// Off by default (it reads mainnets over RPC and runs node and pq-cli). Build
+// pq-cli first: (cd ../packages/pq-prover && cargo build --release --bin pq-cli).
+// From contracts/:
 //   PQ_FORK=1 forge test --match-path test/fork/PQMigrateFork.t.sol --ffi --no-match-test tempo -vv
 //   PQ_FORK=1 forge test --match-path test/fork/PQMigrateFork.t.sol --ffi --match-test tempo --network tempo --gas-limit 8000000000 -vv
 // Tempo needs --network tempo (its stablecoins are precompiles), and more gas for
-// the test itself: it keeps 160 KB proofs in its own storage, which Tempo prices far
-// above Ethereum (the measured move is not affected: 1.53B for the whole test there,
-// 0.27B elsewhere). <NAME>_FORK_URL
-// overrides each RPC (BASE, ETH, RH, TEMPO, BNB, ELY). PQ_FORK_PROOF_BYTES sets
-// the stand-in proof size (default 160,000, pq-core's estimate).
+// the test itself (writing the circuit data and keeping proofs in storage cost far
+// more there; the measured calls are not affected). <NAME>_FORK_URL overrides each
+// RPC (BASE, ETH, RH, TEMPO, BNB, ELY).
 
 import {Test, console2} from "forge-std/Test.sol";
 import {stdJson} from "forge-std/StdJson.sol";
@@ -45,7 +48,11 @@ import {VaultOwnerGuard} from "../../src/VaultOwnerGuard.sol";
 import {GloamVaultMigrate} from "../../src/pq/GloamVaultMigrate.sol";
 import {PQVaultDeploy} from "../../script/PQVaultDeploy.sol";
 import {PQWireHarness} from "../pq/PQBase.sol";
-import {StandInPQVerifier} from "../pq/StandInPQVerifier.sol";
+import {IVerifier} from "../../src/interfaces/IVerifier.sol";
+import {PQDataStore} from "../../src/verifiers/pq/PQDataStore.sol";
+import {PQShieldVerifier} from "../../src/verifiers/pq/PQShieldVerifier.sol";
+import {PQTransferVerifier} from "../../src/verifiers/pq/PQTransferVerifier.sol";
+import {PQUnshieldVerifier} from "../../src/verifiers/pq/PQUnshieldVerifier.sol";
 
 interface ISafeModule {
     function execTransactionFromModule(address to, uint256 value, bytes calldata data, uint8 operation)
@@ -85,7 +92,7 @@ contract PQMigrateForkTest is Test {
     address constant TEMPO_PATHUSD = 0x20C0000000000000000000000000000000000000;
 
     string fees;
-    uint256 proofBytes;
+    uint256 constant CHUNK = 24_544; // circuit data per data contract (pq-core's verifiers)
 
     // the chain under test
     string key;
@@ -96,9 +103,9 @@ contract PQMigrateForkTest is Test {
     VaultOwnerGuard oldGuard;
     PQVaultDeploy.Deployed d;
     GloamVaultMigrate router;
-    StandInPQVerifier sv;
-    StandInPQVerifier uv;
-    StandInPQVerifier tv;
+    IVerifier sv;
+    IVerifier uv;
+    IVerifier tv;
 
     // the note being moved
     uint256 secret;
@@ -108,6 +115,7 @@ contract PQMigrateForkTest is Test {
     bytes32 oldCommitment;
     uint256[DEPTH] sibs;
     bytes32 newCommitment;
+    uint256 newSecret;
     uint256 amountOut;
     address escrow;
     GloamVaultMigrate.Spend spend;
@@ -124,7 +132,6 @@ contract PQMigrateForkTest is Test {
             return;
         }
         fees = vm.readFile("test/fixtures/pq-fee-calls.json");
-        proofBytes = vm.envOr("PQ_FORK_PROOF_BYTES", uint256(160_000));
     }
 
     // ───────────────────────────────────────────────────────────── each mainnet
@@ -189,11 +196,17 @@ contract PQMigrateForkTest is Test {
         assertEq(uint256(vm.load(address(old), bytes32(SLOT_NEXT))), old.nextIndex(), "nextIndex slot");
         assertEq(vm.load(address(old), bytes32(SLOT_ROOT)), old.currentRoot(), "currentRoot slot");
 
-        sv = new StandInPQVerifier("shield", proofBytes, 0, false);
-        uv = new StandInPQVerifier("unshield", proofBytes, 0, false);
-        tv = new StandInPQVerifier("transfer", proofBytes, 0, false);
-        PQVaultDeploy.Verifiers memory v =
-            PQVaultDeploy.Verifiers({shield: address(sv), unshield: address(uv), transfer: address(tv), maxProofBytes: 2 * proofBytes});
+        PQDataStore store = new PQDataStore();
+        sv = new PQShieldVerifier(_writeCircuit(store, "shield"));
+        uv = new PQUnshieldVerifier(_writeCircuit(store, "unshield"));
+        tv = new PQTransferVerifier(_writeCircuit(store, "transfer"));
+        PQVaultDeploy.Verifiers memory v = PQVaultDeploy.Verifiers({
+            shield: address(sv),
+            unshield: address(uv),
+            transfer: address(tv),
+            maxProofBytes: harness.largestGateProof() * 2 // the deploy's default
+        });
+        harness.gate(v); // the deploy's gate: pq-core's fixture proofs, and changed ones refused
         PQVaultDeploy.Deployed memory got = harness.wire(p, v);
         d = got;
         router = got.migrator;
@@ -215,12 +228,8 @@ contract PQMigrateForkTest is Test {
 
         // 3a. A copier's own note through the router: the proof pays only this move's escrow.
         uint256 snap = vm.snapshotState();
-        bytes32 theirs = _field("thief note");
-        GloamVaultMigrate.Deposit memory td = GloamVaultMigrate.Deposit({
-            proof: sv.proofFor(_in3(uint256(theirs), amountOut, uint160(asset))),
-            commitment: theirs,
-            amount: amountOut
-        });
+        GloamVaultMigrate.Deposit memory td = _copierDeposit();
+        bytes32 theirs = td.commitment;
         GloamVaultMigrate.Spend memory s = spend;
         vm.prank(thief);
         vm.expectRevert(ShieldPoolCore.InvalidProof.selector);
@@ -265,24 +274,10 @@ contract PQMigrateForkTest is Test {
 
         // 4. The move.
         _land(true);
-        console2.log("  old-vault cash out alone (Groth16, real proof), gas:", groth16CashOut);
+        console2.log("  old-vault cash out alone (Groth16, real proof), transaction gas:", groth16CashOut);
 
-        // 4. The moved note cashes out of the new vault (stand-in hash-based proof).
-        bytes32 root = d.pool.currentRoot();
-        bytes32 nul = _field("moved note nullifier");
-        bytes memory up = uv.proofFor(_in5(uint256(root), uint256(nul), uint160(asset), amountOut, uint160(recipient)));
-        uint256 fee = _fee(amountOut, d.pool.withdrawFeeBps());
-        uint256 before = _bal(asset, recipient);
-        vm.prank(relayer);
-        d.pool.unshield(up, root, nul, asset, recipient, amountOut);
-        uint256 newCashOut = vm.lastFrameGas().gasTotalUsed;
-        assertEq(_bal(asset, recipient) - before, amountOut - fee, "cashed out of the new vault, less its fee");
-        assertEq(d.pool.feesOwed(asset), fee);
-        vm.prank(relayer);
-        vm.expectRevert(ShieldPoolCore.AlreadySpent.selector);
-        d.pool.unshield(up, root, nul, asset, recipient, amountOut);
-        uint256 checkGas = _standInGas(uv, up, _in5(uint256(root), uint256(nul), uint160(asset), amountOut, uint160(recipient)));
-        console2.log("  new-vault cash out, gas without the stand-in check:", newCashOut - checkGas);
+        // 4. The new vault's own calls, real hash-based proofs.
+        _newVaultCalls();
     }
 
     /// The move as the relay sends it, with every balance and flag checked.
@@ -311,21 +306,15 @@ contract PQMigrateForkTest is Test {
         vm.expectRevert(GloamVaultMigrate.EscrowUsed.selector);
         router.migrate(s, dd);
 
-        if (!logGas) return;
+        if (logGas) _moveGas(used);
+    }
+
+    function _moveGas(uint256 used) internal {
+        GloamVaultMigrate.Spend memory s = spend;
+        GloamVaultMigrate.Deposit memory dd = dep;
         bytes memory data = abi.encodeCall(GloamVaultMigrate.migrate, (s, dd));
-        (uint256 cdStd, uint256 cdFloor) = _calldataGas(data);
-        uint256 check = _standInGas(sv, dd.proof, _in3(uint256(newCommitment), amountOut, uint160(asset)));
-        // Foundry reports a test's top-level state-changing call as a transaction:
-        // 21k and the calldata are already in `used` (measured here, not assumed).
-        uint256 overhead = (_topLevelCountsIntrinsic() ? used : 21_000 + cdStd + used) - check;
-        uint256 floor = 21_000 + cdFloor;
-        console2.log(string.concat("  ", key, " move: execution gas (stand-in check included):"), used);
-        console2.log("  stand-in check gas, taken out:", check);
-        console2.log("  calldata bytes / gas (standard, floor):", data.length, cdStd, cdFloor);
-        console2.log("  move gas without the post-quantum check (21k + calldata + execution):", overhead);
-        console2.log("  per-transaction cap / block gas limit:", txCap, block.gaslimit);
-        uint256 worst = overhead > floor ? overhead : floor;
-        console2.log("  room left for the post-quantum shield check:", txCap > worst ? txCap - worst : 0);
+        uint256 verify = _verifyGas(sv, dd.proof, _in3(uint256(newCommitment), amountOut, uint160(asset)));
+        _gasLine("migrate", used, data, verify);
     }
 
     // ───────────────────────────────────────────────────────────── fee to 0, and back
@@ -393,8 +382,10 @@ contract PQMigrateForkTest is Test {
     function _prepareMove(string memory label) internal {
         amountOut = router.arrivalFor(amount);
         assertEq(amountOut, amount - _fee(amount, old.withdrawFeeBps()));
-        uint256 newSecret = uint256(keccak256(abi.encode("pq fork new note", block.chainid, label))) % R;
-        (bytes32 c,) = abi.decode(_ffi3("commit", vm.toString(newSecret), vm.toString(amountOut), vm.toString(asset)), (bytes32, bytes32));
+        newSecret = uint256(keccak256(abi.encode("pq fork new note", block.chainid, label))) % R;
+        (bytes32 c,, bytes memory shieldProof) = abi.decode(
+            _ffi3("pqshield", vm.toString(newSecret), vm.toString(amountOut), vm.toString(asset)), (bytes32, bytes32, bytes)
+        );
         newCommitment = c;
         bytes32 nul;
         escrow = router.escrowFor(_nullifierOf(), asset, amount, c, amountOut);
@@ -414,11 +405,16 @@ contract PQMigrateForkTest is Test {
         assertEq(root, old.currentRoot());
         assertFalse(old.isSpent(nul));
         spend = GloamVaultMigrate.Spend({proof: proof, root: root, nullifier: nul, asset: asset, amount: amount});
-        dep = GloamVaultMigrate.Deposit({
-            proof: sv.proofFor(_in3(uint256(c), amountOut, uint160(asset))),
-            commitment: c,
-            amount: amountOut
-        });
+        dep = GloamVaultMigrate.Deposit({proof: shieldProof, commitment: c, amount: amountOut});
+    }
+
+    /// A copier's own note for the same amount, with a real proof of its own.
+    function _copierDeposit() internal returns (GloamVaultMigrate.Deposit memory td) {
+        (td.commitment,, td.proof) = abi.decode(
+            _ffi3("pqshield", vm.toString(uint256(_field("thief note"))), vm.toString(amountOut), vm.toString(asset)),
+            (bytes32, bytes32, bytes)
+        );
+        td.amount = amountOut;
     }
 
     /// The old note's nullifier, from the prover (Poseidon(secret, commitment)).
@@ -459,9 +455,161 @@ contract PQMigrateForkTest is Test {
         return bytes32(node);
     }
 
+    // ───────────────────────────────────────────────────────────── the new vault's calls
+
+    /// The moved note sent privately (transfer), its change cashed out (unshield),
+    /// and a fresh deposit (shieldBound), each with a real hash-based proof from
+    /// pq-core's prover and each refusing a copier's changed call first.
+    function _newVaultCalls() internal {
+        (uint256 changeSecret, uint256 changeAmount) = _newTransfer();
+        _newUnshield(changeSecret, changeAmount);
+        _newShield();
+    }
+
+    struct Sent {
+        bytes32 root;
+        bytes32 nul;
+        bytes32 pay;
+        bytes32 change;
+        bytes proof;
+    }
+
+    /// transfer: the moved note (the last leaf) into a payment and a change note.
+    function _newTransfer() internal returns (uint256 changeSecret, uint256 changeAmount) {
+        ShieldPoolPayments pool = d.pool;
+        changeSecret = uint256(_field(string.concat(key, " change")));
+        uint256 payAmount = amountOut - amountOut / 3;
+        changeAmount = amountOut - payAmount;
+        Sent memory t = _proveTransfer(payAmount, changeSecret);
+        assertEq(t.root, pool.currentRoot(), "the transfer proves against the new vault's root");
+        bytes32[2] memory outs = [t.pay, t.change];
+        vm.prank(thief);
+        vm.expectRevert(ShieldPoolCore.InvalidProof.selector);
+        pool.transfer(t.proof, t.root, t.nul, [_field("copier's note"), t.change]);
+        vm.prank(relayer);
+        pool.transfer(t.proof, t.root, t.nul, outs);
+        uint256 used = vm.lastFrameGas().gasTotalUsed;
+        assertTrue(pool.isSpent(t.nul), "the moved note is spent");
+        assertTrue(pool.commitmentSeen(t.pay) && pool.commitmentSeen(t.change), "both new notes are in the tree");
+        _gasLine(
+            "transfer",
+            used,
+            abi.encodeCall(ShieldPoolCore.transfer, (t.proof, t.root, t.nul, outs)),
+            _verifyGas(tv, t.proof, _in4(uint256(t.root), uint256(t.nul), uint256(t.pay), uint256(t.change)))
+        );
+    }
+
+    function _proveTransfer(uint256 payAmount, uint256 changeSecret) internal returns (Sent memory t) {
+        (uint256 idx, string memory path) = _lastLeafPath(address(d.pool));
+        string[] memory cmd = new string[](11);
+        cmd[0] = "node";
+        cmd[1] = "circuits/scripts/pq-migrate-prove.mjs";
+        cmd[2] = "pqtransfer";
+        cmd[3] = vm.toString(newSecret);
+        cmd[4] = vm.toString(amountOut);
+        cmd[5] = vm.toString(asset);
+        cmd[6] = vm.toString(idx);
+        cmd[7] = path;
+        cmd[8] = vm.toString(uint256(_field(string.concat(key, " pay"))));
+        cmd[9] = vm.toString(payAmount);
+        cmd[10] = vm.toString(changeSecret);
+        (t.root, t.nul, t.pay, t.change, t.proof) = abi.decode(vm.ffi(cmd), (bytes32, bytes32, bytes32, bytes32, bytes));
+    }
+
+    struct Cash {
+        bytes32 root;
+        bytes32 nul;
+        bytes proof;
+        uint256 amount;
+    }
+
+    /// unshield: the change note (now the last leaf) to the recipient.
+    function _newUnshield(uint256 changeSecret, uint256 changeAmount) internal {
+        ShieldPoolPayments pool = d.pool;
+        Cash memory c = _proveCash(changeSecret, changeAmount);
+        assertEq(c.root, pool.currentRoot(), "the cash out proves against the new vault's root");
+        vm.prank(thief);
+        vm.expectRevert(ShieldPoolCore.InvalidProof.selector);
+        pool.unshield(c.proof, c.root, c.nul, asset, thief, c.amount);
+        uint256 cfee = _fee(c.amount, pool.withdrawFeeBps());
+        uint256 before = _bal(asset, recipient);
+        vm.prank(relayer);
+        pool.unshield(c.proof, c.root, c.nul, asset, recipient, c.amount);
+        uint256 used = vm.lastFrameGas().gasTotalUsed;
+        assertEq(_bal(asset, recipient) - before, c.amount - cfee, "cashed out of the new vault, less its fee");
+        assertEq(pool.feesOwed(asset), cfee);
+        vm.prank(relayer);
+        vm.expectRevert(ShieldPoolCore.AlreadySpent.selector);
+        pool.unshield(c.proof, c.root, c.nul, asset, recipient, c.amount);
+        _cashGas(c, used);
+    }
+
+    function _cashGas(Cash memory c, uint256 used) internal {
+        bytes memory data = abi.encodeCall(ShieldPoolCore.unshield, (c.proof, c.root, c.nul, asset, recipient, c.amount));
+        uint256[] memory inputs = _in5(uint256(c.root), uint256(c.nul), uint160(asset), c.amount, uint160(recipient));
+        _gasLine("unshield", used, data, _verifyGas(uv, c.proof, inputs));
+    }
+
+    function _proveCash(uint256 secretOf, uint256 amountOf) internal returns (Cash memory c) {
+        (uint256 idx, string memory path) = _lastLeafPath(address(d.pool));
+        string[] memory cmd = new string[](9);
+        cmd[0] = "node";
+        cmd[1] = "circuits/scripts/pq-migrate-prove.mjs";
+        cmd[2] = "pqunshield";
+        cmd[3] = vm.toString(secretOf);
+        cmd[4] = vm.toString(amountOf);
+        cmd[5] = vm.toString(asset);
+        cmd[6] = vm.toString(recipient);
+        cmd[7] = vm.toString(idx);
+        cmd[8] = path;
+        (c.root, c.nul, c.proof) = abi.decode(vm.ffi(cmd), (bytes32, bytes32, bytes));
+        c.amount = amountOf;
+    }
+
+    /// shieldBound: a fresh deposit straight into the new vault.
+    function _newShield() internal {
+        ShieldPoolPayments pool = d.pool;
+        uint256 depSecret = uint256(_field(string.concat(key, " fresh deposit")));
+        (bytes32 c,, bytes memory sproof) = abi.decode(
+            _ffi3("pqshield", vm.toString(depSecret), vm.toString(amount), vm.toString(asset)), (bytes32, bytes32, bytes)
+        );
+        _fundFor(address(pool), asset, amount);
+        vm.prank(payer);
+        vm.expectRevert(ShieldPoolCore.InvalidProof.selector);
+        pool.shieldBound{value: asset == NATIVE ? amount : 0}(asset, amount, _field("copier's deposit"), sproof);
+        uint256 held = _bal(asset, address(pool));
+        vm.prank(payer);
+        pool.shieldBound{value: asset == NATIVE ? amount : 0}(asset, amount, c, sproof);
+        uint256 used = vm.lastFrameGas().gasTotalUsed;
+        assertTrue(pool.commitmentSeen(c), "the deposit's note");
+        assertEq(_bal(asset, address(pool)) - held, amount);
+        _gasLine(
+            "shieldBound",
+            used,
+            abi.encodeCall(ShieldPoolCore.shieldBound, (asset, amount, c, sproof)),
+            _verifyGas(sv, sproof, _in3(uint256(c), amount, uint160(asset)))
+        );
+    }
+
+    /// The last leaf's index and path in `v`'s tree, read from its storage (for the
+    /// newest leaf, each sibling is the filled subtree on the left or a zero).
+    function _lastLeafPath(address v) internal view returns (uint256 idx, string memory path) {
+        idx = ShieldPoolPayments(payable(v)).nextIndex() - 1;
+        for (uint256 l = 0; l < DEPTH; l++) {
+            uint256 slot = ((idx >> l) & 1) == 1 ? SLOT_FILLED + l : SLOT_ZEROS + l;
+            string memory sib = vm.toString(uint256(vm.load(v, bytes32(slot))));
+            path = l == 0 ? sib : string.concat(path, ",", sib);
+        }
+    }
+
     // ───────────────────────────────────────────────────────────── helpers
 
     function _fund(address a, uint256 amt) internal {
+        _fundFor(address(old), a, amt);
+    }
+
+    /// The payer holds `amt` of `a`, approved to `spender`.
+    function _fundFor(address spender, address a, uint256 amt) internal {
         if (a == NATIVE) {
             vm.deal(payer, amt);
             return;
@@ -475,7 +623,7 @@ contract PQMigrateForkTest is Test {
             deal(a, payer, amt);
         }
         vm.prank(payer);
-        (bool ok2,) = a.call(abi.encodeWithSignature("approve(address,uint256)", address(old), amt));
+        (bool ok2,) = a.call(abi.encodeWithSignature("approve(address,uint256)", spender, amt));
         assertTrue(ok2, "approved");
     }
 
@@ -501,10 +649,62 @@ contract PQMigrateForkTest is Test {
         return vm.lastFrameGas().gasTotalUsed >= 21_000;
     }
 
-    function _standInGas(StandInPQVerifier v, bytes memory proof, uint256[] memory inputs) internal view returns (uint256 used) {
+    /// The verifier's own execution for one proof (a static call: no 21k, no calldata).
+    function _verifyGas(IVerifier v, bytes memory proof, uint256[] memory inputs) internal view returns (uint256 used) {
         bool ok = v.verify(proof, inputs);
         used = vm.lastFrameGas().gasTotalUsed;
-        assertTrue(ok);
+        assertTrue(ok, "the verifier takes the proof");
+    }
+
+    /// One GAS line: the call's transaction gas against the chain's per-transaction
+    /// cap, the verifier's share, and what the verifier may use at most here.
+    function _gasLine(string memory op, uint256 used, bytes memory data, uint256 verify) internal {
+        (uint256 cdStd, uint256 cdFloor) = _calldataGas(data);
+        // Foundry runs a test's top-level call as its own transaction (21k and calldata
+        // in `used`); checked here, not assumed.
+        uint256 txGas = _topLevelCountsIntrinsic() ? used : 21_000 + cdStd + used;
+        uint256 floor = 21_000 + cdFloor; // EIP-7623, where the chain has it
+        uint256 charged = txGas > floor ? txGas : floor;
+        console2.log(
+            string.concat(
+                "GAS ", key, " ", op, ": tx ", vm.toString(charged), " cap ", vm.toString(txCap),
+                charged <= txCap ? " left " : " OVER ", vm.toString(charged <= txCap ? txCap - charged : charged - txCap)
+            )
+        );
+        _gasDetail(txGas - verify, verify, data.length, cdStd, floor);
+    }
+
+    function _gasDetail(uint256 rest, uint256 verify, uint256 len, uint256 cdStd, uint256 floor) internal view {
+        console2.log(
+            string.concat(
+                "    verifier ", vm.toString(verify), ", rest ", vm.toString(rest),
+                " (calldata ", vm.toString(len), " B = ", vm.toString(cdStd), ", EIP-7623 floor ", vm.toString(floor),
+                "), verifier budget under the cap ", vm.toString(txCap > rest ? txCap - rest : 0),
+                ", block gas limit ", vm.toString(block.gaslimit)
+            )
+        );
+    }
+
+    /// pq-core's circuit data written to the fork the way the deploy writes it:
+    /// data contracts of CHUNK bytes each, through PQDataStore.
+    function _writeCircuit(PQDataStore store, string memory circuit) internal returns (address[] memory chunks) {
+        bytes memory blob = vm.readFileBinary(string.concat("test/fixtures/pq/", circuit, ".pqc"));
+        uint256 n = (blob.length + CHUNK - 1) / CHUNK;
+        chunks = new address[](n);
+        for (uint256 i = 0; i < n; i++) {
+            uint256 len = blob.length - i * CHUNK;
+            if (len > CHUNK) len = CHUNK;
+            bytes memory part = new bytes(len);
+            for (uint256 j = 0; j < len; j += 32) {
+                assembly {
+                    mstore(add(add(part, 32), j), mload(add(add(blob, 32), add(mul(i, CHUNK), j))))
+                }
+            }
+            assembly {
+                mstore(add(add(part, 32), len), 0)
+            }
+            chunks[i] = store.write(part);
+        }
     }
 
     function _calldataGas(bytes memory data) internal pure returns (uint256 standard, uint256 floor) {
@@ -532,6 +732,11 @@ contract PQMigrateForkTest is Test {
     function _in3(uint256 a, uint256 b, uint256 c) internal pure returns (uint256[] memory x) {
         x = new uint256[](3);
         (x[0], x[1], x[2]) = (a, b, c);
+    }
+
+    function _in4(uint256 a, uint256 b, uint256 c, uint256 e) internal pure returns (uint256[] memory x) {
+        x = new uint256[](4);
+        (x[0], x[1], x[2], x[3]) = (a, b, c, e);
     }
 
     function _in5(uint256 a, uint256 b, uint256 c, uint256 e, uint256 f) internal pure returns (uint256[] memory x) {
