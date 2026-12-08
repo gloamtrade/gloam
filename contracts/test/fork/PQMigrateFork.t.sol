@@ -93,6 +93,8 @@ contract PQMigrateForkTest is Test {
 
     string fees;
     uint256 constant CHUNK = 24_544; // circuit data per data contract (pq-core's verifiers)
+    uint256 maxWrite; // the deploy's own gas: the dearest data-contract write
+    uint256 totalWrite;
 
     // the chain under test
     string key;
@@ -197,9 +199,19 @@ contract PQMigrateForkTest is Test {
         assertEq(vm.load(address(old), bytes32(SLOT_ROOT)), old.currentRoot(), "currentRoot slot");
 
         PQDataStore store = new PQDataStore();
-        sv = new PQShieldVerifier(_writeCircuit(store, "shield"));
+        address[] memory chunks = _writeCircuit(store, "shield");
+        sv = new PQShieldVerifier(chunks);
+        uint256 verifierDeploy = vm.lastFrameGas().gasTotalUsed;
         uv = new PQUnshieldVerifier(_writeCircuit(store, "unshield"));
+        if (vm.lastFrameGas().gasTotalUsed > verifierDeploy) verifierDeploy = vm.lastFrameGas().gasTotalUsed;
         tv = new PQTransferVerifier(_writeCircuit(store, "transfer"));
+        if (vm.lastFrameGas().gasTotalUsed > verifierDeploy) verifierDeploy = vm.lastFrameGas().gasTotalUsed;
+        console2.log(
+            string.concat(
+                "GAS ", k, " deploy: largest data write ", vm.toString(maxWrite), ", writes ", vm.toString(totalWrite),
+                ", largest verifier ", vm.toString(verifierDeploy), ", cap ", vm.toString(cap)
+            )
+        );
         PQVaultDeploy.Verifiers memory v = PQVaultDeploy.Verifiers({
             shield: address(sv),
             unshield: address(uv),
@@ -704,6 +716,9 @@ contract PQMigrateForkTest is Test {
                 mstore(add(add(part, 32), len), 0)
             }
             chunks[i] = store.write(part);
+            uint256 g = vm.lastFrameGas().gasTotalUsed;
+            totalWrite += g;
+            if (g > maxWrite) maxWrite = g;
         }
     }
 

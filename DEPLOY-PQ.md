@@ -8,7 +8,7 @@ Only the verifier addresses differ. Around it:
 | Contract | What it does |
 | --- | --- |
 | `PQShieldVerifier`, `PQUnshieldVerifier`, `PQTransferVerifier` | pq-core's hash-based verifiers (`src/verifiers/pq`), each pinned to its circuit's data by Keccak |
-| `PQDataStore` + 33 data contracts | the three circuits' data (about 790 KB), read by the verifiers |
+| `PQDataStore` + 13 data contracts | the three circuits' data (about 258 KB), read by the verifiers |
 | `PQInputCheck` x3 | in front of each verifier: input count, every input below r, a proof size cap |
 | `DualProofVerifier` | the vault's spend checker, as today: 5 inputs to unshield, 4 to transfer |
 | `ShieldPoolPayments` | the vault: same source, same fee, same deposit limits as the old vault |
@@ -21,12 +21,11 @@ Only you run the steps that send. No agent holds a key or broadcasts.
 
 ## Before you start
 
-- **Gas on Ethereum, Base and BNB Chain.** These chains refuse any transaction over 16,777,216
-  gas (EIP-7825). Measured on forks with pq-core's verifiers of 8 Dec 00:54 (1f20b08b), a
-  private send (transfer) needs 17.63M: over the cap. Cash outs (15.30M), deposits (5.69M) and
-  moves (6.16M) fit. Do not deploy mainnet vaults on these three chains until pq-core's transfer
-  verifier is under its budget (12.46M on Base) and the fork test shows `left` for every call.
-  Robinhood Chain (32M), Elysium (32M) and Tempo (30M) have room. See the gas table below.
+- **Gas.** Ethereum, Base and BNB Chain refuse any transaction over 16,777,216 gas (EIP-7825);
+  Tempo's cap is 30M, Robinhood Chain's and Elysium's 32M. With pq-core's verifiers at
+  0d1d7c9f (8 Dec) every vault call fits on every chain, measured on forks: the dearest is a
+  private send at 10.39M, 6.4M under the smallest cap (table below). Run the fork test again
+  after any change to pq-core's verifiers or circuits.
 - **Circuit data.** The verifiers are deployed from `contracts/test/fixtures/pq/*.pqc` as merged
   from pq-core. If pq-core changes a circuit or its verifier, merge that first: the verifier
   pins the data's Keccak and refuses anything else.
@@ -61,8 +60,8 @@ forge script $PQ_SCRIPT --rpc-url $RPC_URL                       # dry run: must
 forge script $PQ_SCRIPT --rpc-url $RPC_URL --broadcast --slow
 ```
 
-About 37 transactions: a `PQDataStore`, 33 data contracts of about 5.4M gas each, and the three
-verifiers. The run simulates everything first, then runs the deploy's gate on the simulated
+17 transactions: a `PQDataStore`, 13 data contracts (5.4M gas each at most, 56.5M in all) and
+the three verifiers (1.7M gas each at most), measured on forks. The run simulates everything first, then runs the deploy's gate on the simulated
 verifiers: each takes pq-core's proof for its circuit (`test/fixtures/pq/<circuit>.proof` with
 `<circuit>.pub`) and refuses it with a byte flipped, an input changed, and a stand-in proof. If a
 broadcast stops part way, run the same command again with `--resume`.
@@ -75,8 +74,9 @@ export PQ_UNSHIELD_VERIFIER=0x...
 export PQ_TRANSFER_VERIFIER=0x...
 ```
 
-On Tempo add `--gas-estimate-multiplier 115` to the broadcast (Tempo prices new code its own
-way), as the Tempo mainnet deploy did.
+On Tempo add `--gas-estimate-multiplier 110` to the broadcast. Tempo prices new code its own way:
+its largest data contract costs 25.5M gas there (269M for all 13), and forge's default 30%
+headroom would ask for more than Tempo's 30M per-transaction cap, so the node would refuse it.
 
 ### 3. The vault's settings
 
@@ -153,24 +153,26 @@ From `test/fork/PQMigrateFork.t.sol` (real verifiers, real proofs from pq-core's
 old vault and its state). Transaction gas includes 21k and calldata. Cap is the chain's
 per-transaction limit.
 
-Measured 8 Dec 2026 with pq-core's verifiers at 1f20b08b:
+Measured 8 Dec 2026 with pq-core's verifiers at 0d1d7c9f:
 
 | Network | Cap | Move (`migrate`) | Deposit (`shieldBound`) | Cash out (`unshield`) | Private send (`transfer`) |
 | --- | --- | --- | --- | --- | --- |
-| Base | 16,777,216 | 6,156,348 | 5,691,253 | 15,297,614 | **17,634,739, over** |
-| Ethereum | 16,777,216 | 6,060,647 | 5,662,086 | 15,262,641 | **17,616,313, over** |
-| BNB Chain | 16,777,216 | 6,142,149 | 5,671,302 | 15,238,425 | **17,607,084, over** |
-| Robinhood Chain | 32,000,000 | 6,079,748 | 5,681,701 | 15,247,546 | 17,605,125 |
-| Elysium | 32,000,000 | 6,110,421 | 5,683,653 | 15,203,373 | 17,602,334 |
-| Tempo | 30,000,000 | 8,525,345 | 6,409,013 | 15,705,720 | 19,211,877 |
+| Base | 16,777,216 | 6,233,121 | 5,700,630 | 8,999,330 | 10,350,658 |
+| Ethereum | 16,777,216 | 6,223,424 | 5,735,682 | 9,035,136 | 10,342,956 |
+| BNB Chain | 16,777,216 | 6,212,241 | 5,764,544 | 8,979,246 | 10,251,923 |
+| Robinhood Chain | 32,000,000 | 6,227,720 | 5,732,087 | 9,004,699 | 10,389,893 |
+| Elysium | 32,000,000 | 6,180,729 | 5,760,619 | 9,004,395 | 10,356,021 |
+| Tempo | 30,000,000 | 8,545,343 | 6,377,402 | 9,437,054 | 11,993,034 |
 
-The relay sends at most 25M on any chain. The verifier is most of each figure (transfer about
-13.3M, cash out 12.4M, deposit 3.7M); calldata is about 16 gas per proof byte (2.5M for a
-158 KB proof). The EIP-7623 calldata floor (at most 6.3M here) never binds. A Groth16 cash out
+The relay sends at most 25M on any chain. pq-core's verifier is the largest share (private send
+and cash out about 6.2M each, deposit 3.8M); calldata is about 16 gas per proof byte (2.4M for a
+152 KB proof). The EIP-7623 calldata floor (at most 6.1M here) never binds. A Groth16 cash out
 from the old vault is about 0.33M for comparison.
 
-Estimate, not measured: a cash out on Ethereum at the 0.18 gwei base fee read on 8 Dec 2026
-00:55 WAT is about 15.3M x 0.18 gwei = 0.0027 ETH.
+Estimates, not measured: at the Ethereum base fee read on 8 Dec 2026 00:55 WAT (0.18 gwei), a
+cash out costs about 9.0M x 0.18 gwei = 0.0016 ETH, a private send 0.0019 ETH, a move 0.0011
+ETH; deploying the verifiers and their data (about 62M gas) about 0.011 ETH, the vault stack
+(7.2M gas on an Elysium fork) about 0.0013 ETH.
 
 ## The move router, in short
 

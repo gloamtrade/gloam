@@ -143,7 +143,11 @@ echo "script:      $PQ_SCRIPT"
 echo "deployer:    $DEPLOYER   nonce $(cast nonce "$DEPLOYER" --rpc-url "$RPC_URL")   balance $(cast balance "$DEPLOYER" --rpc-url "$RPC_URL" --ether)"
 echo "gas price:   $(cast to-unit "$(cast gas-price --rpc-url "$RPC_URL")" gwei) gwei"
 if [ "$PQ_STEP" = verifiers ]; then
-  echo "writes:      pq-core's circuit data (about 790 KB in 33 data contracts) and the three verifiers"
+  _bytes=0; _chunks=0
+  for _c in shield unshield transfer; do _n=$(wc -c < "test/fixtures/pq/$_c.pqc"); _bytes=$((_bytes + _n)); _chunks=$((_chunks + (_n + 24543) / 24544)); done
+  echo "writes:      pq-core's circuit data ($_bytes bytes in $_chunks data contracts) and the three verifiers"
+  [ "$PQ_CHAIN" = 4217 ] || [ "$PQ_CHAIN" = 42431 ] && echo "Tempo:       add --gas-estimate-multiplier 110 to the broadcast (a data contract is 25.5M gas there, cap 30M)"
+  unset _bytes _chunks _c _n
   echo "Ready for step 2's dry run: forge script \$PQ_SCRIPT --rpc-url \$RPC_URL"
   unset _chain _stop
   return 0 2>/dev/null || exit 0
