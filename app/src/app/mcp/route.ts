@@ -1,5 +1,5 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { clientIp, hitRateLimit } from "@/lib/mcpRemote/rateLimit";
+import { addRateCount, clientIp, hitRateLimit } from "@/lib/mcpRemote/rateLimit";
 import { createHostedGloamServer } from "@/lib/mcpRemote/server";
 import { SITE } from "@/lib/mcpRemote/tools";
 
@@ -22,6 +22,8 @@ export const maxDuration = 60;
 
 const REQUESTS_PER_MINUTE = 120;
 const MAX_BODY_BYTES = 600_000;
+/** Most JSON-RPC messages one POST may carry. Each counts against REQUESTS_PER_MINUTE. */
+const MAX_BATCH = 10;
 
 const CORS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -68,6 +70,15 @@ export async function POST(req: Request) {
     body = JSON.parse(text);
   } catch {
     return rpcError(400, -32700, "Parse error: send a JSON-RPC message as JSON.");
+  }
+  // A batch is many calls in one request: the limit counts calls, not requests.
+  if (Array.isArray(body)) {
+    if (body.length > MAX_BATCH) return rpcError(400, -32600, `Send at most ${MAX_BATCH} messages in one request.`);
+    if (body.length > 1 && (await addRateCount(ip, "req", body.length - 1)) > REQUESTS_PER_MINUTE) {
+      return rpcError(429, -32000, `Too many requests. Try again in ${rl.retryAfterSec} seconds.`, {
+        "Retry-After": String(rl.retryAfterSec),
+      });
+    }
   }
 
   // The body is parsed here, so be lenient about Accept and Content-Type:

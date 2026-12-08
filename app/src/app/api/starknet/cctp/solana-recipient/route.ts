@@ -13,17 +13,28 @@ const NO_STORE = { "Cache-Control": "no-store" };
 const refuse = (status: number, code: string, message: string) => NextResponse.json({ ok: false, error: { code, message } }, { status, headers: NO_STORE });
 
 /**
- * GET ?to=<a Solana address>: what a cash out from Starknet to that address
+ * POST { to: <a Solana address> }: what a cash out from Starknet to that address
  * needs (lib/starknetPrivacy/cctpOutSolanaServer): whether it is a wallet
  * Circle can deliver to, its USDC token account, and whether that account
  * exists yet (when it doesn't, Circle opens it for a higher fee). The page
- * derives the account itself too and refuses an answer that differs.
+ * derives the account itself too and refuses an answer that differs. The
+ * address rides in the body, never the URL, so it stays out of request logs.
  */
-export async function GET(req: Request) {
+export function GET() {
+  return NextResponse.json(
+    { ok: false, error: { code: "method_not_allowed", message: "Send the address in a POST body, not the URL." } },
+    { status: 405, headers: { ...NO_STORE, Allow: "POST" } },
+  );
+}
+
+export async function POST(req: Request) {
   if (!STARKNET_ENABLED) return refuse(404, "off", "Starknet is not on here.");
+  const site = req.headers.get("sec-fetch-site");
+  if (site && site !== "same-origin") return refuse(403, "forbidden", "Forbidden.");
   const cfg = serverConfig();
   if (!starknetCctp(cfg.network) || cfg.network !== "mainnet" || !starknetCashOutSolana()) return refuse(503, "cctp_off", "Cashing out to Solana isn't on here.");
-  const to = (new URL(req.url).searchParams.get("to") ?? "").trim();
+  const body = (await req.json().catch(() => null)) as { to?: unknown } | null;
+  const to = (typeof body?.to === "string" ? body.to : "").trim();
   if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(to)) return refuse(400, "bad_address", "That isn't a Solana address.");
   if (!(await cctpLookRate(req))) return refuse(429, "rate_limited", "Too many requests. Try again in a little while.");
   const state = await solanaRecipientState(to);
