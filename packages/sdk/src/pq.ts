@@ -43,7 +43,7 @@ export type PqVault = { pool: Address; deployBlock: bigint; router: Address | nu
  */
 export const PQ_VAULTS: Record<number, PqVaultInput> = {
   // Robinhood Chain mainnet
-  4663: { pool: null, deployBlock: null, router: null },
+  4663: { pool: "0xc62c2485f9cd4485f506be5f8a897645e7cf387e", deployBlock: 133321069, router: "0xd484ecdc10d972684cdace683f5312daebaa7b8d" },
   // Tempo mainnet
   4217: { pool: null, deployBlock: null, router: null },
   // Base mainnet

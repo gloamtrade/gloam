@@ -75,14 +75,18 @@ const base = { chainId: 4663, pool: OLD, deployBlock: 100n, testnet: false };
     Object.values(PQ_VAULTS).every((v) => (v.pool === null && v.router === null) || (v.pool !== null && v.router !== null && v.deployBlock !== null)),
     "each row of the SDK's own table is empty until its deploy, then whole (vault, block, router)",
   );
-  ok(PQ_VAULTS[4663].pool === null, "Robinhood Chain mainnet is not deployed yet, so the tests below use the development table");
+  const deployed = PQ_VAULTS[4663];
+  ok(deployed.pool !== null && deployed.pool.toLowerCase() !== NEW_MAIN.toLowerCase(), "Robinhood Chain mainnet's deployed vault is in the SDK (the development table stands over it below)");
+  ok(PQ_VAULTS[46630].pool === null, "Robinhood Chain testnet is in the development table only");
   const env = process.env as Record<string, string | undefined>;
   const was = env.NODE_ENV;
   env.NODE_ENV = "production";
-  eq(pq.withPqVault(base, true).proofSystem, "groth16", "a production build never reads the development table");
-  eq(pq.movedToPq(4663), false, "nor does movedToPq");
+  const prod = pq.withPqVault(base, true);
+  eq([prod.pool?.toLowerCase(), prod.proofSystem], [deployed.pool!.toLowerCase(), "pq"], "a production build uses the SDK's deployed vault, never the development table's");
+  eq(pq.movedToPq(46630), false, "a chain only in the development table never moves in production");
+  eq(pq.movedToPq(4663), true, "a chain with its deployed vault in the SDK does");
   env.NODE_ENV = was;
-  eq(pq.movedToPq(4663), true, "outside production it does");
+  eq(pq.movedToPq(46630), true, "outside production the development table counts");
   eq(pq.movedToPq(4663, false), false, "and the switch off wins");
 }
 
