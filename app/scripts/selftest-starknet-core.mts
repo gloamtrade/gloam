@@ -541,6 +541,82 @@ const ctxBase = {
       eq([await s2.confirm("0x123"), calls], [4_323, 3], "it waits through not-yet-seen and pre-confirmed for accepted");
     }
     {
+      // A read that hangs (a stalled connection) is asked again, never waited on; a node that answers with an error still counts.
+      const hang = () => new Promise<never>(() => {});
+      let n = 0;
+      eq(await session.readAgainOnStall(async () => (++n === 1 ? hang() : 7), 3, 20), 7, "a read that hangs is asked again");
+      eq(n, 2, "once");
+      n = 0;
+      await assert.rejects(
+        session.readAgainOnStall(() => (n++, hang()), 3, 10),
+        (e: Error) => e instanceof session.ReadTimeout && n === 3
+      );
+      pass++;
+      n = 0;
+      await assert.rejects(
+        session.readAgainOnStall(async () => {
+          n++;
+          throw Object.assign(new Error("Contract not found"), { code: 20 });
+        }, 3, 20),
+        (e: Error & { code?: number }) => e.code === 20 && n === 1
+      );
+      pass++;
+
+      const stalled = () => {
+        const s = new session.StarknetSession(cfgM, keys, info("10000"), "https://gloam.test", 1, 20);
+        return { s, node: s.provider as unknown as Fake, t: s.transfers as unknown as Fake };
+      };
+      // confirm: a receipt read that hangs is asked again.
+      const { s, node } = stalled();
+      let reads = 0;
+      node.getTransactionReceipt = async () => (++reads === 1 ? hang() : { finality_status: "ACCEPTED_ON_L2", execution_status: "SUCCEEDED", block_number: 6_000 });
+      eq([await s.confirm("0x1"), reads], [6_000, 2], "confirm gets past a receipt read that hangs");
+      // settle: a head read that hangs is asked again.
+      const { s: s2, node: n2, t: t2 } = stalled();
+      let heads = 0;
+      n2.getBlockNumber = async () => (++heads === 1 ? hang() : 7_000);
+      t2.discoverNotes = async () => ({ notes: { get: () => [] } });
+      eq(await s2.settle(undefined, true, async () => true), 7_000 - session.PROOF_DEPTH, "settle gets past a head read that hangs");
+      eq(heads, 2, "asked twice");
+    }
+    {
+      // A cash out's address may still be on its way (a cash out to another chain looks up its one-time account
+      // meanwhile): the proof withdraws to it once it lands, and a lookup that fails after the relay stopped the move
+      // is never an unhandled rejection.
+      relayAnswer = info("10000");
+      const { s, node, t } = fresh();
+      node.getBlockNumber = async () => 8_000;
+      t.discoverNotes = async () => ({ notes: { get: () => [] } });
+      let withdrewTo: unknown = null;
+      t.build = () => ({
+        with: () => ({
+          withdraw: (w: { recipient: unknown }) => {
+            withdrewTo = w.recipient;
+            throw new Error("stop here");
+          },
+        }),
+      });
+      let resolve!: (a: string) => void;
+      const later = new Promise<string>((r) => (resolve = r));
+      const steps: number[] = [];
+      const going = s.cashOut(later, usdc, 1_000n, (at) => steps.push(at));
+      setTimeout(() => resolve(OUT), 5);
+      await rejects(going, "the cash out stops at the proof (faked)");
+      eq(withdrewTo, OUT, "the proof withdraws to the address once it lands");
+      eq(steps, [0, 1], "and the steps are the same");
+      let unhandled = 0;
+      const count = () => unhandled++;
+      process.on("unhandledRejection", count);
+      relayAnswer = info("20000");
+      const { s: s3 } = fresh();
+      await assert.rejects(s3.cashOut(Promise.reject(new Error("lookup failed")), usdc, 1_000n, () => {}), (e: Error & { code?: string }) => e.code === "relay_changed");
+      pass++;
+      await new Promise((r) => setTimeout(r, 10));
+      process.off("unhandledRejection", count);
+      eq(unhandled, 0, "a failed lookup behind a stopped move is not an unhandled rejection");
+      relayAnswer = info("10000");
+    }
+    {
       // The relay sent nothing for a moment (busy with another send): the same proof goes again, never a new one.
       const { s, node } = fresh(1);
       node.getTransactionReceipt = async () => ({ finality_status: "ACCEPTED_ON_L2", execution_status: "SUCCEEDED", block_number: 5_000 });
