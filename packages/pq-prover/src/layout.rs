@@ -333,9 +333,14 @@ pub fn plan(
                         }
                     }
                 }
-                for ((m, c, w), n) in avail {
-                    for _ in 0..n {
-                        cancel.push(((base as i64 + j) as u32, m, if c == CONST { CONST } else { base as i64 + c }, -crate::field::from_word(&w).unwrap()));
+                // template terms this instance lacks, in template order (deterministic)
+                for t in &tf[j as usize] {
+                    if let Some(n) = avail.get_mut(t) {
+                        if *n > 0 {
+                            *n -= 1;
+                            let (m, c, w) = t;
+                            cancel.push(((base as i64 + j) as u32, *m, if *c == CONST { CONST } else { base as i64 + c }, -crate::field::from_word(w).unwrap()));
+                        }
                     }
                 }
             }

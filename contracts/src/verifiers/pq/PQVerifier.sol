@@ -35,12 +35,13 @@ abstract contract PQVerifier is IVerifier {
         uint256 nSlots; // template instances, all templates
         uint256 nResRows; // rows listed explicitly
         uint256 nTemplateRows; // rows of all templates (each once)
+        bytes32 r1csDigest; // Keccak of the circom .r1cs file the blob encodes (blob header word 16)
     }
 
     uint256 internal constant FR = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001;
     uint256 internal constant CHUNK_BYTES = 24544;
     uint256 internal constant CHUNK_WORDS = 767;
-    uint256 internal constant HEADER_WORDS = 16;
+    uint256 internal constant HEADER_WORDS = 17;
     uint256 internal constant MAX_CHUNKS = 32;
 
     /// packed CircuitParams + chunk count (see constructor)
@@ -138,7 +139,8 @@ abstract contract PQVerifier is IVerifier {
             c.nTemplates,
             c.nSlots,
             c.nResRows,
-            c.nTemplateRows
+            c.nTemplateRows,
+            uint256(c.r1csDigest)
         ];
         address a = chunks[0];
         for (uint256 i; i < HEADER_WORDS; ++i) {
@@ -277,7 +279,7 @@ abstract contract PQVerifier is IVerifier {
                 mstore(add(R, 0x380), shl(5, add(add(vb, mul(3, nv)), 1)))
                 // rows start after header, values, residual columns, template descriptors, column map
                 let ncomp := add(sub(sub(and(shr(80, pk), 0xffff), 1), mload(add(R, 0x1e0))), 7)
-                let off := add(shl(5, add(16, nv)), u16Bytes(nr))
+                let off := add(shl(5, add(17, nv)), u16Bytes(nr))
                 off := add(off, u16Bytes(add(shl(1, mload(add(R, 0x0e0))), mload(add(R, 0x080)))))
                 mstore(add(R, 0x3a0), add(off, u16Bytes(ncomp)))
                 let m := shl(mload(add(R, 0x140)), 1)
@@ -542,7 +544,7 @@ abstract contract PQVerifier is IVerifier {
                 let nr := mload(add(R, 0x200))
                 let l := mload(add(R, 0x0c0))
                 let src := mload(add(R, 0x380))
-                blobCopy(R, src, shl(5, add(16, mload(add(R, 0x220)))), shl(1, nr))
+                blobCopy(R, src, shl(5, add(17, mload(add(R, 0x220)))), shl(1, nr))
                 let mask := sub(shl(l, 1), 1)
                 let lo := add(R, 0x3600)
                 let hp := add(R, 0x7200)
@@ -561,7 +563,7 @@ abstract contract PQVerifier is IVerifier {
                 let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
                 let nv := mload(add(R, 0x220))
                 let v0 := shl(5, mload(add(R, 0x240)))
-                blobCopy(R, v0, 512, shl(5, nv))
+                blobCopy(R, v0, 544, shl(5, nv))
                 let g := mload(add(R, 0x480))
                 let g2 := mulmod(g, g, P)
                 let v1 := add(v0, shl(5, nv))
@@ -576,7 +578,7 @@ abstract contract PQVerifier is IVerifier {
 
             // template descriptors (u16: rows, instances, slots...) to R+0x7640
             function descTable(R) {
-                let off := add(shl(5, add(16, mload(add(R, 0x220)))), u16Bytes(mload(add(R, 0x200))))
+                let off := add(shl(5, add(17, mload(add(R, 0x220)))), u16Bytes(mload(add(R, 0x200))))
                 blobCopy(R, add(R, 0x7640), off, shl(1, add(shl(1, mload(add(R, 0x0e0))), mload(add(R, 0x080)))))
             }
 
@@ -963,14 +965,15 @@ abstract contract PQVerifier is IVerifier {
 
             // E*(eta) = eta^(k-1) prod_b ((1 - r_b) + r_b eta^(-2^b)); also returns eta^k
             function estar(R, j, etaInv) -> es, etak {
+                let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
                 let n := mload(add(R, 0x2c0))
                 etak := wpow(R, and(shl(mload(add(R, 0x160)), j), sub(n, 1)))
-                es := mulmod(etak, etaInv, 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)
+                es := mulmod(etak, etaInv, P)
                 let pw := etaInv
                 for { let b := 0 } lt(b, mload(add(R, 0x160))) { b := add(b, 1) } {
                     let rb := mload(add(add(R, 0x1200), shl(5, b)))
-                    es := mulmod(es, addmod(addmod(1, sub(0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001, rb), 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001), mulmod(rb, pw, 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001), 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001), 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)
-                    pw := mulmod(pw, pw, 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)
+                    es := mulmod(es, addmod(addmod(1, sub(P, rb), P), mulmod(rb, pw, P), P), P)
+                    pw := mulmod(pw, pw, P)
                 }
             }
 
@@ -1006,11 +1009,12 @@ abstract contract PQVerifier is IVerifier {
 
             // E*(eta) wsum + BG*(eta) col_G + col_M0 + eta^k col_M1 + z comb
             function queryRhs(R, colp, eta, j) -> rhs {
+                let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
                 let comb, wsum := colSums(R, colp)
-                rhs := mulmod(mload(add(R, 0x560)), comb, 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)
+                rhs := mulmod(mload(add(R, 0x560)), comb, P)
                 let n := mload(add(R, 0x2c0))
                 mstore(add(R, 0x6e0), wpow(R, and(sub(n, j), sub(n, 1))))
-                rhs := addmod(rhs, linPart(R, colp, eta, j, wsum), 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)
+                rhs := addmod(rhs, linPart(R, colp, eta, j, wsum), P)
             }
 
             function colAt(R, colp, off) -> v {
@@ -1018,16 +1022,17 @@ abstract contract PQVerifier is IVerifier {
             }
 
             function linPart(R, colp, eta, j, wsum) -> v {
+                let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
                 let etaInv := mload(add(R, 0x6e0))
                 let etak := 0
                 {
                     let es := 0
                     es, etak := estar(R, j, etaInv)
-                    v := mulmod(es, wsum, 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)
+                    v := mulmod(es, wsum, P)
                 }
-                v := addmod(v, mulmod(etak, colAt(R, colp, 3), 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001), 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)
-                v := addmod(v, colAt(R, colp, 2), 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)
-                v := addmod(v, mulmod(bgstar(R, eta, j), colAt(R, colp, 0), 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001), 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)
+                v := addmod(v, mulmod(etak, colAt(R, colp, 3), P), P)
+                v := addmod(v, colAt(R, colp, 2), P)
+                v := addmod(v, mulmod(bgstar(R, eta, j), colAt(R, colp, 0), P), P)
             }
 
             function queries(R) {
