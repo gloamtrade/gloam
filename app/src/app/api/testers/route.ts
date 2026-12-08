@@ -5,6 +5,7 @@ import { KvUnavailableError, kvBackend } from "@/lib/partnersKv";
 import { recordTractionEvent } from "@/lib/tractionStore";
 import {
   TesterInputError,
+  TestersFullError,
   isPaidTester,
   listTesterApplications,
   parseTesterInput,
@@ -33,6 +34,9 @@ function fail(status: number, message: string, field: string | null = null, head
 
 /** Apply to the testers group. On success the group invite comes back (when it is set). */
 export async function POST(req: Request) {
+  // Gloam's own form only: a page elsewhere could post a plain-text form that reads as JSON, from each visitor's IP
+  const site = req.headers.get("sec-fetch-site");
+  if (site && site !== "same-origin") return fail(403, "Apply from gloam.trade/testers.");
   const rate = await hitRateLimit(clientIp(req), "testers", RATE_LIMIT);
   if (!rate.allowed) {
     return fail(429, "Too many tries. Wait a minute and send it again.", null, {
@@ -80,6 +84,7 @@ export async function POST(req: Request) {
     });
   } catch (e) {
     if (e instanceof TesterInputError) return fail(400, e.message, e.field);
+    if (e instanceof TestersFullError) return fail(409, "The testers list is full for now. Email hello@gloam.trade to be told when it opens.");
     if (e instanceof KvUnavailableError) {
       return fail(503, "Applications are paused for a moment. Try again shortly, or email hello@gloam.trade.");
     }

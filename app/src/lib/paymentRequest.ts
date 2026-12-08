@@ -245,7 +245,8 @@ export function buildShortPaymentRequestLink(
 /**
  * The long request link a short one stands for (what the /r page opens), or
  * null when the short link is cut off or damaged. A network Gloam doesn't run
- * on is left out, so the payer's own network and its checks apply.
+ * on goes in as its chain id, so the payer gets the long link's warning and
+ * their own network's checks.
  */
 export function requestLinkFromShort(body: string, origin: string): string | null {
   const keyOf = (chainId: number) => NETWORK_KEYS.find((k) => getNetwork(k).chainId === chainId) ?? null;
@@ -263,8 +264,7 @@ export function requestLinkFromShort(body: string, origin: string): string | nul
   if (r.amount) p.set("amount", r.amount);
   p.set("asset", r.asset);
   if (r.note) p.set("note", r.note);
-  const key = keyOf(r.chainId);
-  if (key) p.set("chain", key);
+  p.set("chain", keyOf(r.chainId) ?? String(r.chainId));
   if (r.name) p.set("name", r.name);
   if (r.partnerCode) p.set("p", r.partnerCode);
   return `${origin.replace(/\/+$/, "")}/app/vault?tab=move&mode=pay#${p.toString()}`;

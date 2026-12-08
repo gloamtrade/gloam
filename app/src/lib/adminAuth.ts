@@ -1,6 +1,7 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "crypto";
 import { cookies } from "next/headers";
+import { serverSecretBytes } from "@/lib/mcpRemote/rateLimit";
 
 const COOKIE = "gloam_admin";
 const MAX_AGE_SEC = 60 * 60 * 24 * 7; // 7 days
@@ -15,10 +16,17 @@ function secret(): string | null {
   return process.env.ADMIN_ACCESS_CODE?.trim() || null;
 }
 
+/**
+ * Sessions are signed under the code and the server secret together, so a
+ * session cookie that gets out can't be used to check guesses of the code
+ * offline. Without the server secret, under the code alone.
+ */
 function sign(payload: string): string {
   const s = secret();
   if (!s) return "";
-  return createHmac("sha256", s).update(payload).digest("base64url");
+  const server = serverSecretBytes();
+  const key = server ? createHmac("sha256", server).update(`gloam-admin-session|${s}`).digest() : s;
+  return createHmac("sha256", key).update(payload).digest("base64url");
 }
 
 export function adminCodeConfigured(): boolean {
