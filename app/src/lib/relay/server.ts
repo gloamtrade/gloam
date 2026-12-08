@@ -148,6 +148,7 @@ import {
   senderSharePct,
 } from "@/lib/relay/spendCap";
 import { GAS_STATION_CHAIN_ID, GAS_STATION_FACTORY, gasStationAbi, gasStationFactoryAbi, readStationState } from "@/lib/gasStation";
+import { GAS_OVER_CAP_MESSAGE, fitsTxGasCap, padGasFor } from "@/lib/relay/txGasCap";
 import {
   STATION_BAD_STEP_MESSAGE,
   STATION_BUSY_MESSAGE,
@@ -754,9 +755,6 @@ function explain(err: unknown, fallback: string, code: "rpc" | "check_failed" = 
   return new RelayError(fallback, 502, code);
 }
 
-// Tempo caps a tx at 30M gas; keep headroom and pad estimates for Tempo's
-// storage-heavy pricing (tree inserts).
-const GAS_CAP = 25_000_000n;
 /**
  * The most gas the relay pays for one send of a kind, checked against its dry run.
  * Real cash outs use about 350k. Robinhood Chain's estimates carry a parent-chain
@@ -786,9 +784,9 @@ export function sendGasMost(chainId: number, kind: Call["kind"]): bigint | null 
   return most * (GAS_MOST_FACTOR[chainId] ?? 1n);
 }
 
-function padGas(est: bigint) {
-  const padded = (est * 13n) / 10n;
-  return padded > GAS_CAP ? GAS_CAP : padded;
+/** 30% over the estimate, never above the chain's per-transaction cap (lib/relay/txGasCap). */
+function padGas(est: bigint, chainId: number) {
+  return padGasFor(chainId, est);
 }
 
 type SwapSpend = { proof: Hex; root: Hex; nullifier: Hex; asset: Address; amount: bigint };
@@ -1060,7 +1058,7 @@ async function holdSpend(
 ): Promise<Hold[]> {
   const cap = hourlySpendWei(net.chainId);
   if (cap === null) return [];
-  const gasLimit = padGas(dryRunGas);
+  const gasLimit = padGas(dryRunGas, net.chainId);
   let price: bigint;
   // the network's gas price now, unpadded: what a send like this one will cost once it lands
   let now: bigint;
@@ -1217,12 +1215,13 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
   }
   const most = sendGasMost(net.chainId, call.kind);
   if (most !== null && gas > most) throw new RelayError(GAS_TOO_MUCH_MESSAGE, 422, "gas_most");
+  if (!fitsTxGasCap(net.chainId, gas)) throw new RelayError(GAS_OVER_CAP_MESSAGE, 422, "gas_cap");
 
   const holds: Hold[] = [];
   let mayBeOut = false;
   let notSent = () => {};
   try {
-    const budget = await opts.afterDryRun?.(padGas(gas));
+    const budget = await opts.afterDryRun?.(padGas(gas, net.chainId));
     if (budget) holds.push(budget);
     if (ceiling !== null) fees = await feeCap(net, pub, ceiling);
     // The gas first, then the network's slot: a send the cap turns away takes no slot,
@@ -1258,7 +1257,7 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
         const out = await inSendLanes(lanes, (i, nonce) => {
           usedLane = lanes[i]!.id;
           carried = { from: accounts[i]!.address, nonce };
-          return send(padGas(gas), nonce, accounts[i]!);
+          return send(padGas(gas, net.chainId), nonce, accounts[i]!);
         });
         if (!out) throw new RelayError(RELAY_BUSY_MESSAGE, 503, "busy");
         await noteSent(out.value);
@@ -1542,6 +1541,7 @@ export async function checkUnshieldForLater(net: GloamNetwork, body: Record<stri
   }
   const most = sendGasMost(net.chainId, "unshield");
   if (most !== null && gas > most) throw new RelayError(GAS_TOO_MUCH_MESSAGE, 422, "gas_most");
+  if (!fitsTxGasCap(net.chainId, gas)) throw new RelayError(GAS_OVER_CAP_MESSAGE, 422, "gas_cap");
   return call;
 }
 

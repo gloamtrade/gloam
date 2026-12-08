@@ -1,0 +1,78 @@
+{
+  "note": "Old-vault cash-out fee to 0 for the move, and back to 50 bps after it. Nothing here is signed or sent: the guard controller (the Safe 2-of-3, or the wallet on Elysium) sends lower.data to the guard; restoring the fee is a public 3-day change (queue, wait, execute). Read from pq-plan.json on 2026-12-07.",
+  "lower": {
+    "fn": "lowerWithdrawFee(uint16)",
+    "args": [
+      0
+    ],
+    "data": "0xe514de230000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "restore": {
+    "change": "0x9bf263a70000000000000000000000000000000000000000000000000000000000000032000000000000000000000000b3900ac9350903218e4c7597bab0f008f01b30b8",
+    "changeFn": "setWithdrawFee(uint16,address)",
+    "changeArgs": [
+      50,
+      "0xB3900ac9350903218e4c7597bAb0f008F01B30B8"
+    ],
+    "queue": "0x81a0a4aa000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000449bf263a70000000000000000000000000000000000000000000000000000000000000032000000000000000000000000b3900ac9350903218e4c7597bab0f008f01b30b800000000000000000000000000000000000000000000000000000000",
+    "execute": "0x8b4a9202000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000449bf263a70000000000000000000000000000000000000000000000000000000000000032000000000000000000000000b3900ac9350903218e4c7597bab0f008f01b30b800000000000000000000000000000000000000000000000000000000",
+    "delaySeconds": 259200,
+    "graceSeconds": 1209600
+  },
+  "chains": [
+    {
+      "network": "robinhood-mainnet",
+      "chainId": 4663,
+      "vault": "0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194",
+      "guard": "0x183e915113cbeF42Bc15a342EC48307e184ECEAB",
+      "controller": "0x8E74b2b85b40f36771f92392b42BBaeacDC75507",
+      "controllerKind": "Safe 2-of-3",
+      "feeBpsNow": 50
+    },
+    {
+      "network": "tempo-mainnet",
+      "chainId": 4217,
+      "vault": "0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194",
+      "guard": "0x183e915113cbeF42Bc15a342EC48307e184ECEAB",
+      "controller": "0x8E74b2b85b40f36771f92392b42BBaeacDC75507",
+      "controllerKind": "Safe 2-of-3",
+      "feeBpsNow": 50
+    },
+    {
+      "network": "base-mainnet",
+      "chainId": 8453,
+      "vault": "0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194",
+      "guard": "0x183e915113cbeF42Bc15a342EC48307e184ECEAB",
+      "controller": "0x8E74b2b85b40f36771f92392b42BBaeacDC75507",
+      "controllerKind": "Safe 2-of-3",
+      "feeBpsNow": 50
+    },
+    {
+      "network": "ethereum-mainnet",
+      "chainId": 1,
+      "vault": "0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194",
+      "guard": "0x183e915113cbeF42Bc15a342EC48307e184ECEAB",
+      "controller": "0x8E74b2b85b40f36771f92392b42BBaeacDC75507",
+      "controllerKind": "Safe 2-of-3",
+      "feeBpsNow": 50
+    },
+    {
+      "network": "bnb-mainnet",
+      "chainId": 56,
+      "vault": "0x89d3042390204f57b8b4F8949D3c2203E4002164",
+      "guard": "0x633B24cf4C48CF68cB815BC87C110c47E218B4af",
+      "controller": "0x8E74b2b85b40f36771f92392b42BBaeacDC75507",
+      "controllerKind": "Safe 2-of-3",
+      "feeBpsNow": 50
+    },
+    {
+      "network": "elysium-mainnet",
+      "chainId": 99901,
+      "vault": "0x89d3042390204f57b8b4F8949D3c2203E4002164",
+      "guard": "0x268D7CAd645282D1e77461b5B2dd997bd54eFAf5",
+      "controller": "0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8",
+      "controllerKind": "EOA",
+      "feeBpsNow": 50
+    }
+  ]
+}
