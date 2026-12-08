@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { formatUnits, type Address } from "viem";
-import { networkForChainId } from "@gloamtrade/sdk";
+import { networkForChainId, pqVaultFor } from "@gloamtrade/sdk";
 import {
   DAY_MS,
   KNOWN_ASSETS,
@@ -24,6 +24,7 @@ import {
   type Spend,
 } from "./policy.js";
 import { COUNTED_STATUSES, SpendLog, counted, type SpendEntry, type SpendStatus } from "./spendLog.js";
+import { pqVaultsOn } from "./networks.js";
 
 type Env = Record<string, string | undefined>;
 
@@ -60,11 +61,17 @@ export function assetDecimals(chainId: number, asset: Address, env: Env = proces
   return knownDecimals(currentPolicy(env), chainId, asset);
 }
 
-/** Payments only ever go through Gloam's own pool on that network. */
-function poolRefusal(spend: Spend & { pool?: Address }): Refusal | null {
+/**
+ * Payments only ever go through Gloam's own pool on that network: its vault, or,
+ * on a network moved to its post-quantum vault (and GLOAM_PQ_VAULTS not off), that new vault.
+ */
+function poolRefusal(spend: Spend & { pool?: Address }, env: Env = process.env): Refusal | null {
   if (!spend.pool) return null;
+  const named = spend.pool.toLowerCase();
   const net = networkForChainId(spend.chainId);
-  if (net && net.pool.toLowerCase() === spend.pool.toLowerCase()) return null;
+  if (net && net.pool.toLowerCase() === named) return null;
+  const pq = pqVaultsOn(env) ? pqVaultFor(spend.chainId) : null;
+  if (pq && pq.pool.toLowerCase() === named) return null;
   return {
     code: "unknown_pool",
     message: `This payment names pool ${spend.pool}, which is not Gloam's pool on ${networkName(spend.chainId)}. Not paying through it.`,
@@ -120,7 +127,7 @@ export function authorizeSpend(
       entry,
       (c) => {
         out.refusal =
-          poolRefusal(spend) ?? (loaded.mode === "enforced" ? checkSpend(loaded.policy, spend, c, now, { capped: opts.counts !== false }) : null);
+          poolRefusal(spend, env) ?? (loaded.mode === "enforced" ? checkSpend(loaded.policy, spend, c, now, { capped: opts.counts !== false }) : null);
         return out.refusal?.message ?? null;
       },
       now
@@ -151,7 +158,7 @@ export function settleSpend(
 export function previewSpend(spend: Spend & { pool?: Address }, env: Env = process.env, now: number = Date.now()) {
   const loaded = currentPolicy(env);
   if (loaded.mode === "unset" || loaded.mode === "invalid") return { allowed: false, reason: refusalFor(loaded).message };
-  const pool = poolRefusal(spend);
+  const pool = poolRefusal(spend, env);
   if (pool) return { allowed: false, reason: pool.message };
   if (loaded.mode === "off") return { allowed: true, reason: "Limits are off (GLOAM_LIMITS=off)." };
   let entries: SpendEntry[] = [];

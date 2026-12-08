@@ -71,6 +71,7 @@ import { fieldToHex } from "./poseidon.js";
 import { RECEIPT_PUBLIC_SIGNALS, buildReceiptWitness, proofContext, readReceiptSignals } from "./proofs.js";
 import type { Prover } from "./prove.js";
 import { assertReceiveTag, encodeNotePackage, sealToReceiveTag } from "./receiveTag.js";
+import { pqVaultFor } from "./pq.js";
 import { POOL_TRANSFER_ABI } from "./sweep.js";
 import type { NoteExport } from "./witness.js";
 
@@ -523,7 +524,10 @@ export async function checkPaymentReceipt(
     contextOk ? `Made for "${record.verifier}", sealed with its expiry, chain and vault.` : "The label, expiry, chain or vault was changed after the proof was made."
   );
 
-  const vaultMatch = Boolean(net && typeof record.pool === "string" && net.pool.toLowerCase() === record.pool.toLowerCase());
+  // Gloam's vault on that chain: the one it launched with, or its post-quantum vault once deployed (PQ_VAULTS).
+  const named = typeof record.pool === "string" ? record.pool.toLowerCase() : null;
+  const pqPool = pqVaultFor(record.chainId)?.pool.toLowerCase() ?? null;
+  const vaultMatch = Boolean(net && named && (net.pool.toLowerCase() === named || pqPool === named));
   const testnetRefused = vaultMatch && net!.testnet && opts.allowTestnet !== true;
   const official = vaultMatch && !testnetRefused;
   add(
