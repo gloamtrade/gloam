@@ -183,8 +183,8 @@ export async function cashOutToChain(input: {
   const to = found.then((k) => (oneTime = k).address);
   const txHash = await session.cashOut(to, token, input.amount + burnFee, (at, d) => step(at, d), { send });
 
-  // Circle signs the burn and delivers it on the destination: 14 seconds from the Starknet
-  // block to the mint on Base for a 400 USDC cash out on 8 Dec 2026, so it is asked often.
+  // Circle signs the burn and delivers it on the destination: about 15 seconds from the
+  // Starknet block to the mint on Base (read 8 Dec 2026), so it is asked often.
   step(2);
   const started = Date.now();
   const waitMs = input.waitMs ?? 10 * 60_000;
