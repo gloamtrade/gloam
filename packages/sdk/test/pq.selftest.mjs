@@ -51,7 +51,14 @@ const ROUTER = "0x2222222222222222222222222222222222222222";
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
 // --- the table
-for (const id of Object.keys(PQ_VAULTS)) eq(pqVaultFor(Number(id)), null, `chain ${id}: no new vault until deploy`);
+// Each row is either empty (that chain's vault not deployed yet) or reads back whole.
+for (const [id, row] of Object.entries(PQ_VAULTS)) {
+  const v = pqVaultFor(Number(id));
+  if (!row.pool) eq(v, null, `chain ${id}: no new vault until deploy`);
+  else ok(v && v.pool === row.pool && v.deployBlock > 0n && v.router, `chain ${id}: the deployed vault has its block and router`);
+}
+eq(pqVaultFor(84532)?.pool, "0xe5449fdd96072c44fca678bcc5cc3733ba4a8e7c", "Base Sepolia's new vault is in");
+eq(proofSystemOf(84532, "0xE5449FDD96072C44FCA678BCC5CC3733BA4A8E7C".replace("0X", "0x")), "pq", "Base Sepolia's new vault proves post-quantum");
 eq(proofSystemOf(8453, OLD), "groth16", "the old vault proves with Groth16");
 const table = { 8453: { pool: NEW, deployBlock: 123, router: ROUTER } };
 eq(pqVaultFor(8453, table), { pool: NEW, deployBlock: 123n, router: ROUTER }, "a filled-in vault reads back");

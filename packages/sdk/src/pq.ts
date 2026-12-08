@@ -55,7 +55,7 @@ export const PQ_VAULTS: Record<number, PqVaultInput> = {
   // BNB Chain mainnet
   56: { pool: null, deployBlock: null, router: null },
   // Base Sepolia (testnet)
-  84532: { pool: null, deployBlock: null, router: null },
+  84532: { pool: "0xe5449fdd96072c44fca678bcc5cc3733ba4a8e7c", deployBlock: 69176321, router: "0x0d717ffed340fec88c3db612c49c830ae9c974ab" },
   // Ethereum Sepolia (testnet)
   11155111: { pool: null, deployBlock: null, router: null },
   // Robinhood Chain testnet

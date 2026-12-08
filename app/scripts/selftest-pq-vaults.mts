@@ -1,7 +1,7 @@
 /**
  * The proof-system switch per vault (lib/pqVaults), with NEXT_PUBLIC_PQ_VAULTS on
  * and new vaults for Robinhood Chain mainnet and testnet from the development
- * table (NEXT_PUBLIC_PQ_VAULTS_DEV; the SDK's own table stays empty until deploy):
+ * table (NEXT_PUBLIC_PQ_VAULTS_DEV; the SDK's own table fills in per deploy):
  *  - withPqVault: off, or no new vault, leaves a network as it was (Groth16, no old
  *    vault); on, its pool IS the new vault, the old one kept with its deploy block
  *  - the development table is never read in a production build
@@ -71,7 +71,11 @@ const base = { chainId: 4663, pool: OLD, deployBlock: 100n, testnet: false };
   eq(pq.proofSystemFor(on), "pq", "the new vault proves post-quantum");
   eq(pq.proofSystemFor(on, OLD.toLowerCase()), "groth16", "the old one Groth16, by address");
   eq(pq.proofSystemFor(on, "0x1111111111111111111111111111111111111111"), "groth16", "anything else Groth16");
-  ok(Object.values(PQ_VAULTS).every((v) => v.pool === null && v.router === null), "the SDK's own table is empty until deploy");
+  ok(
+    Object.values(PQ_VAULTS).every((v) => (v.pool === null && v.router === null) || (v.pool !== null && v.router !== null && v.deployBlock !== null)),
+    "each row of the SDK's own table is empty until its deploy, then whole (vault, block, router)",
+  );
+  ok(PQ_VAULTS[4663].pool === null, "Robinhood Chain mainnet is not deployed yet, so the tests below use the development table");
   const env = process.env as Record<string, string | undefined>;
   const was = env.NODE_ENV;
   env.NODE_ENV = "production";
@@ -85,7 +89,9 @@ const base = { chainId: 4663, pool: OLD, deployBlock: 100n, testnet: false };
 // ------------------------------------------------------------------ the network list
 const all = nets.NETWORK_KEYS.map((k) => nets.getNetwork(k));
 const moved = all.filter((x) => x.legacyVault);
-eq(moved.map((x) => x.key).sort(), ["robinhood", "robinhood-mainnet"], "only the chains with a new vault moved");
+eq(moved.map((x) => x.key).sort(), ["base", "robinhood", "robinhood-mainnet"], "only the chains with a new vault moved (Base Sepolia deployed, the two Robinhood ones from the development table)");
+const baseSepolia = nets.getNetwork("base");
+eq([baseSepolia.pool?.toLowerCase(), baseSepolia.proofSystem, baseSepolia.moveRouter?.toLowerCase()], ["0xe5449fdd96072c44fca678bcc5cc3733ba4a8e7c", "pq", "0x0d717ffed340fec88c3db612c49c830ae9c974ab"], "Base Sepolia's pool is its deployed new vault");
 const rh = nets.getNetwork("robinhood-mainnet");
 eq([rh.pool, rh.proofSystem, rh.moveRouter], [NEW_MAIN, "pq", ROUTER_MAIN], "Robinhood Chain's pool is its new vault");
 ok(all.filter((x) => !x.legacyVault).every((x) => x.proofSystem === "groth16" && x.moveRouter === null), "every other network is on Groth16, unchanged");
