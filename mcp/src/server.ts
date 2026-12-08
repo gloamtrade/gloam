@@ -1018,14 +1018,15 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
               notes.markDead(n.handle);
               refreshed.push(`${n.handle}: dead, its payment was taken by another transaction`);
             } else if (
-              (n.origin === "change" || n.origin === "payment") &&
+              (n.origin === "change" || n.origin === "payment" || n.origin === "move") &&
               n.createdTx &&
               stuck &&
               !notes.list().some((x) => x.status === "pending" && x.pending === "spend" && x.spentTx?.toLowerCase() === n.createdTx!.toLowerCase()) &&
               (await tx.unknown(n.createdTx))
             ) {
               // The send that makes this change or payment never showed up, and its input no longer waits on it
-              // (made spendable again, or spent by another transaction): it can never land.
+              // (made spendable again, or spent by another transaction): it can never land. (A move's note whose old
+              // note's unshield went out on its own still can: gloam_move_to_new_vault finishes it, dead or not.)
               notes.markDead(n.handle);
               refreshed.push(`${n.handle}: dead, its transaction never landed`);
             }
