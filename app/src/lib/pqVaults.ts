@@ -127,9 +127,10 @@ export function proofSystemFor(net: { chainId: number; pool: string | null; proo
  * chains where the app gives the wallet a fixed limit (lib/shield gasFor, never
  * above the chain's per-transaction cap) and in the most the relay pays for a
  * cash out (lib/relay/server sendGasMost). On a Base fork with the real
- * verifiers (pq/core 1f20b08b, 8 Dec) a whole vault call took: deposit 5.7M,
- * cash out 15.3M, private send 17.6M (over the 2^24 cap until the verifier's
- * cut lands), move 6.2M; Groth16 calls take 0.4M to 2M. The wallet pays only
- * for the gas used, so headroom costs nothing.
+ * verifiers (DEPLOY-PQ.md, pq-core 242c9133, 8 Dec) a whole vault call took:
+ * deposit 5.7M, cash out 8.9M, private send 10.2M, move 6.1M (Tempo up to
+ * 11.8M); Groth16 calls take 0.4M to 2M. Earlier verifiers needed 17.6M for a
+ * private send, so the room stays wide. The wallet pays only for the gas used,
+ * so headroom costs nothing.
  */
 export const PQ_VERIFY_GAS = 16_000_000n;

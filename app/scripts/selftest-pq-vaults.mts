@@ -124,7 +124,7 @@ ok(vaultSwapRouter(4217) !== null || swapRouterFor(4217) === null, "a chain that
 const nameRun = readFileSync(new URL("../src/lib/nameClaimRun.ts", import.meta.url), "utf8");
 ok(/if \(movedToPq\(NAME_CLAIM_CHAIN_ID\)\) throw new Error\("Private name claims are paused while balances move to the new vault\."\);/.test(nameRun), "private name claims stop on a moved chain");
 eq(gasFor(4663, 1_000_000n), 1_000_000n + pq.PQ_VERIFY_GAS, "a fixed-gas moved chain adds the post-quantum check");
-ok(gasFor(4663, 2_400_000n)! >= 17_634_739n, "room for a whole post-quantum private send as measured on a fork (17.6M)");
+ok(gasFor(4663, 2_400_000n)! >= 17_634_739n, "room for a whole post-quantum private send at the most any verifier so far needed on a fork (17.6M; 10.2M now)");
 eq(gasFor(4663, 20_000_000n), 32_000_000n, "never above the chain's per-transaction cap");
 eq(gasFor(8453, 1_000_000n), undefined, "a chain the wallet estimates stays estimated");
 eq(proofSystemNow({ system: "pq" }), "pq", "the prover proves post-quantum when told");
