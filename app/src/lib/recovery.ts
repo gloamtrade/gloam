@@ -24,6 +24,12 @@
  * backup moves across (see moveBackup). A browser still on version 1 saves to the
  * backup it has until VERSION1_SAVES_UNTIL, and starts none. The server holds both
  * rules. Version 1 backups stay on the server after that, and can always be opened.
+ *
+ * A signature (r, s) has a twin (r, n - s) that is just as valid, and wallets
+ * differ on which they write. New version 2 backups are keyed to the low-s form
+ * (salt gloam/recovery/v2), so either twin finds them. Backups made before that
+ * are keyed to the signature as the wallet wrote it (gloam/recovery/v1), and are
+ * looked for as signed and with the other s (walletKeyChoices).
  */
 import { getAddress, hexToBytes, keccak256, type Address, type Hex } from "viem";
 import { onAccountBound, scopedKey, writableKey } from "./accountSlot";
@@ -166,25 +172,57 @@ function fromB64(s: string): Uint8Array<ArrayBuffer> {
 
 /* ------------------------------------------------------------ keys */
 
+/** Passkeys, version 1 of the wallet message, and version 2 wallet keys made before low s (see walletKeyChoices). */
 const HKDF_SALT = enc.encode("gloam/recovery/v1");
+/** Version 2 wallet keys from the signature with its s in low form: the same key whichever s a wallet writes. */
+const HKDF_SALT_LOW_S = enc.encode("gloam/recovery/v2");
 
-async function hkdf(secret: Uint8Array, info: string): Promise<Uint8Array> {
+async function hkdf(secret: Uint8Array, info: string, salt: Uint8Array): Promise<Uint8Array> {
   const base = await crypto.subtle.importKey("raw", ab(secret), "HKDF", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits(
-    { name: "HKDF", hash: "SHA-256", salt: HKDF_SALT, info: enc.encode(info) },
+    { name: "HKDF", hash: "SHA-256", salt: ab(salt), info: enc.encode(info) },
     base,
     256,
   );
   return new Uint8Array(bits);
 }
 
-export async function keysFromSecret(source: RecoverySource, secret: Uint8Array): Promise<RecoveryKeys> {
+async function keysUnder(source: RecoverySource, secret: Uint8Array, salt: Uint8Array): Promise<RecoveryKeys> {
   const [id, write, key] = await Promise.all([
-    hkdf(secret, "backup id"),
-    hkdf(secret, "write token"),
-    hkdf(secret, "backup key"),
+    hkdf(secret, "backup id", salt),
+    hkdf(secret, "write token", salt),
+    hkdf(secret, "backup key", salt),
   ]);
   return { source, id: toHex(id), write: toHex(write), key: toB64(key) };
+}
+
+export function keysFromSecret(source: RecoverySource, secret: Uint8Array): Promise<RecoveryKeys> {
+  return keysUnder(source, secret, HKDF_SALT);
+}
+
+/** secp256k1's group order. A signature (r, s) and (r, n - s) are the same signature. */
+const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+
+/** r || s of a 65-byte signature, or null when it isn't one. */
+function signatureRS(signature: Hex): Uint8Array | null {
+  let bytes: Uint8Array;
+  try {
+    bytes = hexToBytes(signature);
+  } catch {
+    return null;
+  }
+  // r and s only: wallets disagree on how they write v, never on r and s.
+  return bytes.length === 65 ? bytes.slice(0, 64) : null;
+}
+
+/** The same signature with its other s (n - s), or null when s is out of range. */
+function otherS(rs: Uint8Array): Uint8Array | null {
+  const s = BigInt(`0x${toHex(rs.slice(32))}`);
+  if (s === 0n || s >= SECP256K1_N) return null;
+  const out = new Uint8Array(64);
+  out.set(rs.slice(0, 32));
+  out.set(hexToBytes(`0x${(SECP256K1_N - s).toString(16).padStart(64, "0")}`), 32);
+  return out;
 }
 
 /**
@@ -193,33 +231,88 @@ export async function keysFromSecret(source: RecoverySource, secret: Uint8Array)
  * differently every time, or in a different format).
  */
 export function walletSecret(signature: Hex): Uint8Array | null {
-  let bytes: Uint8Array;
-  try {
-    bytes = hexToBytes(signature);
-  } catch {
-    return null;
-  }
-  if (bytes.length !== 65) return null;
-  // r and s only: wallets disagree on how they write v, never on r and s.
-  return hexToBytes(keccak256(bytes.slice(0, 64)));
+  const rs = signatureRS(signature);
+  return rs ? hexToBytes(keccak256(rs)) : null;
+}
+
+/**
+ * Every secret one signature may have made a backup with, in the order to look.
+ * The signature as signed, then with its other s: a wallet that writes high s
+ * and one that writes low s (EIP-2) sign the same message with the same key,
+ * and must find the same backup.
+ */
+export function walletSecrets(signature: Hex): Uint8Array[] {
+  const rs = signatureRS(signature);
+  if (!rs) return [];
+  const flipped = otherS(rs);
+  return [rs, ...(flipped ? [flipped] : [])].map((b) => hexToBytes(keccak256(b)));
 }
 
 /** The connected wallet, as recovery uses it. `sign` is one prompt in the wallet. */
 export type RecoveryWallet = { address: string; sign: (message: string) => Promise<Hex> };
 
-async function walletKeys(wallet: RecoveryWallet, message: string): Promise<RecoveryKeys> {
-  const secret = walletSecret(await wallet.sign(message));
-  if (!secret) throw new RecoveryError("This wallet can't create a recovery key. Use a passkey instead.", "unsupported");
-  return keysFromSecret("wallet", secret);
+/**
+ * The secret of a signature with its s in low form (EIP-2), which every wallet
+ * that signs deterministically agrees on, whichever s it writes. Null when it
+ * isn't a signature.
+ */
+function lowSSecret(signature: Hex): Uint8Array | null {
+  const rs = signatureRS(signature);
+  if (!rs) return null;
+  const high = BigInt(`0x${toHex(rs.slice(32))}`) > SECP256K1_N >> 1n;
+  const low = high ? otherS(rs) : rs;
+  return low ? hexToBytes(keccak256(low)) : null;
+}
+
+/** The keys a new version 2 backup is made with from this signature, or null when it isn't one. */
+export async function lowSKeys(signature: Hex): Promise<RecoveryKeys | null> {
+  const low = lowSSecret(signature);
+  return low ? keysUnder("wallet", low, HKDF_SALT_LOW_S) : null;
+}
+
+/**
+ * Keys from one signature of `message`, each place its backup may be, in the
+ * order to look. The first is where a new backup goes.
+ *
+ * Version 2 of the message makes new backups under gloam/recovery/v2 over the
+ * low-s secret. Backups made before that are under gloam/recovery/v1 over the
+ * signature as the wallet wrote it, so those come next, as signed and then with
+ * the other s. Version 1 of the message only ever opens backups made before.
+ */
+async function walletKeyChoices(wallet: RecoveryWallet, message: string, { lowS }: { lowS: boolean }): Promise<RecoveryKeys[]> {
+  const signature = await wallet.sign(message);
+  const older = walletSecrets(signature);
+  // null only for an s no wallet writes (n or more): such a signature keeps its old key alone
+  const newest = lowS ? await lowSKeys(signature) : null;
+  if (!older.length) {
+    throw new RecoveryError("This wallet can't create a recovery key. Use a passkey instead.", "unsupported");
+  }
+  return [...(newest ? [newest] : []), ...(await Promise.all(older.map((s) => keysFromSecret("wallet", s))))];
 }
 
 /** Keys from version 1, only ever to find, open or delete a backup made with them. */
-function version1Keys(wallet: RecoveryWallet): Promise<RecoveryKeys> {
-  return walletKeys(wallet, RECOVERY_MESSAGE);
+function version1Choices(wallet: RecoveryWallet): Promise<RecoveryKeys[]> {
+  return walletKeyChoices(wallet, RECOVERY_MESSAGE, { lowS: false });
 }
 
-async function version2Keys(wallet: RecoveryWallet): Promise<WalletKeys> {
-  return { ...(await walletKeys(wallet, recoveryMessageV2(wallet.address))), wallet: getAddress(wallet.address) };
+async function version2Choices(wallet: RecoveryWallet): Promise<WalletKeys[]> {
+  const address = getAddress(wallet.address);
+  return (await walletKeyChoices(wallet, recoveryMessageV2(wallet.address), { lowS: true })).map((k) => ({ ...k, wallet: address }));
+}
+
+/**
+ * The first of `choices` with a backup on the server, or null when none has one.
+ * A lookup that fails throws: a backup that may be there must never be taken for
+ * none, or a new one would start beside it.
+ */
+async function findBackup<K extends RecoveryKeys>(choices: K[]): Promise<K | null> {
+  for (const keys of choices) if (await fetchRemote(keys.id)) return keys;
+  return null;
+}
+
+/** Where version 2 keys save: the backup this wallet already has, or a new one. */
+async function version2Home(choices: WalletKeys[]): Promise<WalletKeys> {
+  return (await findBackup(choices)) ?? choices[0];
 }
 
 /**
@@ -227,10 +320,11 @@ async function version2Keys(wallet: RecoveryWallet): Promise<WalletKeys> {
  * needs this, because a wallet that signs differently each time could never
  * rebuild it. A version 1 key proves nothing here: the check has to be on these
  * bytes, from the wallet connected now. Opening an existing backup needs no
- * second signature, since the backup is the proof.
+ * second signature, since the backup is the proof. `first` is the first choice
+ * of the first signature.
  */
-async function checkSteady(wallet: RecoveryWallet, keys: WalletKeys): Promise<void> {
-  if ((await version2Keys(wallet)).id !== keys.id) {
+async function checkSteady(wallet: RecoveryWallet, first: WalletKeys): Promise<void> {
+  if (!(await version2Choices(wallet)).some((k) => k.id === first.id)) {
     throw new RecoveryError(
       "Your wallet signs differently each time, so it can't hold a recovery key. Use a passkey instead.",
       "unsupported",
@@ -1214,11 +1308,14 @@ export async function connectRecovery(
   }
 }
 
-/** Turns recovery on with the wallet: version 2, signed twice. */
+/**
+ * Turns recovery on with the wallet: version 2, signed twice. A backup this
+ * wallet already has, under any of its keys, is the one it joins.
+ */
 export async function turnOnWithWallet(wallet: RecoveryWallet): Promise<number> {
-  const keys = await version2Keys(wallet);
-  await checkSteady(wallet, keys);
-  return connectRecovery(keys, wallet.address);
+  const choices = await version2Choices(wallet);
+  await checkSteady(wallet, choices[0]);
+  return connectRecovery(await version2Home(choices), wallet.address);
 }
 
 /** Moves the backup with `alone`, since a save must not land on the old one as it goes. */
@@ -1239,7 +1336,7 @@ type Restored = { added: number; key: "newest" | "waiting" | "older" };
  * else. Someone with a version 1 backup takes the next step: restoreOlderBackup.
  */
 export async function restoreWithWallet(wallet: RecoveryWallet): Promise<Restored> {
-  return { added: await connectRecovery(await version2Keys(wallet), wallet.address, { mustExist: true }), key: "newest" };
+  return { added: await connectRecovery(await version2Home(await version2Choices(wallet)), wallet.address, { mustExist: true }), key: "newest" };
 }
 
 /**
@@ -1250,13 +1347,14 @@ export async function restoreWithWallet(wallet: RecoveryWallet): Promise<Restore
  * This works on any date.
  */
 export async function restoreOlderBackup(wallet: RecoveryWallet): Promise<Restored> {
-  const from = await version1Keys(wallet);
-  if (!(await fetchRemote(from.id))) throw new RecoveryError(NO_OLDER_BACKUP, "notfound");
+  const from = await findBackup(await version1Choices(wallet));
+  if (!from) throw new RecoveryError(NO_OLDER_BACKUP, "notfound");
   const added = await connectRecovery(from, wallet.address, { mustExist: true, save: false });
   let to: WalletKeys;
   try {
-    to = await version2Keys(wallet);
-    await checkSteady(wallet, to);
+    const choices = await version2Choices(wallet);
+    await checkSteady(wallet, choices[0]);
+    to = await version2Home(choices);
   } catch {
     // from here it is a browser with version 1 on: it saves as those do, until the end date
     schedule();
@@ -1278,10 +1376,10 @@ const WRONG_WALLET = "This isn't the wallet recovery was turned on with. Connect
 export async function updateRecoveryKey(wallet: RecoveryWallet): Promise<"newest" | "waiting"> {
   const c = config ?? (await loadConfig());
   if (!c || !isVersion1(c)) throw new RecoveryError("Your recovery key is already up to date.");
-  if ((await version1Keys(wallet)).id !== c.id) throw new RecoveryError(WRONG_WALLET);
-  const to = await version2Keys(wallet);
-  await checkSteady(wallet, to);
-  return moveNow(to);
+  if (!(await version1Choices(wallet)).some((k) => k.id === c.id)) throw new RecoveryError(WRONG_WALLET);
+  const choices = await version2Choices(wallet);
+  await checkSteady(wallet, choices[0]);
+  return moveNow(await version2Home(choices));
 }
 
 /**
@@ -1295,10 +1393,11 @@ export async function bringInOlderBackup(wallet: RecoveryWallet): Promise<number
   const c = config ?? (await loadConfig());
   if (!c?.wallet) throw new RecoveryError("This only applies to recovery with your wallet.");
   if (getAddress(wallet.address) !== c.wallet) throw new RecoveryError(WRONG_WALLET);
-  const from = await version1Keys(wallet);
+  const choices = await version1Choices(wallet);
   return alone(async () => {
-    const remote = await fetchRemote(from.id);
-    if (!remote) throw new RecoveryError(NO_OLDER_BACKUP, "notfound");
+    const from = await findBackup(choices);
+    const remote = from ? await fetchRemote(from.id) : null;
+    if (!from || !remote) throw new RecoveryError(NO_OLDER_BACKUP, "notfound");
     const old = await open(from, remote.c);
     const added = await absorb(old, wallet.address);
     const saved = await saveConfirmed(c, old, wallet.address);
