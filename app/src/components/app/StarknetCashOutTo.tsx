@@ -89,7 +89,12 @@ export function StarknetCashOutTo({
     if (!svm || !validTo) return;
     let live = true;
     const t = window.setTimeout(async () => {
-      const res = await fetch(`/api/starknet/cctp/solana-recipient?to=${encodeURIComponent(toText)}`, { cache: "no-store" }).catch(() => null);
+      const res = await fetch("/api/starknet/cctp/solana-recipient", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ to: toText }),
+        cache: "no-store",
+      }).catch(() => null);
       const body = (res ? await res.json().catch(() => null) : null) as (SolanaRecipientState & { error?: { code?: string; message?: string } }) | null;
       if (!live) return;
       setSol({

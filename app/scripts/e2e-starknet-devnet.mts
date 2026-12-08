@@ -554,7 +554,7 @@ async function sessionThroughRoutes(input: { pool: string; relayer: { address: s
       eq([claim.network, claim.amount], ["devnet", 4n * c], "links: the URL carries the network and the amount");
       eq(await dave.privateBalance(tok), was.dave - 4n * c - 3n * fee, "links: dave paid 0.04 and Gloam's fee three times (the proof, the link's open, its claim)");
       eq((await balanceOf(token, input.relayer.address)) - was.relay, 2n * fee, "links: the relay got two fees now (the proof and the open)");
-      const a = await linkSession(cfg, info, origin, claim.secret, POLL);
+      const a = await linkSession(cfg, info, origin, claim, POLL);
       eq(BigInt(a.address), BigInt(link1.address), "links: the link's secret opens its account");
       eq(await readLink(a, tok), { open: true, balance: 4n * c + fee }, "links: it holds 0.04 and its claim's fee");
       eq([await shows(made.rows[0]!.txHash!, link1.address), await shows(made.rows[0]!.txHash!, dave.address)], [true, false], "links: paying it shows the link's account, never dave");
@@ -563,7 +563,7 @@ async function sessionThroughRoutes(input: { pool: string; relayer: { address: s
       // (Each person here has an address of their own: devnet's discovery reads the pool directly, many reads a move.)
       ip = "10.0.0.6";
       const from2 = proofs.length;
-      const r = await claimInto(await linkSession(cfg, info, origin, claim.secret, POLL), erin.address, tok, () => {});
+      const r = await claimInto(await linkSession(cfg, info, origin, claim, POLL), erin.address, tok, () => {});
       ok(r.state === "claimed" && r.amount === 4n * c, `links: claimed 0.04 (${JSON.stringify(r, big)})`);
       eq(proofs.length - from2, 1, "links: one proof to claim");
       eq(await erin.privateBalance(tok), was.erin + 4n * c, "links: erin got the whole 0.04");
@@ -575,7 +575,7 @@ async function sessionThroughRoutes(input: { pool: string; relayer: { address: s
       // 3. The same link again: empty, nothing proven.
       ip = "10.0.0.7";
       const from3 = proofs.length;
-      const again = await claimInto(await linkSession(cfg, info, origin, claim.secret, POLL), gina.address, tok, () => {});
+      const again = await claimInto(await linkSession(cfg, info, origin, claim, POLL), gina.address, tok, () => {});
       eq([again, C.claimMessage(again)], [{ state: "empty", open: true }, C.LINK_EMPTY], "links: used once; a second claim finds it empty");
       eq(proofs.length - from3, 0, "links: and makes no proof");
 
@@ -585,7 +585,7 @@ async function sessionThroughRoutes(input: { pool: string; relayer: { address: s
       const link2 = (await sent.load()).find((l) => l.id === made2.rows[0]!.link!.id)!;
       const daveBefore = await dave.privateBalance(tok);
       ip = "10.0.0.9";
-      const back = await claimInto(await linkSession(cfg, info, origin, L.bytesOf(link2.secret), POLL), dave.address, tok, () => {});
+      const back = await claimInto(await linkSession(cfg, info, origin, SL.sentLinkKey(link2), POLL), dave.address, tok, () => {});
       ok(back.state === "claimed" && back.amount === 3n * c, "links: taken back");
       eq(await dave.privateBalance(tok), daveBefore + 3n * c, "links: dave has the 0.03 back");
 
@@ -605,7 +605,7 @@ async function sessionThroughRoutes(input: { pool: string; relayer: { address: s
       eq([hal.name, hal.state, hal.runId], ["Hal", "paid", "link-payroll"], "links: Hal's link is under Sent links, from that run");
       ip = "10.0.0.11";
       const ginaWas = await gina.privateBalance(tok);
-      const hr = await claimInto(await linkSession(cfg, info, origin, L.bytesOf(hal.secret), POLL), gina.address, tok, () => {});
+      const hr = await claimInto(await linkSession(cfg, info, origin, SL.sentLinkKey(hal), POLL), gina.address, tok, () => {});
       ok(hr.state === "claimed", "links: Hal's link claimed (by whoever holds it)");
       eq(await gina.privateBalance(tok), ginaWas + 2n * c, "links: 0.02 arrived whole");
       log(`session: links: ${proofs.length - from} proofs for three links (two made alone, one in a payroll), two claims and a take back`);
@@ -629,7 +629,7 @@ async function sessionThroughRoutes(input: { pool: string; relayer: { address: s
       eq(L.hexOf(claim3.secret), link3.secret, "locked: the phrase opens the very secret dave kept");
       ip = "10.0.0.13";
       const ginaWas3 = await gina.privateBalance(tok);
-      const r3 = await claimInto(await linkSession(cfg, info, origin, claim3.secret, POLL), gina.address, tok, () => {});
+      const r3 = await claimInto(await linkSession(cfg, info, origin, claim3, POLL), gina.address, tok, () => {});
       ok(r3.state === "claimed" && r3.amount === 2n * c, "locked: claimed with its phrase");
       eq(await gina.privateBalance(tok), ginaWas3 + 2n * c, "locked: 0.02 arrived whole");
       ip = "10.0.0.14";
@@ -638,7 +638,7 @@ async function sessionThroughRoutes(input: { pool: string; relayer: { address: s
       ok(SL.isLockedLink(link4), "locked: a second locked link kept");
       const daveBefore4 = await dave.privateBalance(tok);
       ip = "10.0.0.15";
-      const back4 = await claimInto(await linkSession(cfg, info, origin, L.bytesOf(link4.secret), POLL), dave.address, tok, () => {});
+      const back4 = await claimInto(await linkSession(cfg, info, origin, SL.sentLinkKey(link4), POLL), dave.address, tok, () => {});
       ok(back4.state === "claimed" && back4.amount === c, "locked: taken back from Sent links, no phrase needed");
       eq(await dave.privateBalance(tok), daveBefore4 + c, "locked: dave has the 0.01 back");
       ok(!mem.get(SL.sentLinksKey("devnet", dave.address))!.includes(link3.locked!) && ![...mem.values()].some((v) => /coffee/i.test(v)), "locked: Sent links sealed, and the phrase stored nowhere");

@@ -13,16 +13,19 @@
  */
 import { keysFromSeed } from "./account";
 import { hasPhrase } from "@/lib/claimLock";
-import { claimSeed, lockClaimBody, newClaimSecret, bytesOf, hexOf } from "./claimLink";
+import { linkAccountSeed, lockClaimBody, newClaimSecret, newLinkSeed, hexOf, type StarknetLinkKey } from "./claimLink";
 import { claimAll, type ClaimResult, type LinkHolding } from "./claim";
 import type { StarknetNetworkConfig, StarknetToken } from "./config";
 import type { PayrollDeps } from "./payroll";
 import { StarknetSession, relayFee, type StarknetRelayInfo, type StepReporter } from "./session";
-import type { SentLinksStore } from "./sentLinks";
+import { sentLinkKey, type SentLinksStore } from "./sentLinks";
 
-/** The one-time account of a link, as a session. Its keys stay in this object. */
-export async function linkSession(cfg: StarknetNetworkConfig, relay: StarknetRelayInfo, origin: string, secret: Uint8Array, pollMs?: number): Promise<StarknetSession> {
-  const seed = await claimSeed(secret);
+/**
+ * The one-time account of a link, as a session. Its keys stay in this object.
+ * A link's account is the one its seed version gives on `cfg`'s network (claimLink linkAccountSeed).
+ */
+export async function linkSession(cfg: StarknetNetworkConfig, relay: StarknetRelayInfo, origin: string, link: StarknetLinkKey, pollMs?: number): Promise<StarknetSession> {
+  const seed = await linkAccountSeed(link, cfg.network);
   try {
     return new StarknetSession(cfg, await keysFromSeed(seed, 0, cfg.accountClassHash), relay, origin, pollMs);
   } finally {
@@ -76,10 +79,11 @@ export function starknetLinkDeps(
   return {
     async newLink(row) {
       const secret = newClaimSecret();
-      const seed = await claimSeed(secret);
+      // the seed per network only once WRITE_SEED_V2 is on (claimLink); until then a version 1 or 2 link
+      const { seed, tag } = await newLinkSeed(secret, s.cfg.network);
       const keys = await keysFromSeed(seed, 0, s.cfg.accountClassHash);
       seed.fill(0);
-      const locked = hasPhrase(opts.phrase) ? await lockClaimBody({ network: s.cfg.network, token: 0, amount: row.amount, secret }, opts.phrase) : undefined;
+      const locked = hasPhrase(opts.phrase) ? await lockClaimBody({ network: s.cfg.network, token: 0, amount: row.amount, secret, ...tag }, opts.phrase) : undefined;
       const id = `snl-${hexOf(globalThis.crypto.getRandomValues(new Uint8Array(8)))}`;
       await links.save({
         v: 1,
@@ -87,6 +91,7 @@ export function starknetLinkDeps(
         network: s.cfg.network,
         owner: s.address,
         secret: hexOf(secret),
+        ...tag,
         address: `0x${BigInt(keys.address).toString(16)}`,
         amount: row.amount.toString(),
         claimFee: (relayFee(s.relayInfo, token)?.amount ?? 0n).toString(),
@@ -102,7 +107,7 @@ export function starknetLinkDeps(
     async openLink(id, onWait) {
       const l = (await links.load()).find((x) => x.id === id);
       if (!l) throw new Error("This browser lost the link before it was paid, so it wasn't paid. Close the run and pay them again.");
-      const a = await linkSession(s.cfg, s.relayInfo, origin, bytesOf(l.secret), pollMs);
+      const a = await linkSession(s.cfg, s.relayInfo, origin, sentLinkKey(l), pollMs);
       await a.ensureOpen((at, detail) => onWait(detail ?? LINK_OPEN_STEPS[at] ?? LINK_OPEN_STEPS[0]!));
       if (l.state === "new") await links.update(id, (x) => ({ ...x, state: "open" }));
     },

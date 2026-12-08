@@ -39,8 +39,10 @@ const refuse = (status: number, code: string, message: string) => NextResponse.j
  * names its address (proven transactions pay it its fee inside the proof) and
  * the fee; its STRK is read at most every 20 seconds per instance, and each IP
  * may ask 60 times a minute. `firstAddFree` says whether the free first add is
- * on at all; with ?account=<private account> it also answers `firstAdd`: whether
- * that account's next add is free (never a count of who had one). POST takes one call, checks it
+ * on at all; with an x-gloam-account header naming a private account it also
+ * answers `firstAdd`: whether that account's next add is free (never a count of
+ * who had one). The account rides in the header, never the URL, so it stays
+ * out of request logs; ?account= is not read. POST takes one call, checks it
  * against lib/starknetPrivacy/relayPolicy and the chain (lib/starknetPrivacy/server
  * relaySend), counts it, and sends it; it answers with the transaction hash,
  * which the page then follows through /api/starknet/rpc.
@@ -59,7 +61,7 @@ export async function GET(req: Request) {
   const strk = keys && STARKNET_ENABLED ? await relayStrkCached(upstream, keys.address) : null;
   const { fee, maxApprove } = relayAmounts(cfg);
   const rule = firstAddRule(cfg);
-  const asked = new URL(req.url).searchParams.get("account");
+  const asked = req.headers.get("x-gloam-account");
   const forAccount = asked && /^0x[0-9a-fA-F]{1,64}$/.test(asked) && rule.perDay > 0 ? await firstAddFreeFor(cfg, asked) : null;
   return NextResponse.json(
     {

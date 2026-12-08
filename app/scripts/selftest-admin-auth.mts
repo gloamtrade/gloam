@@ -41,6 +41,23 @@ assert.ok(session && auth.verifyAdminSession(session));
 assert.equal(auth.verifyAdminCode("gloam-dev-admin"), false);
 n += 3;
 
+// A session cookie alone must not let anyone check guesses of the code
+// offline: with the server secret set, the signature is under the code and
+// the secret together, so HMAC(code, exp) no longer matches it.
+{
+  env.GLOAM_RATE_LIMIT_KEY = "11".repeat(32);
+  const s = auth.createAdminSession()!;
+  const [exp, sig] = s.split(".");
+  const byCode = createHmac("sha256", env.ADMIN_ACCESS_CODE!).update(exp!).digest("base64url");
+  assert.notEqual(sig, byCode, "a cookie is not HMAC(code, exp)");
+  assert.equal(auth.verifyAdminSession(s), true, "and it still opens the admin");
+  assert.equal(auth.verifyAdminSession(`${exp}.${byCode}`), false, "a session signed with the code alone is refused");
+  env.GLOAM_RATE_LIMIT_KEY = "22".repeat(32);
+  assert.equal(auth.verifyAdminSession(s), false, "a new server secret ends every session");
+  delete env.GLOAM_RATE_LIMIT_KEY;
+  n += 4;
+}
+
 // The sign-in and sign-out routes: a JSON request from this site only.
 env.NODE_ENV = "test";
 env.GLOAM_PARTNERS_STORE = "memory";

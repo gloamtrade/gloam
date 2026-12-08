@@ -27,6 +27,7 @@ import {
   buildTransferWitness,
   decodeShortClaim,
   encodeShortClaim,
+  encodeShortRequest,
   fieldToHex,
   generateReceiveKey,
   gloamNetworks as sdkNetworks,
@@ -420,6 +421,24 @@ for (let i = 0; i < 20; i++) {
   const notFound = readFileSync(new URL("../src/app/not-found.tsx", import.meta.url), "utf8");
   assert.ok(/<div[^>]*>\s*\{\/\*[^]*?\*\/\}\s*<script dangerouslySetInnerHTML=\{\{ __html: RECOVER_SCRIPT \}\} \/>\s*<Header \/>/.test(notFound), "the 404 page's first element");
   n += 7;
+}
+
+{
+  // A short request for a chain Gloam doesn't run on opens with the same
+  // warning the long link gives, not silently on the payer's own network.
+  const asset = requestAssetsFor("robinhood-mainnet")[0]!;
+  const body = encodeShortRequest({ to: "0x000000000000000000000000000000000000dEaD", chainId: 424242, asset: asset.address, decimals: asset.decimals, amount: "5" })!;
+  assert.ok(body, "a short request for any chain encodes");
+  const opened = requestLinkFromShort(body, ORIGIN)!;
+  assert.ok(opened, "and opens");
+  const u = new URL(opened);
+  const got = readPaymentRequest(requestParamsFrom(u.search, u.hash), "robinhood-mainnet")!;
+  assert.equal(got.network, null, "unknown chain: no network");
+  assert.ok(
+    got.problems.some((x) => /network Gloam does not run on/.test(x)),
+    `unknown chain: the payer is told (${JSON.stringify(got.problems)})`,
+  );
+  n += 3;
 }
 
 console.log(`selftest-short-links: ${n} checks passed`);

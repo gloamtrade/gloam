@@ -1,7 +1,7 @@
 /**
  * Self-test: "your first private deposit on Starknet is on us"
  * (lib/starknetPrivacy/server firstAddRule, firstAddStore, relaySend; GET
- * /api/starknet/relay?account=), with the chain and the node faked and the
+ * /api/starknet/relay with an x-gloam-account header), with the chain and the node faked and the
  * shared store in memory: no request leaves the process.
  *
  *  - the rule: off unless STARKNET_FIRST_ADD_FREE_PER_DAY, mainnet only, never
@@ -279,20 +279,27 @@ const BOB = "0x0b0b";
 /* ------------------------------------------------------------------ GET /api/starknet/relay */
 {
   resetMemoryKv();
-  const get = async (q = "") =>
-    (await (await relayRoute.GET(new Request(`https://www.gloam.trade/api/starknet/relay${q}`, { headers: { "x-forwarded-for": "203.0.113.9" } }))).json()) as {
+  // the account rides in the x-gloam-account header, never the URL
+  const get = async (account?: string) =>
+    (await (
+      await relayRoute.GET(
+        new Request("https://www.gloam.trade/api/starknet/relay", {
+          headers: { "x-forwarded-for": "203.0.113.9", ...(account === undefined ? {} : { "x-gloam-account": account }) },
+        }),
+      )
+    ).json()) as {
       firstAddFree?: boolean;
       firstAdd?: { free: boolean; min: Record<string, string> };
     } & Record<string, unknown>;
   let g = await get();
   eq(g.firstAddFree, true, "GET says the free first add is on");
   ok(!("firstAdd" in g), "and says nothing about an account it wasn't asked about");
-  g = await get(`?account=${ALICE}`);
+  g = await get(ALICE);
   eq(g.firstAdd, { free: true, min: { [USDC_KEY]: "5000000" } }, "for a fresh account: free, 5 USDC least");
   await server.firstAddStore.claim(ALICE);
-  g = await get(`?account=${ALICE}`);
+  g = await get(ALICE);
   eq(g.firstAdd?.free, false, "for an account that had it: not free");
-  g = await get("?account=not-an-address");
+  g = await get("not-an-address");
   eq(g.firstAdd?.free, false, "a malformed account: not free");
   const keys = JSON.stringify(Object.keys(g)) + JSON.stringify(g.firstAdd);
   ok(!/count|left|used|today/i.test(keys), "no counts in the answer");

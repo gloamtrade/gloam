@@ -41,6 +41,8 @@ globalThis.fetch = (async (url: unknown) => {
 }) as typeof fetch;
 
 const activity = await import("../src/app/api/activity/route");
+const starknetRelay = await import("../src/app/api/starknet/relay/route");
+const solanaRecipient = await import("../src/app/api/starknet/cctp/solana-recipient/route");
 const voteOne = await import("../src/app/api/vote/[id]/route");
 const voteMe = await import("../src/app/api/vote/me/route");
 
@@ -113,6 +115,27 @@ await test("vote totals: ?address= is refused, never read", async () => {
   }
 });
 
+await test("starknet relay: ?account= is never read; the account rides in a header", async () => {
+  const account = "0x" + "ab".repeat(31);
+  const res = await starknetRelay.GET(new Request(`https://gloam.trade/api/starknet/relay?account=${account}`, { headers: { "x-forwarded-for": "203.0.113.43" } }));
+  assert.equal(res.status, 200);
+  const j = (await res.json()) as Record<string, unknown>;
+  assert.equal("firstAdd" in j, false, "an account in the URL gets no answer about it");
+  const viaHeader = await starknetRelay.GET(
+    new Request("https://gloam.trade/api/starknet/relay", { headers: { "x-forwarded-for": "203.0.113.43", "x-gloam-account": account } }),
+  );
+  assert.equal(viaHeader.status, 200);
+  assert.equal("firstAdd" in ((await viaHeader.json()) as Record<string, unknown>), true, "the header asks about it");
+});
+
+await test("starknet cash out to Solana: GET is a 405 that names POST; ?to= is never read", async () => {
+  // GET takes no request at all, so a ?to= on it has nothing to read it
+  assert.equal(solanaRecipient.GET.length, 0);
+  const res = solanaRecipient.GET();
+  assert.equal(res.status, 405);
+  assert.equal(res.headers.get("allow"), "POST");
+});
+
 const SRC = fileURLToPath(new URL("../src/", import.meta.url));
 function* files(dir: string): Generator<string> {
   for (const name of readdirSync(dir)) {
@@ -126,8 +149,9 @@ await test("callers: the app posts the wallet, and no /api/ URL in app/src carri
   const offenders: string[] = [];
   for (const f of files(SRC)) {
     const text = readFileSync(f, "utf8");
-    // a path under /api/ with address=, wallet= or owner= in its query
-    for (const m of text.matchAll(/["'`]\/api\/[^"'`\s]*[?&](address|wallet|owner)=/g)) offenders.push(`${f.slice(SRC.length)}: ${m[0]}`);
+    // a path under /api/ with address=, wallet=, owner=, account= or to= in its query
+    for (const m of text.matchAll(/["'`}]\/api\/[^"'`\s]*[?&](address|wallet|owner|account|to)=/g)) offenders.push(`${f.slice(SRC.length)}: ${m[0]}`);
+    for (const m of text.matchAll(/\?account=\$\{/g)) offenders.push(`${f.slice(SRC.length)}: ${m[0]}`);
     for (const m of text.matchAll(/["'`]\/api\/(activity|vote\/me)\?/g)) offenders.push(`${f.slice(SRC.length)}: ${m[0]}`);
   }
   assert.deepEqual(offenders, []);

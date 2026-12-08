@@ -1,19 +1,15 @@
 import { headers } from "next/headers";
-import { hitRateLimit } from "@/lib/mcpRemote/rateLimit";
+import { clientIpOf } from "@/lib/mcpRemote/rateLimit";
 import { readBalances, resolveEnsName } from "@/lib/xray/balances";
 import { headlineCard, walletCard } from "@/lib/xray/card";
 import { parseXrayQuery, shortAddress } from "@/lib/xray/input";
+import { cardMayRead } from "@/lib/xray/readLimit";
 
 export const alt = "What the public can see about this wallet";
 export { size, contentType } from "@/lib/docsCard";
 // read per request and never written to Next's cache: that would keep the wallet in a stored path
 export const dynamic = "force-dynamic";
 
-/**
- * Previews per IP per minute. Crawlers fetch from a few IPs, so this is high,
- * and a preview past it gets the plain headline, never an error.
- */
-const PER_IP_PER_MIN = 120;
 /**
  * Crawlers give up on a slow image, so the card takes what it can read in this
  * long. Prices are normally cached (a person just looked at the page), and a
@@ -25,10 +21,8 @@ export default async function OpenGraphImage({ params }: { params: Promise<{ add
   const query = parseXrayQuery((await params).address);
   if (query.kind === "invalid") return headlineCard();
 
-  const list = await headers();
-  const ip = list.get("x-forwarded-for")?.split(",")[0]?.trim() || list.get("x-real-ip")?.trim() || "local";
-  const rate = await hitRateLimit(ip, "xray-card", PER_IP_PER_MIN);
-  if (!rate.allowed) return headlineCard();
+  // past this IP's card limit or the shared minute of wallet reads: the plain headline, never an error
+  if (!(await cardMayRead(clientIpOf(await headers())))) return headlineCard();
 
   const who = query.kind === "address" ? shortAddress(query.address) : query.name;
   const read = async () => {

@@ -126,6 +126,13 @@ for (const network of ["mainnet", "sepolia", "devnet"] as const) {
   }
 }
 for (let k = 0; k < 4; k++) eq(hex(await sdk.starknetClaimSeed(bytes(16, k))), hex(await link.claimSeed(bytes(16, k))), `a link's seed (${k})`);
+for (const network of ["mainnet", "sepolia", "devnet"] as const) {
+  const c = { network, token: 0, amount: 7n, secret: bytes(16, 5), seed: 2 as const };
+  eq(sdk.starknetClaimBody(c), link.claimBody(c), `a version 3 body (${network})`);
+  eq(sdk.readStarknetClaimBody(link.claimBody(c))?.seed, 2, `the SDK reads the app's version 3 link (${network})`);
+  eq(link.readClaimBody(sdk.starknetClaimBody(c))?.seed, 2, `and the app the SDK's (${network})`);
+  eq(hex(await sdk.starknetClaimAccountSeed(c)), hex(await link.linkAccountSeed(c, network)), `a version 3 seed (${network})`);
+}
 {
   // Leading zero bytes survive base58 both ways (a secret or amount can start the body with zeros).
   const z = { network: "mainnet" as const, token: 0, amount: 0n, secret: new Uint8Array(16) };
