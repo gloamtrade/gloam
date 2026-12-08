@@ -28,6 +28,13 @@ const nextConfig: NextConfig = {
   // Compile the workspace SDK from source so there is no build-order dependency
   // (Vercel builds only `app`). @gloamtrade/sdk exports TS source; Next transpiles it.
   transpilePackages: ["@gloamtrade/sdk"],
+  // Compile in a worker process that exits before the type check. Next turns this
+  // off by default when there is a custom `webpack` hook (below), which left the
+  // whole compile's memory held while TypeScript ran: on Vercel's 8 GB build
+  // machine a build that could not reuse the cached type check ran out of memory.
+  experimental: {
+    webpackBuildWorker: true,
+  },
   // no "X-Powered-By: Next.js" on responses
   poweredByHeader: false,
   images: {
