@@ -342,7 +342,9 @@ export async function starknetSeedFromGloamRoot(root: Uint8Array, kind: Starknet
  *
  * Version 3 is laid out as 1 and says the one-time account's seed names its
  * network (starknetClaimSeedV2), so a link's secret holds an account on its
- * own network only. New links are version 3; version 1 links keep their seed.
+ * own network only. Readers take versions 1 and 3. New links stay version 1
+ * until STARKNET_CLAIM_WRITES_V3 is turned on, once SDKs that read version 3
+ * are out; version 1 links keep their seed.
  */
 export const STARKNET_CLAIM_KEY = "sn";
 export const STARKNET_CLAIM_SECRET_BYTES = 16;
@@ -359,7 +361,7 @@ export interface StarknetClaim {
   /** Base units, what was sent (for display: a claim moves whatever the link's account holds). */
   amount: bigint;
   secret: Uint8Array;
-  /** 2: the account's seed names its network (starknetClaimSeedV2), as every new link's does. Absent on links from before. */
+  /** 2: the account's seed names its network (starknetClaimSeedV2), on a version 3 link. Absent on version 1. */
   seed?: 2;
 }
 
@@ -434,7 +436,7 @@ export async function starknetClaimSeed(secret: Uint8Array): Promise<Uint8Array>
   return starknetHkdf(secret, enc.encode("gloam/starknet-claim/v1"), "account", 256);
 }
 
-/** The seed of every new link (version 3): salt "gloam/starknet-claim/v2", info "account/<network>". */
+/** The seed of a version 3 link: salt "gloam/starknet-claim/v2", info "account/<network>". */
 export async function starknetClaimSeedV2(secret: Uint8Array, network: StarknetNetworkKey): Promise<Uint8Array> {
   if (secret.length !== STARKNET_CLAIM_SECRET_BYTES) throw new Error("A claim secret is 16 bytes.");
   return starknetHkdf(secret, enc.encode("gloam/starknet-claim/v2"), `account/${network}`, 256);
@@ -443,6 +445,25 @@ export async function starknetClaimSeedV2(secret: Uint8Array, network: StarknetN
 /** The seed of a claim's one-time account on its network, whichever version its link is. */
 export function starknetClaimAccountSeed(claim: Pick<StarknetClaim, "secret" | "network" | "seed">): Promise<Uint8Array> {
   return claim.seed === 2 ? starknetClaimSeedV2(claim.secret, claim.network) : starknetClaimSeed(claim.secret);
+}
+
+/**
+ * Whether makeStarknetClaimLink makes version 3 links. Off until SDKs that read
+ * version 3 are out: an SDK 0.12 reader takes a version 3 link as mistyped.
+ * Turning it on is this one line.
+ */
+export const STARKNET_CLAIM_WRITES_V3 = false;
+
+/**
+ * A new link's one-time account seed, and what its claim carries to say which
+ * (spread into the claim): version 3's seed per network when `v3`.
+ */
+export async function starknetNewClaimSeed(
+  secret: Uint8Array,
+  network: StarknetNetworkKey,
+  v3: boolean = STARKNET_CLAIM_WRITES_V3
+): Promise<{ seed: Uint8Array; tag: { seed?: 2 } }> {
+  return v3 ? { seed: await starknetClaimSeedV2(secret, network), tag: { seed: 2 } } : { seed: await starknetClaimSeed(secret), tag: {} };
 }
 
 /** A fresh secret for a new link. */

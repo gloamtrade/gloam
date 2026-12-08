@@ -51,11 +51,11 @@ import {
   starknetClaimFromLink,
   starknetClaimLinkUrl,
   starknetClaimAccountSeed,
-  starknetClaimSeedV2,
   starknetEndpoints,
   starknetEvmSignatureBytes,
   starknetExplorerTx,
   starknetHkdf,
+  starknetNewClaimSeed,
   starknetSeedFromWalletSignature,
   type StarknetAsset,
   type StarknetClaim,
@@ -1124,8 +1124,9 @@ export async function makeStarknetClaimLink(
     await needOpen(account, token);
     await needPrivate(account, token, amount + 3n * fee);
     const secret = newStarknetClaimSecret();
-    const seed = await starknetClaimSeedV2(secret, account.network);
-    const claim: StarknetClaim = { network: account.network, token: STARKNET_ASSETS[account.network].findIndex((t) => sameStarknetAddress(t.address, token.address)), amount, secret, seed: 2 };
+    // version 1 until STARKNET_CLAIM_WRITES_V3 is on (starknetInfo)
+    const { seed, tag } = await starknetNewClaimSeed(secret, account.network);
+    const claim: StarknetClaim = { network: account.network, token: STARKNET_ASSETS[account.network].findIndex((t) => sameStarknetAddress(t.address, token.address)), amount, secret, ...tag };
     const url = starknetClaimLinkUrl(claim, s.opts.baseUrl);
     secret.fill(0);
     let link: GloamStarknetAccount;

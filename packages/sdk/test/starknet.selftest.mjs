@@ -155,10 +155,17 @@ await rejects(sn.openStarknetAccount({ seed: new Uint8Array(32), network: "sepol
   // a version 1 link made before (pinned bytes): it reads as one, and keeps its seed
   ok(body === "tJBBZ73YpdFSityjW53LumMuXxErC5GPdv1Zjgq5h", "a version 1 body is the same bytes as ever (made with main before version 3)");
   ok(back.seed === undefined && Buffer.from(await sn.starknetClaimAccountSeed(back)).equals(Buffer.from(ls)), "a version 1 link opens the account it always did");
-  // new links: version 3, the seed per network
+  // makeStarknetClaimLink stays on version 1 until the switch is turned on, once SDKs that read version 3 are out
+  ok(sn.STARKNET_CLAIM_WRITES_V3 === false, "new links are version 1 for now");
+  const made = await sn.starknetNewClaimSeed(secret, "mainnet");
+  ok(Buffer.from(made.seed).equals(Buffer.from(ls)) && made.tag.seed === undefined, "by default a new link's seed is version 1's, untagged");
+  ok(sn.starknetClaimBody({ ...c, ...made.tag }) === body, "so its body is the version 1 body every SDK reads");
+  const madeV3 = await sn.starknetNewClaimSeed(secret, "mainnet", true);
+  ok(madeV3.tag.seed === 2 && Buffer.from(madeV3.seed).equals(Buffer.from(await sn.starknetClaimSeedV2(secret, "mainnet"))), "turned on: the seed per network, tagged 2");
+  // version 3 links (read now, made once the switch is on): the seed per network
   const c2 = { ...c, seed: 2 };
   const body2 = sn.starknetClaimBody(c2);
-  ok(body2 !== body && sn.readStarknetClaimBody(body2)?.seed === 2, "a new link is version 3 and reads back as one");
+  ok(body2 !== body && sn.readStarknetClaimBody(body2)?.seed === 2, "a version 3 link reads back as one");
   const seeds = {};
   for (const network of ["mainnet", "sepolia", "devnet"]) {
     const read = sn.readStarknetClaimBody(sn.starknetClaimBody({ ...c2, network }));
