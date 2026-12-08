@@ -113,8 +113,22 @@ fn main() {
         Some("prove") => {
             let c = load(kind(&a[2]), &a[3]);
             let w = gloam_pq::parse_wtns(&std::fs::read(&a[4]).unwrap()).unwrap();
+            // optional 6th argument: a 32-byte seed in hex (tests: native and wasm give the same
+            // bytes for the same seed; never reuse a seed for real proofs)
+            let seed = match a.get(6) {
+                Some(h) => {
+                    let h = h.trim_start_matches("0x");
+                    assert_eq!(h.len(), 64, "seed is 32 bytes of hex");
+                    let mut s = [0u8; 32];
+                    for i in 0..32 {
+                        s[i] = u8::from_str_radix(&h[2 * i..2 * i + 2], 16).expect("hex seed");
+                    }
+                    s
+                }
+                None => os_seed(),
+            };
             let t0 = Instant::now();
-            let proof = gloam_pq::prove(&c, &w, os_seed()).unwrap();
+            let proof = gloam_pq::prove(&c, &w, seed).unwrap();
             let dt = t0.elapsed();
             std::fs::write(&a[5], &proof).unwrap();
             let pubs = gloam_pq::public_inputs(&c, &w);

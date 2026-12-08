@@ -247,3 +247,83 @@ fn security_is_at_least_100_bits() {
         assert!(r.total_bits >= 100.0, "{}: {}", kind.name(), r.total_bits);
     }
 }
+
+/// Solve the square system `a x = b` over Fr (Gaussian elimination); None if singular.
+fn solve(mut a: Vec<Vec<Fr>>, mut b: Vec<Fr>) -> Option<Vec<Fr>> {
+    use ark_ff::{Field, Zero};
+    let n = b.len();
+    for col in 0..n {
+        let piv = (col..n).find(|&r| !a[r][col].is_zero())?;
+        a.swap(col, piv);
+        b.swap(col, piv);
+        let inv = a[col][col].inverse().unwrap();
+        for r in 0..n {
+            if r != col && !a[r][col].is_zero() {
+                let f = a[r][col] * inv;
+                for c2 in col..n {
+                    let v = a[col][c2];
+                    a[r][c2] -= f * v;
+                }
+                let v = b[col];
+                b[r] -= f * v;
+            }
+        }
+    }
+    Some((0..n).map(|i| b[i] * a[i][i].inverse().unwrap()).collect())
+}
+
+/// Simulator view of the column openings (DESIGN.md "Zero knowledge"): for the points a real
+/// proof opens, every committed row's opened values are explained by ANY other row data (here
+/// arbitrary values standing in for another witness and other masks) with some tail of `t`
+/// coefficients, because the `u <= t` opened points are distinct and the tail map
+/// `r -> (eta_l^k r(eta_l))_l` is onto F^u. So the openings carry no information about the data:
+/// a simulator samples them uniformly.
+#[test]
+fn opened_columns_are_explained_by_any_row_data() {
+    use ark_ff::{Field, Zero};
+    for kind in [CircuitKind::Shield, CircuitKind::Transfer, CircuitKind::Unshield] {
+        let (c, w) = load(kind);
+        let p = c.params;
+        let pubs = gloam_pq::public_inputs(&c, &w);
+        let proof = gloam_pq::prove(&c, &w, seed(21)).unwrap();
+        let idx = gloam_pq::verifier::opened_indices(&c, &proof, &pubs).expect("valid proof");
+        let (k, t, kk, rows_n) = (p.k(), p.t, p.kk(), p.rows());
+        let u = idx.len();
+        assert!(u <= t && idx.windows(2).all(|x| x[0] < x[1]), "opened points are distinct, at most t");
+        let om = gloam_pq::verifier::omega(p.n());
+        let etas: Vec<Fr> = idx.iter().map(|&j| om.pow([j as u64])).collect();
+        let start = gloam_pq::proof::fixed_words(&p) * 32;
+        let col = |l: usize, i: usize| -> Fr {
+            let o = start + l * (rows_n + 1) * 32 + 32 + 32 * i;
+            gloam_pq::field::from_word(&proof[o..o + 32].try_into().unwrap()).unwrap()
+        };
+        for i in 0..rows_n {
+            // other data for row i: k arbitrary coefficients
+            let data: Vec<Fr> = (0..k).map(|j| gloam_pq::field::from_u64((i * 7919 + j * 104729 + 1) as u64)).collect();
+            // tail r (degree < u <= t) with D(eta) + eta^k r(eta) = opened value, at every opened point
+            let a: Vec<Vec<Fr>> = etas.iter().map(|e| (0..u).map(|j| e.pow([j as u64])).collect()).collect();
+            let b: Vec<Fr> = (0..u)
+                .map(|l| {
+                    let e = etas[l];
+                    (col(l, i) - gloam_pq::field::horner(&data, e)) * e.pow([k as u64]).inverse().unwrap()
+                })
+                .collect();
+            let tail = solve(a, b).expect("tail map is onto");
+            assert!(k + tail.len() <= kk, "still a row of degree < k + t");
+            let mut poly = data.clone();
+            poly.extend(tail.iter().copied());
+            poly.resize(kk, Fr::zero());
+            for l in 0..u {
+                assert_eq!(gloam_pq::field::horner(&poly, etas[l]), col(l, i));
+            }
+        }
+    }
+}
+
+#[test]
+fn artifacts_are_the_pinned_blobs() {
+    for kind in [CircuitKind::Shield, CircuitKind::Transfer, CircuitKind::Unshield] {
+        let blob = std::fs::read(format!("{}/artifacts/{}.pqc", env!("CARGO_MANIFEST_DIR"), kind.name())).unwrap();
+        assert_eq!(gloam_pq::hash::keccak(&[&blob]), kind.pinned_digest(), "{}", kind.name());
+    }
+}
