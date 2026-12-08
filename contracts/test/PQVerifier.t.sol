@@ -159,23 +159,23 @@ contract PQVerifierTest is Test {
     /// one flipped bit in every section of the proof: header, root, sumchecks, claims, cp, Q,
     /// nonce, salts, columns, siblings, plus pseudo-random positions
     function test_flipped_bytes_are_rejected_unshield_sections() public {
-        _flipSweep("unshield", 13, 13, 256, 89, 36, true);
+        _flipSweep("unshield", 13, 13, 256, 85, 36, true);
     }
 
     function test_flipped_bytes_are_rejected_unshield_random() public {
-        _flipSweep("unshield", 13, 13, 256, 89, 36, false);
+        _flipSweep("unshield", 13, 13, 256, 85, 36, false);
     }
 
     function test_flipped_bytes_are_rejected_transfer_sections() public {
-        _flipSweep("transfer", 13, 13, 256, 89, 36, true);
+        _flipSweep("transfer", 13, 13, 256, 85, 36, true);
     }
 
     function test_flipped_bytes_are_rejected_shield_sections() public {
-        _flipSweep("shield", 9, 9, 128, 90, 8, true);
+        _flipSweep("shield", 9, 9, 128, 86, 8, true);
     }
 
     function test_flipped_bytes_are_rejected_shield_random() public {
-        _flipSweep("shield", 9, 9, 128, 90, 8, false);
+        _flipSweep("shield", 9, 9, 128, 86, 8, false);
     }
 
     function _flipSweep(string memory c, uint256 mu, uint256 nu, uint256 k, uint256 t, uint256 rows, bool sections)
@@ -325,7 +325,7 @@ contract PQVerifierTest is Test {
         // drop the last word, the last byte, everything after the fixed part, everything
         assertEq(_rejects(v, _slice(proof, proof.length - 32), pubs), 60);
         assertEq(_rejects(v, _slice(proof, proof.length - 1), pubs), 2);
-        assertEq(_rejects(v, _slice(proof, 1051 * 32), pubs), 41);
+        assertEq(_rejects(v, _slice(proof, 1043 * 32), pubs), 41);
         assertEq(_rejects(v, _slice(proof, 64), pubs), 3);
         assertEq(_rejects(v, "", pubs), 3);
         // one extra zero word, one extra byte
@@ -338,7 +338,7 @@ contract PQVerifierTest is Test {
         bytes memory proof = _file("unshield.proof");
         uint256[] memory pubs = _pubs("unshield");
         // G1, a round coefficient, va, cp[0], Q[0], a column value: w -> w + p
-        uint256[6] memory at = [uint256(2), 3, 55, 104, 449, 1052];
+        uint256[6] memory at = [uint256(2), 3, 55, 104, 445, 1044];
         for (uint256 i; i < at.length; ++i) {
             bytes memory bad = bytes.concat(proof);
             uint256 w;
@@ -378,6 +378,97 @@ contract PQVerifierTest is Test {
         }
         vm.expectRevert(PQVerifier.DigestMismatch.selector);
         new PQUnshieldVerifier(shortList);
+    }
+
+    /// unshield blob with one template coefficient changed: the first term of the first template
+    /// row points at the next value in the value table (same change as the Rust test)
+    function _changedTemplateBlob() internal view returns (bytes memory blob) {
+        blob = _file("unshield.pqc");
+        uint256 nv = _word(blob, 10);
+        uint256 rowsAt = 32 * (17 + nv) + _u16Bytes(_word(blob, 11)) + _u16Bytes(2 * _word(blob, 12) + _word(blob, 13))
+            + _u16Bytes(_word(blob, 8) - 1 - _word(blob, 7) + 7);
+        assertEq(uint8(blob[rowsAt]), 0xff, "first row is a template row");
+        uint256 at = rowsAt + 4;
+        uint256 vf = (uint256(uint8(blob[at + 2])) << 8) | uint8(blob[at + 3]);
+        uint256 lo = vf - (vf - (1 << _word(blob, 9)) - 1 - _word(blob, 11)) % nv;
+        uint256 vf2 = lo + (vf - lo + 1) % nv;
+        blob[at + 2] = bytes1(uint8(vf2 >> 8));
+        blob[at + 3] = bytes1(uint8(vf2));
+    }
+
+    function _word(bytes memory b, uint256 i) internal pure returns (uint256 w) {
+        assembly {
+            w := mload(add(add(b, 32), shl(5, i)))
+        }
+    }
+
+    function _u16Bytes(uint256 n) internal pure returns (uint256) {
+        return (2 * n + 31) / 32 * 32;
+    }
+
+    function _store(bytes memory blob) internal returns (address[] memory chunks) {
+        uint256 n = (blob.length + CHUNK - 1) / CHUNK;
+        chunks = new address[](n);
+        for (uint256 i; i < n; ++i) {
+            uint256 len = blob.length - i * CHUNK;
+            if (len > CHUNK) len = CHUNK;
+            bytes memory part = new bytes(len);
+            for (uint256 j; j < len; ++j) {
+                part[j] = blob[i * CHUNK + j];
+            }
+            chunks[i] = store.write(part);
+        }
+    }
+
+    function _unshieldParams() internal pure returns (PQVerifier.CircuitParams memory) {
+        return PQVerifier.CircuitParams({
+            id: 3,
+            mu: 13,
+            nu: 13,
+            logM: 5,
+            logK: 8,
+            t: 85,
+            logN: 14,
+            grind: 20,
+            nPub: 5,
+            nWires: 5515,
+            nValues: 1480,
+            l: 8,
+            nResCols: 584,
+            nTemplates: 1,
+            nSlots: 21,
+            nResRows: 578,
+            nTemplateRows: 238,
+            r1csDigest: 0x8e76757afc4386ddc8a971820a3f4e529eda787fd26991ff1cd3bfe480c2e0ef
+        });
+    }
+
+    function test_changed_template_coefficient_rejects_a_valid_proof() public {
+        bytes memory bad = _changedTemplateBlob();
+        address[] memory chunks = _store(bad);
+        // the pinned verifier refuses the blob outright
+        vm.expectRevert(PQVerifier.DigestMismatch.selector);
+        new PQUnshieldVerifier(chunks);
+        // a verifier pinned to the changed blob's own digest deploys, and rejects the valid proof
+        PQVerifier.CircuitParams memory c = _unshieldParams();
+        assertEq(c.r1csDigest, PQUnshieldVerifier(address(_deploy("unshield"))).R1CS_DIGEST());
+        uint256 omega = 0x2d965651cdd9e4811f4e51b80ddca8a8b4a93ee17420aae6adaa01c2617c6e85;
+        IVerifier v = new PQHarnessVerifier(c, keccak256(bad), omega, chunks);
+        uint256[] memory pubs = _pubs("unshield");
+        _rejects(v, _file("unshield.proof"), pubs);
+        _rejects(v, _file("unshield.proof2"), pubs);
+        // the same harness over the real blob accepts it (the harness itself is sound)
+        IVerifier ok = new PQHarnessVerifier(c, keccak256(_file("unshield.pqc")), omega, _chunks("unshield"));
+        _accepts(ok, _file("unshield.proof"), pubs);
+    }
+
+    function test_blob_must_name_the_pinned_r1cs() public {
+        PQVerifier.CircuitParams memory c = _unshieldParams();
+        c.r1csDigest = keccak256("another r1cs");
+        address[] memory chunks = _chunks("unshield");
+        bytes32 d = keccak256(_file("unshield.pqc"));
+        vm.expectRevert(abi.encodeWithSelector(PQVerifier.ParamMismatch.selector, 16));
+        new PQHarnessVerifier(c, d, 0x2d965651cdd9e4811f4e51b80ddca8a8b4a93ee17420aae6adaa01c2617c6e85, chunks);
     }
 
     function test_pinned_digests_and_index() public {
@@ -435,4 +526,11 @@ contract PQVerifierTest is Test {
             out[i] = b[i];
         }
     }
+}
+
+/// PQVerifier pinned to whatever blob digest and parameters the test passes
+contract PQHarnessVerifier is PQVerifier {
+    constructor(CircuitParams memory c, bytes32 digest, uint256 omega, address[] memory chunks)
+        PQVerifier(c, digest, omega, chunks)
+    {}
 }

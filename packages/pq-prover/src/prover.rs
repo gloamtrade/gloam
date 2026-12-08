@@ -76,16 +76,14 @@ pub fn prove(c: &Circuit, witness: &[F], seed: [u8; 32]) -> Result<Vec<u8>, Erro
 
     // W block with the ZK padding entries
     let mut wblock = vec![F::zero(); nw];
-    wblock[..c.n_priv].copy_from_slice(&witness[1 + c.n_pub..]);
     let pad = rand_vec(&mut rng, 5); // x1 y1 x2 y2 s
-    let np = c.n_priv;
-    wblock[np] = pad[0];
-    wblock[np + 1] = pad[1];
-    wblock[np + 2] = pad[0] * pad[1];
-    wblock[np + 3] = pad[2];
-    wblock[np + 4] = pad[3];
-    wblock[np + 5] = pad[2] * pad[3];
-    wblock[np + 6] = pad[4];
+    let entries = witness[1 + c.n_pub..]
+        .iter()
+        .copied()
+        .chain([pad[0], pad[1], pad[0] * pad[1], pad[2], pad[3], pad[2] * pad[3], pad[4]]);
+    for (i, x) in entries.enumerate() {
+        wblock[c.colmap[i] as usize] = x;
+    }
     let mut z = wblock.clone();
     z.resize(2 * nw, F::zero());
     z[nw] = F::one();

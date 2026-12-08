@@ -28,14 +28,20 @@ abstract contract PQVerifier is IVerifier {
         uint256 grind; // proof-of-work bits
         uint256 nPub; // public inputs
         uint256 nWires; // circom wires (constant 1 included)
-        uint256 nRows; // R1CS rows incl. the two padding rows
         uint256 nValues; // distinct matrix coefficients
+        uint256 l; // template slot bits (lo/hi split of row and column indexes)
+        uint256 nResCols; // columns the residual rows touch
+        uint256 nTemplates; // repeated constraint blocks
+        uint256 nSlots; // template instances, all templates
+        uint256 nResRows; // rows listed explicitly
+        uint256 nTemplateRows; // rows of all templates (each once)
+        bytes32 r1csDigest; // Keccak of the circom .r1cs file the blob encodes (blob header word 16)
     }
 
     uint256 internal constant FR = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001;
     uint256 internal constant CHUNK_BYTES = 24544;
     uint256 internal constant CHUNK_WORDS = 767;
-    uint256 internal constant HEADER_WORDS = 11;
+    uint256 internal constant HEADER_WORDS = 17;
     uint256 internal constant MAX_CHUNKS = 32;
 
     /// packed CircuitParams + chunk count (see constructor)
@@ -66,20 +72,26 @@ abstract contract PQVerifier is IVerifier {
         // static bounds the verifier's memory layout relies on
         if (
             c.logM + c.logK != c.nu || c.mu > 14 || c.nu > 14 || c.mu < 2 || c.nu < 2 || c.logM < 1
-                || (1 << c.logM) + 4 > 64 || c.t > 128 || c.t == 0 || c.logN > 14 || c.logN < 2 || c.grind > 64 || c.nPub == 0
-                || c.nPub > 8 || c.nWires < c.nPub + 1 || c.nRows > (1 << c.mu)
+                || (1 << c.logM) + 4 > 64 || c.t > 128 || c.t == 0 || c.logN > 14 || c.logN < 2 || c.grind > 64
+                || c.nPub == 0 || c.nPub > 8 || c.nWires < c.nPub + 1 || c.nWires > 0xffff || c.nValues > 0xffff
                 || 4 * c.mu + 3 * (c.nu + 1) > (1 << c.logK) || nChunks == 0 || nChunks > MAX_CHUNKS || c.id == 0
-                || c.id > 255 || c.nWires > 0xffffffff || c.nRows > 0xffffffff || c.nValues > 0xffffffff
+                || c.id > 255
         ) revert BadParams();
-        uint256 span = c.nWires - 1 - c.nPub + 7;
-        uint256 en = span + c.nPub + 1;
-        if (span > (1 << c.nu) || en + 3 * c.nValues + 1 >= 0x10000 || c.nPub >= (1 << ((c.nu + 1) / 2))) {
-            revert BadParams();
-        }
+        // template slots: l <= 8, hi parts <= 6 bits, the public block fits one lo index
+        if (
+            c.l < 2 || c.l > 8 || c.l > c.mu || c.l > c.nu || c.mu - c.l > 6 || c.nu - c.l > 6
+                || c.nPub + 1 > (1 << c.l) || c.nResCols > 0xffff || c.nTemplates > 8 || c.nSlots > 64
+                || c.nSlots > (1 << ((c.mu < c.nu ? c.mu : c.nu) - c.l)) || (c.nTemplates == 0) != (c.nSlots == 0)
+                || c.nResRows > (1 << c.mu) || c.nTemplateRows > c.nTemplates << c.l || c.nTemplateRows < c.nTemplates
+                || c.nWires - 1 - c.nPub + 7 > (1 << c.nu)
+        ) revert BadParams();
+        // term fields are 16-bit table indexes: [template | residual columns | v | gamma v | gamma^2 v | 0]
+        uint256 zs = (1 << c.l) + 1 + c.nResCols + 3 * c.nValues;
+        if (zs >= 0x10000) revert BadParams();
         // query-phase scratch (H, leaves, one column) and the cp || Q absorb fit below R
         uint256 k = 1 << c.logK;
         uint256 lq = 2 * k + c.t;
-        uint256 below = en + 3 * c.nValues + 1 + CHUNK_WORDS + 1;
+        uint256 below = zs + 1 + CHUNK_WORDS + 1;
         if (lq + 2 * c.t + (1 << c.logM) + 5 > below || 1 + (k + c.t) + lq > below) revert BadParams();
     }
 
@@ -121,8 +133,14 @@ abstract contract PQVerifier is IVerifier {
             c.grind,
             c.nPub,
             c.nWires,
-            c.nRows,
-            c.nValues
+            c.l,
+            c.nValues,
+            c.nResCols,
+            c.nTemplates,
+            c.nSlots,
+            c.nResRows,
+            c.nTemplateRows,
+            uint256(c.r1csDigest)
         ];
         address a = chunks[0];
         for (uint256 i; i < HEADER_WORDS; ++i) {
@@ -145,9 +163,10 @@ abstract contract PQVerifier is IVerifier {
     }
 
     function _pack(CircuitParams memory c, uint256 nChunks) private pure returns (uint256) {
-        return c.id | (c.mu << 8) | (c.nu << 16) | (c.logM << 24) | (c.logK << 32) | (c.t << 40) | (c.logN << 48)
-            | (c.grind << 56) | (c.nPub << 64) | (nChunks << 72) | (c.nWires << 80) | (c.nRows << 112)
-            | (c.nValues << 144);
+        uint256 a = c.id | (c.mu << 8) | (c.nu << 16) | (c.logM << 24) | (c.logK << 32) | (c.t << 40);
+        a |= (c.logN << 48) | (c.grind << 56) | (c.nPub << 64) | (nChunks << 72) | (c.nWires << 80);
+        a |= (c.nValues << 96) | (c.l << 112) | (c.nResCols << 120);
+        return a | (c.nTemplates << 136) | (c.nSlots << 144) | (c.nResRows << 152);
     }
 
     /// index data contract: code = 0x00 || 20-byte chunk addresses
@@ -174,29 +193,34 @@ abstract contract PQVerifier is IVerifier {
     }
 
     /*
-     * Memory map of verify(). Byte addresses; EN = span + nPub + 1 table words, nv = nValues.
-     *   [0, 32 EN)                eqc table: eq(ry, column) per compact column (matrix phase)
-     *   [32 EN, 32 (EN + 3 nv))   coefficient table: v, gamma v, gamma^2 v
-     *   32 (EN + 3 nv)            a zero word (padding terms point at it)
-     *   [.., + 768 words)         chunk buffer (767 words) and a zero guard word
-     *   R = 32 (EN + 3 nv + 769)  registers and small tables (offsets below)
-     * The blob's term fields index the table [eqc | v | gamma v | gamma^2 v | 0] from address 0.
-     * After the matrix phase the low region is reused: H = Q + z cp at 0, then the opened
-     * leaves at 32 lq, then one column of scratch.
+     * Memory map of verify(). Byte addresses; 32-byte table words from 0, nv = nValues,
+     * nr = nResCols, VB = 2^l + 1 + nr, ZS = VB + 3 nv.
+     *   [0, 2^l]           template column weights (per template: S1 eq(ry_lo, c), then S2 for the
+     *                      constant wire at 2^l; see templates())
+     *   [2^l + 1, VB)      residual column weights eq(ry, c) for the blob's residual column list
+     *   [VB, ZS)           coefficient table: v, gamma v, gamma^2 v
+     *   ZS                 a zero word (padding terms point at it)
+     *   [.., + 768 words)  chunk buffer (767 words) and a zero guard word
+     *   R = 32 (ZS + 769)  registers and small tables (offsets below)
+     * Term fields are indexes into this table. After the matrix phase the low region is reused:
+     * H = Q + z cp at 0, then the opened leaves at 32 lq, then one column of scratch.
      *
      * Register offsets from R:
      *   0x000 transcript state h, 0x020 nonce scratch, 0x040/0x060 Merkle scratch
+     *   0x080 nSlots 0x0a0 nResRows 0x0c0 l 0x0e0 nTemplates
      *   0x100 mu 0x120 nu 0x140 logM 0x160 logK 0x180 t 0x1a0 logN 0x1c0 grind 0x1e0 nPub
-     *   0x200 nRows 0x220 nValues 0x240 EN 0x260 span 0x280 m 0x2a0 k 0x2c0 n 0x2e0 rows
+     *   0x200 nResCols 0x220 nValues 0x240 VB 0x280 m 0x2a0 k 0x2c0 n 0x2e0 rows
      *   0x300 kk 0x320 lq 0x340 lg 0x360 omega 0x380 chunk buffer 0x3a0 first row offset
-     *   0x3c0 Lx (rx split) 0x3e0 id 0x6a0 chunk index
+     *   0x3c0 h (query tables) 0x3e0 id 0x6a0 chunk index
      *   0x400 va 0x420 vb 0x440 vc 0x460 e1 0x480 gamma 0x4a0 rho2 0x4c0 vw 0x4e0 e2
      *   0x500 lam0 0x520 lam1 0x540 lam2 0x560 z 0x580 claim 0x5a0 root 0x5c0 public inputs
      *   0x5e0 cursor 0x600 proof end 0x620 u 0x640 sibling ptr 0x660 sibling count 0x680 top
      *   0x6c0 siblings used 0x6e0 eta^-1
      *   0x700 chunk addresses (20 bytes each, <= 32)
      *   0xa00 tau  0xe00 rx  0x1200 ry  0x1600 beta  0x1e00 a  0x2600 bg  0x3600 lo / omega^i
-     *   0x4600 hi / omega^(i 2^h)  0x5a00 query indices; end 0x6a00
+     *   0x4600 hi / omega^(i 2^h)  0x5a00 query indices; end 0x7a00
+     *   matrix phase only: 0x1600 eq(rx_lo) (2^l)  0x3600 eq(ry_lo) (2^l)  0x6a00 eq(rx_hi)
+     *   0x7200 eq(ry_hi) (1 - top), then the public block's weight  0x7640 template descriptors
      *
      * Failure codes (second return word): 1 non-canonical field element, 2 proof length,
      * 3 proof too short, 4 header, 5 public input count, 6 public input >= p, 10 outer round,
@@ -218,7 +242,9 @@ abstract contract PQVerifier is IVerifier {
 
             function fe(ptr) -> v {
                 v := calldataload(ptr)
-                if iszero(lt(v, 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)) { fail(1) }
+                if iszero(lt(v, 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)) {
+                    fail(1)
+                }
             }
 
             // h = H(h || nw calldata words at src); region [0, 32 (nw + 1)) is scratch
@@ -235,22 +261,33 @@ abstract contract PQVerifier is IVerifier {
                 c := mod(h, 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)
             }
 
-            // R = 32 (EN + 3 nv + 1 + 768), EN = span + nPub + 1, span = nWires - 1 - nPub + 7
+            // R = 32 (ZS + 1 + 768), ZS = 2^l + 1 + nResCols + 3 nValues
             function regBase(pk) -> R {
-                let nPub := and(shr(64, pk), 0xff)
-                let en := add(add(add(sub(sub(and(shr(80, pk), 0xffffffff), 1), nPub), 7), nPub), 1)
-                R := shl(5, add(add(en, mul(3, and(shr(144, pk), 0xffffffff))), 769))
+                let zs :=
+                    add(
+                        add(add(shl(and(shr(112, pk), 0xff), 1), 1), and(shr(120, pk), 0xffff)),
+                        mul(3, and(shr(96, pk), 0xffff))
+                    )
+                R := shl(5, add(zs, 769))
+            }
+
+            // u16 list of n entries padded to whole words: bytes
+            function u16Bytes(n) -> b {
+                b := shl(5, shr(5, add(shl(1, n), 31)))
             }
 
             function derived(R, pk) {
-                let nPub := mload(add(R, 0x1e0))
-                let span := add(sub(sub(and(shr(80, pk), 0xffffffff), 1), nPub), 7)
-                let en := add(add(span, nPub), 1)
                 let nv := mload(add(R, 0x220))
-                mstore(add(R, 0x240), en)
-                mstore(add(R, 0x260), span)
-                mstore(add(R, 0x380), shl(5, add(add(en, mul(3, nv)), 1)))
-                mstore(add(R, 0x3a0), shl(5, add(11, nv)))
+                let l := mload(add(R, 0x0c0))
+                let nr := mload(add(R, 0x200))
+                let vb := add(add(shl(l, 1), 1), nr)
+                mstore(add(R, 0x240), vb)
+                mstore(add(R, 0x380), shl(5, add(add(vb, mul(3, nv)), 1)))
+                // rows start after header, values, residual columns, template descriptors, column map
+                let ncomp := add(sub(sub(and(shr(80, pk), 0xffff), 1), mload(add(R, 0x1e0))), 7)
+                let off := add(shl(5, add(17, nv)), u16Bytes(nr))
+                off := add(off, u16Bytes(add(shl(1, mload(add(R, 0x0e0))), mload(add(R, 0x080)))))
+                mstore(add(R, 0x3a0), add(off, u16Bytes(ncomp)))
                 let m := shl(mload(add(R, 0x140)), 1)
                 let k := shl(mload(add(R, 0x160)), 1)
                 let t := mload(add(R, 0x180))
@@ -262,7 +299,6 @@ abstract contract PQVerifier is IVerifier {
                 mstore(add(R, 0x320), add(shl(1, k), t))
                 let mu := mload(add(R, 0x100))
                 mstore(add(R, 0x340), add(shl(2, mu), mul(3, add(mload(add(R, 0x120)), 1))))
-                mstore(add(R, 0x3c0), shr(1, add(mu, 1)))
                 mstore(add(R, 0x3e0), and(pk, 0xff))
             }
 
@@ -272,8 +308,12 @@ abstract contract PQVerifier is IVerifier {
                 for { let i := 0 } lt(i, 8) { i := add(i, 1) } {
                     mstore(add(R, add(0x100, shl(5, i))), and(shr(add(8, shl(3, i)), pk), 0xff))
                 }
-                mstore(add(R, 0x200), and(shr(112, pk), 0xffffffff))
-                mstore(add(R, 0x220), and(shr(144, pk), 0xffffffff))
+                mstore(add(R, 0x220), and(shr(96, pk), 0xffff))
+                mstore(add(R, 0x0c0), and(shr(112, pk), 0xff))
+                mstore(add(R, 0x200), and(shr(120, pk), 0xffff))
+                mstore(add(R, 0x0e0), and(shr(136, pk), 0xff))
+                mstore(add(R, 0x080), and(shr(144, pk), 0xff))
+                mstore(add(R, 0x0a0), and(shr(152, pk), 0xffff))
                 derived(R, pk)
                 mstore(add(R, 0x360), om)
                 // chunk addresses
@@ -330,7 +370,7 @@ abstract contract PQVerifier is IVerifier {
                 let size := 1
                 for { let b := 0 } lt(b, len) { b := add(b, 1) } {
                     let rb := mload(add(r, shl(5, b)))
-                    for { let j := size } j { } {
+                    for { let j := size } j {} {
                         j := sub(j, 1)
                         let v := mload(add(dst, shl(5, j)))
                         let hv := mulmod(v, rb, P)
@@ -479,61 +519,57 @@ abstract contract PQVerifier is IVerifier {
                 extcodecopy(a, dst, 1, clen)
             }
 
-            // eqc[c] = eq(ry_lo, c) (1 - top) for private columns c < span, then
-            // eqc[span + i] = eq(ry_lo, i) top for the public block (i = 0 is the constant 1)
-            function eqcTable(R) {
+            // Matrix phase eq tables (the beta, a, bg, lo, hi and query regions are free here):
+            //   R+0x1600 eq(rx[0..l), j)   R+0x3600 eq(ry[0..l), j)   R+0x6a00 eq(rx[l..mu), s)
+            //   R+0x7200 eq(ry[l..nu), s) (1 - top) for W columns, then at index 2^(nu-l) the
+            //   public block's eq(ry[l..nu), 0) top. A column c weighs lo[c mod 2^l] hi[c >> l]
+            //   (public column w is 2^nu + w), a row r weighs eq(rx_lo)[r mod 2^l] eq(rx_hi)[r >> l].
+            function matrixTables(R) {
+                let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
+                let l := mload(add(R, 0x0c0))
                 let nu := mload(add(R, 0x120))
-                let L := shr(1, add(nu, 1))
                 let top := mload(add(add(R, 0x1200), shl(5, nu)))
-                eqBuild(add(R, 0x3600), add(R, 0x1200), L, 1)
-                eqBuild(add(R, 0x4600), add(add(R, 0x1200), shl(5, L)), sub(nu, L), addmod(1, sub(0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001, top), 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001))
-                eqcPrivate(R, L)
-                eqcPublic(R, L, nu, top)
+                eqBuild(add(R, 0x1600), add(R, 0xe00), l, 1)
+                eqBuild(add(R, 0x6a00), add(add(R, 0xe00), shl(5, l)), sub(mload(add(R, 0x100)), l), 1)
+                eqBuild(add(R, 0x3600), add(R, 0x1200), l, 1)
+                let hp := add(R, 0x7200)
+                eqBuild(hp, add(add(R, 0x1200), shl(5, l)), sub(nu, l), 1)
+                let nh := shl(sub(nu, l), 1)
+                mstore(add(hp, shl(5, nh)), mulmod(mload(hp), top, P))
+                let ntop := addmod(1, sub(P, top), P)
+                for { let i := 0 } lt(i, nh) { i := add(i, 1) } {
+                    let x := add(hp, shl(5, i))
+                    mstore(x, mulmod(mload(x), ntop, P))
+                }
             }
 
-            // eqc[c] = lo[c mod 2^L] hi[c >> L] for c < span (rounded up to 4; the extra entries are
-            // overwritten by eqcPublic and valsTable, which run after)
-            function eqcPrivate(R, L) {
+            // residual column weights at table index 2^l + 1 + j for the blob's u16 column list
+            // (read through the chunk buffer, before the row stream uses it)
+            function resTable(R) {
                 let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
-                let end := shl(5, and(add(mload(add(R, 0x260)), 3), not(3)))
-                let lbytes := shl(5, shl(L, 1))
-                let hp := add(R, 0x4600)
-                for { let d := 0 } lt(d, end) { hp := add(hp, 32) } {
-                    let hv := mload(hp)
-                    let lim := add(d, lbytes)
-                    if gt(lim, end) { lim := end }
-                    let base := sub(add(R, 0x3600), d)
-                    for {} lt(d, lim) { d := add(d, 128) } {
-                        let q := add(base, d)
-                        mstore(d, mulmod(mload(q), hv, P))
-                        mstore(add(d, 32), mulmod(mload(add(q, 32)), hv, P))
-                        mstore(add(d, 64), mulmod(mload(add(q, 64)), hv, P))
-                        mstore(add(d, 96), mulmod(mload(add(q, 96)), hv, P))
-                    }
+                let nr := mload(add(R, 0x200))
+                let l := mload(add(R, 0x0c0))
+                let src := mload(add(R, 0x380))
+                blobCopy(R, src, shl(5, add(17, mload(add(R, 0x220)))), shl(1, nr))
+                let mask := sub(shl(l, 1), 1)
+                let lo := add(R, 0x3600)
+                let hp := add(R, 0x7200)
+                let dst := shl(5, add(shl(l, 1), 1))
+                for { let j := 0 } lt(j, nr) { j := add(j, 1) } {
+                    let c := shr(240, mload(add(src, shl(1, j))))
+                    mstore(
+                        add(dst, shl(5, j)),
+                        mulmod(mload(add(lo, shl(5, and(c, mask)))), mload(add(hp, shl(5, shr(l, c)))), P)
+                    )
                 }
             }
 
-
-            // public block: hi index 0 without the (1 - top) factor, times top
-            function eqcPublic(R, L, nu, top) {
-                let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
-                let f := top
-                for { let b := L } lt(b, nu) { b := add(b, 1) } {
-                    f := mulmod(f, addmod(1, sub(P, mload(add(add(R, 0x1200), shl(5, b)))), P), P)
-                }
-                let span := mload(add(R, 0x260))
-                let nPub := mload(add(R, 0x1e0))
-                for { let i := 0 } iszero(gt(i, nPub)) { i := add(i, 1) } {
-                    mstore(shl(5, add(span, i)), mulmod(mload(add(add(R, 0x3600), shl(5, i))), f, P))
-                }
-            }
-
-            // v, gamma v, gamma^2 v after the eqc table, then the zero slot
+            // v, gamma v, gamma^2 v from table index VB, then the zero slot
             function valsTable(R) {
                 let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
                 let nv := mload(add(R, 0x220))
                 let v0 := shl(5, mload(add(R, 0x240)))
-                blobCopy(R, v0, 352, shl(5, nv))
+                blobCopy(R, v0, 544, shl(5, nv))
                 let g := mload(add(R, 0x480))
                 let g2 := mulmod(g, g, P)
                 let v1 := add(v0, shl(5, nv))
@@ -546,86 +582,174 @@ abstract contract PQVerifier is IVerifier {
                 mstore(add(v2, shl(5, nv)), 0)
             }
 
-            // sum_r eq(rx, r) (A_r + gamma B_r + gamma^2 C_r) . eqc. eq(rx, r) = lo[r mod 2^Lx] hi[r >> Lx],
-            // so rows are summed in groups of 2^Lx against lo and each group sum is scaled by hi once.
+            // template descriptors (u16: rows, instances, slots...) to R+0x7640
+            function descTable(R) {
+                let off := add(shl(5, add(17, mload(add(R, 0x220)))), u16Bytes(mload(add(R, 0x200))))
+                blobCopy(R, add(R, 0x7640), off, shl(1, add(shl(1, mload(add(R, 0x0e0))), mload(add(R, 0x080)))))
+            }
+
+            // For one template with instances in slots s: every instance term sits at row
+            // s 2^l + j and column s 2^l + c (or the constant wire), so the instances together weigh
+            //   eq(rx_lo, j) (S1 eq(ry_lo, c))  with S1 = sum_s eq(rx_hi, s) eq(ry_hi, s) (1 - top)
+            //   eq(rx_lo, j) S2 (constant)      with S2 = eq(ry, 2^nu) sum_s eq(rx_hi, s)
+            // The column table at 0 gets S1 eq(ry_lo, c) and S2 at 2^l. Returns the next u16 cursor.
+            function templateTable(R, tp, cnt) -> tp2 {
+                let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
+                let l := mload(add(R, 0x0c0))
+                let hp := add(R, 0x7200)
+                let s1 := 0
+                let s2 := 0
+                for { tp2 := add(tp, shl(1, cnt)) } lt(tp, tp2) { tp := add(tp, 2) } {
+                    let s := shl(5, shr(240, mload(tp)))
+                    let rh := mload(add(add(R, 0x6a00), s))
+                    s1 := addmod(s1, mulmod(rh, mload(add(hp, s)), P), P)
+                    s2 := addmod(s2, rh, P)
+                }
+                let n := shl(l, 1)
+                let lo := add(R, 0x3600)
+                for { let c := 0 } lt(c, shl(5, n)) { c := add(c, 128) } {
+                    let q := add(lo, c)
+                    mstore(c, mulmod(mload(q), s1, P))
+                    mstore(add(c, 32), mulmod(mload(add(q, 32)), s1, P))
+                    mstore(add(c, 64), mulmod(mload(add(q, 64)), s1, P))
+                    mstore(add(c, 96), mulmod(mload(add(q, 96)), s1, P))
+                }
+                let k := mulmod(mload(lo), mload(add(hp, shl(5, shl(sub(mload(add(R, 0x120)), l), 1)))), P)
+                mstore(shl(5, n), mulmod(s2, k, P))
+            }
+
+            // all templates: local rows j weigh eq(rx_lo, j)
+            function templates(R, o) -> total, o2 {
+                let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
+                let tp := add(R, 0x7640)
+                for { let ti := mload(add(R, 0x0e0)) } ti { ti := sub(ti, 1) } {
+                    let nrows := shr(240, mload(tp))
+                    tp := templateTable(R, add(tp, 4), shr(240, mload(add(tp, 2))))
+                    let gsum := 0
+                    let lp := add(R, 0x1600)
+                    for { let e := add(lp, shl(5, nrows)) } lt(lp, e) { lp := add(lp, 32) } {
+                        let acc := 0
+                        acc, o := rowSum(R, o)
+                        gsum := addmod(gsum, mulmod(acc, mload(lp), P), P)
+                    }
+                    total := addmod(total, gsum, P)
+                }
+                o2 := o
+            }
+
+            // residual rows: explicit row position, columns through the residual table
+            function residual(R, o) -> total {
+                let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
+                let l := mload(add(R, 0x0c0))
+                let mask := sub(shl(l, 1), 1)
+                let lo := add(R, 0x1600)
+                let hi := add(R, 0x6a00)
+                for { let i := mload(add(R, 0x0a0)) } i { i := sub(i, 1) } {
+                    let acc := 0
+                    let rp := 0
+                    acc, o, rp := rowSumR(R, o)
+                    let w := mulmod(mload(add(lo, shl(5, and(rp, mask)))), mload(add(hi, shl(5, shr(l, rp)))), P)
+                    total := addmod(total, mulmod(acc, w, P), P)
+                }
+            }
+
+            // sum_r eq(rx, r) (A_r + gamma B_r + gamma^2 C_r) . eq(ry, .) over the row stream
             function rowsEval(R) -> total {
                 let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
-                let Lx := mload(add(R, 0x3c0))
-                eqBuild(add(R, 0x3600), add(R, 0xe00), Lx, 1)
-                eqBuild(add(R, 0x4600), add(add(R, 0xe00), shl(5, Lx)), sub(mload(add(R, 0x100)), Lx), 1)
                 mstore(add(R, 0x6a0), div(mload(add(R, 0x3a0)), 24544))
                 let o := mload(add(R, 0x380))
                 pop(loadChunk(R, mload(add(R, 0x6a0)), o))
                 o := add(o, mod(mload(add(R, 0x3a0)), 24544))
-                let nRows := mload(add(R, 0x200))
-                let gsize := shl(Lx, 1)
-                let hp := add(R, 0x4600)
-                for { let r := 0 } lt(r, nRows) { hp := add(hp, 32) } {
-                    let gend := add(r, gsize)
-                    if gt(gend, nRows) { gend := nRows }
-                    let gsum := 0
-                    for { let lp := add(R, 0x3600) } lt(r, gend) { lp := add(lp, 32) } {
-                        let acc := 0
-                        acc, o := rowSum(R, o)
-                        gsum := addmod(gsum, mulmod(acc, mload(lp), P), P)
-                        r := add(r, 1)
-                    }
-                    total := addmod(total, mulmod(gsum, mload(hp), P), P)
-                }
+                let t1 := 0
+                t1, o := templates(R, o)
+                total := addmod(t1, residual(R, o), P)
             }
 
-            // One row: header term (0xff | nA | nB | nC) and terms, padded with zero terms to whole
-            // 16-byte blocks. A term is column (16 bits) | value (16 bits); for term i of the word w,
-            // and(shr(235 - 32 i, w), 0x1fffe0) is 32 * column and and(shr(219 - 32 i, w), 0x1fffe0)
-            // is 32 * value, both addresses in the table at 0. A zero header means the rest of the
-            // chunk is padding: the next chunk is loaded. Products are < p, so four of them are
-            // summed with plain add (4 p < 2^256) before one addmod.
+            // a zero header means the rest of the chunk is padding: load the next chunk
+            function nextChunk(R) -> o, w {
+                let ci := add(mload(add(R, 0x6a0)), 1)
+                mstore(add(R, 0x6a0), ci)
+                o := mload(add(R, 0x380))
+                pop(loadChunk(R, ci, o))
+                w := mload(o)
+            }
+
+            // One template row: header term (0xff | nA | nB | nC) and terms, padded with zero terms
+            // to whole 16-byte blocks. A term is column (16 bits) | value (16 bits); for term i of
+            // the word w, and(shr(235 - 32 i, w), 0x1fffe0) is 32 * column and
+            // and(shr(219 - 32 i, w), 0x1fffe0) is 32 * value, both addresses in the table at 0.
+            // Products are < p, so four of them are summed with plain add (4 p < 2^256) before
+            // one addmod.
             function rowSum(R, o) -> acc, next {
                 let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
                 let w := mload(o)
-                if iszero(shr(224, w)) {
-                    let ci := add(mload(add(R, 0x6a0)), 1)
-                    mstore(add(R, 0x6a0), ci)
-                    o := mload(add(R, 0x380))
-                    pop(loadChunk(R, ci, o))
-                    w := mload(o)
-                }
+                if iszero(shr(224, w)) { o, w := nextChunk(R) }
                 {
                     let h := shr(224, w)
-                    next := add(o, shl(4, shr(2, add(add(add(and(shr(16, h), 0xff), and(shr(8, h), 0xff)), and(h, 0xff)), 4))))
-                }
-                acc :=
-                    add(
-                        add(
-                            mulmod(mload(and(shr(203, w), 0x1fffe0)), mload(and(shr(187, w), 0x1fffe0)), P),
-                            mulmod(mload(and(shr(171, w), 0x1fffe0)), mload(and(shr(155, w), 0x1fffe0)), P)
-                        ),
-                        mulmod(mload(and(shr(139, w), 0x1fffe0)), mload(and(shr(123, w), 0x1fffe0)), P)
+                    next := add(
+                        o,
+                        shl(4, shr(2, add(add(add(and(shr(16, h), 0xff), and(shr(8, h), 0xff)), and(h, 0xff)), 4)))
                     )
-                for { o := add(o, 16) } lt(o, next) { o := add(o, 16) } {
-                    w := mload(o)
-                    acc :=
-                        addmod(
-                            acc,
+                }
+                acc := add(
+                    add(
+                        mulmod(mload(and(shr(203, w), 0x1fffe0)), mload(and(shr(187, w), 0x1fffe0)), P),
+                        mulmod(mload(and(shr(171, w), 0x1fffe0)), mload(and(shr(155, w), 0x1fffe0)), P)
+                    ),
+                    mulmod(mload(and(shr(139, w), 0x1fffe0)), mload(and(shr(123, w), 0x1fffe0)), P)
+                )
+                acc := sumBlocks(add(o, 16), next, acc)
+            }
+
+            // One residual row: header, the row position, then terms as in rowSum
+            function rowSumR(R, o) -> acc, next, rp {
+                let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
+                let w := mload(o)
+                if iszero(shr(224, w)) { o, w := nextChunk(R) }
+                {
+                    let h := shr(224, w)
+                    next := add(
+                        o,
+                        shl(4, shr(2, add(add(add(and(shr(16, h), 0xff), and(shr(8, h), 0xff)), and(h, 0xff)), 5)))
+                    )
+                }
+                rp := and(shr(192, w), 0xffffffff)
+                acc := add(
+                    mulmod(mload(and(shr(171, w), 0x1fffe0)), mload(and(shr(155, w), 0x1fffe0)), P),
+                    mulmod(mload(and(shr(139, w), 0x1fffe0)), mload(and(shr(123, w), 0x1fffe0)), P)
+                )
+                acc := sumBlocks(add(o, 16), next, acc)
+            }
+
+            // whole 16-byte blocks of four terms from o up to next, added to acc (mod p)
+            function sumBlocks(o, next, acc) -> s {
+                let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
+                s := acc
+                for {} lt(o, next) { o := add(o, 16) } {
+                    let w := mload(o)
+                    s := addmod(
+                        s,
+                        add(
                             add(
-                                add(
-                                    mulmod(mload(and(shr(235, w), 0x1fffe0)), mload(and(shr(219, w), 0x1fffe0)), P),
-                                    mulmod(mload(and(shr(203, w), 0x1fffe0)), mload(and(shr(187, w), 0x1fffe0)), P)
-                                ),
-                                add(
-                                    mulmod(mload(and(shr(171, w), 0x1fffe0)), mload(and(shr(155, w), 0x1fffe0)), P),
-                                    mulmod(mload(and(shr(139, w), 0x1fffe0)), mload(and(shr(123, w), 0x1fffe0)), P)
-                                )
+                                mulmod(mload(and(shr(235, w), 0x1fffe0)), mload(and(shr(219, w), 0x1fffe0)), P),
+                                mulmod(mload(and(shr(203, w), 0x1fffe0)), mload(and(shr(187, w), 0x1fffe0)), P)
                             ),
-                            P
-                        )
+                            add(
+                                mulmod(mload(and(shr(171, w), 0x1fffe0)), mload(and(shr(155, w), 0x1fffe0)), P),
+                                mulmod(mload(and(shr(139, w), 0x1fffe0)), mload(and(shr(123, w), 0x1fffe0)), P)
+                            )
+                        ),
+                        P
+                    )
                 }
             }
 
             function matrixCheck(R) {
                 let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
-                eqcTable(R)
+                matrixTables(R)
+                resTable(R)
                 valsTable(R)
+                descTable(R)
                 let mx := rowsEval(R)
                 let zry := zOfRy(R)
                 let rhs := addmod(mulmod(mx, zry, P), mulmod(mload(add(R, 0x4a0)), mload(add(R, 0x4e0)), P), P)
@@ -771,7 +895,6 @@ abstract contract PQVerifier is IVerifier {
                 mstore(add(R, 0x3c0), h)
             }
 
-
             // bg[4i + d] = lam1 rx_i^d (d < 4), bg[4 mu + 3i + d] = lam2 ry_i^d (d < 3)
             function bgTable(R) {
                 let mu := mload(add(R, 0x100))
@@ -826,7 +949,6 @@ abstract contract PQVerifier is IVerifier {
                 acc := mod(acc, P)
             }
 
-
             // comb = sum_i beta_i col_i, wsum = sum_{i < m} a_i col_i; every value must be < p
             function colSums(R, colp) -> comb, wsum {
                 let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
@@ -847,20 +969,19 @@ abstract contract PQVerifier is IVerifier {
                 }
             }
 
-
             // E*(eta) = eta^(k-1) prod_b ((1 - r_b) + r_b eta^(-2^b)); also returns eta^k
             function estar(R, j, etaInv) -> es, etak {
+                let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
                 let n := mload(add(R, 0x2c0))
                 etak := wpow(R, and(shl(mload(add(R, 0x160)), j), sub(n, 1)))
-                es := mulmod(etak, etaInv, 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)
+                es := mulmod(etak, etaInv, P)
                 let pw := etaInv
                 for { let b := 0 } lt(b, mload(add(R, 0x160))) { b := add(b, 1) } {
                     let rb := mload(add(add(R, 0x1200), shl(5, b)))
-                    es := mulmod(es, addmod(addmod(1, sub(0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001, rb), 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001), mulmod(rb, pw, 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001), 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001), 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)
-                    pw := mulmod(pw, pw, 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)
+                    es := mulmod(es, addmod(addmod(1, sub(P, rb), P), mulmod(rb, pw, P), P), P)
+                    pw := mulmod(pw, pw, P)
                 }
             }
-
 
             // BG*(eta) = eta^(k - lg) sum_j bg_j eta^(lg - 1 - j), eta = omega^j
             function bgstar(R, eta, j) -> v {
@@ -893,11 +1014,12 @@ abstract contract PQVerifier is IVerifier {
 
             // E*(eta) wsum + BG*(eta) col_G + col_M0 + eta^k col_M1 + z comb
             function queryRhs(R, colp, eta, j) -> rhs {
+                let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
                 let comb, wsum := colSums(R, colp)
-                rhs := mulmod(mload(add(R, 0x560)), comb, 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)
+                rhs := mulmod(mload(add(R, 0x560)), comb, P)
                 let n := mload(add(R, 0x2c0))
                 mstore(add(R, 0x6e0), wpow(R, and(sub(n, j), sub(n, 1))))
-                rhs := addmod(rhs, linPart(R, colp, eta, j, wsum), 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)
+                rhs := addmod(rhs, linPart(R, colp, eta, j, wsum), P)
             }
 
             function colAt(R, colp, off) -> v {
@@ -905,16 +1027,17 @@ abstract contract PQVerifier is IVerifier {
             }
 
             function linPart(R, colp, eta, j, wsum) -> v {
+                let P := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
                 let etaInv := mload(add(R, 0x6e0))
                 let etak := 0
                 {
                     let es := 0
                     es, etak := estar(R, j, etaInv)
-                    v := mulmod(es, wsum, 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)
+                    v := mulmod(es, wsum, P)
                 }
-                v := addmod(v, mulmod(etak, colAt(R, colp, 3), 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001), 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)
-                v := addmod(v, colAt(R, colp, 2), 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)
-                v := addmod(v, mulmod(bgstar(R, eta, j), colAt(R, colp, 0), 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001), 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001)
+                v := addmod(v, mulmod(etak, colAt(R, colp, 3), P), P)
+                v := addmod(v, colAt(R, colp, 2), P)
+                v := addmod(v, mulmod(bgstar(R, eta, j), colAt(R, colp, 0), P), P)
             }
 
             function queries(R) {
@@ -936,7 +1059,9 @@ abstract contract PQVerifier is IVerifier {
                 let depth := mload(add(R, 0x1a0))
                 for { let level := 0 } lt(level, depth) { level := add(level, 1) } { cnt := mlevel(R, cnt) }
                 let base := shl(5, mload(add(R, 0x320)))
-                if iszero(and(eq(mload(add(R, 0x6c0)), mload(add(R, 0x660))), eq(mload(add(base, 32)), mload(add(R, 0x5a0))))) {
+                if iszero(
+                    and(eq(mload(add(R, 0x6c0)), mload(add(R, 0x660))), eq(mload(add(base, 32)), mload(add(R, 0x5a0))))
+                ) {
                     fail(61)
                 }
             }

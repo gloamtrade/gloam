@@ -1,6 +1,6 @@
-//! Verifier. Line for line what contracts/src/verifiers/pq/PQVerifierLib.sol does.
+//! Verifier. Same checks, in the same order, as contracts/src/verifiers/pq/PQVerifier.sol.
 
-use crate::circuit::{eval_blob, Circuit};
+use crate::circuit::{eval_matrix, Circuit};
 use crate::field::{eq_eval, eq_table, horner, Word, F};
 use crate::hash::{fold_multiproof, leaf_hash, multiproof_len, Transcript};
 use crate::proof::{fixed_words, header, ProofReader};
@@ -28,6 +28,11 @@ pub fn verify(c: &Circuit, proof: &[u8], public_inputs: &[F]) -> bool {
     verify_inner(c, proof, public_inputs).is_some()
 }
 
+/// The column indices a valid proof opens (ascending, distinct), or None if it does not verify.
+pub fn opened_indices(c: &Circuit, proof: &[u8], public_inputs: &[F]) -> Option<Vec<usize>> {
+    verify_inner(c, proof, public_inputs)
+}
+
 fn ensure(b: bool) -> Option<()> {
     if b {
         Some(())
@@ -36,7 +41,7 @@ fn ensure(b: bool) -> Option<()> {
     }
 }
 
-fn verify_inner(c: &Circuit, proof: &[u8], pubs: &[F]) -> Option<()> {
+fn verify_inner(c: &Circuit, proof: &[u8], pubs: &[F]) -> Option<Vec<usize>> {
     let p = c.params;
     let (m, k, kk, n, t) = (p.m(), p.k(), p.kk(), p.n(), p.t);
     let rows_n = p.rows();
@@ -92,14 +97,7 @@ fn verify_inner(c: &Circuit, proof: &[u8], pubs: &[F]) -> Option<()> {
     let xpub = eqp[0] + (1..=c.n_pub).map(|i| eqp[i] * pubs[i - 1]).sum::<F>();
     let top = ry[p.nu];
     let zry = (F::one() - top) * vw + top * xpub;
-    let eqx = eq_table(&rx);
-    let ey = eq_table(ry_lo);
-    let span = c.n_priv + 7;
-    let mut eqc: Vec<F> = ey[..span].iter().map(|e| (F::one() - top) * e).collect();
-    for i in 0..=c.n_pub {
-        eqc.push(top * ey[i]);
-    }
-    let mx = eval_blob(&c.blob, &eqx, &eqc, gamma)?;
+    let mx = eval_matrix(&c.blob, &rx, &ry, gamma)?;
     ensure(claim == mx * zry + rho2 * e2)?;
     tr.absorb(&fin2);
 
@@ -174,7 +172,7 @@ fn verify_inner(c: &Circuit, proof: &[u8], pubs: &[F]) -> Option<()> {
     }
     ensure(rd.at_end())?;
     ensure(fold_multiproof(&leaves, &sib, p.log_n)? == root)?;
-    Some(())
+    Some(idx)
 }
 
 /// `sum_j c_j x^(len-1-j)` (highest power first).
