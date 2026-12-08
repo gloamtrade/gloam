@@ -8,7 +8,7 @@
 - `gloam_list_notes` lists notes still in an old vault apart (`vault: "old"`, and `oldVault` balances), and reads them there on refresh. A swap, held note or payment from the old vault finishes there, with Groth16.
 - `gloam_info` gives each network's proofs, and on a moved network its old vault and move router.
 - Private swaps pause on a moved network, since they run through the old vault's router.
-- The post-quantum prover is not in this version: a proof for a new vault is refused before anything is kept or sent ("Post-quantum proofs are not ready in this version yet.") until its files are pinned in the SDK.
+- Post-quantum proofs are made in node with pq-core's prover (its WebAssembly build). Its files (`pq/pq_prover.wasm` and each circuit's `.pqc` blob) download once into the artifacts cache next to the circuits and are checked against the SDK's pins before use. Each proof draws its own randomness; a build without the pins refuses before anything is kept or sent.
 - Built with `@gloamtrade/sdk` 0.13.0.
 
 ## 0.13.0 (3 December 2026)

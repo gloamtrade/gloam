@@ -1,21 +1,24 @@
 /**
- * The hash-based prover as a PqBackend (@gloamtrade/sdk), from its WebAssembly
- * build. The module's bytes come in already checked against their pin
- * (lib/pq/artifacts); nothing is fetched here.
+ * The hash-based prover as a PqBackend (@gloamtrade/sdk pqWasmBackend), from
+ * pq-core's WebAssembly build. The module's bytes come in already checked
+ * against their pin (lib/pq/artifacts); nothing is fetched here.
  *
- * Until the prover's wasm build is in this repo (its glue next to this file and
- * its files pinned in the SDK's PQ_ARTIFACTS), loading it refuses with
- * PQ_NOT_READY_MESSAGE, and so does every post-quantum proof outside the
- * recording demo.
+ * The backend draws each proof's randomness itself (crypto.getRandomValues):
+ * nothing in the app passes or keeps a seed.
  */
-import { PQ_NOT_READY_MESSAGE, type PqBackend } from "@gloamtrade/sdk";
+import { pqWasmBackend, type PqWasmBackend } from "@gloamtrade/sdk";
 
-let loaded: Promise<PqBackend> | null = null;
+let loaded: Promise<PqWasmBackend> | null = null;
 
-/** The prover, instantiated once per worker from `proverWasm`. */
-export function loadPqBackend(proverWasm: Uint8Array): Promise<PqBackend> {
-  void proverWasm;
-  loaded ??= Promise.reject(new Error(PQ_NOT_READY_MESSAGE));
-  loaded.catch(() => (loaded = null));
+/** The prover, instantiated once per worker from `proverWasm`, kept for the next proofs. */
+export function loadPqBackend(proverWasm: Uint8Array): Promise<PqWasmBackend> {
+  if (!loaded) {
+    const p = pqWasmBackend(proverWasm);
+    loaded = p;
+    // a module that failed to start is not kept, so the next proof tries again
+    p.catch(() => {
+      if (loaded === p) loaded = null;
+    });
+  }
   return loaded;
 }

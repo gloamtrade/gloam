@@ -23,7 +23,8 @@
  *   proofs    proof-of-funds + proof-of-payment witnesses, verifier context
  *   prove     injected Groth16 prover (artifactProver) + proof packing
  *   pq        the post-quantum vaults: PQ_VAULTS, proofSystemOf, pqNetwork,
- *             the hash-based prover adapter (pqProver) and its test stub
+ *             the hash-based prover adapter (pqProver), its wasm backend
+ *             (pqWasmBackend) and its test stub
  *   vaultMove move a note from the old vault to the new one (buildVaultMove)
  *   rates     sealed-rate math + size-privacy policy (pure)
  *   builders  shieldBound | unshield | privateSend | privateTrade intents
@@ -85,6 +86,7 @@ export * from "./witness.js";
 export * from "./proofs.js";
 export * from "./prove.js";
 export * from "./pq.js";
+export * from "./pqWasm.js";
 export * from "./vaultMove.js";
 export * from "./builders.js";
 export * from "./limits.js";

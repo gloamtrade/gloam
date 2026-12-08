@@ -63,7 +63,7 @@ const workerBackend: PqBackend = {
   },
 };
 
-const NO_FILES = async () => ({ r1cs: new Uint8Array(0), wasm: new Uint8Array(0) });
+const NO_FILES = async () => ({ blob: new Uint8Array(0), wasm: new Uint8Array(0) });
 
 let proving = 0;
 

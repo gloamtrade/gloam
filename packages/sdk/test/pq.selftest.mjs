@@ -72,9 +72,10 @@ eq(pqNet.key, "base-mainnet", "the rest of the network is unchanged");
 eq(pqNetwork(net).proofSystem, "groth16", "with no new vault the network stays as it is");
 
 // --- artifacts
-eq(pqArtifactsReady(), false, "no prover files are pinned until the prover lands");
-eq(pqArtifactsReady({ ...PQ_ARTIFACTS, prover: { ...PQ_ARTIFACTS.prover, sha256: "b".repeat(64) } }), false, "the prover alone is not enough: every R1CS too");
-ok(pqArtifactsReady({ ...PQ_ARTIFACTS, prover: { ...PQ_ARTIFACTS.prover, sha256: "b".repeat(64) }, r1cs: { shield: { file: "x", sha256: "c".repeat(64) }, transfer: { file: "x", sha256: "d".repeat(64) }, unshield: { file: "x", sha256: "e".repeat(64) } } }), "ready once every file is pinned");
+eq(pqArtifactsReady(), true, "every prover file is pinned (pq-core's SHA256SUMS; test/pqWasm.selftest.mjs checks the bytes)");
+eq(pqArtifactsReady({ ...PQ_ARTIFACTS, prover: { ...PQ_ARTIFACTS.prover, sha256: "" } }), false, "a missing prover pin is not ready");
+eq(pqArtifactsReady({ ...PQ_ARTIFACTS, blob: { ...PQ_ARTIFACTS.blob, transfer: { file: "x", sha256: "" } } }), false, "nor a missing circuit blob pin");
+ok(Object.values(PQ_ARTIFACTS.blob).every((b) => b.file.endsWith(".pqc")), "the prover takes each circuit's .pqc blob, not its .r1cs");
 
 // --- public inputs and the prover adapter
 const shieldIn = { commitment: "7", amount: "1000000", asset: BigInt(USDC).toString(), secret: "5" };
@@ -84,7 +85,7 @@ eq(expectedPublicSignals("transfer", { root: "1", nullifier: "2", newCommitment0
 assert.throws(() => expectedPublicSignals("shield", { amount: "1", asset: "2" }), /no commitment/); n++;
 
 const stub = stubPqBackend();
-const files = async () => ({ r1cs: new Uint8Array([1]), wasm: new Uint8Array([2]) });
+const files = async () => ({ blob: new Uint8Array([1]), wasm: new Uint8Array([2]) });
 const prove = pqProver({ backend: stub, circuit: "shield", load: files });
 const made = await prove(shieldIn);
 eq(made.publicSignals, ["7", "1000000", BigInt(USDC).toString()], "the prover returns the witness's public inputs");

@@ -7,13 +7,15 @@
  * No chain: a mock old vault, new vault and move router follow the contracts'
  * rules (a spent nullifier stays spent, the unshield pays the move's escrow, the
  * router skips the unshield of a spent note and opens a waiting escrow). Proofs
- * are stubbed. The SDK's PQ_VAULTS is filled in here, before the server loads,
+ * are stubbed, except where a test says the prover is real: pq-core's wasm and
+ * circuit blobs, pinned in the SDK, read from a cache dir filled from the app's
+ * copies (nothing is fetched). The SDK's PQ_VAULTS is filled in here, before the server loads,
  * for Robinhood Chain testnet (46630), Tempo testnet without a router (42431)
  * and Robinhood Chain mainnet (4663).
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -24,8 +26,13 @@ import {
   GloamRelayError,
   IncrementalMerkleTreePoseidon,
   NATIVE_ASSET,
+  PQ_ARTIFACTS,
   PQ_NOT_READY_MESSAGE,
+  PQ_PROOF_MAX_BYTES,
   PQ_VAULTS,
+  buildPoseidonUnshieldWitness,
+  buildTransferWitness,
+  fieldToHex,
   cashOutFee,
   hexToField,
   makeBoundNotePoseidon,
@@ -52,7 +59,18 @@ PQ_VAULTS[GLOAM_NETWORKS.tempo.chainId] = { pool: TEMPO_NEW, deployBlock: 1n, ro
 const RH_MAIN = mainnetNetwork("robinhood");
 if (RH_MAIN) PQ_VAULTS[RH_MAIN.chainId] = { pool: RH_MAIN_NEW, deployBlock: 1n, router: ROUTER };
 
+// The real prover's files where the MCP's artifact cache looks, so nothing is fetched.
+const ARTIFACTS = mkdtempSync(join(tmpdir(), "gloam-pq-artifacts-"));
+const PUBLIC = new URL("../../app/public/circuits/", import.meta.url);
+mkdirSync(join(ARTIFACTS, "pq"));
+for (const f of ["shield.wasm", "transfer.wasm", "unshield.wasm", "pq/pq_prover.wasm", "pq/shield.pqc", "pq/transfer.pqc", "pq/unshield.pqc"]) {
+  copyFileSync(new URL(f, PUBLIC), join(ARTIFACTS, f));
+}
+process.env.GLOAM_ARTIFACTS_DIR = ARTIFACTS;
+process.env.GLOAM_ARTIFACTS_SOURCE = "http://127.0.0.1:9";
+
 const networks = await import("../src/networks.js");
+const { pqCircuitProver, pqNodeBackend } = await import("../src/artifacts.js");
 const { createGloamServer } = await import("../src/server.js");
 type ServerDeps = import("../src/server.js").ServerDeps;
 
@@ -268,21 +286,49 @@ test("the switch: a network with a new vault uses it, keeps the old one, and GLO
   assert.equal(base.legacyVault, null);
 });
 
-test("the default provers refuse post-quantum proofs before anything is kept or sent while the prover is not in", async () => {
-  const dir = tmp();
+test("the default prover is real: a move's new note carries a hash-based shield proof the wasm verifier accepts", async () => {
   const chain = mockChain();
-  const env = agentEnv(dir, { GLOAM_AGENT_PRIVATE_KEY: `0x${"11".repeat(32)}`, GLOAM_LIMITS: "off", GLOAM_USE_RELAY: undefined });
+  const env = agentEnv(tmp());
   const { deps } = makeDeps(chain, env);
-  // the server's own provers, not the stubs
-  delete deps.shieldProver;
-  delete deps.transferProver;
-  delete deps.unshieldProver;
+  delete deps.shieldProver; // the server's own: pq-core's prover from its pinned files
   const call = await connect(deps);
-  const r = await call("gloam_execute_shield", { amount: 0.001, network: "robinhood" });
-  assert.equal(r.status, "error", JSON.stringify(r));
-  assert.equal(r.error, PQ_NOT_READY_MESSAGE);
-  assert.equal(openNoteStore(env).list().length, 0, "no note kept");
-  assert.equal(chain.sent.length, 0);
+  await oldNote(chain, env, 10n ** 16n);
+  const r = await call("gloam_move_to_new_vault", { network: "robinhood" });
+  assert.equal(r.status, "moved", JSON.stringify(r));
+  const d = chain.sent[0]!.call.args[1];
+  const size = (d.proof.length - 2) / 2;
+  assert.ok(size > 10_000 && size <= PQ_PROOF_MAX_BYTES, `a real proof, ${size} bytes`);
+  const verifier = pqNodeBackend();
+  assert.equal(await verifier.verify("shield", d.proof, [hexToField(d.commitment), d.amount, BigInt(NATIVE_ASSET)]), true);
+  assert.equal(await verifier.verify("shield", d.proof, [hexToField(d.commitment), d.amount + 1n, BigInt(NATIVE_ASSET)]), false, "not for another amount");
+});
+
+test("the node prover, for real: transfer and unshield on a real note verify, two proofs of one statement differ, and a build without pins refuses", async () => {
+  const note = await makeBoundNotePoseidon(5_000_000n, NATIVE_ASSET);
+  const tree = new IncrementalMerkleTreePoseidon();
+  await tree.insert(9n);
+  const path = await tree.path(await tree.insert(hexToField(note.commitment)));
+  const secretHex = fieldToHex(hexToField(note.secret));
+  const inputs = {
+    transfer: (await buildTransferWitness({ secretHex, amountIn: 5_000_000n, amountPay: 2_000_000n, path })).circomInput,
+    unshield: (await buildPoseidonUnshieldWitness({ secretHex, amount: 5_000_000n, to: "0x000000000000000000000000000000000000dEaD", path })).circomInput,
+  } as const;
+  const verifier = pqNodeBackend();
+  for (const circuit of ["transfer", "unshield"] as const) {
+    const prove = pqCircuitProver(circuit);
+    const a = await prove(inputs[circuit]);
+    const b = await prove(inputs[circuit]);
+    assert.notEqual(a.proofBytes, b.proofBytes, `${circuit}: fresh randomness in each proof`);
+    assert.equal(await verifier.verify(circuit, a.proofBytes, a.publicSignals!), true, `${circuit}: verifies`);
+    assert.equal(await verifier.verify(circuit, b.proofBytes, b.publicSignals!), true, `${circuit}: so does the second`);
+  }
+  const pin = PQ_ARTIFACTS.prover.sha256;
+  try {
+    PQ_ARTIFACTS.prover.sha256 = "";
+    assert.throws(() => pqCircuitProver("shield"), new RegExp(PQ_NOT_READY_MESSAGE));
+  } finally {
+    PQ_ARTIFACTS.prover.sha256 = pin;
+  }
 });
 
 test("gloam_info names each network's proofs and, on a moved one, its old vault and router", async () => {

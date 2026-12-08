@@ -11,7 +11,8 @@ import { CIRCUIT_SHA256, PQ_ARTIFACTS, PQ_NOT_READY_MESSAGE, pqArtifactsReady, t
 
 /** Where the files are served from: /circuits on the app, absolute in the worker. */
 export type PqFileSet = {
-  r1cs: { url: string; sha256: string };
+  /** The circuit's .pqc blob (never its .r1cs). */
+  blob: { url: string; sha256: string };
   /** The circom witness generator. */
   wasm: { url: string; sha256: string };
   /** The prover's WebAssembly module. */
@@ -23,7 +24,7 @@ export function pqFilesFor(circuit: PqCircuit, base = "/circuits"): PqFileSet {
   if (!pqArtifactsReady()) throw new Error(PQ_NOT_READY_MESSAGE);
   const root = base.replace(/\/+$/, "");
   return {
-    r1cs: { url: `${root}/${PQ_ARTIFACTS.r1cs[circuit].file}`, sha256: PQ_ARTIFACTS.r1cs[circuit].sha256 },
+    blob: { url: `${root}/${PQ_ARTIFACTS.blob[circuit].file}`, sha256: PQ_ARTIFACTS.blob[circuit].sha256 },
     wasm: { url: `${root}/${circuit}.wasm`, sha256: CIRCUIT_SHA256.wasm[circuit] },
     prover: { url: `${root}/${PQ_ARTIFACTS.prover.file}`, sha256: PQ_ARTIFACTS.prover.sha256 },
   };

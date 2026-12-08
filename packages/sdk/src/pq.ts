@@ -16,10 +16,10 @@
  * nothing here offers a new vault there.
  *
  * The prover is injected the same way as Groth16 (Prover): pqProver binds a
- * PqBackend (the hash-based prover's wasm build, or its native build in node)
- * and the circuit's files to a Prover, and refuses a proof whose public inputs
- * are not the ones the witness says. stubPqBackend is for tests and the
- * recording demo only: no vault accepts its proofs.
+ * PqBackend (pqWasmBackend, the hash-based prover's wasm build, in the browser's
+ * worker and in node) and the circuit's files to a Prover, and refuses a proof
+ * whose public inputs are not the ones the witness says. stubPqBackend is for
+ * tests and the recording demo only: no vault accepts its proofs.
  */
 import { bytesToHex, encodeAbiParameters, hexToBytes, isAddress, keccak256, type Address, type Hex } from "viem";
 import type { PoolCircuit } from "./constants.js";
@@ -90,23 +90,28 @@ export function proofSystemOf(chainId: number, pool: string | null | undefined, 
  * The hash-based prover's files, served next to the Groth16 ones
  * (GLOAM_ARTIFACTS_URL/pq/..., app/public/circuits/pq/), each pinned by SHA-256
  * and checked before it is used. The witness is made by the same circom .wasm
- * the Groth16 proofs use (CIRCUIT_SHA256.wasm). Empty pins mean the prover is
- * not in this version: pqArtifactsReady() is false and nothing proves with it.
+ * the Groth16 proofs use (CIRCUIT_SHA256.wasm). The pins are pq-core's
+ * (packages/pq-prover/artifacts/SHA256SUMS); empty pins would mean the prover is
+ * not in this version, and pqArtifactsReady() false.
  */
 export const PQ_ARTIFACTS: {
   /** The prover's source revision the files were built from. */
   source: string | null;
-  /** The prover and verifier, compiled to WebAssembly (packages/pq-prover, plain C ABI). */
+  /** The prover and verifier, compiled to WebAssembly (packages/pq-prover/js/pq_prover.wasm, plain C ABI). */
   prover: { file: string; sha256: string };
-  /** Each circuit's preprocessed R1CS blob (packages/pq-prover/artifacts/<circuit>.pqc; its loadCircuit takes it). */
-  r1cs: Record<PqCircuit, { file: string; sha256: string }>;
+  /**
+   * Each circuit's blob (packages/pq-prover/artifacts/<circuit>.pqc): the circuit
+   * in the layout the prover and the on-chain verifier read, never the raw .r1cs.
+   * The module also checks its Keccak against the digest it was built with.
+   */
+  blob: Record<PqCircuit, { file: string; sha256: string }>;
 } = {
-  source: null,
-  prover: { file: "pq/pq_prover.wasm", sha256: "" },
-  r1cs: {
-    shield: { file: "pq/shield.pqc", sha256: "" },
-    transfer: { file: "pq/transfer.pqc", sha256: "" },
-    unshield: { file: "pq/unshield.pqc", sha256: "" },
+  source: "pq/core 242c9133",
+  prover: { file: "pq/pq_prover.wasm", sha256: "cb367438fb8c088440e6b19b9341edf16f36634bbb3de9b1168e9a46b5606ddb" },
+  blob: {
+    shield: { file: "pq/shield.pqc", sha256: "65f5a3c55fe865f412f05a0eddd418906b7b59c790dc913b6f3548d6b75a9518" },
+    transfer: { file: "pq/transfer.pqc", sha256: "55d5dd5e22b1891351e53c79525e9c8e70420cdd2dc65eee4d65e6c07e36eca8" },
+    unshield: { file: "pq/unshield.pqc", sha256: "995b295f4bbecd38732b2bf106cc09ee0764c0f111bbff2a8ec0900c70c4f1ba" },
   },
 };
 
@@ -116,7 +121,7 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
 export function pqArtifactsReady(a: typeof PQ_ARTIFACTS = PQ_ARTIFACTS): boolean {
   return (
     SHA256_HEX.test(a.prover.sha256) &&
-    (Object.keys(a.r1cs) as PqCircuit[]).every((c) => SHA256_HEX.test(a.r1cs[c].sha256))
+    (Object.keys(a.blob) as PqCircuit[]).every((c) => SHA256_HEX.test(a.blob[c].sha256))
   );
 }
 
@@ -131,10 +136,11 @@ export const PQ_PROOF_MAX_BYTES = 256 * 1024;
 
 // ---------------------------------------------------------------- prover
 
-/** What the hash-based prover is handed: the circuit, its R1CS, its witness generator, and the circom input. */
+/** What the hash-based prover is handed: the circuit, its .pqc blob, its witness generator, and the circom input. */
 export type PqProveArgs = {
   circuit: PqCircuit;
-  r1cs: Uint8Array;
+  /** The circuit's .pqc blob (PQ_ARTIFACTS.blob), not its .r1cs. */
+  blob: Uint8Array;
   /** The circom witness generator (the circuit's .wasm). */
   wasm: Uint8Array;
   input: Record<string, string | string[]>;
@@ -147,6 +153,7 @@ export type PqProveArgs = {
 export interface PqBackend {
   /** "stub" proofs never verify on chain. */
   readonly kind: "pq" | "stub";
+  /** Draws the proof's randomness itself (pqWasmBackend: crypto.getRandomValues); a caller never passes a seed. */
   prove(args: PqProveArgs): Promise<{ proof: Uint8Array | Hex; publicInputs: readonly (bigint | string)[] }>;
   verify(circuit: PqCircuit, proof: Uint8Array | Hex, publicInputs: readonly (bigint | string)[]): Promise<boolean>;
 }
@@ -180,19 +187,19 @@ export type PqProve = (input: Record<string, string | string[]>) => Promise<{ pr
 
 /**
  * A Prover (circom input -> proof bytes and public signals) on the hash-based
- * system for one circuit. `load` gives the circuit's R1CS and witness generator
- * (checked against their pins by the caller). The proof is refused when its
+ * system for one circuit. `load` gives the circuit's .pqc blob and witness
+ * generator (checked against their pins by the caller). The proof is refused when its
  * public inputs are not the witness's, or when it is larger than PQ_PROOF_MAX_BYTES.
  */
 export function pqProver(opts: {
   backend: PqBackend;
   circuit: PqCircuit;
-  load: () => Promise<{ r1cs: Uint8Array; wasm: Uint8Array }>;
+  load: () => Promise<{ blob: Uint8Array; wasm: Uint8Array }>;
 }): PqProve {
   return async (input: Record<string, string | string[]>) => {
     const expected = expectedPublicSignals(opts.circuit, input);
     const files = await opts.load();
-    const out = await opts.backend.prove({ circuit: opts.circuit, r1cs: files.r1cs, wasm: files.wasm, input });
+    const out = await opts.backend.prove({ circuit: opts.circuit, blob: files.blob, wasm: files.wasm, input });
     const got = out.publicInputs.map((x) => BigInt(x).toString());
     if (got.length !== expected.length || got.some((s, i) => s !== expected[i])) {
       throw new Error("The proof did not come out as expected. Refresh and try again.");
