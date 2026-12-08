@@ -272,10 +272,11 @@ impl Circuit {
     /// From a Circom .r1cs and its .sym (grouping hints for the layout; see layout.rs).
     pub fn from_r1cs_sym(kind: CircuitKind, r1cs: &[u8], sym: Option<&str>) -> Result<Circuit, Error> {
         let f = parse_r1cs(r1cs)?;
-        Circuit::from_parsed(kind, f, sym)
+        Circuit::from_parsed(kind, f, sym, keccak(&[r1cs]))
     }
 
-    pub fn from_parsed(kind: CircuitKind, f: R1csFile, sym: Option<&str>) -> Result<Circuit, Error> {
+    /// `r1cs_digest` = Keccak of the .r1cs file; the blob header carries it.
+    pub fn from_parsed(kind: CircuitKind, f: R1csFile, sym: Option<&str>, r1cs_digest: Word) -> Result<Circuit, Error> {
         let params = kind.params();
         params.check();
         let n_pub = f.n_pub_out + f.n_pub_in;
@@ -346,8 +347,14 @@ impl Circuit {
             res_map.entry(*pos).or_default()[*m as usize].push((col, *v));
         }
         let mut residual: Vec<(u32, [Vec<(u32, F)>; 3])> = res_map.into_iter().collect();
+        // deterministic term order (the cancellations come out of a hash map)
+        for (_, r) in residual.iter_mut() {
+            for lc in r.iter_mut() {
+                lc.sort_by(|a, b| (a.0, to_word(&a.1)).cmp(&(b.0, to_word(&b.1))));
+            }
+        }
         residual.sort_by_key(|x| x.0);
-        let blob = build_blob(&params, n_pub, f.n_wires, &lay, &residual)?;
+        let blob = build_blob(&params, n_pub, f.n_wires, &lay, &residual, &r1cs_digest)?;
         let digest = keccak(&[&blob]);
         let pb = parse_blob(&blob).ok_or(Error::Internal("blob does not parse"))?;
         // the blob must describe exactly the permuted Circom matrices
@@ -426,8 +433,9 @@ fn same_matrices(a: &[[Vec<Term>; 3]], b: &[[Vec<Term>; 3]]) -> bool {
 }
 
 /// Header words: mu, nu, m, k, t, n, grind, nPub, nWires, l, nValues, nResCols, nTemplates,
-/// nSlots, nResRows, nTemplateRows.
-pub const BLOB_HEADER_WORDS: usize = 16;
+/// nSlots, nResRows, nTemplateRows (BLOB_NUM_WORDS numbers), then Keccak of the Circom .r1cs.
+pub const BLOB_NUM_WORDS: usize = 16;
+pub const BLOB_HEADER_WORDS: usize = 17;
 
 /// Bytes of blob per data contract (767 words; code = 0x00 STOP byte + chunk, 24,545 bytes).
 pub const CHUNK_BYTES: usize = 24544;
@@ -488,6 +496,7 @@ fn build_blob(
     n_wires: usize,
     lay: &layout::Layout,
     residual: &[(u32, [Vec<(u32, F)>; 3])],
+    r1cs_digest: &Word,
 ) -> Result<Vec<u8>, Error> {
     let slot = 1u32 << lay.l;
     // value table in order of first appearance: template rows, then residual rows
@@ -543,6 +552,7 @@ fn build_blob(
     for h in header {
         out.extend_from_slice(&to_word(&F::from(h as u64)));
     }
+    out.extend_from_slice(r1cs_digest);
     for v in &values {
         out.extend_from_slice(&to_word(v));
     }
@@ -579,7 +589,9 @@ fn build_blob(
 }
 
 pub struct ParsedBlob {
-    pub head: [usize; BLOB_HEADER_WORDS],
+    pub head: [usize; BLOB_NUM_WORDS],
+    /// Keccak of the Circom .r1cs the blob was built from
+    pub r1cs_digest: Word,
     pub values: Vec<F>,
     /// residual columns (position space: W block < 2^nu, public 2^nu + w)
     pub res_cols: Vec<u32>,
@@ -596,7 +608,7 @@ pub struct ParsedBlob {
 /// zero padding only at chunk ends and at the end. The Solidity verifier walks the same layout.
 pub fn parse_blob(blob: &[u8]) -> Option<ParsedBlob> {
     let word = |i: usize| -> Option<Word> { blob.get(32 * i..32 * i + 32).map(|s| s.try_into().unwrap()) };
-    let mut head = [0usize; BLOB_HEADER_WORDS];
+    let mut head = [0usize; BLOB_NUM_WORDS];
     for (i, h) in head.iter_mut().enumerate() {
         let w = word(i)?;
         if w[..28].iter().any(|b| *b != 0) {
@@ -605,6 +617,7 @@ pub fn parse_blob(blob: &[u8]) -> Option<ParsedBlob> {
         *h = u32::from_be_bytes(w[28..32].try_into().unwrap()) as usize;
     }
     let [mu, nu, _, _, _, _, _, n_pub, n_wires, l, nv, nr, nt, ns, nres, ntr] = head;
+    let r1cs_digest = word(BLOB_NUM_WORDS)?;
     if mu > 16 || nu > 16 || l > mu.min(nu) || l == 0 || n_wires < 1 + n_pub || n_pub + 1 > (1 << l) {
         return None;
     }
@@ -755,7 +768,7 @@ pub fn parse_blob(blob: &[u8]) -> Option<ParsedBlob> {
     if blob.len() != end || blob[pos..].iter().any(|b| *b != 0) {
         return None;
     }
-    Some(ParsedBlob { head, values, res_cols, templates, residual, colmap, rows_at })
+    Some(ParsedBlob { head, r1cs_digest, values, res_cols, templates, residual, colmap, rows_at })
 }
 
 impl ParsedBlob {
@@ -786,6 +799,110 @@ impl ParsedBlob {
         }
         rows
     }
+}
+
+/// Entry-for-entry check of a circuit blob against the Circom .r1cs it claims to encode: the
+/// blob carries the .r1cs Keccak, and expanding its templates and residual rows and undoing the
+/// column permutation gives exactly the Circom constraints (as a multiset of rows: R1CS rows
+/// are unordered) plus the two ZK padding rows x1 y1 = z1, x2 y2 = z2, with every other row
+/// and every unmapped W column empty. Returns the number of constraints matched.
+pub fn check_blob_against_r1cs(kind: CircuitKind, blob: &[u8], r1cs: &[u8]) -> Result<usize, String> {
+    let pb = parse_blob(blob).ok_or("blob does not parse")?;
+    let p = kind.params();
+    let want = [p.mu, p.nu, p.m(), p.k(), p.t, p.n(), p.grind as usize];
+    if pb.head[..7] != want {
+        return Err("blob parameters do not match the circuit".into());
+    }
+    if pb.r1cs_digest != keccak(&[r1cs]) {
+        return Err("blob was built from a different .r1cs".into());
+    }
+    let f = parse_r1cs(r1cs).map_err(|e| e.to_string())?;
+    let n_pub = f.n_pub_out + f.n_pub_in;
+    if pb.head[7] != n_pub || pb.head[8] != f.n_wires || n_pub != kind.num_public() {
+        return Err("wire or public input count differs".into());
+    }
+    let n_priv = f.n_wires - 1 - n_pub;
+    if pb.colmap.len() != n_priv + 7 {
+        return Err("column map length differs".into());
+    }
+    // key: Circom wire w (as w), or ZK padding entry i (as n_wires + i)
+    let nw = 1u32 << p.nu;
+    let mut inv: HashMap<u32, u32> = HashMap::new();
+    for (i, pos) in pb.colmap.iter().enumerate() {
+        let key = if i < n_priv { (i + 1 + n_pub) as u32 } else { (f.n_wires + i - n_priv) as u32 };
+        if inv.insert(*pos, key).is_some() {
+            return Err("column map is not injective".into());
+        }
+    }
+    type Canon = Vec<(u8, u32, Word)>;
+    let canon = |lcs: [Vec<(u32, F)>; 3]| -> Canon {
+        let mut out = Vec::new();
+        for (m, lc) in lcs.into_iter().enumerate() {
+            let mut sum: HashMap<u32, F> = HashMap::new();
+            for (k, v) in lc {
+                *sum.entry(k).or_insert(F::zero()) += v;
+            }
+            for (k, v) in sum {
+                if !v.is_zero() {
+                    out.push((m as u8, k, to_word(&v)));
+                }
+            }
+        }
+        out.sort();
+        out
+    };
+    let mut got: Vec<Canon> = Vec::new();
+    for row in pb.expand() {
+        let mut lcs: [Vec<(u32, F)>; 3] = Default::default();
+        for m in 0..3 {
+            for (c, v) in &row[m] {
+                let key = if *c >= nw {
+                    let w = c - nw;
+                    if w as usize > n_pub {
+                        return Err("public column out of range".into());
+                    }
+                    w
+                } else {
+                    match inv.get(c) {
+                        Some(k) => *k,
+                        None => {
+                            if v.is_zero() {
+                                continue;
+                            }
+                            // may still cancel within the row; checked after summing
+                            u32::MAX - *c
+                        }
+                    }
+                };
+                lcs[m].push((key, *v));
+            }
+        }
+        let cr = canon(lcs);
+        if cr.iter().any(|(_, k, _)| *k > (f.n_wires + 7) as u32) {
+            return Err("a term sits in an unmapped W column".into());
+        }
+        if !cr.is_empty() {
+            got.push(cr);
+        }
+    }
+    let mut expect: Vec<Canon> = Vec::new();
+    for c in &f.constraints {
+        let cr = canon(c.clone());
+        if !cr.is_empty() {
+            expect.push(cr);
+        }
+    }
+    let one = F::from(1u64);
+    for q in 0..2u32 {
+        let b = f.n_wires as u32 + 3 * q;
+        expect.push(canon([vec![(b, one)], vec![(b + 1, one)], vec![(b + 2, one)]]));
+    }
+    got.sort();
+    expect.sort();
+    if got != expect {
+        return Err("matrices differ from the .r1cs".into());
+    }
+    Ok(f.constraints.len())
 }
 
 /// `A~ + gamma B~ + gamma^2 C~` at (rx, ry) from a blob, the way the Solidity verifier computes

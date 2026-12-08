@@ -3,6 +3,8 @@
 //!   pq-cli blob <circuit> <in.r1cs> <out.pqc> [in.sym]
 //!     the .sym groups repeated components into aligned template slots (much cheaper on-chain
 //!     matrix evaluation); without it every row is listed explicitly
+//!   pq-cli check <circuit> <circuit.pqc> <in.r1cs>
+//!     exit 1 unless the blob encodes the .r1cs exactly (entry for entry, up to row order)
 //!   pq-cli prove <circuit> <circuit.pqc|.r1cs> <in.wtns> <out.proof>
 //!   pq-cli verify <circuit> <circuit.pqc|.r1cs> <proof> <pub0> <pub1> ...
 //!   pq-cli bench <circuit> <circuit.pqc|.r1cs> <in.wtns> [runs]
@@ -89,6 +91,25 @@ fn main() {
                 c.n_wires
             );
         }
+        Some("check") => {
+            // pq-cli check <circuit> <circuit.pqc> <in.r1cs>: exit 1 unless the blob encodes the
+            // .r1cs exactly (run before deploying the data contracts)
+            let blob = std::fs::read(&a[3]).unwrap();
+            let r1cs = std::fs::read(&a[4]).unwrap();
+            match gloam_pq::circuit::check_blob_against_r1cs(kind(&a[2]), &blob, &r1cs) {
+                Ok(n) => println!(
+                    "{} OK: blob 0x{} encodes the .r1cs 0x{} exactly ({} constraints + 2 padding rows)",
+                    a[2],
+                    hex(&gloam_pq::hash::keccak(&[&blob])),
+                    hex(&gloam_pq::hash::keccak(&[&r1cs])),
+                    n
+                ),
+                Err(e) => {
+                    eprintln!("{} MISMATCH: {e}", a[2]);
+                    std::process::exit(1);
+                }
+            }
+        }
         Some("prove") => {
             let c = load(kind(&a[2]), &a[3]);
             let w = gloam_pq::parse_wtns(&std::fs::read(&a[4]).unwrap()).unwrap();
@@ -136,7 +157,9 @@ fn main() {
             println!("  digest   0x{}", hex(&c.digest));
             println!("  omega    0x{}", hex(&to_word(&om)));
             println!("  omegaInv 0x{}", hex(&to_word(&omi)));
-            let h = gloam_pq::circuit::parse_blob(&c.blob).unwrap().head;
+            let pb = gloam_pq::circuit::parse_blob(&c.blob).unwrap();
+            let h = pb.head;
+            println!("  r1cs     0x{}", hex(&pb.r1cs_digest));
             println!(
                 "  nWires {} l {} nValues {} nResCols {} nTemplates {} nSlots {} nResRows {} nTemplateRows {}",
                 h[8], h[9], h[10], h[11], h[12], h[13], h[14], h[15]

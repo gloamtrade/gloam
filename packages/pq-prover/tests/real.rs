@@ -29,18 +29,86 @@ fn proves_and_verifies_all_circuits() {
 }
 
 #[test]
-fn blob_matches_r1cs_when_available() {
-    // the Circom build lives outside the repo; skip when it is not there
+fn blob_is_rebuilt_from_the_r1cs_and_sym() {
     let dir = env!("CARGO_MANIFEST_DIR");
     for kind in ALL {
-        let r1cs = format!("{dir}/../../contracts/circuits/build/{0}/{0}.r1cs", kind.name());
-        if let Ok(b) = std::fs::read(&r1cs) {
-            let sym = std::fs::read_to_string(r1cs.replace(".r1cs", ".sym")).ok();
-            let from_r1cs = Circuit::from_r1cs_sym(kind, &b, sym.as_deref()).unwrap();
-            let (c, _) = load(kind);
-            assert_eq!(from_r1cs.blob, c.blob);
-        }
+        let r1cs = std::fs::read(format!("{dir}/circuits/{}.r1cs", kind.name())).unwrap();
+        let sym = std::fs::read_to_string(format!("{dir}/circuits/{}.sym", kind.name())).unwrap();
+        let from_r1cs = Circuit::from_r1cs_sym(kind, &r1cs, Some(&sym)).unwrap();
+        let (c, _) = load(kind);
+        assert_eq!(from_r1cs.blob, c.blob, "{}", kind.name());
     }
+}
+
+#[test]
+fn blob_encodes_the_r1cs_entry_for_entry() {
+    let dir = env!("CARGO_MANIFEST_DIR");
+    for kind in ALL {
+        let r1cs = std::fs::read(format!("{dir}/circuits/{}.r1cs", kind.name())).unwrap();
+        let (c, _) = load(kind);
+        let n = gloam_pq::circuit::check_blob_against_r1cs(kind, &c.blob, &r1cs).unwrap();
+        assert_eq!(n, gloam_pq::parse_r1cs(&r1cs).unwrap().constraints.len());
+        // another circuit's .r1cs does not match
+        let other = if kind == CircuitKind::Shield { "unshield" } else { "shield" };
+        let r2 = std::fs::read(format!("{dir}/circuits/{other}.r1cs")).unwrap();
+        assert!(gloam_pq::circuit::check_blob_against_r1cs(kind, &c.blob, &r2).is_err());
+    }
+}
+
+/// Re-encode the unshield blob with one template coefficient changed.
+fn blob_with_changed_template_term() -> Vec<u8> {
+    let (c, _) = load(CircuitKind::Unshield);
+    let pb = gloam_pq::circuit::parse_blob(&c.blob).unwrap();
+    let mut blob = c.blob.clone();
+    // first term of the first template row: point its value field at the next value
+    let at = pb.rows_at + 4;
+    let it = u32::from_be_bytes(blob[at..at + 4].try_into().unwrap());
+    let nv = pb.values.len() as u32;
+    let (col, vf) = (it >> 16, it & 0xffff);
+    let lo = vf - (vf - (1 << pb.head[9]) - 1 - pb.res_cols.len() as u32) % nv;
+    let vf2 = lo + (vf - lo + 1) % nv;
+    blob[at..at + 4].copy_from_slice(&((col << 16) | vf2).to_be_bytes());
+    assert!(gloam_pq::circuit::parse_blob(&blob).is_some());
+    blob
+}
+
+#[test]
+fn changed_template_coefficient_is_rejected() {
+    let (c, w) = load(CircuitKind::Unshield);
+    let pubs = gloam_pq::public_inputs(&c, &w);
+    let proof = gloam_pq::prove(&c, &w, seed(9)).unwrap();
+    assert!(gloam_pq::verify(&c, &proof, &pubs));
+    let blob = blob_with_changed_template_term();
+    // the off-chain check refuses it
+    let r1cs = std::fs::read(format!("{}/circuits/unshield.r1cs", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    assert!(gloam_pq::circuit::check_blob_against_r1cs(CircuitKind::Unshield, &blob, &r1cs).is_err());
+    // as its own circuit (new digest): the valid proof is rejected
+    let bad = Circuit::from_blob(CircuitKind::Unshield, &blob).unwrap();
+    assert_ne!(bad.digest, c.digest);
+    assert!(!gloam_pq::verify(&bad, &proof, &pubs));
+    // even with the original digest in the transcript, the matrix check alone rejects it
+    let mut same_digest = bad.clone();
+    same_digest.digest = c.digest;
+    assert!(!gloam_pq::verify(&same_digest, &proof, &pubs));
+    // and the prover cannot prove the real witness against the changed matrices
+    assert!(gloam_pq::prove(&bad, &w, seed(9)).is_err());
+}
+
+#[test]
+fn proof_cannot_be_rebound_to_other_matrices_with_the_same_public_inputs() {
+    // the transfer and unshield circuits share parameters; keep the unshield digest and
+    // public inputs but swap in another circuit's matrices: rejected
+    let (u, w) = load(CircuitKind::Unshield);
+    let pubs = gloam_pq::public_inputs(&u, &w);
+    let proof = gloam_pq::prove(&u, &w, seed(5)).unwrap();
+    let (t, _) = load(CircuitKind::Transfer);
+    let mut rebound = u.clone();
+    rebound.blob = t.blob.clone();
+    assert!(!gloam_pq::verify(&rebound, &proof, &pubs));
+    // the blob with one changed coefficient, transcript digest unchanged: rejected
+    let mut rebound2 = Circuit::from_blob(CircuitKind::Unshield, &blob_with_changed_template_term()).unwrap();
+    rebound2.digest = u.digest;
+    assert!(!gloam_pq::verify(&rebound2, &proof, &pubs));
 }
 
 #[test]

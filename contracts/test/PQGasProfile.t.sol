@@ -9,6 +9,7 @@ import {PQVerifierTest} from "./PQVerifier.t.sol";
 contract PQGasProfileTest is PQVerifierTest {
     function _gasTo(IVerifier v, bytes memory proof, uint256[] memory pubs, uint256 word, uint256 wantCode)
         internal
+        view
         returns (uint256 used)
     {
         bytes memory bad = bytes.concat(proof);
@@ -25,10 +26,11 @@ contract PQGasProfileTest is PQVerifierTest {
         IVerifier v = _deploy("unshield");
         bytes memory proof = _file("unshield.proof");
         uint256[] memory pubs = _pubs("unshield");
-        uint256 fixedW = 1051;
+        // fixed part of an unshield proof (mu = nu = 13, k = 256, t = 85): cp at word 104, Q at 445
+        uint256 fixedW = 1043;
         console2.log("to outer final  ", _gasTo(v, proof, pubs, 55, 11));
         console2.log("to matrix check ", _gasTo(v, proof, pubs, 102, 20));
-        console2.log("to opening      ", _gasTo(v, proof, pubs, 104 + 345 + 255, 30));
+        console2.log("to opening      ", _gasTo(v, proof, pubs, 104 + 341 + 255, 30));
         console2.log("to grinding     ", _gasTo(v, proof, pubs, fixedW - 1, 40));
         console2.log("to first query  ", _gasTo(v, proof, pubs, fixedW + 1, 50));
         console2.log("to merkle       ", _gasTo(v, proof, pubs, proof.length / 32 - 1, 61));
