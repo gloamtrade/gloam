@@ -11,7 +11,7 @@ import {PQVerifier} from "./PQVerifier.sol";
  * pieces (see PQDataStore). The constructor rejects any blob whose Keccak is not CIRCUIT_DIGEST.
  */
 contract PQTransferVerifier is PQVerifier {
-    bytes32 public constant CIRCUIT_DIGEST = 0x766fb9a26567ed798ea7d9a35eebf0ead4617b08c1e02d23a992af62fb7e4cb9;
+    bytes32 public constant CIRCUIT_DIGEST = 0x5e3ca8f61d5f70efecc01065db564894d48912201395e2203aeb85a1a54ede43;
     /// generator of the order-2^14 subgroup of the BN254 scalar field
     uint256 public constant OMEGA = 0x2d965651cdd9e4811f4e51b80ddca8a8b4a93ee17420aae6adaa01c2617c6e85;
 
@@ -23,13 +23,18 @@ contract PQTransferVerifier is PQVerifier {
                 nu: 13,
                 logM: 5,
                 logK: 8,
-                t: 89,
+                t: 85,
                 logN: 14,
-                grind: 16,
+                grind: 20,
                 nPub: 4,
                 nWires: 6294,
-                nRows: 6272,
-                nValues: 1479
+                nValues: 1479,
+                l: 8,
+                nResCols: 1520,
+                nTemplates: 1,
+                nSlots: 20,
+                nResRows: 1492,
+                nTemplateRows: 240
             }),
             CIRCUIT_DIGEST,
             OMEGA,

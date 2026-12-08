@@ -159,23 +159,23 @@ contract PQVerifierTest is Test {
     /// one flipped bit in every section of the proof: header, root, sumchecks, claims, cp, Q,
     /// nonce, salts, columns, siblings, plus pseudo-random positions
     function test_flipped_bytes_are_rejected_unshield_sections() public {
-        _flipSweep("unshield", 13, 13, 256, 89, 36, true);
+        _flipSweep("unshield", 13, 13, 256, 85, 36, true);
     }
 
     function test_flipped_bytes_are_rejected_unshield_random() public {
-        _flipSweep("unshield", 13, 13, 256, 89, 36, false);
+        _flipSweep("unshield", 13, 13, 256, 85, 36, false);
     }
 
     function test_flipped_bytes_are_rejected_transfer_sections() public {
-        _flipSweep("transfer", 13, 13, 256, 89, 36, true);
+        _flipSweep("transfer", 13, 13, 256, 85, 36, true);
     }
 
     function test_flipped_bytes_are_rejected_shield_sections() public {
-        _flipSweep("shield", 9, 9, 128, 90, 8, true);
+        _flipSweep("shield", 9, 9, 128, 86, 8, true);
     }
 
     function test_flipped_bytes_are_rejected_shield_random() public {
-        _flipSweep("shield", 9, 9, 128, 90, 8, false);
+        _flipSweep("shield", 9, 9, 128, 86, 8, false);
     }
 
     function _flipSweep(string memory c, uint256 mu, uint256 nu, uint256 k, uint256 t, uint256 rows, bool sections)
@@ -325,7 +325,7 @@ contract PQVerifierTest is Test {
         // drop the last word, the last byte, everything after the fixed part, everything
         assertEq(_rejects(v, _slice(proof, proof.length - 32), pubs), 60);
         assertEq(_rejects(v, _slice(proof, proof.length - 1), pubs), 2);
-        assertEq(_rejects(v, _slice(proof, 1051 * 32), pubs), 41);
+        assertEq(_rejects(v, _slice(proof, 1043 * 32), pubs), 41);
         assertEq(_rejects(v, _slice(proof, 64), pubs), 3);
         assertEq(_rejects(v, "", pubs), 3);
         // one extra zero word, one extra byte
@@ -338,7 +338,7 @@ contract PQVerifierTest is Test {
         bytes memory proof = _file("unshield.proof");
         uint256[] memory pubs = _pubs("unshield");
         // G1, a round coefficient, va, cp[0], Q[0], a column value: w -> w + p
-        uint256[6] memory at = [uint256(2), 3, 55, 104, 449, 1052];
+        uint256[6] memory at = [uint256(2), 3, 55, 104, 445, 1044];
         for (uint256 i; i < at.length; ++i) {
             bytes memory bad = bytes.concat(proof);
             uint256 w;
