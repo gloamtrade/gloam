@@ -444,7 +444,11 @@ const send = (chain: CctpChain, over: Partial<Parameters<typeof outServer.cctpBu
   eq(await post({ ...good, deploy: "nope" }), 400, "a key or null");
   eq(await post(good, { "sec-fetch-site": "cross-site" }), 403, "same site only");
   const solRoute = await import("../src/app/api/starknet/cctp/solana-recipient/route");
-  eq((await solRoute.GET(new Request("https://www.gloam.trade/api/starknet/cctp/solana-recipient?to=0xabc"))).status, 400, "the Solana look refuses what isn't an address");
+  const solLook = (to: unknown, headers: Record<string, string> = {}) =>
+    solRoute.POST(new Request("https://www.gloam.trade/api/starknet/cctp/solana-recipient", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ to }) }));
+  eq((await solLook("0xabc")).status, 400, "the Solana look refuses what isn't an address");
+  eq((await solLook("11111111111111111111111111111111", { "sec-fetch-site": "cross-site" })).status, 403, "the Solana look: same site only");
+  eq((await solRoute.GET()).status, 405, "the Solana look takes the address in a body, never the URL");
 
   eq(out.irisOutboundFrom({ messages: [{ status: "pending_confirmations", decodedMessage: { sourceDomain: "25", destinationDomain: "6" } }] }), { status: "pending" }, "not signed yet");
   eq(

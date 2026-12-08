@@ -17,6 +17,8 @@
  * On-chain volume/users are separate (see onchainMetrics), that is source of truth.
  */
 
+import { NETWORK_KEYS, getNetwork } from "@/lib/networks";
+
 export type StoredEvent = {
   t: string;
   path: string | null;
@@ -42,6 +44,18 @@ export const DAILY_DAYS = 14;
 
 /** Meta fields that become breakdown counters. Values are already sanitized by /api/collect. */
 const DIM_KEYS = ["kind", "reason", "network", "chainId", "hasAmount", "hasNote", "hasProof", "relay", "source", "token"] as const;
+type DimKey = (typeof DIM_KEYS)[number];
+const BOOL_DIMS: ReadonlySet<DimKey> = new Set(["hasAmount", "hasNote", "hasProof", "relay"]);
+/** A breakdown value is plain text: a separator in it would split the "event|field=value" key. */
+const DIM_TEXT = /^[^|=:\x00-\x1f\x7f]{1,40}$/;
+/**
+ * Anyone can post events, so one server instance keeps at most this many
+ * event, field and value counters; past it a new value counts as "other".
+ * The networks and chain ids Gloam runs on, and booleans, always count as
+ * themselves and take no room here.
+ */
+const OPEN_DIM_CAP = 1_000;
+const openDims = new Set<string>();
 
 const mem: StoredEvent[] = [];
 const memCounters = new Map<string, number>();
@@ -131,14 +145,27 @@ export function lastDays(n: number, now = Date.now()): string[] {
   return out;
 }
 
+function dimValue(t: string, k: DimKey, v: unknown): string | null {
+  if (BOOL_DIMS.has(k)) return typeof v === "boolean" ? String(v) : null;
+  if (typeof v !== "string" && typeof v !== "number") return null;
+  const text = String(v);
+  if (k === "network" && (NETWORK_KEYS as string[]).includes(text)) return text;
+  if (k === "chainId" && NETWORK_KEYS.some((n) => String(getNetwork(n).chainId) === text)) return text;
+  if (!DIM_TEXT.test(text)) return null;
+  const value = text.slice(0, 24);
+  const dim = `${t}|${k}=${value}`;
+  if (openDims.has(dim)) return value;
+  if (openDims.size >= OPEN_DIM_CAP) return "other";
+  openDims.add(dim);
+  return value;
+}
+
 function dimKeysFor(ev: StoredEvent): string[] {
   if (!ev.meta) return [];
   const out: string[] = [];
   for (const k of DIM_KEYS) {
-    const v = ev.meta[k];
-    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
-      out.push(`${ev.t}|${k}=${String(v).slice(0, 24)}`);
-    }
+    const v = dimValue(ev.t, k, ev.meta[k]);
+    if (v !== null) out.push(`${ev.t}|${k}=${v}`);
   }
   return out;
 }

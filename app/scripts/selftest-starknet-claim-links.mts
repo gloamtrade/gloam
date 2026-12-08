@@ -429,6 +429,59 @@ function linkHarness(opts: { saveFailsAt?: number; openFails?: boolean } = {}) {
   checks++;
 }
 
+// ------------------------------------------------------------------ the seed per network (versions 3 and 4)
+
+{
+  const secret = Uint8Array.from({ length: 16 }, (_, i) => i + 1);
+  const v1: import("../src/lib/starknetPrivacy/claimLink").StarknetClaim = { network: "sepolia", token: 0, amount: 5_000_000n, secret };
+  // links made with main before the seed named its network (pinned bytes): they read and open as they always did
+  const OLD = "tVmky1j9hDeQDDtTT5nDRE8iamkSAjBh1U9WyaWrt";
+  const OLD_LOCKED = "5fesRxo4ECUL76UJFCrZBqFWBVZYywCRJcm2qiHgE9bCn3LP6Vz6CytevDHh663nxPbWcPKqGfbHpF5W";
+  eq(L.claimBody(v1), OLD, "a link from before is the same bytes as ever");
+  eq(L.readClaimBody(OLD), v1, "and reads with no seed version");
+  const oldClaim = (await L.unlockClaimBody(OLD_LOCKED, "Coffee Tuesday"))!;
+  eq(oldClaim, v1, "a locked link from before opens with its phrase, with no seed version");
+  const oldAccount = (await keysFromSeed(await L.claimSeed(secret), 0)).address;
+  for (const network of ["mainnet", "sepolia", "devnet"] as const) {
+    eq((await keysFromSeed(await L.linkAccountSeed(L.readClaimBody(OLD)!, network), 0)).address, oldAccount, `a link from before opens its one account on ${network} (the seed from before)`);
+  }
+  eq((await keysFromSeed(await L.linkAccountSeed(SL.sentLinkKey({ secret: L.hexOf(secret) }), "sepolia"), 0)).address, oldAccount, "a Sent link kept before takes back the account it paid");
+
+  // new links: version 3 (4 locked), the account on its own network only
+  const v2 = { ...v1, seed: 2 as const };
+  const body = L.claimBody(v2);
+  eq([L.unbase58(body)![0], body.length > 0], [3, true], "a new link is version 3");
+  eq(L.readClaimBody(body), v2, "and reads back with its seed");
+  eq(L.claimFromHash(`Here: https://www.gloam.trade/c#sn=${body}`), v2, "from a pasted message too");
+  const addr = async (network: "mainnet" | "sepolia" | "devnet") => (await keysFromSeed(await L.linkAccountSeed(v2, network), 0)).address;
+  const [onMain, onSepolia, onDev] = [await addr("mainnet"), await addr("sepolia"), await addr("devnet")];
+  ok(new Set([onMain, onSepolia, onDev, oldAccount]).size === 4, "one secret: a different account on each network, and none is the one from before");
+  eq(await L.claimSeedV2(secret, "sepolia"), await L.linkAccountSeed(v2, "sepolia"), "the seed is claimSeedV2 of the network it opens on");
+  const { hkdfSync } = await import("node:crypto");
+  eq(Buffer.from(await L.claimSeedV2(secret, "mainnet")).toString("hex"), Buffer.from(hkdfSync("sha256", secret, "gloam/starknet-claim/v2", "account/mainnet", 32)).toString("hex"), "HKDF-SHA256, salt gloam/starknet-claim/v2, info account/<network>");
+  const locked = await L.lockClaimBody(v2, "Coffee Tuesday");
+  eq([L.unbase58(locked)![0], locked.length], [4, 80], "locked, it is version 4, the same length");
+  eq(L.readLockedBody(locked)?.seed, 2, "its seed shows before unlocking");
+  eq(await L.unlockClaimBody(locked, "coffee tuesday"), v2, "the phrase opens it with its seed");
+  // the version is in the head the lock binds: turned back to 2 with its check redone, it opens nothing
+  const raw = L.unbase58(locked)!;
+  raw[0] = 2;
+  let h = 0x811c9dc5;
+  for (const b of raw.subarray(0, raw.length - 4)) h = Math.imul(h ^ b, 0x01000193) >>> 0;
+  raw.set([h & 255, (h >>> 8) & 255, (h >>> 16) & 255, h >>> 24], raw.length - 4);
+  const downgraded = L.base58(raw);
+  ok(L.readLockedBody(downgraded) && L.readLockedBody(downgraded)!.seed === undefined, "a version 4 link turned into a 2 still reads as a lock");
+  eq(await L.unlockClaimBody(downgraded, "Coffee Tuesday"), null, "but its phrase no longer opens it: the seed version can't be changed");
+  // Sent links keep the version, and a locked copy must match it
+  const rec = { network: "sepolia" as const, amount: "5000000", secret: L.hexOf(secret), seed: 2 as const };
+  eq(SL.sentLinkClaim(rec), v2, "a Sent link kept with the new seed gives the new link");
+  eq(SL.sentLinkKey(rec), { secret, seed: 2 }, "and opens the new account");
+  ok(SL.lockedMatches(locked, rec) && !SL.lockedMatches(locked, { ...rec, seed: undefined }), "a locked copy matches only the same seed");
+  ok(!SL.lockedMatches(OLD_LOCKED, rec), "an old lock is not a new link's");
+  const base = { v: 1, id: "x", network: "sepolia", owner: "0x1", secret: L.hexOf(secret), address: "0x2", amount: "1", claimFee: "0", name: "", createdAt: 1, state: "paid" };
+  ok(SL.isSentLink(base) && SL.isSentLink({ ...base, seed: 2 }) && !SL.isSentLink({ ...base, seed: 3 }), "a record reads with no seed or seed 2, never another");
+}
+
 // ------------------------------------------------------------------ the link step locks before it keeps
 
 {
@@ -445,8 +498,18 @@ function linkHarness(opts: { saveFailsAt?: number; openFails?: boolean } = {}) {
   const kept = (await store.load()).find((l) => l.id === made.id)!;
   ok(kept.locked && SL.isLockedLink(kept), "a link made with a phrase is kept locked from the start");
   const opened = (await L.unlockClaimBody(kept.locked!, "coffee tuesday"))!;
-  eq([L.hexOf(opened.secret), opened.amount, opened.network], [kept.secret, 3n * ONE, "devnet"], "its phrase opens the very secret kept for Take back");
-  eq(`0x${BigInt((await keysFromSeed(await L.claimSeed(opened.secret), 0, STARKNET_ACCOUNT_CLASS_HASH)).address).toString(16)}`, made.address, "so the same one-time account the run pays");
+  // the writers stay on versions 1 and 2 until WRITE_SEED_V2 is turned on (after the SDK reader is released)
+  eq(L.WRITE_SEED_V2, false, "new links keep the seed from before for now");
+  eq([L.hexOf(opened.secret), opened.amount, opened.network, opened.seed, kept.seed], [kept.secret, 3n * ONE, "devnet", undefined, undefined], "its phrase opens the very secret kept for Take back, with no seed version");
+  eq(L.unbase58(kept.locked!)![0], 2, "a locked new link is still version 2");
+  eq(`0x${BigInt((await keysFromSeed(await L.claimSeed(opened.secret), 0, STARKNET_ACCOUNT_CLASS_HASH)).address).toString(16)}`, made.address, "so the same one-time account the run pays, from the seed from before");
+  eq(L.unbase58(L.claimBody(SL.sentLinkClaim(kept)))![0], 1, "Copy shares a version 1 link, which every SDK reads");
+  eq(L.readClaimBody(L.claimBody(SL.sentLinkClaim(kept))), SL.sentLinkClaim(kept), "and it reads back as kept");
+  // turned on, the same writer gives the seed per network
+  const on = await L.newLinkSeed(opened.secret, "devnet", true);
+  eq([Buffer.from(on.seed).toString("hex"), on.tag], [Buffer.from(await L.claimSeedV2(opened.secret, "devnet")).toString("hex"), { seed: 2 }], "turned on: the seed per network, tagged 2");
+  const off = await L.newLinkSeed(opened.secret, "devnet");
+  eq([Buffer.from(off.seed).toString("hex"), off.tag], [Buffer.from(await L.claimSeed(opened.secret)).toString("hex"), {}], "by default: the seed from before, no tag");
   const plain = await starknetLinkDeps(session, token, store, "https://www.gloam.trade", 1, { phrase: "   " }).newLink({ name: "Bo", amount: ONE, runId: "r" });
   ok(!(await store.load()).find((l) => l.id === plain.id)!.locked, "an empty phrase leaves the link unlocked, as before");
   const none = await starknetLinkDeps(session, token, store, "https://www.gloam.trade", 1).newLink({ name: "Cy", amount: ONE, runId: "r" });

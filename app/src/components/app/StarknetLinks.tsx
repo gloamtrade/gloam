@@ -23,7 +23,7 @@ import { linkFromHash, unlockClaimBody, type StarknetClaim, type StarknetLinkRea
 import { hasPhrase } from "@/lib/claimLock";
 import { claimMessage, linkStanding, type ClaimResult, type LinkHolding } from "@/lib/starknetPrivacy/claim";
 import { newRun, runOpen, runPayroll, type PayrollRun } from "@/lib/starknetPrivacy/payroll";
-import { isLockedLink, sentLinkUrl, type StarknetSentLink } from "@/lib/starknetPrivacy/sentLinks";
+import { isLockedLink, sentLinkKey, sentLinkUrl, type StarknetSentLink } from "@/lib/starknetPrivacy/sentLinks";
 import type { StarknetToken } from "@/lib/starknetPrivacy/config";
 import { copyText } from "@/lib/copyText";
 import { Spinner } from "@/components/ui/Spinner";
@@ -348,8 +348,7 @@ export function StarknetSentLinks({ links, token, refreshKey = 0 }: { links: Sta
     async (l: StarknetSentLink) => {
       setStanding((m) => ({ ...m, [l.id]: { at: "reading" } }));
       try {
-        const { bytesOf } = await import("@/lib/starknetPrivacy/claimLink");
-        const h = await links.read(bytesOf(l.secret));
+        const h = await links.read(sentLinkKey(l));
         const at = linkStanding(h, l.state === "paid" || l.state === "used");
         setStanding((m) => ({ ...m, [l.id]: { at, holding: h } }));
         // Empty after it was paid: claimed (or taken back). Saved, so it stops being read.
@@ -387,8 +386,7 @@ export function StarknetSentLinks({ links, token, refreshKey = 0 }: { links: Sta
     setError(null);
     setConfirm(null);
     try {
-      const { bytesOf } = await import("@/lib/starknetPrivacy/claimLink");
-      const r: ClaimResult = await links.claim(bytesOf(l.secret), (at) => setStep(at));
+      const r: ClaimResult = await links.claim(sentLinkKey(l), (at) => setStep(at));
       const said = claimMessage(r);
       if (r.state === "claimed") await (await links.sentLinks()).update(l.id, (x) => ({ ...x, state: "used", takenBack: true }));
       else if (said) setError(said);
@@ -554,7 +552,7 @@ function OpenClaimCard({ claim }: { claim: StarknetClaim }) {
     if (!links || wrongNetwork) return;
     let live = true;
     void links
-      .read(claim.secret)
+      .read(claim)
       .then((h) => live && setHolding(h))
       .catch(() => live && setReadError(true));
     return () => {
@@ -597,7 +595,7 @@ function OpenClaimCard({ claim }: { claim: StarknetClaim }) {
             setWorking(true);
             setError(null);
             void links
-              .claim(claim.secret, (at) => setStep(at))
+              .claim(claim, (at) => setStep(at))
               .then((r) => {
                 setResult(r);
                 if (r.state === "claimed") history.replaceState(null, "", window.location.pathname + window.location.search);

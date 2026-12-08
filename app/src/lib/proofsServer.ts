@@ -24,6 +24,7 @@ import { LEGACY_DISCLOSURE, decodeDisclosure } from "@/lib/disclosure";
 import { decodeProof, isGloamProof, type AnyProof, type VerifyResult } from "@/lib/proofs";
 import { clientFor, networkForChain, payrollLookups } from "@/lib/proofs/chain";
 import { checkPayrollProof } from "@/lib/proofs/payrollCheck";
+import { displayLabel } from "@/lib/proofs/label";
 import { checkHolderProof } from "@/lib/proofs/verify";
 import fundsVkey from "../../public/circuits/funds_vkey.json";
 import receiptVkey from "../../public/circuits/receipt_vkey.json";
@@ -161,13 +162,28 @@ function when(unix: number): string {
   return new Date(unix * 1000).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC";
 }
 
+/*
+ * A proof's fields are text its holder chose, passing or not, and the claims
+ * reach people and agents (/api/v1/proofs/verify, the hosted MCP's
+ * gloam_verify_proof) as the proof's own words. So each comes back only in its
+ * shape, else null, and the reader's label as the checks show it.
+ */
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const HASH = /^0x[0-9a-fA-F]{64}$/;
+/** A field element or a whole number: 0x hex up to 32 bytes, or decimal. */
+const FIELD = /^(0x[0-9a-fA-F]{1,64}|\d{1,78})$/;
+const WHOLE = /^\d{1,78}$/;
+const shaped = (v: unknown, re: RegExp): string | null => (typeof v === "string" && re.test(v) ? v : null);
+
 function claimsOf(p: AnyProof): Record<string, unknown> {
-  const base = { chainId: p.chainId, pool: p.pool, verifier: p.verifier, expiresAt: p.expiresAt, asset: p.asset };
+  const base = { chainId: p.chainId, pool: shaped(p.pool, ADDRESS), verifier: displayLabel(p.verifier), expiresAt: p.expiresAt, asset: shaped(p.asset, ADDRESS) };
   // the nullifiers are public in the proof already; returned so two readers can see the same notes back two proofs
-  if (p.kind === "funds") return { ...base, threshold: p.threshold, nullifiers: p.nullifiers };
-  if (p.kind === "payment") return { ...base, amount: p.amount, minAmount: p.minAmount, commitment: p.commitment, txHash: p.txHash };
-  if (p.kind === "balance") return { ...base, amount: p.amount, commitment: p.commitment };
-  return { ...base, total: p.total, count: p.count };
+  if (p.kind === "funds") return { ...base, threshold: shaped(p.threshold, WHOLE), nullifiers: p.nullifiers.map((n) => shaped(n, FIELD)) };
+  if (p.kind === "payment") {
+    return { ...base, amount: shaped(p.amount, WHOLE), minAmount: shaped(p.minAmount, WHOLE), commitment: shaped(p.commitment, FIELD), txHash: shaped(p.txHash, HASH) };
+  }
+  if (p.kind === "balance") return { ...base, amount: shaped(p.amount, WHOLE), commitment: shaped(p.commitment, FIELD) };
+  return { ...base, total: shaped(p.total, WHOLE), count: p.count };
 }
 
 const FORMAT: Record<AnyProof["kind"], ProofFormat> = {
@@ -235,7 +251,7 @@ async function verifyDisclosureServer(text: string): Promise<ApiVerifyResult> {
     checks,
     paidAt: null,
     paidBetween: null,
-    claims: { chainId: d.chainId, pool: d.pool, asset: d.asset, amount: d.amount, commitment: d.commitment },
+    claims: { chainId: Number.isSafeInteger(d.chainId) ? d.chainId : null, pool: shaped(d.pool, ADDRESS), asset: shaped(d.asset, FIELD), amount: shaped(d.amount, WHOLE), commitment: shaped(d.commitment, FIELD) },
     network: proofNetwork(d.chainId),
     unspent: null,
     checkedAt: new Date().toISOString(),

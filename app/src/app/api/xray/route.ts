@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { clientIp, hitRateLimit } from "@/lib/mcpRemote/rateLimit";
 import { XrayReadFailed, readBalances, resolveEnsName, type XrayBalances } from "@/lib/xray/balances";
 import { parseXrayQuery } from "@/lib/xray/input";
+import { sharedXrayRead } from "@/lib/xray/readLimit";
 
 /**
  * The Wallet X-ray's lookup: a wallet's public balances, for the page that
@@ -14,8 +15,6 @@ export const maxDuration = 30;
 
 /** Lookups per IP per minute, counted across instances. A person looks up a few wallets; a script looks up thousands. */
 const PER_IP_PER_MIN = 15;
-/** Every lookup together, each a few RPC calls on the same public node the rest of the server reads from. */
-const ALL_PER_MIN = 300;
 /** A wallet or a name fits in far less. */
 const MAX_BODY = 256;
 
@@ -29,7 +28,7 @@ function fail(error: XrayLookupError, status: number, headers: Record<string, st
 export async function POST(req: NextRequest) {
   const rate = await hitRateLimit(clientIp(req), "xray", PER_IP_PER_MIN);
   if (!rate.allowed) return fail("rate_limited", 429, { "Retry-After": String(rate.retryAfterSec) });
-  const all = await hitRateLimit("all", "xray-all", ALL_PER_MIN);
+  const all = await sharedXrayRead();
   if (!all.allowed) return fail("busy", 503, { "Retry-After": String(all.retryAfterSec) });
 
   const raw = await req.text().catch(() => "");
