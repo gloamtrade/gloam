@@ -465,8 +465,9 @@ export function StarknetAccountProvider({ children }: { children: ReactNode }) {
       const hash = await run(kind, (step) => work(s, t, step));
       // The relay as the move last read it (a new fee, a pause), and the balances after it,
       // whether it went through or not: a move that failed late may still have landed.
+      // Read behind the result: the success shows as soon as the move is done, not after these reads.
       setRelay(s.relayInfo);
-      await readBalances(s).catch(() => {});
+      void readBalances(s).catch(() => {});
       return hash;
     },
     [session, token, run, readBalances]
@@ -632,7 +633,8 @@ export function StarknetAccountProvider({ children }: { children: ReactNode }) {
         { stops: [PRIVATE_STOP, STARKNET_STOP, chainStop(dest.chainId)], where: [0.5, 1, 1.5, 2] }
       );
       setRelay(s.relayInfo);
-      await readBalances(s).catch(() => {});
+      // Read behind the result, as after any move.
+      void readBalances(s).catch(() => {});
       return done ? { hash: done.txHash, arrives: done.arrives, delivered: done.delivered } : null;
     },
     [session, token, cctp, run, readBalances]
