@@ -23,15 +23,15 @@ Only you run the steps that send. No agent holds a key or broadcasts.
 
 - **Gas.** Ethereum, Base and BNB Chain refuse any transaction over 16,777,216 gas (EIP-7825);
   Tempo's cap is 30M, Robinhood Chain's and Elysium's 32M. With pq-core's verifiers at
-  0a0b981d (8 Dec) every vault call fits on every chain, measured on forks: the dearest under
-  the 16.8M cap is a private send at 10.25M, 6.5M under it (table below). Run the fork test again
+  242c9133 (8 Dec) every vault call fits on every chain, measured on forks: the dearest under
+  the 16.8M cap is a private send at 10.24M, 6.5M under it (table below). Run the fork test again
   after any change to pq-core's verifiers or circuits.
 - **Circuit data.** The verifiers are deployed from `contracts/test/fixtures/pq/*.pqc` as merged
-  from pq-core. If pq-core changes a circuit or its verifier, merge that first: the verifier
-  pins the data's Keccak and refuses anything else.
+  from pq-core. If pq-core changes a circuit or its verifier, merge that first and run step 1
+  again: the verifier pins the data's Keccak and the .r1cs Keccak, and refuses anything else.
 - **Order.** Testnets first, in this order: Base Sepolia, Ethereum Sepolia, Robinhood Chain
-  testnet (46630), Tempo Moderato (42431). Then mainnets: Robinhood Chain, Elysium, Tempo, and
-  Base, Ethereum and BNB Chain once their gas fits.
+  testnet (46630), Tempo Moderato (42431). Then mainnets: Robinhood Chain, Elysium, Tempo, Base,
+  Ethereum and BNB Chain.
 - **Tools.** Foundry and Node from this repo, run from `contracts/`. Each step's env script
   reads the key hidden, so it lands in no file and no shell history.
 
@@ -41,7 +41,35 @@ Network names are the keys of `contracts/deployments/pq-plan.json`: `base-sepoli
 `ethereum-sepolia`, `robinhood-testnet`, `tempo-moderato`, `robinhood-mainnet`,
 `elysium-mainnet`, `tempo-mainnet`, `base-mainnet`, `ethereum-mainnet`, `bnb-mainnet`.
 
-### 1. Check the plan still matches the chain
+### 1. Check the circuits (first, before any verifier deploy)
+
+From the repo root, once before the first network and again whenever pq-core's circuits or
+verifiers change:
+
+```bash
+packages/pq-prover/scripts/check-circuits.sh --recompile | tee contracts/pq-circuits-check.txt
+```
+
+It must end with `ALL OK`. It needs circom 2.1.9 on your PATH and circomlib 2.0.5 in
+`contracts/circuits/node_modules` (or `CIRCOMLIB_DIR=<the folder holding circomlib>`). For each
+circuit it rebuilds the `.r1cs` from the `.circom` source with circom, checks that pq-core's
+circuit data encodes that `.r1cs` entry for entry, and that the verifier pins both digests
+(`CIRCUIT_DIGEST`, `R1CS_DIGEST`).
+
+The deploy scripts read `contracts/pq-circuits-check.txt` and no other file (it is not
+committed). Both refuse to broadcast unless it says `ALL OK`, shows circom's rebuild of every
+circuit, and names exactly the `R1CS_DIGEST` and `CIRCUIT_DIGEST` of each verifier being deployed
+(step 3) or wired into the vault (step 4). `pq-env.sh` stops early on a missing or failed check.
+
+At pq-core 242c9133 it prints:
+
+| Circuit | `R1CS_DIGEST` (circom's .r1cs) | `CIRCUIT_DIGEST` (the data) |
+| --- | --- | --- |
+| shield | `0x69ccbb6f244de829271019a9ce3f11b18e16a5d7706509139ee8a099529ae415` | `0x92504eb73b56dade906b2bc961ecffb2bc615d2a959f386001a8aadee770e217` |
+| transfer | `0x418e25cb205372963955c3be5a0eabd81ebe55de4a255d37cc17901b4469debb` | `0x07b1e92ba8e16ddc12847601879e27e890366db6183d189044fd8189f880103f` |
+| unshield | `0x8e76757afc4386ddc8a971820a3f4e529eda787fd26991ff1cd3bfe480c2e0ef` | `0xa17d4bb3ba1fc736adb9a4203d263c3ccb23e2b1d764d3b5e85a6afeffe0b2ea` |
+
+### 2. Check the plan still matches the chain
 
 ```bash
 cd contracts
@@ -49,21 +77,23 @@ export RPC_URL=<the network's RPC>
 ```
 
 The plan was read on chain on 7 Dec 2026: the old vault, its PoseidonT3, its guard's controller,
-its fee, and every asset's deposit limits (the new vault mirrors them). Step 3's env script
+its fee, and every asset's deposit limits (the new vault mirrors them). Step 4's env script
 reads them again and stops if anything moved.
 
-### 2. pq-core's verifiers
+### 3. pq-core's verifiers
 
 ```bash
 source pq-env.sh <network> verifiers
-forge script $PQ_SCRIPT --rpc-url $RPC_URL                       # dry run: must print "Gate passed"
+forge script $PQ_SCRIPT --rpc-url $RPC_URL                       # dry run: must print "Gate passed" and "Circuit check matches"
 forge script $PQ_SCRIPT --rpc-url $RPC_URL --broadcast --slow
 ```
 
 17 transactions: a `PQDataStore`, 13 data contracts (5.4M gas each at most, 56.5M in all) and
-the three verifiers (1.7M gas each at most), measured on forks. The run simulates everything first, then runs the deploy's gate on the simulated
-verifiers: each takes pq-core's proof for its circuit (`test/fixtures/pq/<circuit>.proof` with
-`<circuit>.pub`) and refuses it with a byte flipped, an input changed, and a stand-in proof. If a
+the three verifiers (1.7M gas each at most), measured on forks. The run simulates everything
+first, then runs the deploy's gate on the simulated verifiers: each takes pq-core's proof for its
+circuit (`test/fixtures/pq/<circuit>.proof` with `<circuit>.pub`) and refuses it with a byte
+flipped, an input changed, and a stand-in proof. Then each simulated verifier's `R1CS_DIGEST` and
+`CIRCUIT_DIGEST` must be the ones step 1's check passed. A failure in either sends nothing. If a
 broadcast stops part way, run the same command again with `--resume`.
 
 It ends with three lines. Run them:
@@ -78,29 +108,30 @@ On Tempo add `--gas-estimate-multiplier 110` to the broadcast. Tempo prices new 
 its largest data contract costs 25.5M gas there (269M for all 13, each verifier up to 8.4M), and forge's default 30%
 headroom would ask for more than Tempo's 30M per-transaction cap, so the node would refuse it.
 
-### 3. The vault's settings
+### 4. The vault's settings
 
 ```bash
 source pq-env.sh <network>
 ```
 
-Stops on any of: the RPC answers another chain, a verifier has no code, two verifiers are the
-same contract, pq-core's proofs are missing, the old vault's fee or guard controller moved, or
+Stops on any of: the RPC answers another chain, step 1's check is missing or failed, a verifier
+has no code, two verifiers are the same contract, pq-core's proofs are missing, the old vault's fee or guard controller moved, or
 any asset's deposit limit on the old vault differs from the plan. Then it reads the deployer key
 hidden and prints a summary: deployer, nonce, balance, gas price, old vault, PoseidonT3,
 controller, fee, asset count, verifiers.
 
-### 4. Dry run
+### 5. Dry run
 
 ```bash
 forge script $PQ_SCRIPT --rpc-url $RPC_URL
 ```
 
-It runs the gate on the real verifiers again (now on chain), simulates the whole deploy, reads
+It runs the gate on the real verifiers again (now on chain), checks their `R1CS_DIGEST` and
+`CIRCUIT_DIGEST` against step 1's check, simulates the whole deploy, reads
 every setting back, and runs pq-core's proofs through the new vault's own checkers. It must end
 with the report (network, chain id, addresses). Any `require` failing stops it here.
 
-### 5. Broadcast
+### 6. Broadcast
 
 ```bash
 forge script $PQ_SCRIPT --rpc-url $RPC_URL --broadcast --slow
@@ -111,7 +142,7 @@ deploy a fresh one (`GLOAM_ALLOW_REDEPLOY=1` once the plan names a vault).
 
 On Tempo add `--gas-estimate-multiplier 115`.
 
-### 6. The controller takes the new guard
+### 7. The controller takes the new guard
 
 The deploy offers the new guard to the old guard's controller. Until it accepts, the deployer
 runs the guard.
@@ -129,14 +160,14 @@ runs the guard.
 
 Check: `cast call <new guard> 'controller()(address)' --rpc-url $RPC_URL` prints the controller.
 
-### 7. Record the addresses
+### 8. Record the addresses
 
 - `contracts/deployments/pq-plan.json`: set the network's `pqVault` to the new vault. The vault
   deploy then refuses to run again on that network unless `GLOAM_ALLOW_REDEPLOY=1`.
 - The app's post-quantum vault table (pq-app's `PQ_VAULTS` in the SDK): vault, router, guard,
   verifiers. The app reopens deposits on a network only once its row is filled.
 
-### 8. Optional: the old vault's cash-out fee to 0 for moves
+### 9. Optional: the old vault's cash-out fee to 0 for moves
 
 A move pays the old vault's 0.5% cash-out fee. To waive it, the old guard's controller sends
 `lower.data` from `contracts/test/fixtures/pq-fee-calls.json` to the old guard
@@ -153,16 +184,16 @@ From `test/fork/PQMigrateFork.t.sol` (real verifiers, real proofs from pq-core's
 old vault and its state). Transaction gas includes 21k and calldata. Cap is the chain's
 per-transaction limit.
 
-Measured 8 Dec 2026 with pq-core's verifiers at 0a0b981d:
+Measured 8 Dec 2026 with pq-core's verifiers at 242c9133:
 
 | Network | Cap | Move (`migrate`) | Deposit (`shieldBound`) | Cash out (`unshield`) | Private send (`transfer`) |
 | --- | --- | --- | --- | --- | --- |
-| Base | 16,777,216 | 6,106,849 | 5,653,421 | 8,892,032 | 10,231,080 |
-| Ethereum | 16,777,216 | 6,150,479 | 5,663,429 | 8,875,433 | 10,147,964 |
-| BNB Chain | 16,777,216 | 6,149,187 | 5,628,708 | 8,871,876 | 10,252,245 |
-| Robinhood Chain | 32,000,000 | 6,040,600 | 5,600,129 | 8,902,952 | 10,211,071 |
-| Elysium | 32,000,000 | 6,146,048 | 5,580,355 | 8,829,061 | 10,169,137 |
-| Tempo | 30,000,000 | 8,458,860 | 6,313,288 | 9,254,827 | 11,856,572 |
+| Base | 16,777,216 | 6,090,630 | 5,688,214 | 8,896,233 | 10,189,108 |
+| Ethereum | 16,777,216 | 6,087,359 | 5,641,381 | 8,876,200 | 10,224,972 |
+| BNB Chain | 16,777,216 | 6,137,784 | 5,589,656 | 8,891,881 | 10,241,080 |
+| Robinhood Chain | 32,000,000 | 6,067,492 | 5,583,612 | 8,900,837 | 10,261,539 |
+| Elysium | 32,000,000 | 6,146,345 | 5,631,982 | 8,901,697 | 10,199,751 |
+| Tempo | 30,000,000 | 8,446,321 | 6,371,943 | 9,330,175 | 11,848,126 |
 
 The relay sends at most 25M on any chain. pq-core's verifier is the largest share (private send
 and cash out about 6.0M each, deposit 3.7M); calldata is about 16 gas per proof byte (2.4M for a
