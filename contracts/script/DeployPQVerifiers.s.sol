@@ -29,8 +29,10 @@ import {PQUnshieldVerifier} from "../src/verifiers/pq/PQUnshieldVerifier.sol";
  *   forge script script/DeployPQVerifiers.s.sol:DeployPQVerifiers --rpc-url $RPC_URL --broadcast --slow
  * A run that stops part way resumes with the same command plus --resume.
  *
- * Gas, measured on forks (contracts/test/fork/PQMigrateFork.t.sol): about 37
- * transactions; the data contracts cost about 5.4M gas each, 33 of them.
+ * Gas, measured on forks (contracts/test/fork/PQMigrateFork.t.sol): 17
+ * transactions; 13 data contracts, 5.4M gas each at most (25.5M on Tempo: use
+ * --gas-estimate-multiplier 110 there, under its 30M cap), and the verifiers 1.7M
+ * each at most.
  */
 contract DeployPQVerifiers is PQVaultDeploy {
     uint256 internal constant CHUNK = 24_544;

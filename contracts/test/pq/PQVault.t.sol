@@ -297,7 +297,13 @@ contract PQVaultTest is PQBase {
     function test_the_gate_takes_pq_cores_verifiers() public {
         PQVaultDeploy.Verifiers memory v = _realVerifiers();
         harness.gate(v);
-        assertEq(v.maxProofBytes, 2 * 157_600, "twice the largest fixture proof (transfer.proof)");
+        uint256 largest;
+        string[3] memory cs = ["shield", "unshield", "transfer"];
+        for (uint256 i = 0; i < 3; i++) {
+            uint256 n = vm.readFileBinary(string.concat("test/fixtures/pq/", cs[i], ".proof")).length;
+            if (n > largest) largest = n;
+        }
+        assertEq(v.maxProofBytes, 2 * largest, "twice the largest fixture proof");
     }
 
     /// Stand-ins, or pq-core's verifiers in the wrong seats, stop the deploy.

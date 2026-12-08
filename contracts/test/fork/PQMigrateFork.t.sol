@@ -38,7 +38,9 @@ pragma solidity ^0.8.24;
 // Tempo needs --network tempo (its stablecoins are precompiles), and more gas for
 // the test itself (writing the circuit data and keeping proofs in storage cost far
 // more there; the measured calls are not affected). <NAME>_FORK_URL overrides each
-// RPC (BASE, ETH, RH, TEMPO, BNB, ELY).
+// RPC (BASE, ETH, RH, TEMPO, BNB, ELY). The RH RPC's Cloudflare front sometimes
+// answers Foundry with a 403 challenge while curl and Node get through; pointing
+// RH_FORK_URL at a local pass-through (any small Node proxy) gets around it.
 
 import {Test, console2} from "forge-std/Test.sol";
 import {stdJson} from "forge-std/StdJson.sol";
@@ -93,6 +95,8 @@ contract PQMigrateForkTest is Test {
 
     string fees;
     uint256 constant CHUNK = 24_544; // circuit data per data contract (pq-core's verifiers)
+    uint256 maxWrite; // the deploy's own gas: the dearest data-contract write
+    uint256 totalWrite;
 
     // the chain under test
     string key;
@@ -197,9 +201,19 @@ contract PQMigrateForkTest is Test {
         assertEq(vm.load(address(old), bytes32(SLOT_ROOT)), old.currentRoot(), "currentRoot slot");
 
         PQDataStore store = new PQDataStore();
-        sv = new PQShieldVerifier(_writeCircuit(store, "shield"));
+        address[] memory chunks = _writeCircuit(store, "shield");
+        sv = new PQShieldVerifier(chunks);
+        uint256 verifierDeploy = vm.lastFrameGas().gasTotalUsed;
         uv = new PQUnshieldVerifier(_writeCircuit(store, "unshield"));
+        if (vm.lastFrameGas().gasTotalUsed > verifierDeploy) verifierDeploy = vm.lastFrameGas().gasTotalUsed;
         tv = new PQTransferVerifier(_writeCircuit(store, "transfer"));
+        if (vm.lastFrameGas().gasTotalUsed > verifierDeploy) verifierDeploy = vm.lastFrameGas().gasTotalUsed;
+        console2.log(
+            string.concat(
+                "GAS ", k, " deploy: largest data write ", vm.toString(maxWrite), ", writes ", vm.toString(totalWrite),
+                ", largest verifier ", vm.toString(verifierDeploy), ", cap ", vm.toString(cap)
+            )
+        );
         PQVaultDeploy.Verifiers memory v = PQVaultDeploy.Verifiers({
             shield: address(sv),
             unshield: address(uv),
@@ -215,6 +229,10 @@ contract PQMigrateForkTest is Test {
         assertEq(address(router.from()), address(old));
         assertEq(address(router.to()), address(d.pool));
         assertEq(d.guard.pendingController(), p.controller, "the controller is offered the new guard");
+        // DEPLOY-PQ.md step 6, as the real controller (through the Safe's own code where it is one)
+        _asController(address(d.guard), abi.encodeWithSignature("acceptController()"));
+        assertEq(d.guard.controller(), p.controller, "the controller runs the new guard");
+        assertEq(d.guard.pendingController(), address(0));
         assertEq(d.pool.owner(), address(d.guard));
         assertFalse(d.pool.setupMode());
         console2.log(k, "old vault leaves:", old.nextIndex());
@@ -704,6 +722,9 @@ contract PQMigrateForkTest is Test {
                 mstore(add(add(part, 32), len), 0)
             }
             chunks[i] = store.write(part);
+            uint256 g = vm.lastFrameGas().gasTotalUsed;
+            totalWrite += g;
+            if (g > maxWrite) maxWrite = g;
         }
     }
 
