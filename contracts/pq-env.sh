@@ -1,18 +1,19 @@
-# Post-quantum deploy settings (DEPLOY-PQ.md, steps 2 and 3). From contracts/:
+# Post-quantum deploy settings (DEPLOY-PQ.md, steps 3 and 4). From contracts/, after step 1
+# (pq-core's check-circuits.sh --recompile saved to contracts/pq-circuits-check.txt):
 #   export RPC_URL=...                  the network's RPC (a keyed one is fine: it stays in this shell)
-#   export PQ_SHIELD_VERIFIER=0x...     the hash-based verifiers on this chain (DEPLOY-PQ.md step 2)
+#   export PQ_SHIELD_VERIFIER=0x...     the hash-based verifiers on this chain (DEPLOY-PQ.md step 3)
 #   export PQ_UNSHIELD_VERIFIER=0x...
 #   export PQ_TRANSFER_VERIFIER=0x...
 #   export PQ_MAX_PROOF_BYTES=...       optional: the largest proof the checkers pass on.
 #                                       Default: twice the largest gate proof (test/fixtures/pq/*.proof).
-#   source pq-env.sh <network>             step 3, the vault (needs the PQ_*_VERIFIER lines above)
-#   source pq-env.sh <network> verifiers   step 2, pq-core's verifiers (needs only RPC_URL)
+#   source pq-env.sh <network>             step 4, the vault (needs the PQ_*_VERIFIER lines above)
+#   source pq-env.sh <network> verifiers   step 3, pq-core's verifiers (needs only RPC_URL)
 #
 # <network> is a key of deployments/pq-plan.json: base-sepolia, ethereum-sepolia,
 # robinhood-testnet, tempo-moderato, robinhood-mainnet, tempo-mainnet, base-mainnet,
 # ethereum-mainnet, bnb-mainnet, elysium-mainnet.
 #
-# It checks the RPC is that chain, the verifiers have code, and the plan still matches
+# It checks the RPC is that chain, step 1's circuit check passed, the verifiers have code, and the plan still matches
 # the live old vault (its fee, its guard's controller, every asset's deposit limit),
 # then reads the deployer key hidden, so it lands in no file and no shell history.
 # It sends nothing.
@@ -67,21 +68,34 @@ for _c in shield unshield transfer; do
   [ -f "test/fixtures/pq/$_c.pqc" ] && [ -f "test/fixtures/pq/$_c.proof" ] && [ -f "test/fixtures/pq/$_c.pub" ] || { echo "STOP: test/fixtures/pq/$_c.pqc, .proof or .pub is missing: pq-core's circuit data and proofs come first."; _stop=1; }
 done
 unset _c
+# Step 1's output: the deploy scripts also refuse to send unless each verifier pins the digests it names.
+if [ ! -f pq-circuits-check.txt ]; then
+  echo "STOP: no pq-circuits-check.txt. Step 1 first, from the repo root: packages/pq-prover/scripts/check-circuits.sh --recompile | tee contracts/pq-circuits-check.txt"
+  _stop=1
+elif ! grep -q "^ALL OK: circuit data equals circom's R1CS" pq-circuits-check.txt || grep -q MISMATCH pq-circuits-check.txt; then
+  echo "STOP: pq-circuits-check.txt does not end in ALL OK. Fix what it names and run step 1 again."
+  _stop=1
+else
+  for _c in shield unshield transfer; do
+    grep -q "^$_c: circom rebuild matches circuits/$_c.r1cs" pq-circuits-check.txt || { echo "STOP: pq-circuits-check.txt has no circom rebuild of $_c: run step 1 with --recompile."; _stop=1; }
+  done
+  unset _c
+fi
 if [ "$PQ_STEP" = verifiers ]; then
-  # step 2: the verifiers themselves; nothing of the old vault is read yet
+  # step 3: the verifiers themselves; nothing of the old vault is read yet
   if [ "$_stop" = 1 ]; then
     unset _chain _stop
     return 1 2>/dev/null || exit 1
   fi
   export PQ_NETWORK PQ_CHAIN PQ_SCRIPT="script/DeployPQVerifiers.s.sol:DeployPQVerifiers"
 elif [ "$PQ_STEP" != vault ]; then
-  echo "STOP: the second word is 'verifiers' (step 2) or nothing (step 3, the vault)."
+  echo "STOP: the second word is 'verifiers' (step 3) or nothing (step 4, the vault)."
   return 1 2>/dev/null || exit 1
 else
   for _v in PQ_SHIELD_VERIFIER PQ_UNSHIELD_VERIFIER PQ_TRANSFER_VERIFIER; do
     _a=$(eval echo "\${$_v:-}")
     if ! [[ "$_a" =~ ^0x[0-9a-fA-F]{40}$ ]]; then
-      echo "STOP: set $_v to this chain's verifier (DEPLOY-PQ.md step 2)."
+      echo "STOP: set $_v to this chain's verifier (DEPLOY-PQ.md step 3)."
       _stop=1
     elif [ "$(cast code "$_a" --rpc-url "$RPC_URL" 2>/dev/null)" = 0x ]; then
       echo "STOP: $_v $_a has no code on chain $PQ_CHAIN."
@@ -148,16 +162,17 @@ if [ "$PQ_STEP" = verifiers ]; then
   echo "writes:      pq-core's circuit data ($_bytes bytes in $_chunks data contracts) and the three verifiers"
   [ "$PQ_CHAIN" = 4217 ] || [ "$PQ_CHAIN" = 42431 ] && echo "Tempo:       add --gas-estimate-multiplier 110 to the broadcast (a data contract is 25.5M gas there, cap 30M)"
   unset _bytes _chunks _c _n
-  echo "Ready for step 2's dry run: forge script \$PQ_SCRIPT --rpc-url \$RPC_URL"
+  echo "circuits:    $(sed -n 's/^\([a-z]*\) OK: blob .* encodes the \.r1cs \(0x[0-9a-f]*\) exactly.*/\1 r1cs \2/p' pq-circuits-check.txt | tr '\n' ' ')"
+  echo "Ready for step 3's dry run: forge script \$PQ_SCRIPT --rpc-url \$RPC_URL"
   unset _chain _stop
   return 0 2>/dev/null || exit 0
 fi
 _ctl_code=$(cast code "$_ctl" --rpc-url "$RPC_URL" 2>/dev/null)
 echo "old vault:   $_old ($(_get oldVaultKind)), stays as it is"
 echo "poseidon:    $(_get poseidon)"
-echo "controller:  $_ctl ($(_get controllerKind)$([ "$_ctl_code" = 0x ] && echo ", no code"))   accepts the new guard after the deploy (step 5)"
+echo "controller:  $_ctl ($(_get controllerKind)$([ "$_ctl_code" = 0x ] && echo ", no code"))   accepts the new guard after the deploy (step 7)"
 echo "fee:         $(_get fee) bps to the treasury"
 echo "assets:      $_n, limits as the old vault's today"
 echo "verifiers:   shield $PQ_SHIELD_VERIFIER, unshield $PQ_UNSHIELD_VERIFIER, transfer $PQ_TRANSFER_VERIFIER"
-echo "Ready for step 4: the dry run."
+echo "Ready for step 5: the dry run."
 unset _chain _v _a _old _ctl _livefee _liveg _livec _n _drift _live _per _tot _sym _ctl_code

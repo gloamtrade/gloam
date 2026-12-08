@@ -11,6 +11,12 @@ import {VaultOwnerGuard} from "../src/VaultOwnerGuard.sol";
 import {PQInputCheck} from "../src/pq/PQInputCheck.sol";
 import {GloamVaultMigrate} from "../src/pq/GloamVaultMigrate.sol";
 
+/// What each of pq-core's verifiers pins (PQShieldVerifier, PQUnshieldVerifier, PQTransferVerifier).
+interface IPQPins {
+    function CIRCUIT_DIGEST() external view returns (bytes32);
+    function R1CS_DIGEST() external view returns (bytes32);
+}
+
 /**
  * The post-quantum vault deploy every network shares (DEPLOY-PQ.md). It puts up,
  * next to the live Groth16 vault, the SAME vault source (ShieldPoolPayments,
@@ -32,7 +38,11 @@ import {GloamVaultMigrate} from "../src/pq/GloamVaultMigrate.sol";
  * circuit (test/fixtures/pq/<circuit>.proof with its public inputs in
  * <circuit>.pub, from pq-core's prover) and refuses the same proof with one byte
  * changed, with an input changed, and a stand-in proof. Without those files the
- * run stops: no verifier is trusted on its address alone.
+ * run stops: no verifier is trusted on its address alone. Then the circuit
+ * check (DEPLOY-PQ.md step 1): pq-core's check-circuits.sh --recompile, saved
+ * to contracts/pq-circuits-check.txt, must have printed ALL OK, rebuilt each circuit with
+ * circom to the same .r1cs, and named the blob and .r1cs digests each verifier
+ * pins (CIRCUIT_DIGEST, R1CS_DIGEST). Anything else stops the run.
  * After the broadcast every setting is read back from the chain, the gate
  * proofs are run through the vault's own checkers, and any mismatch fails the
  * run; then do not announce the vault: deploy a fresh one.
@@ -54,6 +64,7 @@ abstract contract PQVaultDeploy is DeployerBroadcast {
 
     string internal constant PLAN = "deployments/pq-plan.json";
     string internal constant GATE = "test/fixtures/pq/";
+    string internal constant CIRCUIT_CHECK = "pq-circuits-check.txt";
     uint256 internal constant R = 21888242871839275222246405745257275088548364400416034343698204186575808495617;
 
     struct Plan {
@@ -109,6 +120,7 @@ abstract contract PQVaultDeploy is DeployerBroadcast {
 
         Verifiers memory v = _verifiersFromEnv();
         _gate(v);
+        _requireCircuitCheck(v);
 
         address deployer = _deployerAddress();
         _startDeployerBroadcast();
@@ -193,7 +205,9 @@ abstract contract PQVaultDeploy is DeployerBroadcast {
         require(v.shield.code.length > 0, "PQ_SHIELD_VERIFIER has no code on this chain");
         require(v.unshield.code.length > 0, "PQ_UNSHIELD_VERIFIER has no code on this chain");
         require(v.transfer.code.length > 0, "PQ_TRANSFER_VERIFIER has no code on this chain");
-        require(v.shield != v.unshield && v.shield != v.transfer && v.unshield != v.transfer, "one verifier named twice");
+        require(
+            v.shield != v.unshield && v.shield != v.transfer && v.unshield != v.transfer, "one verifier named twice"
+        );
         v.maxProofBytes = vm.envOr("PQ_MAX_PROOF_BYTES", uint256(0));
         if (v.maxProofBytes == 0) v.maxProofBytes = 2 * _largestGateProof();
     }
@@ -236,16 +250,22 @@ abstract contract PQVaultDeploy is DeployerBroadcast {
 
         bytes memory flipped = bytes.concat(g.proof);
         flipped[flipped.length / 2] = bytes1(uint8(flipped[flipped.length / 2]) ^ 0x01);
-        require(!_answers(ver, flipped, g.inputs), string.concat(circuit, " verifier takes a proof with a byte flipped"));
+        require(
+            !_answers(ver, flipped, g.inputs), string.concat(circuit, " verifier takes a proof with a byte flipped")
+        );
 
         uint256[] memory moved = new uint256[](g.inputs.length);
-        for (uint256 i = 0; i < moved.length; i++) moved[i] = g.inputs[i];
+        for (uint256 i = 0; i < moved.length; i++) {
+            moved[i] = g.inputs[i];
+        }
         moved[0] = (moved[0] + 1) % R;
         require(!_answers(ver, g.proof, moved), string.concat(circuit, " verifier takes a proof for other inputs"));
 
         bytes memory standIn = new bytes(g.proof.length);
         bytes32 head = keccak256(abi.encode(keccak256("gloam.pq.standin.v1"), bytes32(bytes(circuit)), g.inputs));
-        for (uint256 i = 0; i < 32 && i < standIn.length; i++) standIn[i] = head[i];
+        for (uint256 i = 0; i < 32 && i < standIn.length; i++) {
+            standIn[i] = head[i];
+        }
         require(!_answers(ver, standIn, g.inputs), string.concat(circuit, " verifier takes a stand-in proof"));
     }
 
@@ -260,7 +280,10 @@ abstract contract PQVaultDeploy is DeployerBroadcast {
     function _gateProof(string memory circuit) internal view returns (GateProof memory g) {
         string memory proofFile = string.concat(GATE, circuit, ".proof");
         string memory pubFile = string.concat(GATE, circuit, ".pub");
-        require(vm.exists(proofFile) && vm.exists(pubFile), string.concat("no ", proofFile, ": pq/core's verifiers are not merged"));
+        require(
+            vm.exists(proofFile) && vm.exists(pubFile),
+            string.concat("no ", proofFile, ": pq/core's verifiers are not merged")
+        );
         g.proof = vm.readFileBinary(proofFile);
         bytes memory pub = vm.readFileBinary(pubFile);
         require(pub.length % 32 == 0, string.concat(pubFile, " is not whole words"));
@@ -280,6 +303,85 @@ abstract contract PQVaultDeploy is DeployerBroadcast {
             uint256 len = _gateProof(cs[i]).proof.length;
             if (len > n) n = len;
         }
+    }
+
+    // ───────────────────────────────────────────────────────────── the circuit check
+
+    /**
+     * @dev DEPLOY-PQ.md step 1. Stops unless pq-core's
+     *      packages/pq-prover/scripts/check-circuits.sh --recompile, saved to
+     *      contracts/pq-circuits-check.txt (no other path is read), printed ALL OK, says circom
+     *      rebuilt each circuit to the same .r1cs, and names for each circuit exactly the
+     *      blob digest and .r1cs digest that verifier pins. Reads only.
+     */
+    function _requireCircuitCheck(Verifiers memory v) internal view {
+        string memory path = CIRCUIT_CHECK;
+        require(
+            vm.exists(path),
+            string.concat(
+                "no ",
+                path,
+                ": run packages/pq-prover/scripts/check-circuits.sh --recompile first (DEPLOY-PQ.md step 1)"
+            )
+        );
+        string memory out = vm.readFile(path);
+        _requireCheckNames(out, "shield", IPQPins(v.shield));
+        _requireCheckNames(out, "unshield", IPQPins(v.unshield));
+        _requireCheckNames(out, "transfer", IPQPins(v.transfer));
+        console2.log(
+            "Circuit check matches: each verifier pins the blob and the .r1cs check-circuits.sh --recompile passed."
+        );
+    }
+
+    function _requireCheckNames(string memory out, string memory circuit, IPQPins ver) internal view {
+        string memory why = _circuitCheckProblem(out, circuit, ver.CIRCUIT_DIGEST(), ver.R1CS_DIGEST());
+        require(bytes(why).length == 0, why);
+    }
+
+    /// @dev "" when `out` (check-circuits.sh --recompile's output) passes `circuit` with
+    ///      exactly these digests; otherwise why not.
+    function _circuitCheckProblem(string memory out, string memory circuit, bytes32 blob, bytes32 r1cs)
+        internal
+        pure
+        returns (string memory)
+    {
+        string memory text = string.concat("\n", out);
+        if (!_contains(text, "\nALL OK: circuit data equals circom's R1CS")) {
+            return
+                "the circuit check did not print ALL OK: run check-circuits.sh --recompile again and fix what it names";
+        }
+        if (_contains(text, "MISMATCH")) return "the circuit check names a MISMATCH";
+        if (!_contains(text, string.concat("\n", circuit, ": circom rebuild matches circuits/", circuit, ".r1cs"))) {
+            return string.concat("the circuit check did not rebuild ", circuit, " with circom: run it with --recompile");
+        }
+        string memory line = string.concat(
+            "\n", circuit, " OK: blob ", vm.toString(blob), " encodes the .r1cs ", vm.toString(r1cs), " exactly"
+        );
+        if (!_contains(text, line)) {
+            return string.concat(
+                "the ",
+                circuit,
+                " verifier pins blob ",
+                vm.toString(blob),
+                " and .r1cs ",
+                vm.toString(r1cs),
+                ", not what the circuit check passed"
+            );
+        }
+        return "";
+    }
+
+    function _contains(string memory hay, string memory needle) internal pure returns (bool) {
+        bytes memory h = bytes(hay);
+        bytes memory n = bytes(needle);
+        if (n.length == 0) return true;
+        if (n.length > h.length) return false;
+        for (uint256 i = 0; i + n.length <= h.length; i++) {
+            uint256 j = 0;
+            while (j < n.length && h[i + j] == n[j]) j++;
+            if (j == n.length) return true;
+        }
+        return false;
     }
 
     // ───────────────────────────────────────────────────────────── read back
@@ -310,7 +412,10 @@ abstract contract PQVaultDeploy is DeployerBroadcast {
         if (p.controller != deployer) {
             require(d.guard.pendingController() == p.controller, "the plan's controller is not offered the guard");
         }
-        require(!d.guard.isAllowedChange(abi.encodeWithSignature("setVerifier(address)", address(1))), "guard allows setVerifier");
+        require(
+            !d.guard.isAllowedChange(abi.encodeWithSignature("setVerifier(address)", address(1))),
+            "guard allows setVerifier"
+        );
         require(
             !d.guard.isAllowedChange(abi.encodeWithSignature("setShieldVerifier(address)", address(1))),
             "guard allows setShieldVerifier"
@@ -351,6 +456,13 @@ abstract contract PQVaultDeploy is DeployerBroadcast {
         console2.log("VaultOwnerGuard", address(d.guard));
         console2.log("GloamVaultMigrate", address(d.migrator));
         console2.log("old vault (untouched)", p.oldVault);
-        console2.log("All checks passed. Next: the controller calls acceptController() on the guard", p.controller);
+        console2.log(
+            string.concat(
+                "All checks passed. Next: the controller ",
+                vm.toString(p.controller),
+                " calls acceptController() on the new guard ",
+                vm.toString(address(d.guard))
+            )
+        );
     }
 }

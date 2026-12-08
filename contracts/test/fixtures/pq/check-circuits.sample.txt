@@ -1,0 +1,7 @@
+shield: circom rebuild matches circuits/shield.r1cs
+shield OK: blob 0x92504eb73b56dade906b2bc961ecffb2bc615d2a959f386001a8aadee770e217 encodes the .r1cs 0x69ccbb6f244de829271019a9ce3f11b18e16a5d7706509139ee8a099529ae415 exactly (390 constraints + 2 padding rows)
+transfer: circom rebuild matches circuits/transfer.r1cs
+transfer OK: blob 0x07b1e92ba8e16ddc12847601879e27e890366db6183d189044fd8189f880103f encodes the .r1cs 0x418e25cb205372963955c3be5a0eabd81ebe55de4a255d37cc17901b4469debb exactly (6270 constraints + 2 padding rows)
+unshield: circom rebuild matches circuits/unshield.r1cs
+unshield OK: blob 0xa17d4bb3ba1fc736adb9a4203d263c3ccb23e2b1d764d3b5e85a6afeffe0b2ea encodes the .r1cs 0x8e76757afc4386ddc8a971820a3f4e529eda787fd26991ff1cd3bfe480c2e0ef exactly (5491 constraints + 2 padding rows)
+ALL OK: circuit data equals circom's R1CS and the verifiers pin it

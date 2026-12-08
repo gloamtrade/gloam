@@ -7,7 +7,7 @@ import {ChangeTimelock} from "../../src/lib/ChangeTimelock.sol";
 import {VaultOwnerGuard} from "../../src/VaultOwnerGuard.sol";
 import {IVerifier} from "../../src/interfaces/IVerifier.sol";
 import {PQInputCheck} from "../../src/pq/PQInputCheck.sol";
-import {PQVaultDeploy} from "../../script/PQVaultDeploy.sol";
+import {PQVaultDeploy, IPQPins} from "../../script/PQVaultDeploy.sol";
 import {StandInPQVerifier} from "./StandInPQVerifier.sol";
 import {PQBase, PQWireHarness} from "./PQBase.sol";
 import {PQDataStore} from "../../src/verifiers/pq/PQDataStore.sol";
@@ -127,41 +127,45 @@ contract PQVaultTest is PQBase {
         bytes32 c = _f("deposit");
         vm.startPrank(user);
         usd.approve(address(nv.pool), amount);
-        nv.pool.shieldBound(address(usd), amount, c, pqShieldV.proofFor(_in(uint256(c), amount, uint256(uint160(address(usd))))));
+        nv.pool
+            .shieldBound(
+                address(usd), amount, c, pqShieldV.proofFor(_in(uint256(c), amount, uint256(uint160(address(usd)))))
+            );
         vm.stopPrank();
 
         bytes32 root = nv.pool.currentRoot();
         bytes32 n = _f("deposit-nul");
         bytes32[2] memory outs = [_f("a"), _f("b")];
         uint256 g = gasleft();
-        nv.pool.transfer(pqTransferV.proofFor(_in4(uint256(root), uint256(n), uint256(outs[0]), uint256(outs[1]))), root, n, outs);
+        nv.pool
+            .transfer(
+                pqTransferV.proofFor(_in4(uint256(root), uint256(n), uint256(outs[0]), uint256(outs[1]))), root, n, outs
+            );
         emit log_named_uint("transfer gas, stand-in verifier (not a measurement of pq/core)", g - gasleft());
 
         root = nv.pool.currentRoot();
         address to = makeAddr("to");
         bytes32 n2 = _f("a-nul");
-        nv.pool.unshield(
-            pqUnshieldV.proofFor(_in5(uint256(root), uint256(n2), uint256(uint160(address(usd))), 500e18, uint256(uint160(to)))),
-            root,
-            n2,
-            address(usd),
-            to,
-            500e18
-        );
+        nv.pool
+            .unshield(
+                pqUnshieldV.proofFor(
+                    _in5(uint256(root), uint256(n2), uint256(uint160(address(usd))), 500e18, uint256(uint160(to)))
+                ),
+                root,
+                n2,
+                address(usd),
+                to,
+                500e18
+            );
         assertEq(usd.balanceOf(to), 500e18 - (500e18 * 50) / 10_000);
         assertEq(nv.pool.feesOwed(address(usd)), (500e18 * 50) / 10_000);
 
         // the same nullifier twice
-        bytes memory again = pqUnshieldV.proofFor(_in5(uint256(root), uint256(n2), uint256(uint160(address(usd))), 500e18, uint256(uint160(to))));
-        vm.expectRevert(ShieldPoolCore.AlreadySpent.selector);
-        nv.pool.unshield(
-            again,
-            root,
-            n2,
-            address(usd),
-            to,
-            500e18
+        bytes memory again = pqUnshieldV.proofFor(
+            _in5(uint256(root), uint256(n2), uint256(uint160(address(usd))), 500e18, uint256(uint160(to)))
         );
+        vm.expectRevert(ShieldPoolCore.AlreadySpent.selector);
+        nv.pool.unshield(again, root, n2, address(usd), to, 500e18);
     }
 
     function test_a_proof_bound_to_other_inputs_is_refused() public {
@@ -209,9 +213,16 @@ contract PQVaultTest is PQBase {
         p[40] = bytes1(uint8(p[40]) ^ 1);
         assertFalse(check.verify(p, four));
 
-        assertFalse(new PQInputCheck(IVerifier(address(new RevertingVerifier())), 4, 64, "x").verify(hex"01", four), "a revert is no");
-        assertFalse(new PQInputCheck(IVerifier(address(new OddVerifier())), 4, 64, "x").verify(hex"01", four), "two words is no");
-        assertFalse(new PQInputCheck(IVerifier(address(new TwoVerifier())), 4, 64, "x").verify(hex"01", four), "2 is no");
+        assertFalse(
+            new PQInputCheck(IVerifier(address(new RevertingVerifier())), 4, 64, "x").verify(hex"01", four),
+            "a revert is no"
+        );
+        assertFalse(
+            new PQInputCheck(IVerifier(address(new OddVerifier())), 4, 64, "x").verify(hex"01", four), "two words is no"
+        );
+        assertFalse(
+            new PQInputCheck(IVerifier(address(new TwoVerifier())), 4, 64, "x").verify(hex"01", four), "2 is no"
+        );
     }
 
     /// The checker's call to its backend is the canonical encoding for every proof
@@ -222,11 +233,17 @@ contract PQVaultTest is PQBase {
         CanonicalVerifier c = new CanonicalVerifier();
         PQInputCheck check = new PQInputCheck(IVerifier(address(c)), k, 2_000, "any");
         bytes memory proof = new bytes(n);
-        for (uint256 i = 0; i < n; i++) proof[i] = bytes1(uint8(uint256(keccak256(abi.encode(seed, i)))));
+        for (uint256 i = 0; i < n; i++) {
+            proof[i] = bytes1(uint8(uint256(keccak256(abi.encode(seed, i)))));
+        }
         uint256[] memory x = new uint256[](k);
-        for (uint256 i = 0; i < k; i++) x[i] = uint256(keccak256(abi.encode(seed, "in", i))) % R;
+        for (uint256 i = 0; i < k; i++) {
+            x[i] = uint256(keccak256(abi.encode(seed, "in", i))) % R;
+        }
         assertTrue(check.verify(proof, x));
-        assertFalse(new PQInputCheck(IVerifier(address(new ShortVerifier())), k, 2_000, "x").verify(proof, x), "31 bytes is no");
+        assertFalse(
+            new PQInputCheck(IVerifier(address(new ShortVerifier())), k, 2_000, "x").verify(proof, x), "31 bytes is no"
+        );
     }
 
     /// A non-canonical outer call (extra bytes after the inputs) still reaches the
@@ -234,7 +251,8 @@ contract PQVaultTest is PQBase {
     function test_a_padded_outer_call_reaches_the_backend_canonically() public {
         CanonicalVerifier c = new CanonicalVerifier();
         PQInputCheck check = new PQInputCheck(IVerifier(address(c)), 3, 64, "shield");
-        bytes memory data = abi.encodePacked(abi.encodeCall(IVerifier.verify, (hex"0102", _in(1, 2, 3))), bytes32(uint256(7)));
+        bytes memory data =
+            abi.encodePacked(abi.encodeCall(IVerifier.verify, (hex"0102", _in(1, 2, 3))), bytes32(uint256(7)));
         (bool ok, bytes memory ret) = address(check).staticcall(data);
         assertTrue(ok);
         assertTrue(abi.decode(ret, (bool)));
@@ -327,6 +345,82 @@ contract PQVaultTest is PQBase {
     function test_the_vault_checkers_take_pq_cores_proofs() public {
         PQVaultDeploy.Deployed memory got = harness.wire(_plan(), _realVerifiers());
         harness.checkGateThroughPool(got.pool);
+    }
+
+    // ───────────────────────────────────────────────────────────── the circuit check (DEPLOY-PQ.md step 1)
+
+    /// check-circuits.sh --recompile's output as pq-core's script prints it (run on 242c9133,
+    /// circom 2.1.9, circomlib 2.0.5). A sample for the parser only: the deploys read
+    /// contracts/pq-circuits-check.txt and nothing else.
+    string internal constant CHECK_SAMPLE = "test/fixtures/pq/check-circuits.sample.txt";
+
+    function _problem(string memory out, string memory circuit, address verifier)
+        internal
+        view
+        returns (string memory)
+    {
+        IPQPins pins = IPQPins(verifier);
+        return harness.circuitCheckProblem(out, circuit, pins.CIRCUIT_DIGEST(), pins.R1CS_DIGEST());
+    }
+
+    /// pq-core's check, as its script prints it, passes each verifier with the digests that
+    /// verifier pins.
+    function test_the_circuit_check_names_what_each_verifier_pins() public {
+        PQVaultDeploy.Verifiers memory v = _realVerifiers();
+        string memory out = vm.readFile(CHECK_SAMPLE);
+        assertEq(_problem(out, "shield", v.shield), "");
+        assertEq(_problem(out, "unshield", v.unshield), "");
+        assertEq(_problem(out, "transfer", v.transfer), "");
+        assertEq(IPQPins(v.shield).R1CS_DIGEST(), PQShieldVerifier(v.shield).R1CS_DIGEST());
+    }
+
+    /// The deploy stops on a check that failed, was run without --recompile, or passed other
+    /// digests than the verifier pins (another circuit's, a changed .r1cs, a changed blob).
+    function test_the_deploy_refuses_a_circuit_check_that_does_not_match() public {
+        PQVaultDeploy.Verifiers memory v = _realVerifiers();
+        string memory out = vm.readFile(CHECK_SAMPLE);
+        IPQPins s = IPQPins(v.shield);
+
+        // nothing, or no ALL OK line
+        assertGt(bytes(_problem("", "shield", v.shield)).length, 0);
+        string memory noAllOk = vm.replace(out, "ALL OK: circuit data equals circom's R1CS", "1 failed");
+        assertEq(
+            _problem(noAllOk, "shield", v.shield),
+            "the circuit check did not print ALL OK: run check-circuits.sh --recompile again and fix what it names"
+        );
+        // a MISMATCH anywhere, even with an ALL OK line pasted in
+        string memory mismatch =
+            string.concat("unshield: MISMATCH, circom rebuild differs from circuits/unshield.r1cs\n", out);
+        assertEq(_problem(mismatch, "shield", v.shield), "the circuit check names a MISMATCH");
+        // run without --recompile: no circom rebuild line
+        string memory noRebuild = vm.replace(out, "shield: circom rebuild matches circuits/shield.r1cs", "");
+        assertEq(
+            _problem(noRebuild, "shield", v.shield),
+            "the circuit check did not rebuild shield with circom: run it with --recompile"
+        );
+        // another circuit's verifier in this seat, a changed .r1cs, a changed blob
+        assertGt(bytes(_problem(out, "shield", v.unshield)).length, 0);
+        assertGt(bytes(_problem(out, "transfer", v.unshield)).length, 0);
+        assertGt(
+            bytes(harness.circuitCheckProblem(out, "shield", s.CIRCUIT_DIGEST(), bytes32(uint256(s.R1CS_DIGEST()) ^ 1)))
+            .length,
+            0
+        );
+        assertGt(
+            bytes(harness.circuitCheckProblem(out, "shield", bytes32(uint256(s.CIRCUIT_DIGEST()) ^ 1), s.R1CS_DIGEST()))
+            .length,
+            0
+        );
+        // the unshield line does not pass for shield (no prefix match)
+        assertGt(
+            bytes(
+                harness.circuitCheckProblem(
+                    vm.replace(out, "\nshield OK", "\nxshield OK"), "shield", s.CIRCUIT_DIGEST(), s.R1CS_DIGEST()
+                )
+            )
+            .length,
+            0
+        );
     }
 
     function test_the_plan_reads_every_network() public view {

@@ -34,6 +34,18 @@ contract PQWireHarness is PQVaultDeploy {
     function checkGateThroughPool(ShieldPoolPayments pool) external view {
         _checkGateThroughPool(pool);
     }
+
+    function circuitCheckProblem(string memory out, string memory circuit, bytes32 blob, bytes32 r1cs)
+        external
+        pure
+        returns (string memory)
+    {
+        return _circuitCheckProblem(out, circuit, blob, r1cs);
+    }
+
+    function requireCircuitCheck(Verifiers memory v) external view {
+        _requireCircuitCheck(v);
+    }
 }
 
 /// USDT on Ethereum: transfer, transferFrom and approve return nothing, and a
@@ -117,7 +129,8 @@ abstract contract PQBase is Test {
         oldShieldV = new StandInPQVerifier("g16-shield", OLD_PROOF, 0, false);
         oldUnshieldV = new StandInPQVerifier("g16-unshield", OLD_PROOF, 0, false);
         oldTransferV = new StandInPQVerifier("g16-transfer", OLD_PROOF, 0, false);
-        DualProofVerifier dual = new DualProofVerifier(IVerifier(address(oldUnshieldV)), IVerifier(address(oldTransferV)));
+        DualProofVerifier dual =
+            new DualProofVerifier(IVerifier(address(oldUnshieldV)), IVerifier(address(oldTransferV)));
         oldVault = new ShieldPoolPayments(poseidon, address(dual));
         oldVault.turnOnDepositLimits();
         oldVault.setShieldVerifier(address(oldShieldV));
@@ -254,14 +267,20 @@ abstract contract PQBase is Test {
         returns (GloamVaultMigrate.Spend memory sp)
     {
         bytes32 root = v.currentRoot();
-        sp.proof = oldUnshieldV.proofFor(_in5(uint256(root), uint256(nul), uint256(uint160(asset)), amount, uint256(uint160(to))));
+        sp.proof = oldUnshieldV.proofFor(
+            _in5(uint256(root), uint256(nul), uint256(uint160(asset)), amount, uint256(uint160(to)))
+        );
         sp.root = root;
         sp.nullifier = nul;
         sp.asset = asset;
         sp.amount = amount;
     }
 
-    function _depositOf(bytes32 c, address asset, uint256 amount) internal view returns (GloamVaultMigrate.Deposit memory dp) {
+    function _depositOf(bytes32 c, address asset, uint256 amount)
+        internal
+        view
+        returns (GloamVaultMigrate.Deposit memory dp)
+    {
         dp.proof = pqShieldV.proofFor(_in(uint256(c), amount, uint256(uint160(asset))));
         dp.commitment = c;
         dp.amount = amount;
