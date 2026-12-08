@@ -1,4 +1,3 @@
-/// <reference lib="webworker" />
 /**
  * The post-quantum prover's worker. Proving takes seconds of CPU, so it runs
  * here instead of on the page. The prover's WebAssembly is loaded lazily, on
@@ -13,7 +12,17 @@ import { loadPqBackend } from "./backend";
 
 type Ask = { id: number; circuit: PqCircuit; input: Record<string, string | string[]>; base: string };
 
-const scope = self as unknown as DedicatedWorkerGlobalScope;
+/**
+ * The worker's own scope, typed here instead of through the "webworker" lib: that
+ * lib's globals overlap the DOM's and would add about 13k lines to the whole app's
+ * type check (and change its lib set, so a cached check starts over).
+ */
+type WorkerScope = {
+  onmessage: ((ev: MessageEvent<Ask>) => void) | null;
+  postMessage(message: unknown, transfer?: Transferable[]): void;
+};
+
+const scope = self as unknown as WorkerScope;
 
 scope.onmessage = async (ev: MessageEvent<Ask>) => {
   const { id, circuit, input, base } = ev.data;
