@@ -31,6 +31,24 @@ contract TwoVerifier {
     }
 }
 
+/// Says yes only when its calldata is exactly the canonical ABI encoding of
+/// what it decoded, so PQInputCheck's hand-built call can't differ from abi.encodeCall.
+contract CanonicalVerifier {
+    function verify(bytes calldata proof, uint256[] calldata inputs) external pure returns (bool) {
+        return keccak256(msg.data) == keccak256(abi.encodeCall(IVerifier.verify, (proof, inputs)));
+    }
+}
+
+/// Answers 1 with a short 31-byte return.
+contract ShortVerifier {
+    fallback() external {
+        assembly {
+            mstore(0, 1)
+            return(1, 31)
+        }
+    }
+}
+
 /**
  * The post-quantum vault as the deploy wires it: the live vault source with
  * hash-based checkers behind PQInputCheck, born owned by the guard. And the
@@ -190,6 +208,32 @@ contract PQVaultTest is PQBase {
         assertFalse(new PQInputCheck(IVerifier(address(new RevertingVerifier())), 4, 64, "x").verify(hex"01", four), "a revert is no");
         assertFalse(new PQInputCheck(IVerifier(address(new OddVerifier())), 4, 64, "x").verify(hex"01", four), "two words is no");
         assertFalse(new PQInputCheck(IVerifier(address(new TwoVerifier())), 4, 64, "x").verify(hex"01", four), "2 is no");
+    }
+
+    /// The checker's call to its backend is the canonical encoding for every proof
+    /// length (padding included) and input count, and only an exact word 1 is yes.
+    function testFuzz_the_backend_call_is_canonical(uint16 len, uint8 count, bytes32 seed) public {
+        uint256 n = bound(len, 1, 2_000);
+        uint256 k = bound(count, 3, 5);
+        CanonicalVerifier c = new CanonicalVerifier();
+        PQInputCheck check = new PQInputCheck(IVerifier(address(c)), k, 2_000, "any");
+        bytes memory proof = new bytes(n);
+        for (uint256 i = 0; i < n; i++) proof[i] = bytes1(uint8(uint256(keccak256(abi.encode(seed, i)))));
+        uint256[] memory x = new uint256[](k);
+        for (uint256 i = 0; i < k; i++) x[i] = uint256(keccak256(abi.encode(seed, "in", i))) % R;
+        assertTrue(check.verify(proof, x));
+        assertFalse(new PQInputCheck(IVerifier(address(new ShortVerifier())), k, 2_000, "x").verify(proof, x), "31 bytes is no");
+    }
+
+    /// A non-canonical outer call (extra bytes after the inputs) still reaches the
+    /// backend canonically: the checker re-encodes rather than passing msg.data on.
+    function test_a_padded_outer_call_reaches_the_backend_canonically() public {
+        CanonicalVerifier c = new CanonicalVerifier();
+        PQInputCheck check = new PQInputCheck(IVerifier(address(c)), 3, 64, "shield");
+        bytes memory data = abi.encodePacked(abi.encodeCall(IVerifier.verify, (hex"0102", _in(1, 2, 3))), bytes32(uint256(7)));
+        (bool ok, bytes memory ret) = address(check).staticcall(data);
+        assertTrue(ok);
+        assertTrue(abi.decode(ret, (bool)));
     }
 
     function testFuzz_any_input_at_or_above_r_is_no(uint256 bad, uint8 at) public {

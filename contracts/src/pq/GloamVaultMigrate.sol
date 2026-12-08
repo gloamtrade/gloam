@@ -51,8 +51,14 @@ interface IERC20Migrate {
  *
  * If someone sends the unshield alone (the proof is public once broadcast), the
  * money waits at the escrow, which only this router can open, and only into the
- * owner's new note: the same move, sent again or still pending, sees the note
- * spent, opens the escrow and makes the new note. Nothing else is needed.
+ * owner's new note: the same move, sent again or still pending, by anyone, sees
+ * the note spent, opens the escrow and makes the new note. Nothing else is
+ * needed. The old vault's nullifier stops the escrow being paid twice, and an
+ * escrow only ever opens in a move that also makes its new note (one call), so
+ * EscrowUsed means that note exists. Coin or tokens anyone sends to an escrow
+ * before it opens go out with it, as surplus to the treasury. If the old fee went
+ * up while a sent-alone cash out waited, less sits there than the new note
+ * holds: anyone can send the shortfall to the escrow address, then finish.
  *
  * The old vault keeps its cash-out fee on the way out, at its rate when the move
  * lands. The owner proves the new note for what will arrive (arrivalFor), and a
@@ -107,6 +113,8 @@ contract GloamVaultMigrate {
     error SameVault();
     error InvalidAmount();
     error EscrowUsed();
+    /// @notice The escrow's constructor failed (the asset refused its transfer, e.g. paused); nothing moved.
+    error EscrowNotOpened();
     error ShortArrival(uint256 arrived, uint256 wanted);
     error Reentrancy();
     error TokenCallFailed();
@@ -167,16 +175,19 @@ contract GloamVaultMigrate {
      *         someone already sent that unshield), then into the new vault as `d`.
      * @param s The note to spend; its unshield proof names escrowFor(...) as `to`.
      * @param d The note to make, in `s.asset`; its shield proof binds it to `d.amount`.
-     * @return surplus What arrived above `d.amount` (0 unless the fee fell meanwhile).
+     * @return surplus What arrived above `d.amount` (0 unless the fee fell meanwhile, or
+     *         someone sent the escrow address coin or tokens before it opened).
      */
     function migrate(Spend calldata s, Deposit calldata d) external nonReentrant returns (uint256 surplus) {
         if (d.amount == 0 || d.amount > s.amount) revert InvalidAmount();
         bytes32 salt = _salt(s.nullifier, s.asset, s.amount, d.commitment, d.amount);
         address escrow = _escrowAt(salt, s.asset);
+        // Opened already: say so before CREATE2, which would burn the call's gas on the collision.
+        if (escrow.code.length != 0) revert EscrowUsed();
 
         // Spent already: someone sent this unshield alone, so the money waits at
         // the escrow. (Spent any other way, the escrow is empty and the arrival
-        // check below stops the move; opened already, _open stops it.)
+        // check below stops the move; opened already, the check above stops it.)
         if (!from.isSpent(s.nullifier)) {
             from.unshield(s.proof, s.root, s.nullifier, s.asset, escrow, s.amount);
         }
@@ -217,7 +228,7 @@ contract GloamVaultMigrate {
             e := create2(0, add(code, 0x20), mload(code), salt)
         }
         _opening = address(0);
-        if (e == address(0)) revert EscrowUsed();
+        if (e == address(0)) revert EscrowNotOpened();
     }
 
     function _deposit(address asset, Deposit calldata d) private {

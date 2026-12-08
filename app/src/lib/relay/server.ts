@@ -150,6 +150,7 @@ import {
 import { GAS_STATION_CHAIN_ID, GAS_STATION_FACTORY, gasStationAbi, gasStationFactoryAbi, readStationState } from "@/lib/gasStation";
 import { PQ_PROOF_MAX_BYTES, VAULT_MOVE_ROUTER_ABI, type MoveDeposit, type MoveSpend, type ProofSystem } from "@gloamtrade/sdk";
 import { PQ_VERIFY_GAS, movedToPq } from "@/lib/pqVaults";
+import { GAS_OVER_CAP_MESSAGE, fitsTxGasCap, padGasFor } from "@/lib/relay/txGasCap";
 import {
   STATION_BAD_STEP_MESSAGE,
   STATION_BUSY_MESSAGE,
@@ -270,6 +271,9 @@ const REVERT_MESSAGES: Record<string, string> = {
   ReceiveBlocked: "The receiving wallet won't take this payment from Gloam, so the exit didn't go. Pick another address.",
   EscrowUsed: "This swap's money has already left its escrow.",
   EscrowFailed: "This swap's escrow couldn't pay out, so nothing moved. Try again.",
+  // the move router's own (lib/relay relayMove; its EscrowUsed reads as "already moved" there)
+  EscrowNotOpened: "The token refused this move, so nothing moved. Try again later.",
+  ShortArrival: "The old vault's fee changed. Refresh and try again.",
   TokenCallFailed: "The token refused this payment, so nothing moved.",
   SwapExpired: "This swap's time ran out. Get a new quote and try again.",
   PoolNotAllowed: "This swap route is not allowed.",
@@ -313,6 +317,14 @@ const montraCallAbi = [...montraLauncherAbi, ...POOL_ERRORS, { type: "error" as 
 /** v3's calls, with the same vault errors. */
 const swapV3CallAbi = [
   ...vaultSwapV3Abi,
+  ...POOL_ERRORS,
+  { type: "error" as const, name: "OverDepositLimit", inputs: [] },
+  { type: "error" as const, name: "FeeOnTransferNotSupported", inputs: [] },
+] as const;
+
+/** The move router's call (GloamVaultMigrate), with the errors both vaults can bubble up through it. */
+const moveCallAbi = [
+  ...VAULT_MOVE_ROUTER_ABI,
   ...POOL_ERRORS,
   { type: "error" as const, name: "OverDepositLimit", inputs: [] },
   { type: "error" as const, name: "FeeOnTransferNotSupported", inputs: [] },
@@ -765,9 +777,6 @@ function explain(err: unknown, fallback: string, code: "rpc" | "check_failed" = 
   return new RelayError(fallback, 502, code);
 }
 
-// Tempo caps a tx at 30M gas; keep headroom and pad estimates for Tempo's
-// storage-heavy pricing (tree inserts).
-const GAS_CAP = 25_000_000n;
 /**
  * The most gas the relay pays for one send of a kind, checked against its dry run.
  * Real cash outs use about 350k. Robinhood Chain's estimates carry a parent-chain
@@ -802,9 +811,9 @@ export function sendGasMost(chainId: number, kind: Call["kind"]): bigint | null 
   return (most + pq) * (GAS_MOST_FACTOR[chainId] ?? 1n);
 }
 
-function padGas(est: bigint) {
-  const padded = (est * 13n) / 10n;
-  return padded > GAS_CAP ? GAS_CAP : padded;
+/** 30% over the estimate, never above the chain's per-transaction cap (lib/relay/txGasCap). */
+function padGas(est: bigint, chainId: number) {
+  return padGasFor(chainId, est);
 }
 
 type SwapSpend = { proof: Hex; root: Hex; nullifier: Hex; asset: Address; amount: bigint };
@@ -991,7 +1000,7 @@ function callTx(net: GloamNetwork, call: Call): { to: Address; data: Hex } | nul
     case "montraBuy":
       return { to: call.launcher, data: encodeFunctionData({ abi: montraCallAbi, functionName: "buy", args: call.args }) };
     case "move":
-      return { to: call.router, data: encodeFunctionData({ abi: VAULT_MOVE_ROUTER_ABI, functionName: "migrate", args: call.args }) };
+      return { to: call.router, data: encodeFunctionData({ abi: moveCallAbi, functionName: "migrate", args: call.args }) };
     default:
       return null;
   }
@@ -1082,7 +1091,7 @@ async function holdSpend(
 ): Promise<Hold[]> {
   const cap = hourlySpendWei(net.chainId);
   if (cap === null) return [];
-  const gasLimit = padGas(dryRunGas);
+  const gasLimit = padGas(dryRunGas, net.chainId);
   let price: bigint;
   // the network's gas price now, unpadded: what a send like this one will cost once it lands
   let now: bigint;
@@ -1194,7 +1203,7 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
       case "montraExit":
         return pub.estimateContractGas({ address: call.launcher, abi: montraCallAbi, functionName: "exit", args: call.args, account });
       case "move":
-        return pub.estimateContractGas({ address: call.router, abi: VAULT_MOVE_ROUTER_ABI, functionName: "migrate", args: call.args, account });
+        return pub.estimateContractGas({ address: call.router, abi: moveCallAbi, functionName: "migrate", args: call.args, account });
     }
   };
   let fees: FeeCap | undefined;
@@ -1226,7 +1235,7 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
       case "montraExit":
         return wallet.writeContract({ address: call.launcher, abi: montraCallAbi, functionName: "exit", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
       case "move":
-        return wallet.writeContract({ address: call.router, abi: VAULT_MOVE_ROUTER_ABI, functionName: "migrate", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
+        return wallet.writeContract({ address: call.router, abi: moveCallAbi, functionName: "migrate", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
     }
   };
 
@@ -1243,12 +1252,13 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
   }
   const most = sendGasMost(net.chainId, call.kind);
   if (most !== null && gas > most) throw new RelayError(GAS_TOO_MUCH_MESSAGE, 422, "gas_most");
+  if (!fitsTxGasCap(net.chainId, gas)) throw new RelayError(GAS_OVER_CAP_MESSAGE, 422, "gas_cap");
 
   const holds: Hold[] = [];
   let mayBeOut = false;
   let notSent = () => {};
   try {
-    const budget = await opts.afterDryRun?.(padGas(gas));
+    const budget = await opts.afterDryRun?.(padGas(gas, net.chainId));
     if (budget) holds.push(budget);
     if (ceiling !== null) fees = await feeCap(net, pub, ceiling);
     // The gas first, then the network's slot: a send the cap turns away takes no slot,
@@ -1284,7 +1294,7 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
         const out = await inSendLanes(lanes, (i, nonce) => {
           usedLane = lanes[i]!.id;
           carried = { from: accounts[i]!.address, nonce };
-          return send(padGas(gas), nonce, accounts[i]!);
+          return send(padGas(gas, net.chainId), nonce, accounts[i]!);
         });
         if (!out) throw new RelayError(RELAY_BUSY_MESSAGE, 503, "busy");
         await noteSent(out.value);
@@ -1558,6 +1568,8 @@ export function jobNetwork(net: GloamNetwork, job: { pool?: string | null }): Gl
 
 export const MOVE_OFF_MESSAGE = "Moving to the new vault is not open on this network yet.";
 
+const MOVE_LANDED_MESSAGE = "This balance is already in the new vault.";
+
 /**
  * Moves one note from a network's old vault into its new one, in one router call
  * (GloamVaultMigrate.migrate): the old vault's unshield to this move's escrow
@@ -1600,7 +1612,7 @@ export async function relayMove(net: GloamNetwork, body: Record<string, unknown>
           pub.readContract({ address: old.pool!, abi: relayPoolAbi, functionName: "spent", args: [nullifier] }),
           pub.readContract({ address: net.pool!, abi: relayPoolAbi, functionName: "commitmentSeen", args: [newCommitment] }),
         ]);
-        if (seen) throw new RelayError("This balance is already in the new vault.", 409, "DuplicateCommitment");
+        if (seen) throw new RelayError(MOVE_LANDED_MESSAGE, 409, "DuplicateCommitment");
         if (!spent) {
           if (finishing) throw new RelayError("Invalid proof.");
           await precheckSpend(old, root, nullifier);
@@ -1614,7 +1626,11 @@ export async function relayMove(net: GloamNetwork, body: Record<string, unknown>
         }
       },
     }
-  );
+  ).catch((e: unknown) => {
+    // The router opens an escrow only in the move that makes its new note, so an opened one means this move landed.
+    if (e instanceof RelayError && e.code === "EscrowUsed") throw new RelayError(MOVE_LANDED_MESSAGE, 409, "DuplicateCommitment");
+    throw e;
+  });
 }
 
 const moveBalanceAbi = [
@@ -1681,6 +1697,7 @@ export async function checkUnshieldForLater(net: GloamNetwork, body: Record<stri
   }
   const most = sendGasMost(net.chainId, "unshield");
   if (most !== null && gas > most) throw new RelayError(GAS_TOO_MUCH_MESSAGE, 422, "gas_most");
+  if (!fitsTxGasCap(net.chainId, gas)) throw new RelayError(GAS_OVER_CAP_MESSAGE, 422, "gas_cap");
   return call;
 }
 

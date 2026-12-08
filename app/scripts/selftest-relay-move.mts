@@ -11,13 +11,16 @@
  *    a commitment already in, a spent note with nothing at its escrow, an opened
  *    escrow, a finish ("0x" proof) for a note that is not spent
  *  - a finish of a move whose unshield landed alone goes out when the escrow holds the money
+ *  - a dry run's revert in plain words, the vaults' errors included (bubbled up
+ *    through the router); a used escrow reads as already moved; an estimate
+ *    above the chain's per-transaction cap is refused before anything is sent
  *  - vaultNetwork / jobNetwork: the old vault by address, an unknown vault refused,
  *    a scheduled cash out saved before the move goes to the old vault
  * fetch is stubbed: nothing reaches any host.
  * Run: ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-relay-move.mts
  */
 import assert from "node:assert/strict";
-import { decodeFunctionData, parseTransaction, toFunctionSelector, toHex, type Address, type Hex } from "viem";
+import { decodeFunctionData, encodeErrorResult, parseTransaction, toFunctionSelector, toHex, type Address, type Hex } from "viem";
 import { generatePrivateKey } from "viem/accounts";
 
 delete process.env.UPSTASH_REDIS_REST_URL;
@@ -62,6 +65,9 @@ const chain = {
   arrival: 995_000n,
   escrowHeld: 0n,
   escrowCode: "0x",
+  /** What eth_estimateGas answers: a revert's data, or the gas. */
+  revert: null as Hex | null,
+  gas: 1_800_000n,
 };
 const sent: Hex[] = [];
 const SEL = {
@@ -83,7 +89,7 @@ const BLOCK = {
   baseFeePerGas: "0x1", transactions: [], uncles: [],
 };
 type RpcReq = { id: number; method: string; params?: unknown[] };
-function answer(r: RpcReq): { result?: unknown; error?: { code: number; message: string } } {
+function answer(r: RpcReq): { result?: unknown; error?: { code: number; message: string; data?: string } } {
   switch (r.method) {
     case "eth_chainId":
       return { result: toHex(net.chainId) };
@@ -97,7 +103,7 @@ function answer(r: RpcReq): { result?: unknown; error?: { code: number; message:
     case "eth_gasPrice":
       return { result: "0x1" };
     case "eth_estimateGas":
-      return { result: "0x1b7740" };
+      return chain.revert ? { error: { code: 3, message: "execution reverted", data: chain.revert } } : { result: toHex(chain.gas) };
     case "eth_getBalance": {
       const who = String(r.params?.[0]).toLowerCase();
       return { result: toHex(who === ESCROW.toLowerCase() ? chain.escrowHeld : 10n ** 20n) };
@@ -152,7 +158,7 @@ function body(over: Record<string, unknown> = {}) {
   };
 }
 function reset() {
-  Object.assign(chain, { spent: false, known: true, seen: false, arrival: 995_000n, escrowHeld: 0n, escrowCode: "0x" });
+  Object.assign(chain, { spent: false, known: true, seen: false, arrival: 995_000n, escrowHeld: 0n, escrowCode: "0x", revert: null, gas: 1_800_000n });
 }
 
 // ---------------------------------------------------------------- proof sizes
@@ -242,6 +248,45 @@ await test("a second copy of a move in flight is refused", async () => {
   const b = body();
   await relayMove(net, b);
   await assert.rejects(relayMove(net, { ...b, newCommitment: h32() }), isRelayError("in_flight"));
+});
+
+// ---------------------------------------------------------------- dry-run reverts
+const errorAbi = (name: string, inputs: { name: string; type: string }[] = []) => [{ type: "error", name, inputs }] as const;
+const revertData = (name: string, args?: readonly unknown[], inputs?: { name: string; type: string }[]) =>
+  encodeErrorResult({ abi: errorAbi(name, inputs), errorName: name, args } as Parameters<typeof encodeErrorResult>[0]);
+await test("a vault's revert, bubbled up through the router, reads in plain words; nothing is sent", async () => {
+  const before = sent.length;
+  for (const [name, message] of [
+    ["OverDepositLimit", "The vault is not taking that much of this asset right now. Swap a smaller amount."],
+    ["InvalidProof", "The payment proof did not check out. Refresh and try again."],
+    ["UnknownRoot", "Your view of the vault is out of date. Refresh and try again."],
+  ] as const) {
+    reset();
+    chain.revert = revertData(name);
+    await assert.rejects(relayMove(net, body()), isRelayError(name, message));
+  }
+  assert.equal(sent.length, before, "nothing sent");
+});
+await test("the router's own reverts: a used escrow reads as already moved, the others in plain words", async () => {
+  reset();
+  chain.revert = revertData("EscrowUsed");
+  await assert.rejects(relayMove(net, body()), isRelayError("DuplicateCommitment", "This balance is already in the new vault."));
+  reset();
+  chain.revert = revertData("EscrowNotOpened");
+  await assert.rejects(relayMove(net, body()), isRelayError("EscrowNotOpened", "The token refused this move, so nothing moved. Try again later."));
+  reset();
+  chain.revert = revertData("ShortArrival", [990_000n, 995_000n], [{ name: "arrived", type: "uint256" }, { name: "wanted", type: "uint256" }]);
+  await assert.rejects(relayMove(net, body()), isRelayError("ShortArrival", "The old vault's fee changed. Refresh and try again."));
+});
+await test("an estimate above the chain's per-transaction cap is refused before anything is sent", async () => {
+  reset();
+  chain.gas = 26_000_000n;
+  const before = sent.length;
+  await assert.rejects(relayMove(net, body()), isRelayError("gas_cap"));
+  assert.equal(sent.length, before, "nothing sent");
+  reset();
+  chain.gas = 9_000_000n;
+  assert.equal(await relayMove(net, body()), TX_HASH, "a move of a few million gas still goes");
 });
 
 // ---------------------------------------------------------------- which vault

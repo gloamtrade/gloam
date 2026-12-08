@@ -98,6 +98,7 @@ export const VAULT_MOVE_ROUTER_ABI = [
   },
   { type: "error", name: "InvalidAmount", inputs: [] },
   { type: "error", name: "EscrowUsed", inputs: [] },
+  { type: "error", name: "EscrowNotOpened", inputs: [] },
   {
     type: "error",
     name: "ShortArrival",
