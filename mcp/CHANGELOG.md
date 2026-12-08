@@ -8,6 +8,7 @@
 - `gloam_list_notes` lists notes still in an old vault apart (`vault: "old"`, and `oldVault` balances), and reads them there on refresh. A swap, held note or payment from the old vault finishes there, with Groth16.
 - `gloam_info` gives each network's proofs, and on a moved network its old vault and move router.
 - Private swaps pause on a moved network, since they run through the old vault's router.
+- `gloam_fetch_paid` pays an x402 `gloam-cashout` price on a moved Robinhood Chain from the vault the note is in: an old-vault note splits and cashes out there with Groth16, a new-vault note with the post-quantum proof, each at its own vault's fee. A quote that names a vault is paid only from a note in it. Before, a build with Robinhood Chain's new vault refused every `gloam-cashout` price.
 - Post-quantum proofs are made in node with pq-core's prover (its WebAssembly build). Its files (`pq/pq_prover.wasm` and each circuit's `.pqc` blob) download once into the artifacts cache next to the circuits and are checked against the SDK's pins before use. Each proof draws its own randomness; a build without the pins refuses before anything is kept or sent.
 - Built with `@gloamtrade/sdk` 0.13.0.
 

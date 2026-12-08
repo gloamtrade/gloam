@@ -5,6 +5,7 @@ import { BNB_ENABLED } from "@/lib/bnb";
 import Link from "next/link";
 import { DocsLayout } from "@/components/DocsLayout";
 import { CASH_OUT_FEE_BPS, CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
+import { gloamCashoutVaults } from "@gloamtrade/sdk";
 
 /** The fee on the sample's 100 USDG cash out, from the live rate. */
 const EXAMPLE_FEE = (100 * CASH_OUT_FEE_BPS) / 10_000;
@@ -17,6 +18,9 @@ export const metadata: Metadata = {
 };
 
 const REPO = "https://github.com/gloamtrade/gloam/tree/main";
+
+/** Gloam's vaults on Robinhood Chain a gloam-cashout payment can come from: the first one, and its post-quantum vault once deployed. */
+const CASHOUT_VAULTS = gloamCashoutVaults();
 const PACK = `${REPO}/examples/agent-kit-tools`;
 const SELLER_GUIDE = `${PACK}#sell-with-private-x402`;
 
@@ -336,7 +340,8 @@ export const GET = protectWithGloam({
           <strong>G is gross.</strong>{" "}
           <code>G = ceil(price * 10000 / (10000 - bps)) + tag</code>, where{" "}
           <code>bps</code> is the vault&apos;s live <code>withdrawFeeBps()</code>{" "}
-          (50 today) and <code>tag</code> is 1 to 9999.
+          (50 today; the higher of the two while there are two vaults) and{" "}
+          <code>tag</code> is 1 to 9999.
         </li>
         <li>
           <strong>G is unique among your open quotes to a payTo.</strong> The
@@ -348,15 +353,26 @@ export const GET = protectWithGloam({
           quote to that <code>payTo</code> holds.
         </li>
         <li>
-          <strong>The vault takes its fee.</strong> The vault at{" "}
-          <code>0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194</code> keeps{" "}
-          <code>floor(G * bps / 10000)</code> and sends the rest to{" "}
+          <strong>The vault takes its fee.</strong> The cash out comes from the
+          Gloam vault the agent&apos;s note is in:{" "}
+          {CASHOUT_VAULTS.length > 1 ? (
+            <>
+              <code>{CASHOUT_VAULTS[0]}</code>, or the post-quantum vault{" "}
+              <code>{CASHOUT_VAULTS[1]}</code> that notes are moving to.
+            </>
+          ) : (
+            <>
+              <code>{CASHOUT_VAULTS[0]}</code>.
+            </>
+          )}{" "}
+          It keeps <code>floor(G * bps / 10000)</code> and sends the rest to{" "}
           <code>payTo</code>. That is always at least the price.
         </li>
         <li>
           <code>reserveCashoutGross</code> in <code>@gloamtrade/sdk</code>{" "}
-          reads the fee, picks the tag and returns G. Read the fee per quote:
-          it can change on a 3-day timelock.
+          reads the fee (the higher of the vaults&apos; fees), picks the tag
+          and returns G. Read the fee per quote: it can change on a 3-day
+          timelock.
         </li>
       </ul>
       <h3>The payment</h3>
@@ -386,12 +402,13 @@ export const GET = protectWithGloam({
         </li>
         <li>The receipt exists on chain 4663 and succeeded.</li>
         <li>
-          It has an <code>Unshielded</code> log from the vault, for USDG, to{" "}
-          <code>payTo</code>, with <code>amount == G</code>. The same event from
-          any other contract does not count.
+          It has an <code>Unshielded</code> log from one of Gloam&apos;s
+          vaults above, for USDG, to <code>payTo</code>, with{" "}
+          <code>amount == G</code>. The same event from any other contract
+          does not count.
         </li>
         <li>
-          It has a USDG <code>Transfer</code> from the vault to{" "}
+          It has a USDG <code>Transfer</code> from that vault to{" "}
           <code>payTo</code> of at least the price.
         </li>
         <li>The block time falls inside the quote window.</li>
@@ -409,7 +426,8 @@ export const GET = protectWithGloam({
       <pre>
         <code>{`import { createPublicClient, http, parseAbiItem, toEventSelector, pad, type Address, type Hex } from "viem";
 
-const VAULT = "0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194";
+// Gloam's vaults on Robinhood Chain (gloamCashoutVaults() in @gloamtrade/sdk)
+const VAULTS = [${CASHOUT_VAULTS.map((v) => `"${v}"`).join(", ")}];
 const USDG = "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168";
 const UNSHIELDED = toEventSelector(parseAbiItem(
   "event Unshielded(bytes32 indexed nullifier, address indexed asset, address indexed to, uint256 amount)"));
@@ -431,19 +449,20 @@ export async function verifyGloamCashout(args: {
   if (!receipt) return { ok: false, reason: "not_found" };
   if (receipt.status !== "success") return { ok: false, reason: "reverted" };
 
-  // 1. Unshielded(nullifier, USDG, payTo, G), emitted by the vault itself.
+  // 1. Unshielded(nullifier, USDG, payTo, G), emitted by one of Gloam's vaults.
   const usdgOut = receipt.logs.filter((l) => l.topics[0] === UNSHIELDED && same(l.topics[2] ?? "", word(USDG)));
-  const fromVault = usdgOut.filter((l) => same(l.address, VAULT));
+  const fromVault = usdgOut.filter((l) => VAULTS.some((v) => same(l.address, v)));
   if (!fromVault.length) return { ok: false, reason: usdgOut.length ? "not_vault" : "no_unshield" };
   const toPayee = fromVault.filter((l) => same(l.topics[3] ?? "", word(quote.payTo)));
   if (!toPayee.length) return { ok: false, reason: "wrong_payee" };
-  if (!toPayee.some((l) => BigInt(l.data) === quote.gross)) return { ok: false, reason: "wrong_amount" };
+  const exact = toPayee.filter((l) => BigInt(l.data) === quote.gross);
+  if (!exact.length) return { ok: false, reason: "wrong_amount" };
 
-  // 2. A USDG Transfer from the vault to payTo of at least the price.
-  const paid = receipt.logs.some((l) =>
+  // 2. A USDG Transfer of at least the price to payTo, from the vault that emitted that log.
+  const paid = exact.some((u) => receipt.logs.some((l) =>
     same(l.address, USDG) && l.topics[0] === TRANSFER &&
-    same(l.topics[1] ?? "", word(VAULT)) && same(l.topics[2] ?? "", word(quote.payTo)) &&
-    BigInt(l.data) >= quote.price);
+    same(l.topics[1] ?? "", word(u.address)) && same(l.topics[2] ?? "", word(quote.payTo)) &&
+    BigInt(l.data) >= quote.price));
   if (!paid) return { ok: false, reason: "short_transfer" };
 
   // 3. Mined inside the quote window.
