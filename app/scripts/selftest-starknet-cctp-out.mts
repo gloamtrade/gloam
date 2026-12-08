@@ -142,6 +142,55 @@ const ot0 = await out.oneTimeKeys(keys.accountKey, 0);
   const flaky = { ...fakeSession, provider: { getClassHashAt: async () => Promise.reject(Object.assign(new Error("down"), { code: -32000 })) } };
   await assert.rejects(outClient.nextOneTime(flaky as never), /down/);
   pass++;
+  // Many cash outs behind an account: read several at once, decided in index order, the same answer as one by one.
+  {
+    const many = await account.keysFromSeed(new Uint8Array(32).fill(9), 0);
+    const addrs = await Promise.all(Array.from({ length: 24 }, (_, i) => out.oneTimeKeys(many.accountKey, i).then((k) => BigInt(k.address))));
+    const on = new Set(addrs.slice(0, 11));
+    let reads = 0;
+    let inFlight = 0;
+    let most = 0;
+    const node = {
+      getClassHashAt: async (a: string) => {
+        reads++;
+        inFlight++;
+        most = Math.max(most, inFlight);
+        await new Promise((r) => setTimeout(r, 2));
+        inFlight--;
+        if (on.has(BigInt(a))) return config.STARKNET_ACCOUNT_CLASS_HASH;
+        throw Object.assign(new Error("Contract not found"), { code: 20 });
+      },
+    };
+    eq((await outClient.nextOneTime({ keys: many, provider: node } as never)).index, 11, "eleven used: the twelfth");
+    ok(most > 1 && reads <= 16, `read several at once (${most} at a time, ${reads} reads, not 12 one after another)`);
+    // The next look this visit starts where the last one found a free one: those below stay deployed.
+    reads = 0;
+    on.add(addrs[11]!);
+    eq((await outClient.nextOneTime({ keys: many, provider: node } as never)).index, 12, "after that one is used: the next");
+    ok(reads <= 8, `without reading the used ones again (${reads} reads)`);
+    // A failed cash out leaves its one-time account free: it is picked again.
+    reads = 0;
+    eq((await outClient.nextOneTime({ keys: many, provider: node } as never)).index, 12, "a one-time account a failed cash out left free is picked again");
+  }
+  {
+    // In one round: a node error at an index after the first free one doesn't matter; one before it stops the look.
+    const mixed = await account.keysFromSeed(new Uint8Array(32).fill(10), 0);
+    const addrs = await Promise.all(Array.from({ length: 8 }, (_, i) => out.oneTimeKeys(mixed.accountKey, i).then((k) => BigInt(k.address))));
+    const look = (deployedBelow: number, errorAt: number) => ({
+      keys: mixed,
+      provider: {
+        getClassHashAt: async (a: string) => {
+          const i = addrs.findIndex((x) => x === BigInt(a));
+          if (i === errorAt) throw Object.assign(new Error("down"), { code: -32000 });
+          if (i < deployedBelow) return config.STARKNET_ACCOUNT_CLASS_HASH;
+          throw Object.assign(new Error("Contract not found"), { code: 20 });
+        },
+      },
+    });
+    await assert.rejects(outClient.nextOneTime(look(3, 2) as never), /down/, "an index before the first free one can't be read: the look stops");
+    pass++;
+    eq((await outClient.nextOneTime(look(3, 5) as never)).index, 3, "one after the first free one can't be read: the first free one still");
+  }
 }
 
 /* ------------------------------------------------------------------ the relay's burn rule */
@@ -463,6 +512,85 @@ const send = (chain: CctpChain, over: Partial<Parameters<typeof outServer.cctpBu
   );
   eq(out.irisOutboundFrom({ messages: [{ status: "complete", decodedMessage: { sourceDomain: "6" } }] }), null, "a burn from somewhere else");
   eq(out.irisOutboundFrom({ messages: [] }), null, "nothing");
+}
+
+/* ------------------------------------------------------------------ the browser's cash out, end to end (node, relay and Circle faked) */
+{
+  const { RpcProvider } = await import("starknet");
+  const mine = await account.keysFromSeed(new Uint8Array(32).fill(11), 0);
+  const used = await out.oneTimeKeys(mine.accountKey, 0);
+  const fresh1 = await out.oneTimeKeys(mine.accountKey, 1);
+  const log: string[] = [];
+  // The node, answered here: its chain id (for the burn's signature) and which one-time accounts are deployed.
+  const node = (async (_u: unknown, init?: RequestInit) => {
+    const { method, params, id } = JSON.parse(String(init?.body)) as { method: string; params: unknown; id: unknown };
+    const answer = (result: unknown) => Response.json({ jsonrpc: "2.0", id, result });
+    if (method === "starknet_chainId") return answer("0x534e5f4d41494e");
+    if (method === "starknet_specVersion") return answer("0.10.0");
+    if (method === "starknet_getClassHashAt") {
+      log.push("look");
+      const p = params as { contract_address?: string } | string[];
+      const addr = BigInt(Array.isArray(p) ? p[1]! : p.contract_address!);
+      if (addr === BigInt(used.address)) return answer(config.STARKNET_ACCOUNT_CLASS_HASH);
+      return Response.json({ jsonrpc: "2.0", id, error: { code: 20, message: "Contract not found" } });
+    }
+    throw new Error(`no network in this self-test: ${method}`);
+  }) as typeof fetch;
+  const provider = new RpcProvider({ nodeUrl: "https://node.selftest/rpc", baseFetch: node });
+  const proven = { call: { contractAddress: POOL, entrypoint: "apply_actions", calldata: ["0x1"] }, proof: { proofFacts: ["0x2"], data: "AA==" } };
+  const session = {
+    cfg: { network: "mainnet", pool: POOL },
+    keys: mine,
+    provider,
+    relayer: RELAY,
+    feeFor: () => ({ recipient: RELAY, amount: 250_000n }),
+    // The session's own cash out: it reads the relay and waits for its block first, then needs the address to prove.
+    cashOut: async (to: string | Promise<string>, _t: unknown, _a: bigint, step: (at: number) => void, opts: { send: (p: typeof proven) => Promise<string> }) => {
+      log.push("relay and block");
+      step(0);
+      log.push(`prove to ${BigInt(await to) === BigInt(fresh1.address) ? "one-time 1" : "another"}`);
+      step(1);
+      return opts.send(proven);
+    },
+  };
+  let burn: { deploy?: string; outside?: { contractAddress?: string } } | null = null;
+  let looks = 0;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+    const u = String(url);
+    if (u === "https://gloam.test/api/starknet/cctp/burn") {
+      burn = JSON.parse(String(init?.body));
+      return Response.json({ ok: true, txHash: "0xabc" });
+    }
+    if (u.startsWith("https://gloam.test/api/starknet/cctp/message?domain=25&tx=0xabc")) {
+      ok(init?.signal instanceof AbortSignal, "each look at Circle's answer has its own time limit");
+      return Response.json(++looks < 3 ? { ok: true, status: "pending" } : { ok: true, status: "complete", forwardState: "COMPLETE", destinationMintTxHash: "0x93cd", destinationDomain: 6 });
+    }
+    throw new Error(`no network in this self-test: ${u}`);
+  }) as typeof fetch;
+  try {
+    const steps: number[] = [];
+    const info = { on: true, fee: "250000", destinations: [{ domain: 6, fastBps: 12, forward: { low: "53448", med: "54072", high: "55121" } }] };
+    const r = await outClient.cashOutToChain({
+      session: session as never,
+      token: cfg.tokens[0]!,
+      info: info as never,
+      dest: out.cctpDestinationByChain(8453)!,
+      recipient: "0x" + "ab".repeat(20),
+      amount: 5_000_000n,
+      step: (at) => steps.push(at),
+      origin: "https://gloam.test",
+      pollMs: 1,
+    });
+    eq(log[0], "relay and block", "the relay check and the block wait start before the one-time account is found, not after");
+    ok(log.includes("prove to one-time 1"), "the proof withdraws to the first one-time account not yet deployed");
+    eq(BigInt(burn!.deploy!), BigInt(fresh1.publicKey), "and the relay deploys that one");
+    eq(BigInt(burn!.outside!.contractAddress!), BigInt(fresh1.address), "whose own signed burn follows");
+    eq([r.txHash, r.delivered, looks], ["0xabc", true, 3], "Circle's answer is followed until it delivers");
+    eq(steps, [0, 1, 2, 3], "every step, in order");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 }
 
 console.log(`\nselftest-starknet-cctp-out: ${pass} checks passed`);
