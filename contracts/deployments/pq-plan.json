@@ -495,6 +495,15 @@
    "network": "Base Sepolia",
    "chainId": 84532,
    "testnet": true,
+   "pqVault": "0xe5449fdd96072c44fca678bcc5cc3733ba4a8e7c",
+   "pqDeployBlock": 69176321,
+   "pqGuard": "0xb8383c27979c54dc00762c14a348ce91e5c93506",
+   "pqRouter": "0x0d717ffed340fec88c3db612c49c830ae9c974ab",
+   "pqVerifiers": {
+    "shield": "0x554512d320fD0F4e5A154FB5182dEC9Ee179f08a",
+    "unshield": "0xC1f5894375D5F3234E6531A2e0eA3b143c256d0B",
+    "transfer": "0x7722D7C249fcdafC38148d01806f3e11cA335989"
+   },
    "oldVault": "0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194",
    "oldVaultKind": "ShieldPoolPayments",
    "oldVaultGuard": null,
