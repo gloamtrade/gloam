@@ -498,10 +498,18 @@ function linkHarness(opts: { saveFailsAt?: number; openFails?: boolean } = {}) {
   const kept = (await store.load()).find((l) => l.id === made.id)!;
   ok(kept.locked && SL.isLockedLink(kept), "a link made with a phrase is kept locked from the start");
   const opened = (await L.unlockClaimBody(kept.locked!, "coffee tuesday"))!;
-  eq([L.hexOf(opened.secret), opened.amount, opened.network, opened.seed, kept.seed], [kept.secret, 3n * ONE, "devnet", 2, 2], "its phrase opens the very secret kept for Take back, with the per-network seed");
-  eq(`0x${BigInt((await keysFromSeed(await L.linkAccountSeed(opened, "devnet"), 0, STARKNET_ACCOUNT_CLASS_HASH)).address).toString(16)}`, made.address, "so the same one-time account the run pays");
-  ok(made.address !== `0x${BigInt((await keysFromSeed(await L.claimSeed(opened.secret), 0, STARKNET_ACCOUNT_CLASS_HASH)).address).toString(16)}`, "and not the account the seed from before gives");
-  eq(L.readClaimBody(L.claimBody(SL.sentLinkClaim(kept))), SL.sentLinkClaim(kept), "Copy shares a version 3 link that reads back with its seed");
+  // the writers stay on versions 1 and 2 until WRITE_SEED_V2 is turned on (after the SDK reader is released)
+  eq(L.WRITE_SEED_V2, false, "new links keep the seed from before for now");
+  eq([L.hexOf(opened.secret), opened.amount, opened.network, opened.seed, kept.seed], [kept.secret, 3n * ONE, "devnet", undefined, undefined], "its phrase opens the very secret kept for Take back, with no seed version");
+  eq(L.unbase58(kept.locked!)![0], 2, "a locked new link is still version 2");
+  eq(`0x${BigInt((await keysFromSeed(await L.claimSeed(opened.secret), 0, STARKNET_ACCOUNT_CLASS_HASH)).address).toString(16)}`, made.address, "so the same one-time account the run pays, from the seed from before");
+  eq(L.unbase58(L.claimBody(SL.sentLinkClaim(kept)))![0], 1, "Copy shares a version 1 link, which every SDK reads");
+  eq(L.readClaimBody(L.claimBody(SL.sentLinkClaim(kept))), SL.sentLinkClaim(kept), "and it reads back as kept");
+  // turned on, the same writer gives the seed per network
+  const on = await L.newLinkSeed(opened.secret, "devnet", true);
+  eq([Buffer.from(on.seed).toString("hex"), on.tag], [Buffer.from(await L.claimSeedV2(opened.secret, "devnet")).toString("hex"), { seed: 2 }], "turned on: the seed per network, tagged 2");
+  const off = await L.newLinkSeed(opened.secret, "devnet");
+  eq([Buffer.from(off.seed).toString("hex"), off.tag], [Buffer.from(await L.claimSeed(opened.secret)).toString("hex"), {}], "by default: the seed from before, no tag");
   const plain = await starknetLinkDeps(session, token, store, "https://www.gloam.trade", 1, { phrase: "   " }).newLink({ name: "Bo", amount: ONE, runId: "r" });
   ok(!(await store.load()).find((l) => l.id === plain.id)!.locked, "an empty phrase leaves the link unlocked, as before");
   const none = await starknetLinkDeps(session, token, store, "https://www.gloam.trade", 1).newLink({ name: "Cy", amount: ONE, runId: "r" });

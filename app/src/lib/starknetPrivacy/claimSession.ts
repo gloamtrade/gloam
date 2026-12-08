@@ -13,7 +13,7 @@
  */
 import { keysFromSeed } from "./account";
 import { hasPhrase } from "@/lib/claimLock";
-import { claimSeedV2, linkAccountSeed, lockClaimBody, newClaimSecret, hexOf, type StarknetLinkKey } from "./claimLink";
+import { linkAccountSeed, lockClaimBody, newClaimSecret, newLinkSeed, hexOf, type StarknetLinkKey } from "./claimLink";
 import { claimAll, type ClaimResult, type LinkHolding } from "./claim";
 import type { StarknetNetworkConfig, StarknetToken } from "./config";
 import type { PayrollDeps } from "./payroll";
@@ -22,7 +22,7 @@ import { sentLinkKey, type SentLinksStore } from "./sentLinks";
 
 /**
  * The one-time account of a link, as a session. Its keys stay in this object.
- * A new link's account is the one on `cfg`'s network alone (claimSeedV2).
+ * A link's account is the one its seed version gives on `cfg`'s network (claimLink linkAccountSeed).
  */
 export async function linkSession(cfg: StarknetNetworkConfig, relay: StarknetRelayInfo, origin: string, link: StarknetLinkKey, pollMs?: number): Promise<StarknetSession> {
   const seed = await linkAccountSeed(link, cfg.network);
@@ -79,10 +79,11 @@ export function starknetLinkDeps(
   return {
     async newLink(row) {
       const secret = newClaimSecret();
-      const seed = await claimSeedV2(secret, s.cfg.network);
+      // the seed per network only once WRITE_SEED_V2 is on (claimLink); until then a version 1 or 2 link
+      const { seed, tag } = await newLinkSeed(secret, s.cfg.network);
       const keys = await keysFromSeed(seed, 0, s.cfg.accountClassHash);
       seed.fill(0);
-      const locked = hasPhrase(opts.phrase) ? await lockClaimBody({ network: s.cfg.network, token: 0, amount: row.amount, secret, seed: 2 }, opts.phrase) : undefined;
+      const locked = hasPhrase(opts.phrase) ? await lockClaimBody({ network: s.cfg.network, token: 0, amount: row.amount, secret, ...tag }, opts.phrase) : undefined;
       const id = `snl-${hexOf(globalThis.crypto.getRandomValues(new Uint8Array(8)))}`;
       await links.save({
         v: 1,
@@ -90,7 +91,7 @@ export function starknetLinkDeps(
         network: s.cfg.network,
         owner: s.address,
         secret: hexOf(secret),
-        seed: 2,
+        ...tag,
         address: `0x${BigInt(keys.address).toString(16)}`,
         amount: row.amount.toString(),
         claimFee: (relayFee(s.relayInfo, token)?.amount ?? 0n).toString(),

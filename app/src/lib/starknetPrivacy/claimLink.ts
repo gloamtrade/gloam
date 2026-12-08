@@ -43,8 +43,10 @@
  * Versions 3 (unlocked) and 4 (locked) are laid out as 1 and 2, and say the
  * one-time account's seed names its network (claimSeedV2): a link's secret
  * then holds an account on its own network only, so a testnet link can't
- * open the same account on mainnet. New links are 3 or 4. Links from before
- * (1 and 2) keep their seed (claimSeed) and open as they always did.
+ * open the same account on mainnet. Every reader here takes 1 to 4. New links
+ * stay 1 or 2 until WRITE_SEED_V2 is turned on, after @gloamtrade/sdk with the
+ * version 3 reader is released. Links from before (1 and 2) keep their seed
+ * (claimSeed) and open as they always did.
  */
 import { LOCK_SALT_BYTES, LOCK_SEALED_BYTES, newLockSalt, openSecret, sealSecret } from "@/lib/claimLock";
 import type { StarknetNetwork } from "./config";
@@ -116,7 +118,7 @@ export type StarknetClaim = {
   /** Base units, what was sent (for display). */
   amount: bigint;
   secret: Uint8Array;
-  /** 2: the account's seed names its network (claimSeedV2), as every new link's does. Absent on links from before. */
+  /** 2: the account's seed names its network (claimSeedV2), once WRITE_SEED_V2 is on. Absent on links from before. */
   seed?: 2;
 };
 
@@ -263,7 +265,7 @@ export function claimSeed(secret: Uint8Array): Promise<Uint8Array> {
 }
 
 /**
- * The seed of every new link (versions 3 and 4): salt "gloam/starknet-claim/v2",
+ * The seed of a version 3 or 4 link: salt "gloam/starknet-claim/v2",
  * info "account/<network>", as Solana's claim seeds name theirs.
  */
 export function claimSeedV2(secret: Uint8Array, network: StarknetNetwork): Promise<Uint8Array> {
@@ -273,6 +275,25 @@ export function claimSeedV2(secret: Uint8Array, network: StarknetNetwork): Promi
 /** The seed of a link's one-time account on `network`, the network it is opened on. */
 export function linkAccountSeed(link: StarknetLinkKey, network: StarknetNetwork): Promise<Uint8Array> {
   return link.seed === 2 ? claimSeedV2(link.secret, network) : claimSeed(link.secret);
+}
+
+/**
+ * Whether new links are made with the seed per network (versions 3 and 4).
+ * Off until @gloamtrade/sdk with the version 3 reader is out: an SDK 0.12
+ * reader takes a version 3 link as mistyped. Turning it on is this one line.
+ */
+export const WRITE_SEED_V2 = false;
+
+/**
+ * A new link's one-time account seed, and what its link and Sent link record
+ * carry to say which (spread into both): the seed per network when `perNetwork`.
+ */
+export async function newLinkSeed(
+  secret: Uint8Array,
+  network: StarknetNetwork,
+  perNetwork: boolean = WRITE_SEED_V2
+): Promise<{ seed: Uint8Array; tag: { seed?: 2 } }> {
+  return perNetwork ? { seed: await claimSeedV2(secret, network), tag: { seed: 2 } } : { seed: await claimSeed(secret), tag: {} };
 }
 
 /** A fresh secret for a new link. */
