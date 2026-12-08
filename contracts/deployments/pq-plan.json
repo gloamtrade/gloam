@@ -153,6 +153,15 @@
    "network": "Robinhood Chain",
    "chainId": 4663,
    "testnet": false,
+   "pqVault": "0xc62c2485f9cd4485f506be5f8a897645e7cf387e",
+   "pqDeployBlock": 133321069,
+   "pqGuard": "0x8b429454795b9c51f8b7d19babeb8d3429fe950e",
+   "pqRouter": "0xd484ecdc10d972684cdace683f5312daebaa7b8d",
+   "pqVerifiers": {
+    "shield": "0xbf08e250fadaff86eb73b1fc202b7318e577bc63",
+    "unshield": "0x3711eb14d41b0b886941d80397adb5726d71a244",
+    "transfer": "0xd2e6cca7d316619be32ceba34231d68806f74181"
+   },
    "oldVault": "0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194",
    "oldVaultKind": "ShieldPoolPayments",
    "oldVaultGuard": "0x183e915113cbef42bc15a342ec48307e184eceab",
