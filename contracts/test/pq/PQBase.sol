@@ -26,6 +26,14 @@ contract PQWireHarness is PQVaultDeploy {
     function gate(Verifiers memory v) external view {
         _gate(v);
     }
+
+    function largestGateProof() external view returns (uint256) {
+        return _largestGateProof();
+    }
+
+    function checkGateThroughPool(ShieldPoolPayments pool) external view {
+        _checkGateThroughPool(pool);
+    }
 }
 
 /// USDT on Ethereum: transfer, transferFrom and approve return nothing, and a

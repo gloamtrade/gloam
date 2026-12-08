@@ -1,11 +1,12 @@
-# Post-quantum vault deploy settings (DEPLOY-PQ.md, step 3). From contracts/:
+# Post-quantum deploy settings (DEPLOY-PQ.md, steps 2 and 3). From contracts/:
 #   export RPC_URL=...                  the network's RPC (a keyed one is fine: it stays in this shell)
 #   export PQ_SHIELD_VERIFIER=0x...     the hash-based verifiers on this chain (DEPLOY-PQ.md step 2)
 #   export PQ_UNSHIELD_VERIFIER=0x...
 #   export PQ_TRANSFER_VERIFIER=0x...
 #   export PQ_MAX_PROOF_BYTES=...       optional: the largest proof the checkers pass on.
-#                                       Default: twice the largest gate proof (test/fixtures/pq-gate-proofs.json).
-#   source pq-env.sh <network>
+#                                       Default: twice the largest gate proof (test/fixtures/pq/*.proof).
+#   source pq-env.sh <network>             step 3, the vault (needs the PQ_*_VERIFIER lines above)
+#   source pq-env.sh <network> verifiers   step 2, pq-core's verifiers (needs only RPC_URL)
 #
 # <network> is a key of deployments/pq-plan.json: base-sepolia, ethereum-sepolia,
 # robinhood-testnet, tempo-moderato, robinhood-mainnet, tempo-mainnet, base-mainnet,
@@ -60,57 +61,72 @@ if [ "$_chain" != "$PQ_CHAIN" ]; then
   return 1 2>/dev/null || exit 1
 fi
 
+PQ_STEP="${2:-vault}"
 _stop=0
-for _v in PQ_SHIELD_VERIFIER PQ_UNSHIELD_VERIFIER PQ_TRANSFER_VERIFIER; do
-  _a=$(eval echo "\${$_v:-}")
-  if ! [[ "$_a" =~ ^0x[0-9a-fA-F]{40}$ ]]; then
-    echo "STOP: set $_v to this chain's verifier (DEPLOY-PQ.md step 2)."
-    _stop=1
-  elif [ "$(cast code "$_a" --rpc-url "$RPC_URL" 2>/dev/null)" = 0x ]; then
-    echo "STOP: $_v $_a has no code on chain $PQ_CHAIN."
-    _stop=1
-  fi
+for _c in shield unshield transfer; do
+  [ -f "test/fixtures/pq/$_c.pqc" ] && [ -f "test/fixtures/pq/$_c.proof" ] && [ -f "test/fixtures/pq/$_c.pub" ] || { echo "STOP: test/fixtures/pq/$_c.pqc, .proof or .pub is missing: pq-core's circuit data and proofs come first."; _stop=1; }
 done
-if [ "$_stop" = 0 ] && { [ "$PQ_SHIELD_VERIFIER" = "$PQ_UNSHIELD_VERIFIER" ] || [ "$PQ_SHIELD_VERIFIER" = "$PQ_TRANSFER_VERIFIER" ] || [ "$PQ_UNSHIELD_VERIFIER" = "$PQ_TRANSFER_VERIFIER" ]; }; then
-  echo "STOP: the three verifiers must be three different contracts, one per circuit."
-  _stop=1
-fi
-[ -f test/fixtures/pq-gate-proofs.json ] || { echo "STOP: test/fixtures/pq-gate-proofs.json is missing: the deploy checks each verifier with it first."; _stop=1; }
-
-# The plan against the live old vault: anything that moved since it was read stops here.
-_old=$(_get oldVault)
-_ctl=$(_get controller)
-if [ "$(_get testnet)" = false ]; then
-  _livefee=$(cast call "$_old" 'withdrawFeeBps()(uint16)' --rpc-url "$RPC_URL" 2>/dev/null)
-  [ "$_livefee" = "$(_get fee)" ] || { echo "STOP: the old vault's fee reads '${_livefee:-nothing}' bps, the plan says $(_get fee)."; _stop=1; }
-  _liveg=$(cast call "$_old" 'owner()(address)' --rpc-url "$RPC_URL" 2>/dev/null)
-  [ "$(echo "$_liveg" | tr A-F a-f)" = "$(_get guard | tr A-F a-f)" ] || { echo "STOP: the old vault's owner is '${_liveg:-nothing}', the plan says its guard $(_get guard)."; _stop=1; }
-  _livec=$(cast call "$_liveg" 'controller()(address)' --rpc-url "$RPC_URL" 2>/dev/null)
-  [ "$(echo "$_livec" | tr A-F a-f)" = "$(echo "$_ctl" | tr A-F a-f)" ] || { echo "STOP: the old guard's controller is '${_livec:-nothing}', the plan says $_ctl."; _stop=1; }
-fi
-_n=0
-_drift=0
-while read -r _a _per _tot _sym; do
-  [ -n "$_a" ] || continue
-  _n=$((_n + 1))
-  [ "$(_get oldVaultKind)" = ShieldPoolPayments ] || continue
-  _live=$(cast call "$_old" 'depositLimit(address)(uint128,uint128)' "$_a" --rpc-url "$RPC_URL" 2>/dev/null | awk '{print $1}' | tr '\n' ' ')
-  if [ "$_live" != "$_per $_tot " ]; then
-    echo "NOTE: $_sym $_a limit on the old vault is now '${_live% }', the plan has '$_per $_tot'."
-    _drift=1
+unset _c
+if [ "$PQ_STEP" = verifiers ]; then
+  # step 2: the verifiers themselves; nothing of the old vault is read yet
+  if [ "$_stop" = 1 ]; then
+    unset _chain _stop
+    return 1 2>/dev/null || exit 1
   fi
-done <<<"$(printf '%s\n' "$_plan" | sed -n 's/^asset=//p')"
-if [ "$_drift" = 1 ]; then
-  echo "STOP: the plan's limits differ from the old vault's. Update deployments/pq-plan.json on purpose (the new vault's limits come from it), then source this again."
-  _stop=1
-fi
-if [ "$_stop" = 1 ]; then
-  unset _chain _v _a _old _ctl _livefee _liveg _livec _n _drift _live _per _tot _sym
+  export PQ_NETWORK PQ_CHAIN PQ_SCRIPT="script/DeployPQVerifiers.s.sol:DeployPQVerifiers"
+elif [ "$PQ_STEP" != vault ]; then
+  echo "STOP: the second word is 'verifiers' (step 2) or nothing (step 3, the vault)."
   return 1 2>/dev/null || exit 1
-fi
+else
+  for _v in PQ_SHIELD_VERIFIER PQ_UNSHIELD_VERIFIER PQ_TRANSFER_VERIFIER; do
+    _a=$(eval echo "\${$_v:-}")
+    if ! [[ "$_a" =~ ^0x[0-9a-fA-F]{40}$ ]]; then
+      echo "STOP: set $_v to this chain's verifier (DEPLOY-PQ.md step 2)."
+      _stop=1
+    elif [ "$(cast code "$_a" --rpc-url "$RPC_URL" 2>/dev/null)" = 0x ]; then
+      echo "STOP: $_v $_a has no code on chain $PQ_CHAIN."
+      _stop=1
+    fi
+  done
+  if [ "$_stop" = 0 ] && { [ "$PQ_SHIELD_VERIFIER" = "$PQ_UNSHIELD_VERIFIER" ] || [ "$PQ_SHIELD_VERIFIER" = "$PQ_TRANSFER_VERIFIER" ] || [ "$PQ_UNSHIELD_VERIFIER" = "$PQ_TRANSFER_VERIFIER" ]; }; then
+    echo "STOP: the three verifiers must be three different contracts, one per circuit."
+    _stop=1
+  fi
 
-export PQ_NETWORK PQ_CHAIN PQ_SCRIPT="script/DeployPQVault.s.sol:$PQ_CONTRACT"
-export PQ_SHIELD_VERIFIER PQ_UNSHIELD_VERIFIER PQ_TRANSFER_VERIFIER
+  # The plan against the live old vault: anything that moved since it was read stops here.
+  _old=$(_get oldVault)
+  _ctl=$(_get controller)
+  if [ "$(_get testnet)" = false ]; then
+    _livefee=$(cast call "$_old" 'withdrawFeeBps()(uint16)' --rpc-url "$RPC_URL" 2>/dev/null)
+    [ "$_livefee" = "$(_get fee)" ] || { echo "STOP: the old vault's fee reads '${_livefee:-nothing}' bps, the plan says $(_get fee)."; _stop=1; }
+    _liveg=$(cast call "$_old" 'owner()(address)' --rpc-url "$RPC_URL" 2>/dev/null)
+    [ "$(echo "$_liveg" | tr A-F a-f)" = "$(_get guard | tr A-F a-f)" ] || { echo "STOP: the old vault's owner is '${_liveg:-nothing}', the plan says its guard $(_get guard)."; _stop=1; }
+    _livec=$(cast call "$_liveg" 'controller()(address)' --rpc-url "$RPC_URL" 2>/dev/null)
+    [ "$(echo "$_livec" | tr A-F a-f)" = "$(echo "$_ctl" | tr A-F a-f)" ] || { echo "STOP: the old guard's controller is '${_livec:-nothing}', the plan says $_ctl."; _stop=1; }
+  fi
+  _n=0
+  _drift=0
+  while read -r _a _per _tot _sym; do
+    [ -n "$_a" ] || continue
+    _n=$((_n + 1))
+    [ "$(_get oldVaultKind)" = ShieldPoolPayments ] || continue
+    _live=$(cast call "$_old" 'depositLimit(address)(uint128,uint128)' "$_a" --rpc-url "$RPC_URL" 2>/dev/null | awk '{print $1}' | tr '\n' ' ')
+    if [ "$_live" != "$_per $_tot " ]; then
+      echo "NOTE: $_sym $_a limit on the old vault is now '${_live% }', the plan has '$_per $_tot'."
+      _drift=1
+    fi
+  done <<<"$(printf '%s\n' "$_plan" | sed -n 's/^asset=//p')"
+  if [ "$_drift" = 1 ]; then
+    echo "STOP: the plan's limits differ from the old vault's. Update deployments/pq-plan.json on purpose (the new vault's limits come from it), then source this again."
+    _stop=1
+  fi
+  if [ "$_stop" = 1 ]; then
+    unset _chain _v _a _old _ctl _livefee _liveg _livec _n _drift _live _per _tot _sym
+    return 1 2>/dev/null || exit 1
+  fi
+  export PQ_NETWORK PQ_CHAIN PQ_SCRIPT="script/DeployPQVault.s.sol:$PQ_CONTRACT"
+  export PQ_SHIELD_VERIFIER PQ_UNSHIELD_VERIFIER PQ_TRANSFER_VERIFIER
+fi
 
 printf "Deployer private key (hidden, then Enter): "
 read -rs DEPLOYER_PK
@@ -122,11 +138,17 @@ if ! printf "%s" "$DEPLOYER" | grep -Eq "^0x[0-9a-fA-F]{40}$"; then
   unset DEPLOYER_PK DEPLOYER _chain _v _a _old _ctl _livefee _liveg _livec _n _drift _live _per _tot _sym
   return 1 2>/dev/null || exit 1
 fi
-_ctl_code=$(cast code "$_ctl" --rpc-url "$RPC_URL" 2>/dev/null)
 echo "network:     $PQ_NETWORK (chain $PQ_CHAIN)"
 echo "script:      $PQ_SCRIPT"
 echo "deployer:    $DEPLOYER   nonce $(cast nonce "$DEPLOYER" --rpc-url "$RPC_URL")   balance $(cast balance "$DEPLOYER" --rpc-url "$RPC_URL" --ether)"
 echo "gas price:   $(cast to-unit "$(cast gas-price --rpc-url "$RPC_URL")" gwei) gwei"
+if [ "$PQ_STEP" = verifiers ]; then
+  echo "writes:      pq-core's circuit data (about 790 KB in 33 data contracts) and the three verifiers"
+  echo "Ready for step 2's dry run: forge script \$PQ_SCRIPT --rpc-url \$RPC_URL"
+  unset _chain _stop
+  return 0 2>/dev/null || exit 0
+fi
+_ctl_code=$(cast code "$_ctl" --rpc-url "$RPC_URL" 2>/dev/null)
 echo "old vault:   $_old ($(_get oldVaultKind)), stays as it is"
 echo "poseidon:    $(_get poseidon)"
 echo "controller:  $_ctl ($(_get controllerKind)$([ "$_ctl_code" = 0x ] && echo ", no code"))   accepts the new guard after the deploy (step 5)"

@@ -10,6 +10,10 @@ import {PQInputCheck} from "../../src/pq/PQInputCheck.sol";
 import {PQVaultDeploy} from "../../script/PQVaultDeploy.sol";
 import {StandInPQVerifier} from "./StandInPQVerifier.sol";
 import {PQBase, PQWireHarness} from "./PQBase.sol";
+import {PQDataStore} from "../../src/verifiers/pq/PQDataStore.sol";
+import {PQShieldVerifier} from "../../src/verifiers/pq/PQShieldVerifier.sol";
+import {PQTransferVerifier} from "../../src/verifiers/pq/PQTransferVerifier.sol";
+import {PQUnshieldVerifier} from "../../src/verifiers/pq/PQUnshieldVerifier.sol";
 
 contract RevertingVerifier is IVerifier {
     function verify(bytes calldata, uint256[] calldata) external pure returns (bool) {
@@ -260,11 +264,63 @@ contract PQVaultTest is PQBase {
 
     // ───────────────────────────────────────────────────────────── the deploy's gate and plan
 
-    /// Today the gate file does not exist: the deploy refuses every verifier.
-    function test_the_gate_refuses_without_pq_core_proofs() public {
-        if (vm.exists("test/fixtures/pq-gate-proofs.json")) return; // pq/core merged: covered by PQGate tests
-        vm.expectRevert(bytes("no test/fixtures/pq-gate-proofs.json: pq/core's verifiers are not merged yet"));
+    /// pq-core's verifiers, their circuit data written the way the deploy writes it.
+    function _realVerifiers() internal returns (PQVaultDeploy.Verifiers memory v) {
+        PQDataStore store = new PQDataStore();
+        v.shield = address(new PQShieldVerifier(_writeCircuit(store, "shield")));
+        v.unshield = address(new PQUnshieldVerifier(_writeCircuit(store, "unshield")));
+        v.transfer = address(new PQTransferVerifier(_writeCircuit(store, "transfer")));
+        v.maxProofBytes = 2 * harness.largestGateProof();
+    }
+
+    function _writeCircuit(PQDataStore store, string memory circuit) internal returns (address[] memory chunks) {
+        bytes memory blob = vm.readFileBinary(string.concat("test/fixtures/pq/", circuit, ".pqc"));
+        uint256 size = 24_544;
+        chunks = new address[]((blob.length + size - 1) / size);
+        for (uint256 i = 0; i < chunks.length; i++) {
+            uint256 len = blob.length - i * size;
+            if (len > size) len = size;
+            bytes memory part = new bytes(len);
+            for (uint256 j = 0; j < len; j += 32) {
+                assembly {
+                    mstore(add(add(part, 32), j), mload(add(add(blob, 32), add(mul(i, size), j))))
+                }
+            }
+            assembly {
+                mstore(add(add(part, 32), len), 0)
+            }
+            chunks[i] = store.write(part);
+        }
+    }
+
+    /// The deploy's gate takes pq-core's verifiers with pq-core's fixture proofs.
+    function test_the_gate_takes_pq_cores_verifiers() public {
+        PQVaultDeploy.Verifiers memory v = _realVerifiers();
+        harness.gate(v);
+        assertEq(v.maxProofBytes, 2 * 157_600, "twice the largest fixture proof (transfer.proof)");
+    }
+
+    /// Stand-ins, or pq-core's verifiers in the wrong seats, stop the deploy.
+    function test_the_gate_refuses_stand_ins_and_swapped_verifiers() public {
+        vm.expectRevert(bytes("shield verifier rejects pq/core's proof"));
         harness.gate(_verifiers());
+
+        PQVaultDeploy.Verifiers memory v = _realVerifiers();
+        (v.unshield, v.transfer) = (v.transfer, v.unshield);
+        vm.expectRevert(bytes("unshield verifier rejects pq/core's proof"));
+        harness.gate(v);
+
+        v = _realVerifiers();
+        (v.shield, v.unshield) = (v.unshield, v.shield);
+        vm.expectRevert(bytes("shield verifier rejects pq/core's proof"));
+        harness.gate(v);
+    }
+
+    /// Wired into a new vault, the vault's own checkers take pq-core's proofs and
+    /// refuse an input aliased by r (the deploy's read-back, after the broadcast).
+    function test_the_vault_checkers_take_pq_cores_proofs() public {
+        PQVaultDeploy.Deployed memory got = harness.wire(_plan(), _realVerifiers());
+        harness.checkGateThroughPool(got.pool);
     }
 
     function test_the_plan_reads_every_network() public view {
