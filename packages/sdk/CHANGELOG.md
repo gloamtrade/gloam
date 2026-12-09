@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.13.1 (unreleased)
 
-**Post-quantum vaults (0.13.0, not published yet).** Each EVM chain gets a new vault whose proofs are hash-based instead of Groth16 on BN254. Same circuits, notes, tree and public inputs; only the proof system changes.
+**The new vaults on every EVM mainnet.** `PQ_VAULTS` names the post-quantum vault, its deploy block and its move router on Ethereum, Base, BNB Chain, Tempo and Elysium (all deployed 9 December 2026), next to Robinhood Chain's. Each of those networks moves to its new vault with this release: `networkVaults` and `pqNetwork` point it there and keep the old vault as `legacyPool`. Arc and the testnets other than Base Sepolia are unchanged.
+
+## 0.13.0 (9 December 2026)
+
+**Post-quantum vaults.** Each EVM chain gets a new vault whose proofs are hash-based instead of Groth16 on BN254. Same circuits, notes, tree and public inputs; only the proof system changes.
 
 - `PQ_VAULTS` (empty until each new vault is deployed), `pqVaultFor(chainId)` and `proofSystemOf(chainId, pool)`: a vault's proof system follows its address.
 - `networkVaults(net)` and `pqNetwork(net)` point a network at its new vault and keep the old one as `legacyPool`, with the move router.

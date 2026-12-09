@@ -292,7 +292,7 @@ await test("an estimate above the chain's per-transaction cap is refused before 
 await test("the relay pays for a post-quantum cash out as measured on a fork (8.9M now, 15.3M with earlier verifiers), a Groth16 one as before", () => {
   assert.ok(sendGasMost(46630, "unshield")! >= 15_297_614n, "moved: the hash-based check fits");
   assert.equal(sendGasMost(46630, "move"), 48_000_000n, "a move: 12M, with Orbit room (the chain's cap still applies)");
-  assert.equal(sendGasMost(1, "unshield"), 1_200_000n, "a chain that has not moved");
+  assert.equal(sendGasMost(11155111, "unshield"), 1_200_000n, "a chain that has not moved");
 });
 
 // ---------------------------------------------------------------- which vault

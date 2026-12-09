@@ -59,6 +59,19 @@ for (const [id, row] of Object.entries(PQ_VAULTS)) {
 }
 eq(pqVaultFor(84532)?.pool, "0xe5449fdd96072c44fca678bcc5cc3733ba4a8e7c", "Base Sepolia's new vault is in");
 eq(proofSystemOf(84532, "0xE5449FDD96072C44FCA678BCC5CC3733BA4A8E7C".replace("0X", "0x")), "pq", "Base Sepolia's new vault proves post-quantum");
+// Every EVM mainnet's new vault, as deployed on 9 December 2026 and checked on chain
+// (vault owned by its guard, router from the old vault to the new one, fee 50 bps).
+for (const [chainId, pool, deployBlock, router] of [
+  [4663, "0xc62c2485f9cd4485f506be5f8a897645e7cf387e", 133321069n, "0xd484ecdc10d972684cdace683f5312daebaa7b8d"],
+  [1, "0x0754b84232f18f6718cf4b7fc6463863a7dae51d", 26589843n, "0xbb7ff785e5250b8df98d26ec6d6de687eb8bc2e3"],
+  [8453, "0xecba273cbece6b3b26d8f5c95c52a9685fab45c6", 67978015n, "0x1600413156a35989233cdfd22a5cf31444f3ad46"],
+  [56, "0x0fc0f7748907300c7f518ae6d5da4d501b5888a2", 138264905n, "0xd1ac09f16c4a09c6048f4d9cee1322880a868507"],
+  [4217, "0x9d32c9412d7766d303f33f8188b786d0ab2d1a09", 52937341n, "0xf74f82aaabef64bef8b528eeaff32d88195c76a1"],
+  [99901, "0x10c4b04c78c9d4713877f36f0ded13ac61f487e1", 20559329n, "0xf693e718f0a5608b435a1de9f9935b728cdf7611"],
+]) {
+  eq(pqVaultFor(chainId), { pool, deployBlock, router }, `chain ${chainId}'s new vault`);
+  eq(proofSystemOf(chainId, pool), "pq", `chain ${chainId}'s new vault proves post-quantum`);
+}
 eq(proofSystemOf(8453, OLD), "groth16", "the old vault proves with Groth16");
 const table = { 8453: { pool: NEW, deployBlock: 123, router: ROUTER } };
 eq(pqVaultFor(8453, table), { pool: NEW, deployBlock: 123n, router: ROUTER }, "a filled-in vault reads back");
@@ -71,12 +84,12 @@ eq(pqVaultFor(8453, { 8453: { pool: NEW, deployBlock: null, router: null } }), n
 
 // --- networks
 const net = { chainId: 8453, pool: OLD, deployBlock: 53109632n, key: "base-mainnet" };
-eq(networkVaults(net).legacy, null, "no legacy vault before the new one exists");
+eq(networkVaults({ ...net, chainId: 11155111 }).legacy, null, "no legacy vault before the new one exists (Ethereum Sepolia has none)");
 const pqNet = pqNetwork(net, table);
 eq([pqNet.pool, pqNet.deployBlock, pqNet.proofSystem, pqNet.moveRouter], [NEW, 123n, "pq", ROUTER], "pqNetwork points at the new vault");
 eq(pqNet.legacyPool, { pool: OLD, deployBlock: 53109632n, proofSystem: "groth16" }, "and keeps the old one");
 eq(pqNet.key, "base-mainnet", "the rest of the network is unchanged");
-eq(pqNetwork(net).proofSystem, "groth16", "with no new vault the network stays as it is");
+eq(pqNetwork({ ...net, chainId: 11155111 }).proofSystem, "groth16", "with no new vault the network stays as it is");
 
 // --- artifacts
 eq(pqArtifactsReady(), true, "every prover file is pinned (pq-core's SHA256SUMS; test/pqWasm.selftest.mjs checks the bytes)");
