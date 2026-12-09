@@ -280,8 +280,8 @@ test("the switch: a network with a new vault uses it, keeps the old one, and GLO
   assert.equal(kept.pool, OLD);
   assert.equal(kept.proofSystem, "groth16");
   assert.equal(kept.legacyVault, null);
-  // a network the SDK has no new vault for is as it was
-  const base = networks.networkByKey(networks.NETWORK_KEYS.find((k) => !["robinhood", "tempo", "robinhood-mainnet"].includes(k))!);
+  // a network the SDK has no new vault for is as it was (Ethereum Sepolia; every EVM mainnet has moved)
+  const base = networks.networkByKey("ethereum");
   assert.equal(base.proofSystem, "groth16");
   assert.equal(base.legacyVault, null);
 });
@@ -340,7 +340,7 @@ test("gloam_info names each network's proofs and, on a moved one, its old vault 
   assert.equal(rh.oldVault, OLD);
   assert.equal(rh.moveRouter, ROUTER);
   assert.ok(info.tools.some((t: string) => t.startsWith("gloam_move_to_new_vault")));
-  const plain = info.networks.find((n: { key: string; oldVault?: string }) => n.key !== "robinhood" && n.key !== "tempo" && n.key !== "robinhood-mainnet" && n.proofs);
+  const plain = info.networks.find((n: { key: string; oldVault?: string }) => n.key === "ethereum"); // Ethereum Sepolia: not moved
   assert.equal(plain.proofs, "Groth16");
   assert.equal(plain.oldVault, undefined);
 });

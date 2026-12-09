@@ -59,7 +59,7 @@ const base = { chainId: 4663, pool: OLD, deployBlock: 100n, testnet: false };
   const on = pq.withPqVault(base, true);
   eq([on.pool, on.deployBlock, on.proofSystem, on.moveRouter], [NEW_MAIN, 1234n, "pq", ROUTER_MAIN], "switch on: the pool is the new vault");
   eq(on.legacyVault, { pool: OLD, deployBlock: 100n, proofSystem: "groth16" }, "and the old vault is kept, with its deploy block");
-  const none = pq.withPqVault({ ...base, chainId: 8453 }, true);
+  const none = pq.withPqVault({ ...base, chainId: 11155111 }, true);
   eq([none.pool, none.proofSystem, none.legacyVault], [OLD, "groth16", null], "a chain with no new vault filled in stays on Groth16");
   const same = pq.withPqVault({ ...base, pool: NEW_MAIN }, true);
   eq([same.proofSystem, same.legacyVault], ["groth16", null], "a network already pointed at the new vault is not moved twice");
@@ -93,7 +93,11 @@ const base = { chainId: 4663, pool: OLD, deployBlock: 100n, testnet: false };
 // ------------------------------------------------------------------ the network list
 const all = nets.NETWORK_KEYS.map((k) => nets.getNetwork(k));
 const moved = all.filter((x) => x.legacyVault);
-eq(moved.map((x) => x.key).sort(), ["base", "robinhood", "robinhood-mainnet"], "only the chains with a new vault moved (Base Sepolia deployed, the two Robinhood ones from the development table)");
+eq(
+  moved.map((x) => x.key).sort(),
+  ["base", "base-mainnet", "elysium-mainnet", "ethereum-mainnet", "robinhood", "robinhood-mainnet", "tempo-mainnet"],
+  "only the chains with a new vault moved (the mainnets and Base Sepolia deployed, Robinhood Chain testnet from the development table; BNB Chain is off in this run)"
+);
 const baseSepolia = nets.getNetwork("base");
 eq([baseSepolia.pool?.toLowerCase(), baseSepolia.proofSystem, baseSepolia.moveRouter?.toLowerCase()], ["0xe5449fdd96072c44fca678bcc5cc3733ba4a8e7c", "pq", "0x0d717ffed340fec88c3db612c49c830ae9c974ab"], "Base Sepolia's pool is its deployed new vault");
 const rh = nets.getNetwork("robinhood-mainnet");
@@ -103,7 +107,8 @@ ok(all.filter((x) => !x.legacyVault).every((x) => x.proofSystem === "groth16" &&
 // ------------------------------------------------------------------ deposits
 const mainnets = all.filter((x) => !x.testnet);
 eq(depositsPaused(rh), false, "deposits reopen on the moved mainnet");
-ok(mainnets.filter((x) => x.key !== "robinhood-mainnet").every((x) => depositsPaused(x)), "every other mainnet stays paused");
+ok(mainnets.every((x) => depositsPaused(x) === !x.legacyVault), "a mainnet takes deposits again exactly when it has moved");
+eq(depositsPaused({ testnet: false, proofSystem: "groth16" }), true, "a mainnet still on its old vault stays paused");
 const ctx = { origin: "https://www.gloam.trade", ip: "127.0.0.1" };
 const tool = async (name: string, args: Record<string, unknown>) => {
   const r = await callTool(name, args, ctx);
@@ -114,9 +119,14 @@ eq(plan.isError, false, "the hosted MCP plans a deposit on the moved mainnet");
 const planned = JSON.parse(plan.text) as { vault: string; proofSystem: string; steps: string[] };
 eq([planned.vault, planned.proofSystem], [NEW_MAIN, "pq"], "into the new vault, post-quantum");
 ok(planned.steps.some((s) => s.includes("post-quantum zero-knowledge proof")), "and the steps say the proof is post-quantum");
-const other = mainnets.find((x) => x.key !== "robinhood-mainnet")!;
-const refused = await tool("gloam_plan_deposit", { network: other.key });
-ok(refused.isError && refused.text.includes(DEPOSITS_PAUSED_MESSAGE), "a mainnet that has not moved still gets no plan");
+const eth = nets.getNetwork("ethereum-mainnet");
+const ethPlan = JSON.parse((await tool("gloam_plan_deposit", { network: "ethereum-mainnet", asset: "USDC" })).text) as { vault: string; proofSystem: string };
+eq([ethPlan.vault.toLowerCase(), ethPlan.proofSystem], [eth.pool!.toLowerCase(), "pq"], "Ethereum plans into its own new vault too");
+const other = mainnets.find((x) => !x.legacyVault);
+if (other) {
+  const refused = await tool("gloam_plan_deposit", { network: other.key });
+  ok(refused.isError && refused.text.includes(DEPOSITS_PAUSED_MESSAGE), "a mainnet that has not moved still gets no plan");
+}
 const listed = JSON.parse((await tool("gloam_networks", { network: "robinhood-mainnet" })).text) as {
   networks?: { network: string; pool: string; proofSystem: string; oldVault?: { pool: string }; moveRouter?: string }[];
 } & { pool?: string; proofSystem?: string; oldVault?: { pool: string }; moveRouter?: string };
@@ -130,7 +140,7 @@ ok(/const paused = !demo && depositsPaused\(network\);/.test(shield), "and so do
 // ------------------------------------------------------------------ swaps, names, gas, prover
 eq(vaultSwapRouter(4663), null, "no new swaps on the moved chain");
 eq(swapRouterFor(4663), null, "nor a router to start one");
-ok(vaultSwapRouter(4217) !== null || swapRouterFor(4217) === null, "a chain that has not moved keeps its swaps as they were");
+ok(vaultSwapRouter(42431) !== null || swapRouterFor(42431) === null, "a chain that has not moved keeps its swaps as they were");
 const nameRun = readFileSync(new URL("../src/lib/nameClaimRun.ts", import.meta.url), "utf8");
 ok(/if \(movedToPq\(NAME_CLAIM_CHAIN_ID\)\) throw new Error\("Private name claims are paused while balances move to the new vault\."\);/.test(nameRun), "private name claims stop on a moved chain");
 eq(gasFor(4663, 1_000_000n), 1_000_000n + pq.PQ_VERIFY_GAS, "a fixed-gas moved chain adds the post-quantum check");

@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.14.0 (unreleased)
+## 0.14.1 (unreleased)
+
+**Every EVM mainnet moves.** Ethereum, Base, BNB Chain, Tempo and Elysium now have their post-quantum vaults (deployed 9 December 2026), so on each of them deposits and new notes go to the new vault, `gloam_move_to_new_vault` moves notes across, and `gloam_info` names the old vault and the move router. `GLOAM_PQ_VAULTS=0` still keeps every network on its old vault.
+
+- Built with `@gloamtrade/sdk` 0.13.1.
+
+## 0.14.0 (9 December 2026)
 
 **Post-quantum vaults.** Once the SDK names a network's new vault, that network moves to it: deposits and new notes go there, and its proofs are post-quantum (hash-based). Every network stays on its vault until then, and `GLOAM_PQ_VAULTS=0` keeps every network on its old vault.
 

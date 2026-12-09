@@ -45,15 +45,15 @@ export const PQ_VAULTS: Record<number, PqVaultInput> = {
   // Robinhood Chain mainnet
   4663: { pool: "0xc62c2485f9cd4485f506be5f8a897645e7cf387e", deployBlock: 133321069, router: "0xd484ecdc10d972684cdace683f5312daebaa7b8d" },
   // Tempo mainnet
-  4217: { pool: null, deployBlock: null, router: null },
+  4217: { pool: "0x9d32c9412d7766d303f33f8188b786d0ab2d1a09", deployBlock: 52937341, router: "0xf74f82aaabef64bef8b528eeaff32d88195c76a1" },
   // Base mainnet
-  8453: { pool: null, deployBlock: null, router: null },
+  8453: { pool: "0xecba273cbece6b3b26d8f5c95c52a9685fab45c6", deployBlock: 67978015, router: "0x1600413156a35989233cdfd22a5cf31444f3ad46" },
   // Ethereum mainnet
-  1: { pool: null, deployBlock: null, router: null },
+  1: { pool: "0x0754b84232f18f6718cf4b7fc6463863a7dae51d", deployBlock: 26589843, router: "0xbb7ff785e5250b8df98d26ec6d6de687eb8bc2e3" },
   // Elysium mainnet
-  99901: { pool: null, deployBlock: null, router: null },
+  99901: { pool: "0x10c4b04c78c9d4713877f36f0ded13ac61f487e1", deployBlock: 20559329, router: "0xf693e718f0a5608b435a1de9f9935b728cdf7611" },
   // BNB Chain mainnet
-  56: { pool: null, deployBlock: null, router: null },
+  56: { pool: "0x0fc0f7748907300c7f518ae6d5da4d501b5888a2", deployBlock: 138264905, router: "0xd1ac09f16c4a09c6048f4d9cee1322880a868507" },
   // Base Sepolia (testnet)
   84532: { pool: "0xe5449fdd96072c44fca678bcc5cc3733ba4a8e7c", deployBlock: 69176321, router: "0x0d717ffed340fec88c3db612c49c830ae9c974ab" },
   // Ethereum Sepolia (testnet)
