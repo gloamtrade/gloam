@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { DocsLayout } from "@/components/DocsLayout";
 import { mainnetPool } from "@/lib/mainnet";
-import { swapMainnets } from "@/lib/vaultSwap";
+import { swapMainnets, swapsPausedForMove } from "@/lib/vaultSwap";
 import { ELYSIUM } from "@/lib/elysium";
 import { BNB } from "@/lib/bnb";
 import { CASH_OUT_FEE_BPS, CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
@@ -394,8 +394,9 @@ cashOutFee(500_000_000n);                     // what the pool keeps on a 500 US
         sealed trade, which is retired: the on-chain sealed-swap path stays
         disabled on testnet, and the mainnet pools have no sealed swap at all.{" "}
         <Link href="/docs/private-swaps">Private swaps</Link> replaced it. They
-        go through a swap router on {swapMainnets()} mainnet, and from 0.5.0 the SDK
-        builds them: <code>buildSwapIntent</code>, with the refund and exit in
+        {swapsPausedForMove()
+          ? "go through a swap router, and are paused while balances move to the post-quantum vaults. From 0.5.0 the SDK builds them:"
+          : `go through a swap router on ${swapMainnets()} mainnet, and from 0.5.0 the SDK builds them:`} <code>buildSwapIntent</code>, with the refund and exit in
         the SDK README.
       </p>
 

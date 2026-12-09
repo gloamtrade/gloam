@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { swapsPausedForMove } from "@/lib/vaultSwap";
 import { DocsLayout } from "@/components/DocsLayout";
 import { mainnetPool } from "@/lib/mainnet";
 import { ELYSIUM } from "@/lib/elysium";
@@ -342,8 +343,17 @@ curl https://gloam.trade/api/v1/relay \\
         A private swap spends one note from the private balance, buys the other
         asset on a public DEX, and lands it back in the vault as a new note, all
         in one transaction the relay sends. It hides who swapped. The tokens and
-        the amounts are public, like any trade on that DEX. Swaps are live on
-        mainnet, on the networks <code>GET /api/v1/swaps</code> lists.
+        the amounts are public, like any trade on that DEX.{" "}
+        {swapsPausedForMove() ? (
+          <>
+            Swaps are paused while balances move to the post-quantum vaults; once they are back,{" "}
+            <code>GET /api/v1/swaps</code> lists the networks they run on.
+          </>
+        ) : (
+          <>
+            Swaps are live on mainnet, on the networks <code>GET /api/v1/swaps</code> lists.
+          </>
+        )}
       </p>
       <p>
         <code>POST /api/v1/relay</code> takes a swap with{" "}

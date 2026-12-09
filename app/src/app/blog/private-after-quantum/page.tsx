@@ -76,6 +76,12 @@ export default function PrivateAfterQuantumPost() {
       }
     >
       <p>
+        <strong>Update, 9 December 2026.</strong> The move is done. Every Gloam vault on an EVM
+        mainnet now checks hash-based proofs, with no trusted setup. Money added before the move
+        stays in the old vault until you move it: open the app and the Vault home shows Move to
+        the new vault.
+      </p>
+      <p>
         <strong>Update, 7 December 2026.</strong> The Ethereum Foundation now says BN254, the
         curve our vaults on EVM chains check proofs on, should be treated as insecure against
         ordinary computers too, not only quantum ones. That moves the proof upgrade from later to
@@ -135,16 +141,18 @@ export default function PrivateAfterQuantumPost() {
 
       <h2>What comes next</h2>
       <p>
-        Proofs are the last piece, and the timeline has changed. Our vaults on EVM chains check
+        Proofs were the last piece, and the timeline changed. Our vaults on EVM chains checked
         Groth16 proofs on BN254. On 6 December the Ethereum Foundation said BN254 should be
         treated as insecure even against ordinary computers. Someone who breaks it could forge new
         proofs. They still couldn&apos;t read old ones: the proofs hold nothing about you to pull
         out.
       </p>
       <p>
-        So we&apos;re moving the vaults to hash-based proofs now, not when quantum computers
-        arrive. We&apos;ll publish the design, and how balances move to the new vaults, before it
-        goes live.
+        So we moved the vaults to hash-based proofs now, not when quantum computers arrive. Since
+        9 December every Gloam vault on an EVM mainnet checks post-quantum proofs, and new
+        deposits go to the new vaults. Money added before stays in the old vault until its owner
+        moves it, in one transaction, and only the owner can start a move. Private swaps are
+        paused while balances move.
       </p>
       <p>
         We won&apos;t call Gloam quantum-proof, and nobody honest can yet. We&apos;d rather tell

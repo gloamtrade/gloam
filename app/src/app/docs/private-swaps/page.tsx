@@ -5,7 +5,7 @@ import Link from "next/link";
 import { AppLink } from "@/components/AppLink";
 import { DocsLayout } from "@/components/DocsLayout";
 import { FlowDiagram } from "@/components/docs/FlowDiagram";
-import { VAULT_SWAP_ROUTERS, VAULT_SWAP_V2_ROUTER, VAULT_SWAP_V3_ADDRESS, swapV3Live } from "@/lib/vaultSwap";
+import { VAULT_SWAP_ROUTERS, VAULT_SWAP_V2_ROUTER, VAULT_SWAP_V3_ADDRESS, swapV3Live, swapsPausedForMove } from "@/lib/vaultSwap";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 
 /** Private swaps v3 (lib/vaultSwap VAULT_SWAP_V3_LIVE), chain by chain: the page follows each switch. */
@@ -21,10 +21,14 @@ const NEW_CHAINS = [...(V3_BASE ? ["Base"] : []), ...(V3_ETHEREUM ? ["Ethereum"]
 const and = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 const WHERE = and(["Robinhood Chain", "Tempo", ...NEW_CHAINS, ...(V3_ELYSIUM ? ["Elysium"] : [])]);
 const V4_WHERE = and(["Robinhood Chain", ...NEW_CHAINS, ...(V3_ELYSIUM ? ["Elysium"] : [])]);
+/** Every mainnet vault moved to post-quantum proofs and the swap routers still run through the old vaults. */
+const PAUSED = swapsPausedForMove();
 
 export const metadata: Metadata = {
   title: "Private swaps",
-  description: `Swap straight from your private balance on ${WHERE} mainnet. Who swapped stays private; the tokens and the amounts are public, like any DEX trade.`,
+  description: PAUSED
+    ? "Private swaps are paused while balances move to the post-quantum vaults. Who swapped stays private; the tokens and the amounts are public, like any DEX trade."
+    : `Swap straight from your private balance on ${WHERE} mainnet. Who swapped stays private; the tokens and the amounts are public, like any DEX trade.`,
 };
 
 const VAULT = "0x39e28cde55cab798874746ac52cb4b5cc99a0194";
@@ -38,9 +42,13 @@ export default function DocsPrivateSwapsPage() {
   return (
     <DocsLayout
       title="Private swaps"
-      lede={`Swap one token for another straight from your private balance, on ${WHERE} mainnet. Who swapped stays private. The tokens and the amounts are public, like any trade on a DEX.`}
+      lede={
+        PAUSED
+          ? "Private swaps are paused while balances move to the post-quantum vaults, because the swap routers run through the old vaults. Here is how a swap works, for when they are back."
+          : `Swap one token for another straight from your private balance, on ${WHERE} mainnet. Who swapped stays private. The tokens and the amounts are public, like any trade on a DEX.`
+      }
       glance={[
-        { label: "Where", value: NEW_CHAINS.length ? `${2 + NEW_CHAINS.length} mainnets` : "RH + Tempo mainnet" },
+        { label: "Where", value: PAUSED ? "Paused for the move" : NEW_CHAINS.length ? `${2 + NEW_CHAINS.length} mainnets` : "RH + Tempo mainnet" },
         { label: "Who swapped", value: "Private" },
         { label: "Amounts", value: "Public" },
         { label: "Sent by", value: "The Gloam relay" },

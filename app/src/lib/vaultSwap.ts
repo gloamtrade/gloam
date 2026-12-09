@@ -129,6 +129,14 @@ export function liveSwapMainnets(): string {
   return names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
+/** True while no mainnet can start a private swap because their vaults moved (liveSwapMainnets empty). */
+export function swapsPausedForMove(): boolean {
+  return liveSwapMainnets() === "";
+}
+
+/** The one sentence the pages and messages use while swaps are paused for the move. */
+export const SWAPS_PAUSED_SENTENCE = "Private swaps are paused while balances move to the post-quantum vaults.";
+
 const v3Address = (chainId: number): Address | null => (v3On(chainId) ? VAULT_SWAP_V3_ADDRESS[chainId]! : null);
 
 /** The router new swaps go through, per chain. null: swaps are off there. */

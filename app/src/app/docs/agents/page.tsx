@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DocsLayout } from "@/components/DocsLayout";
-import { swapMainnets } from "@/lib/vaultSwap";
+import { swapMainnets, swapsPausedForMove } from "@/lib/vaultSwap";
 import { joinNames, liveMainnetNames } from "@/lib/mainnet";
 import { ELYSIUM_ENABLED } from "@/lib/elysium";
 import { BNB_ENABLED } from "@/lib/bnb";
@@ -726,8 +726,11 @@ GLOAM_VEYA_AGENT_ID=an-id-you-choose`}</code>
       <p>
         No fabricated fills, ever. If a private path is not live, the tool says so
         and returns a plan rather than a fake success.{" "}
-        <Link href="/docs/private-swaps">Private swaps</Link> are live on the{" "}
-        {swapMainnets()} mainnets, in the Gloam app, the SDK (<code>buildSwapIntent</code>) and the
+        <Link href="/docs/private-swaps">Private swaps</Link>{" "}
+        {swapsPausedForMove()
+          ? "are paused while balances move to the post-quantum vaults. They run"
+          : `are live on the ${swapMainnets()} mainnets,`}{" "}
+        in the Gloam app, the SDK (<code>buildSwapIntent</code>) and the
         MCP server (<code>gloam_execute_private_swap</code>): a swap hides who swapped, not the
         tokens or the amounts. The old sealed trade is retired. Shield, private send, cash out,
         swaps and disclosure are proof-gated. Mainnet uses the final keys from the 13-contributor
