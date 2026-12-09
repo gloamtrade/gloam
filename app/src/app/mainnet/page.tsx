@@ -5,7 +5,7 @@ import { Footer } from "@/components/Footer";
 import { Header } from "@/components/Header";
 import { FlowField } from "@/components/ui/FlowField";
 import { MAINNET_LAUNCH_LABEL, liveMainnetNames } from "@/lib/mainnet";
-import { swapMainnets } from "@/lib/vaultSwap";
+import { swapMainnets, swapsPausedForMove } from "@/lib/vaultSwap";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 import { SHOW_TESTNETS } from "@/lib/showTestnets";
 
@@ -26,7 +26,9 @@ const LIVE = [
   { title: MAINNETS, body: "Private payments on each mainnet, for people, teams and agents." },
   { title: "Free to pay", body: `Direct deposits and private payments are free. Cash-outs carry a ${CASH_OUT_FEE_PERCENT} fee.` },
   { title: "$GLOAM, held privately", body: "Shield $GLOAM next to USDG in the Robinhood Chain pool." },
-  { title: "Private swaps", body: `Swap from your private balance on ${swapMainnets()}. Who swapped stays private; the amounts are public.` },
+  swapsPausedForMove()
+    ? { title: "Post-quantum vaults", body: "Every mainnet vault checks hash-based proofs, with no trusted setup." }
+    : { title: "Private swaps", body: `Swap from your private balance on ${swapMainnets()}. Who swapped stays private; the amounts are public.` },
 ];
 
 export default function MainnetPage() {

@@ -1,4 +1,4 @@
-import { swapMainnets, swapV3Live } from "@/lib/vaultSwap";
+import { swapMainnets, swapV3Live, swapsPausedForMove } from "@/lib/vaultSwap";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AppLink } from "@/components/AppLink";
@@ -464,7 +464,9 @@ export default function WhitepaperPage() {
                   { term: "Prove", body: "Proofs of funds, payment and payroll totals, checked at /verify." },
                   {
                     term: "Swap",
-                    body: `Private swaps on ${swapMainnets()}${swapV3Live(8453) || swapV3Live(1) ? ", including Uniswap v4 on Base and Ethereum" : ""}: who swapped stays private, the amounts are public.`,
+                    body: swapsPausedForMove()
+                      ? "Private swaps, paused while balances move to the post-quantum vaults: who swapped stays private, the amounts are public."
+                      : `Private swaps on ${swapMainnets()}${swapV3Live(8453) || swapV3Live(1) ? ", including Uniswap v4 on Base and Ethereum" : ""}: who swapped stays private, the amounts are public.`,
                   },
                   { term: "Cash out", body: "To any wallet, or across chains." },
                 ]}

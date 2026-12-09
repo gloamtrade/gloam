@@ -5,7 +5,7 @@ import { baseSepoliaPool, ethereumSepoliaPayMemo, ethereumSepoliaPool, joinNames
 import { BASE_MAINNET_TOKENS, BASE_SEPOLIA_TOKENS, BNB_MAINNET_TOKENS, ELYSIUM_MAINNET_TOKENS, ETHEREUM_MAINNET_TOKENS, ETHEREUM_SEPOLIA_TOKENS, RH_MAINNET_TOKENS, TEMPO_MAINNET_TOKENS } from "@/lib/tokens";
 import { DEFAULT_MAX_GAS_GWEI } from "@/lib/relay/gasCeiling";
 import { getNetwork } from "@/lib/networks";
-import { VAULT_SWAP_ROUTERS, swapMainnets, swapV3Live } from "@/lib/vaultSwap";
+import { VAULT_SWAP_ROUTERS, swapMainnets, swapV3Live, swapsPausedForMove } from "@/lib/vaultSwap";
 import { GLOAM_OWNER, GLOAM_OWNER_SAFE, GLOAM_RELAYERS, GLOAM_TREASURY, MAINNET_POSEIDON_T3 } from "@/lib/contractDirectory";
 import { ELYSIUM, ELYSIUM_FLAG, ELYSIUM_LIVE_SINCE, ELYSIUM_RPC_DISPLAY, ELYSIUM_TESTNET, ELYSIUM_TESTNET_FLAG } from "@/lib/elysium";
 import { BNB, BNB_LIVE_SINCE } from "@/lib/bnb";
@@ -152,11 +152,21 @@ export default function DocsNetworksPage() {
         (<code>ShieldPoolPayments</code>) take shield, private send, cash out
         and proofs, and have no swap code.{" "}
         <Link href="/docs/private-swaps">Private swaps</Link>{" "}
-        run through a separate router on {swapMainnets()}, which uses
-        only the vault&apos;s normal calls
-        {SWAPLESS.length === 0
-          ? "."
-          : `; ${joinNames(SWAPLESS)} ${SWAPLESS.length === 1 ? "has" : "have"} no swap router yet.`}
+        {swapsPausedForMove() ? (
+          <>
+            run through a separate router, which uses only the vault&apos;s normal calls. The
+            routers run through the old vaults, so private swaps are paused while balances move to
+            the post-quantum vaults.
+          </>
+        ) : (
+          <>
+            run through a separate router on {swapMainnets()}, which uses
+            only the vault&apos;s normal calls
+            {SWAPLESS.length === 0
+              ? "."
+              : `; ${joinNames(SWAPLESS)} ${SWAPLESS.length === 1 ? "has" : "have"} no swap router yet.`}
+          </>
+        )}
       </p>
       <div className="overflow-x-auto">
         <table>

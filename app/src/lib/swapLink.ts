@@ -34,7 +34,7 @@ import { REQUEST_NAME_MAX, cleanRequestText, normalizeRequestAmount } from "./pa
 import { isLinkCodeShape, readLinkCode } from "./partnerCode";
 import { looksLikeGloam } from "./paymentNote";
 import { NATIVE_ETH_TOKEN, knownTokens } from "./tokens";
-import { VAULT_SWAP_ASSETS, swapMainnets, vaultSwapRouter } from "./vaultSwap";
+import { VAULT_SWAP_ASSETS, swapMainnets, vaultSwapRouter, SWAPS_PAUSED_SENTENCE, swapsPausedForMove } from "./vaultSwap";
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -170,7 +170,7 @@ export function readSwapLink(params: Params, fallback: NetworkKey): SwapLink | n
   } else if (swapsOn(fallback)) {
     on = fallback;
   } else {
-    problems.push(`This link names no network, and private swaps run on ${swapMainnets()}. Switch to one of them.`);
+    problems.push(swapsPausedForMove() ? SWAPS_PAUSED_SENTENCE : `This link names no network, and private swaps run on ${swapMainnets()}. Switch to one of them.`);
   }
 
   let from: SwapLinkToken | null = null;
@@ -245,9 +245,13 @@ export function swapsElsewhereNote(key: NetworkKey, hash: string): string | null
   const c = p.get("chain");
   if (isSwapLink(p) && c) {
     if (!isNetworkKey(c)) return "This swap link names a network Gloam does not run on. Check it with whoever sent it.";
-    if (!swapsOn(c)) return `This swap link is for ${networkName(getNetwork(c))}, where private swaps are not open. They run on ${swapMainnets()}.`;
+    if (!swapsOn(c)) {
+      return swapsPausedForMove()
+        ? SWAPS_PAUSED_SENTENCE
+        : `This swap link is for ${networkName(getNetwork(c))}, where private swaps are not open. They run on ${swapMainnets()}.`;
+    }
   }
-  return `Private swaps run on ${swapMainnets()}. Switch to one of them to swap.`;
+  return swapsPausedForMove() ? SWAPS_PAUSED_SENTENCE : `Private swaps run on ${swapMainnets()}. Switch to one of them to swap.`;
 }
 
 /** "Swap 100 USDG for TSLA", "Swap USDG for TSLA", "Get TSLA", "Swap 100 USDG", or "Swap" when nothing was filled in. */

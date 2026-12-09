@@ -5,7 +5,7 @@ import { DocsLayout } from "@/components/DocsLayout";
 import { FlowDiagram } from "@/components/docs/FlowDiagram";
 import { liveMainnetNames } from "@/lib/mainnet";
 import { SCREEN_LIST_INFO } from "@/lib/screening";
-import { swapMainnets } from "@/lib/vaultSwap";
+import { swapMainnets, swapsPausedForMove } from "@/lib/vaultSwap";
 import { RINGS_PRIVACY_NOTE, SOLANA_NAME, SOLANA_RINGS_ENABLED } from "@/lib/solanaRings/config";
 import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
 import { STARKNET_DOCS_NAME, STARKNET_DOCS_NOTE } from "../starknet/starknetDocs";
@@ -54,7 +54,9 @@ export default function DocsPrivacyPage() {
           {
             n: "!",
             title: "Private swaps (mainnet)",
-            body: `Swap from your private balance on ${swapMainnets()} mainnet. Who swapped stays private. The tokens and amounts show, like any DEX trade.`,
+            body: swapsPausedForMove()
+              ? "Paused while balances move to the post-quantum vaults. A swap from your private balance hides who swapped; the tokens and amounts show, like any DEX trade."
+              : `Swap from your private balance on ${swapMainnets()} mainnet. Who swapped stays private. The tokens and amounts show, like any DEX trade.`,
           },
           {
             n: "!",
