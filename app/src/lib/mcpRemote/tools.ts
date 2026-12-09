@@ -13,7 +13,7 @@ import { EMBEDDED_WALLETS } from "@/lib/embeddedWallet";
 import { MAINNET_ENABLED, getNetwork, NETWORK_KEYS, isNetworkKey, networkName, type GloamNetwork, type NetworkKey } from "@/lib/networks";
 import { MAINNET_LAUNCH_ISO } from "@/lib/mainnet";
 import { parseUnits, type Address } from "viem";
-import { swapMainnets, swapRouterFor, vaultSwapRouter } from "@/lib/vaultSwap";
+import { liveSwapMainnets, swapRouterFor, vaultSwapRouter } from "@/lib/vaultSwap";
 import { SWAP_PUBLIC_LINE, SWAP_QUOTE_PER_MINUTE, SwapQuoteError, quoteSwapServer, type SwapQuote } from "@/lib/swapQuote";
 import { knownTokens, shieldTokensFor } from "@/lib/tokens";
 import { SDK_VERSION, STARKNET_FEES, STARKNET_PRIVACY, STARKNET_PRIVACY_NOTE, redactRpcUrl } from "@gloamtrade/sdk";
@@ -185,17 +185,35 @@ const ETHEREUM_LINE = NETWORK_KEYS.includes("ethereum-mainnet")
 /** Base Sepolia, when it is in: a testnet on the mainnet vault and keys. */
 const BASE_TESTNET_LINE =
   (BASE_TESTNET
-    ? " Base Sepolia (84532) is a testnet too, but runs the mainnet vault with the final keys, deposit limits and the cash-out fee."
+    ? NETWORK_KEYS.includes("base") && getNetwork("base").proofSystem === "pq"
+      ? " Base Sepolia (84532) is a testnet too, but runs the mainnet vault code with post-quantum proofs, deposit limits and the cash-out fee."
+      : " Base Sepolia (84532) is a testnet too, but runs the mainnet vault with the final keys, deposit limits and the cash-out fee."
     : "") +
   (ETHEREUM_TESTNET
     ? " Ethereum Sepolia (11155111) is a testnet on the mainnet vault as well, with the final keys, deposit limits and the cash-out fee."
     : "");
 
+/** The mainnets and the ones whose vault checks post-quantum proofs (lib/pqVaults). */
+const MAINNET_NETS = NETWORK_KEYS.map((k) => getNetwork(k)).filter((n) => !n.testnet);
+const PQ_MAINNETS = MAINNET_NETS.filter((n) => n.proofSystem === "pq");
+const PROOFS_TEXT = !PQ_MAINNETS.length
+  ? ", with the trusted setup's final keys (13 contributors) and deposit limits."
+  : `, with deposit limits. ${
+      PQ_MAINNETS.length === MAINNET_NETS.length ? "Every mainnet vault checks" : `The vaults on ${andList(PQ_MAINNETS.map((n) => n.label))} check`
+    } post-quantum proofs (hash-based, no trusted setup). Notes made before the move stay in the old vaults, which check Groth16 proofs made with the trusted setup's final keys (13 contributors), until their owner moves them (in the app, or with gloam_move_to_new_vault in the local server).`;
+const NOT_REVIEWED = PQ_MAINNETS.length
+  ? "the swap routers, circuits, app and relay were not part of it, nor the post-quantum verifiers and move routers (the new vaults run the same vault code)"
+  : "the swap routers, circuits, app and relay were not part of it";
+const LIVE_SWAPS = liveSwapMainnets();
+const SWAPS_TEXT = LIVE_SWAPS
+  ? ` Private swaps are live on ${LIVE_SWAPS} mainnet: who swapped stays private, the tokens and amounts are public. This server quotes them (gloam_swap_quote) and never makes one: swap in the app (Vault > Swap) or with the local server (${LOCAL_SERVER}).`
+  : " Private swaps are paused on the mainnets while balances move to the post-quantum vaults (the swap routers run through the old vaults).";
+
 /** Where Gloam runs, as one honest line. Testnets only until a mainnet pool is filled in. */
 const STATUS = MAINNET_ENABLED
   ? `Mainnet: ${andList(
       NETWORK_KEYS.filter((k) => !getNetwork(k).testnet).map((k) => `${getNetwork(k).label} (${getNetwork(k).chainId})`)
-    )}, with the trusted setup's final keys (13 contributors) and deposit limits. Direct deposits and private payments are free; a cash out costs ${CASH_OUT_FEE_PERCENT}. Reviewed internally before launch, and Kann Audits reviewed the vault contracts (report, 1 November 2026: gloam.trade/security) and found no Critical, High or Medium issues; the swap routers, circuits, app and relay were not part of it. Testnets: Tempo Moderato (42431) and Robinhood Chain testnet (46630), with development keys.${BASE_TESTNET_LINE}${ETHEREUM_LINE} Private swaps are live on ${swapMainnets()} mainnet: who swapped stays private, the tokens and amounts are public. This server quotes them (gloam_swap_quote) and never makes one: swap in the app (Vault > Swap) or with the local server (${LOCAL_SERVER}). The old private trade (sealed swaps) is retired.`
+    )}${PROOFS_TEXT} Direct deposits and private payments are free; a cash out costs ${CASH_OUT_FEE_PERCENT}. Reviewed internally before launch, and Kann Audits reviewed the vault contracts (report, 1 November 2026: gloam.trade/security) and found no Critical, High or Medium issues; ${NOT_REVIEWED}. Testnets: Tempo Moderato (42431) and Robinhood Chain testnet (46630), with development keys.${BASE_TESTNET_LINE}${ETHEREUM_LINE}${SWAPS_TEXT} The old private trade (sealed swaps) is retired.`
   : `Testnet only: Tempo Moderato (42431) and Robinhood Chain testnet (46630). Testnet proofs use development keys; the production ceremony is done (13 contributors) and mainnet deploys its final keys.${BASE_TESTNET_LINE} The old private trade (sealed swaps) is retired.`;
 
 const WHAT_IS_PUBLIC =
@@ -236,7 +254,7 @@ export const TOOLS: Tool[] = [
     title: "Networks and assets",
     description:
       (MAINNET_ENABLED
-      ? `The networks Gloam runs on, mainnets first, with each vault (pool) address, the private swap routers (${swapMainnets()} mainnet), the assets you can deposit (on mainnet: ${MAINNET_DEPOSITS_TEXT}; on testnet: OUSD and PathUSD on Tempo, USDG and ETH on Robinhood Chain, and more on Base Sepolia and Ethereum Sepolia${ELYSIUM_TESTNET_ON ? ", and test USDC on Elysium testnet" : ""}), explorers, RPCs and the testnet faucets.`
+      ? `The networks Gloam runs on, mainnets first, with each vault (pool) address, ${LIVE_SWAPS ? `the private swap routers (${LIVE_SWAPS} mainnet), ` : ""}the assets you can deposit (on mainnet: ${MAINNET_DEPOSITS_TEXT}; on testnet: OUSD and PathUSD on Tempo, USDG and ETH on Robinhood Chain, and more on Base Sepolia and Ethereum Sepolia${ELYSIUM_TESTNET_ON ? ", and test USDC on Elysium testnet" : ""}), explorers, RPCs and the testnet faucets.`
       : "The networks Gloam runs on, with each vault (pool) address, the assets you can deposit (OUSD and PathUSD on Tempo, USDG and ETH on Robinhood Chain), explorers, RPCs and faucets.") +
       (SOLANA_RINGS_ENABLED ? ` With no network given, also Gloam on ${SOLANA_NAME} (Helius Privacy Rings: in the app, the SDK and the local MCP server), listed apart.` : "") +
       (STARKNET_ENABLED ? ` With no network given, also Gloam on ${STARKNET_NAME} (Starknet's privacy pool: in the app, the SDK and the local MCP server), listed apart.` : ""),
@@ -787,7 +805,11 @@ async function swapQuote(args: Args, ctx: ToolContext): Promise<CallToolResult> 
   const n = getNetwork(network);
   const r = n.pool ? swapRouterFor(n.chainId) : null;
   if (!r) {
-    return fail(`Private swaps are not live on ${networkName(n)}. They are live on ${swapMainnets()} mainnet. Pick one of those networks.`);
+    return fail(
+      LIVE_SWAPS
+        ? `Private swaps are not live on ${networkName(n)}. They are live on ${LIVE_SWAPS} mainnet. Pick one of those networks.`
+        : "Private swaps are paused while balances move to the post-quantum vaults."
+    );
   }
   const fromIn = optString(args, "from", 64);
   const toIn = optString(args, "to", 64);

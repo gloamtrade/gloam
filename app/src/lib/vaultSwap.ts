@@ -109,6 +109,26 @@ export function swapMainnets(): string {
   return names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
+/**
+ * The mainnets where a new private swap can start now: swapMainnets() less any chain
+ * whose vault moved to post-quantum proofs (vaultSwapRouter null there, the routers
+ * run through the old vaults). "" when there is none.
+ */
+export function liveSwapMainnets(): string {
+  const names = (
+    [
+      [4663, "Robinhood Chain"],
+      [4217, "Tempo"],
+      [8453, "Base"],
+      [1, "Ethereum"],
+      [99901, "Elysium"],
+    ] as const
+  )
+    .filter(([id]) => vaultSwapRouter(id) !== null)
+    .map(([, name]) => name);
+  return names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
 const v3Address = (chainId: number): Address | null => (v3On(chainId) ? VAULT_SWAP_V3_ADDRESS[chainId]! : null);
 
 /** The router new swaps go through, per chain. null: swaps are off there. */
