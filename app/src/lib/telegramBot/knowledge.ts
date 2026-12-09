@@ -28,6 +28,7 @@ import { RINGS_PAYROLL_NOTE, RINGS_PRIVACY_NOTE, SOLANA_CLAIM_LINKS_ENABLED, SOL
 import { STARKNET_PRIVACY, STARKNET_PRIVACY_NOTE } from "@gloamtrade/sdk";
 import { STARKNET_CASHOUT_SOLANA, STARKNET_ENABLED, STARKNET_NETWORK, starknetConfig } from "@/lib/starknetPrivacy/config";
 import { VAULT_SWAP_V2_ROUTER, swapV3Live } from "@/lib/vaultSwap";
+import { movedToPq } from "@/lib/pqVaults";
 import { voteFacts } from "@/lib/vote/glim";
 import {
   CONTEST,
@@ -611,6 +612,30 @@ function ethereumSepoliaFacts(): string | null {
   ].join("\n");
 }
 
+/**
+ * What Glim knows about the post-quantum vaults, once a live mainnet has moved
+ * (lib/pqVaults). It comes first, so it overrides the older lines on proofs, keys
+ * and private swaps below it.
+ */
+export function pqVaultFacts(): string | null {
+  const live = MAINNET_CHAINS.filter((c) => mainnetChainPool(c.chainId));
+  const moved = live.filter((c) => movedToPq(c.chainId));
+  if (!moved.length) return null;
+  const where =
+    moved.length === live.length
+      ? `Every Gloam vault on an EVM mainnet (${joinNames(moved.map((c) => c.name))}) now checks`
+      : `The Gloam vaults on ${joinNames(moved.map((c) => c.name))} now check`;
+  return [
+    "POST-QUANTUM VAULTS (the current state; overrides any line below about proofs, proving keys, the trusted setup or private swaps)",
+    `- ${where} post-quantum proofs: hash-based, with no trusted setup and no proving keys. Call it post-quantum, never quantum-proof.`,
+    "- Why now: on 6 December 2026 the Ethereum Foundation said BN254, the curve the old vaults' Groth16 proofs use, should be treated as insecure even against ordinary computers. Someone who broke it could forge new proofs. Old proofs hold nothing about anyone to pull out.",
+    "- New deposits go to the new vaults. Money added before the move stays in the old vault until its owner moves it: the Vault home shows Move to the new vault, which moves each note to a fresh note in the new vault in one transaction. The old vault's cash-out fee comes off on the way. A move needs the note's own proof, so only its owner can start one.",
+    "- Proofs are still made in the browser. They are bigger now: about 61 KB for a deposit and 152 KB for a payment or cash out.",
+    "- Private swaps are paused on the moved mainnets while balances move, because the swap routers run through the old vaults. Say they will come back, and never give a date.",
+    "- The trusted setup (13 contributors) made the old vaults' keys. It still covers notes in the old vaults and nothing in the new ones.",
+  ].join("\n");
+}
+
 /** What Glim knows about the live mainnets. Only the chains with a pool are named. */
 function mainnetLiveFacts(): string {
   const rh = mainnetPool(4663) !== null;
@@ -819,5 +844,6 @@ export function knowledgeBlock(): string {
     ISSUES.trim(),
     `OFFICIAL LINKS (the only ones you may share)\n${OFFICIAL_LINKS.map((l) => `- ${l}`).join("\n")}`,
   ].join("\n\n");
-  return `${mainnetLiveFacts()}\n\n${block}`;
+  const pq = pqVaultFacts();
+  return `${pq ? `${pq}\n\n` : ""}${mainnetLiveFacts()}\n\n${block}`;
 }

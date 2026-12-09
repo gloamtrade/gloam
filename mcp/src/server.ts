@@ -525,7 +525,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
             network: describeNetwork(n),
             chainId: n.chainId,
             pool: n.pool,
-            keys: n.ceremony === "production" ? "the trusted setup's final keys" : "dev keys",
+            keys: n.proofSystem === "pq" ? "none: hash-based proofs need no trusted setup" : n.ceremony === "production" ? "the trusted setup's final keys" : "dev keys",
             proofs: n.proofSystem === "pq" ? "post-quantum (hash-based)" : "Groth16",
             ...(n.legacyVault
               ? { oldVault: n.legacyVault.pool, moveRouter: n.moveRouter, move: "Notes in the old vault move with gloam_move_to_new_vault." }
