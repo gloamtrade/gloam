@@ -226,7 +226,9 @@ function seed(): DemoState {
     const s = SEEDS[key];
     if (!s) continue;
     if (!net.pool) continue;
-    const pool = net.pool;
+    // A network that moved to its post-quantum vault (lib/pqVaults): the wallet's notes
+    // wait in the old one, as a real wallet's do the day it moves.
+    const pool = net.legacyVault?.pool ?? net.pool;
     // Spread the wallet's leaves through the recent part of the tree.
     let leaf = s.leaves - 180;
     s.notes.forEach(([symbol, amount, days, change], i) => {

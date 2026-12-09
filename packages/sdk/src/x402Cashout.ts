@@ -25,12 +25,17 @@
  *                      Unshielded(nullifier, USDG, payTo, G)
  *   X-PAYMENT          base64 JSON { scheme: "gloam-cashout", txHash, quoteId }
  *
+ * Gloam's vaults on Robinhood Chain (gloamCashoutVaults): the vault the scheme
+ * launched with (GLOAM_CASHOUT_VAULT, Groth16) and, once PQ_VAULTS names it,
+ * the chain's post-quantum vault. A note cashes out from the vault it sits in.
+ *
  * The gateway looks the quote up by quoteId and checks the receipt
  * (verifyGloamCashout): no other open quote shares the quote's payTo and G,
- * the Unshielded log from the vault with amount G, the USDG Transfer from the
- * vault to payTo of at least the price, a block time inside the quote window,
- * and that it has not seen the txHash before (its own store). The chain does
- * not carry the quoteId, so (payTo, G) is what ties a cash out to one quote.
+ * the Unshielded log from one of those vaults with amount G, the USDG Transfer
+ * from that vault to payTo of at least the price, a block time inside the
+ * quote window, and that it has not seen the txHash before (its own store).
+ * The chain does not carry the quoteId, so (payTo, G) is what ties a cash out
+ * to one quote.
  *
  * Nothing secret leaves the payer: the header carries a public tx hash and the
  * gateway's own quoteId. Never the note, a key or the private balance.
@@ -43,6 +48,7 @@ import { readCashOutFeeBps, type FeeReader } from "./fee.js";
 import type { GloamIntent, IntentExec } from "./intents.js";
 import { MAINNET_POOLS } from "./mainnet.js";
 import type { PoseidonMerklePath } from "./merkle.js";
+import { PQ_VAULTS, pqVaultFor, type PqVaultInput } from "./pq.js";
 import type { Prover } from "./prove.js";
 import { relayIntent, type RelayOptions } from "./relay.js";
 import { UNSHIELDED_EVENT } from "./swap.js";
@@ -55,10 +61,32 @@ export const GLOAM_CASHOUT_CHAIN_ID = RH_MAINNET_CHAIN_ID;
 /** USDG on Robinhood Chain mainnet, 6 decimals. */
 export const GLOAM_CASHOUT_ASSET: Address = getAddress(RH_MAINNET_USDG);
 export const GLOAM_CASHOUT_DECIMALS = 6;
-/** The Gloam vault on Robinhood Chain mainnet. The unshield, and so the Unshielded log, comes from here. */
+/**
+ * The Gloam vault on Robinhood Chain mainnet the scheme launched with (Groth16).
+ * Kept for compatibility: a cash out comes from this vault or, once PQ_VAULTS
+ * names it, from the chain's post-quantum vault. gloamCashoutVaults lists both.
+ */
 export const GLOAM_CASHOUT_VAULT: Address = getAddress(MAINNET_POOLS[4663].pool!);
 /** The tag added to the gross amount runs from 1 to this. */
 export const GLOAM_CASHOUT_TAG_MAX = 9999;
+
+/**
+ * Gloam's vaults on Robinhood Chain mainnet that a gloam-cashout payment can
+ * come from: GLOAM_CASHOUT_VAULT, and the chain's post-quantum vault once
+ * PQ_VAULTS names it (notes there prove with the hash-based system). A note
+ * cashes out from the vault it sits in, so during the move both pay. The old
+ * vault is first. `table` is for tests; leave it out.
+ */
+export function gloamCashoutVaults(table: Record<number, PqVaultInput> = PQ_VAULTS): Address[] {
+  const pq = pqVaultFor(GLOAM_CASHOUT_CHAIN_ID, table);
+  return pq && !isAddressEqual(pq.pool, GLOAM_CASHOUT_VAULT) ? [GLOAM_CASHOUT_VAULT, getAddress(pq.pool)] : [GLOAM_CASHOUT_VAULT];
+}
+
+/** True when `vault` is one of gloamCashoutVaults(), in any letter case. */
+export function isGloamCashoutVault(vault: string | null | undefined, table: Record<number, PqVaultInput> = PQ_VAULTS): boolean {
+  if (typeof vault !== "string" || !isAddress(vault, { strict: false })) return false;
+  return gloamCashoutVaults(table).some((v) => isAddressEqual(v, vault as Address));
+}
 
 /** One gloam-cashout entry in a 402's `accepts`, as read (parseGloamCashoutRequirement). */
 export interface GloamCashoutRequirement {
@@ -76,7 +104,7 @@ export interface GloamCashoutRequirement {
   maxTimeoutSeconds?: number;
   /** When the quote stops being payable, unix seconds, when the gateway sends one. */
   expiresAt?: number;
-  /** The vault the gateway expects the cash out from, when it names one. */
+  /** The vault the gateway expects the cash out from, when it names one: one of gloamCashoutVaults(). */
   vault?: string;
   resource?: string;
   description?: string;
@@ -240,9 +268,10 @@ export interface GloamCashoutCheckOptions {
 
 /**
  * Why a gloam-cashout requirement must not be paid, or null when it can be:
- * network eip155:4663, asset USDG, the Gloam vault (when the entry names one),
- * payTo a 0x address a cash out can reach, amount a whole positive number, a
- * quoteId, a cap (maxAmount) at or above the amount, and not expired.
+ * network eip155:4663, asset USDG, one of Gloam's vaults (gloamCashoutVaults,
+ * when the entry names one), payTo a 0x address a cash out can reach, amount a
+ * whole positive number, a quoteId, a cap (maxAmount) at or above the amount,
+ * and not expired.
  */
 export function gloamCashoutProblem(req: GloamCashoutRequirement, opts: GloamCashoutCheckOptions): GloamCashoutRefusal | null {
   const no = (code: GloamCashoutRefusalCode, m: string) => new GloamCashoutRefusal(code, m);
@@ -254,8 +283,9 @@ export function gloamCashoutProblem(req: GloamCashoutRequirement, opts: GloamCas
   if (!isAddress(String(req.asset), { strict: false }) || !isAddressEqual(req.asset as Address, GLOAM_CASHOUT_ASSET)) {
     return no("wrong_asset", `A ${GLOAM_CASHOUT_SCHEME} payment is in USDG (${GLOAM_CASHOUT_ASSET}), not ${req.asset || "an unnamed asset"}.`);
   }
-  if (req.vault !== undefined && (!isAddress(req.vault, { strict: false }) || !isAddressEqual(req.vault as Address, GLOAM_CASHOUT_VAULT))) {
-    return no("wrong_vault", `The quote names the vault ${req.vault}. Gloam's vault on Robinhood Chain is ${GLOAM_CASHOUT_VAULT}.`);
+  if (req.vault !== undefined && !isGloamCashoutVault(req.vault)) {
+    const vaults = gloamCashoutVaults();
+    return no("wrong_vault", `The quote names the vault ${req.vault}. Gloam's ${vaults.length > 1 ? `vaults on Robinhood Chain are ${vaults.join(" and ")}` : `vault on Robinhood Chain is ${vaults[0]}`}.`);
   }
   if (!isAddress(String(req.payTo), { strict: false })) return no("bad_payee", "payTo is not a 0x address.");
   const lost = cashOutTargetProblem(req.payTo, { chainId: GLOAM_CASHOUT_CHAIN_ID, pool: GLOAM_CASHOUT_VAULT });
@@ -341,11 +371,22 @@ export interface GloamCashoutQuoteAmounts {
 }
 
 /**
- * G for a price and a tag you already hold, at the vault's fee right now
- * (withdrawFeeBps, read live). Pass a client on Robinhood Chain, an rpcUrl, or
- * neither for the public RPC. The fee can change on a 3-day timelock, so read
- * it per quote, not once. To pick the tag, use reserveCashoutGross: it keeps G
- * unique among your open quotes to a payTo.
+ * The fee a quote is priced at: the highest live withdrawFeeBps() among
+ * gloamCashoutVaults(). The payer cashes out from the vault its note is in, so
+ * pricing at the highest fee gives payTo at least the price from either one.
+ */
+export async function readGloamCashoutFeeBps(client: FeeReader): Promise<number> {
+  const fees = await Promise.all(gloamCashoutVaults().map((v) => readCashOutFeeBps(client, v)));
+  return Math.max(...fees);
+}
+
+/**
+ * G for a price and a tag you already hold, at the vaults' fee right now
+ * (readGloamCashoutFeeBps: withdrawFeeBps, read live, the highest of Gloam's
+ * vaults). Pass a client on Robinhood Chain, an rpcUrl, or neither for the
+ * public RPC. The fee can change on a 3-day timelock, so read it per quote, not
+ * once. To pick the tag, use reserveCashoutGross: it keeps G unique among your
+ * open quotes to a payTo.
  */
 export async function quoteGross(
   price: bigint,
@@ -353,7 +394,7 @@ export async function quoteGross(
   opts: { client?: FeeReader; rpcUrl?: string } = {}
 ): Promise<GloamCashoutQuoteAmounts> {
   const client = opts.client ?? rhClient(opts.rpcUrl);
-  const feeBps = await readCashOutFeeBps(client, GLOAM_CASHOUT_VAULT);
+  const feeBps = await readGloamCashoutFeeBps(client);
   const gross = cashoutGross(price, tag, feeBps);
   const fee = cashOutFee(gross, feeBps);
   return { gross, feeBps, fee, payeeReceives: gross - fee, tag: BigInt(tag) };
@@ -385,7 +426,7 @@ export interface ReserveCashoutGrossParams {
    * (issuedAt + windowSec) has passed.
    */
   reserve: (key: string, gross: bigint, tag: bigint) => boolean | Promise<boolean>;
-  /** The vault's fee in bps. Default: read live (withdrawFeeBps), as quoteGross does. */
+  /** The vaults' fee in bps. Default: read live (readGloamCashoutFeeBps), as quoteGross does. */
   bps?: number;
   client?: FeeReader;
   rpcUrl?: string;
@@ -405,7 +446,7 @@ export async function reserveCashoutGross(p: ReserveCashoutGrossParams): Promise
   if (!isAddress(String(p.payTo), { strict: false })) throw new Error("payTo must be a 0x address");
   if (typeof p.price !== "bigint" || p.price <= 0n) throw new Error("price must be a positive bigint");
   if (typeof p.reserve !== "function") throw new Error("reserve is required: it claims (payTo, G) in your store");
-  const feeBps = p.bps ?? (await readCashOutFeeBps(p.client ?? rhClient(p.rpcUrl), GLOAM_CASHOUT_VAULT));
+  const feeBps = p.bps ?? (await readGloamCashoutFeeBps(p.client ?? rhClient(p.rpcUrl)));
   const start = p.startTag ?? (crypto.getRandomValues(new Uint32Array(1))[0]! % GLOAM_CASHOUT_TAG_MAX) + 1;
   if (!Number.isInteger(start) || start < 1 || start > GLOAM_CASHOUT_TAG_MAX) throw new Error(`startTag must be 1 to ${GLOAM_CASHOUT_TAG_MAX}`);
   for (let i = 0; i < GLOAM_CASHOUT_TAG_MAX; i++) {
@@ -462,19 +503,46 @@ export interface GloamCashoutNote {
 
 export interface BuildGloamCashoutParams extends GloamCashoutCheckOptions {
   requirement: GloamCashoutRequirement;
-  /** A USDG note of exactly G in the Robinhood Chain vault. */
+  /** A USDG note of exactly G in `vault`. */
   note: GloamCashoutNote;
-  /** The unshield prover (artifactProver over the unshield circuit, mainnet keys). */
+  /**
+   * The vault the note sits in, one of gloamCashoutVaults(): the cash out comes
+   * from there. Default GLOAM_CASHOUT_VAULT (the old vault).
+   */
+  vault?: string;
+  /**
+   * The unshield prover for that vault: Groth16 with the mainnet keys for the
+   * old vault (artifactProver over the unshield circuit), the hash-based prover
+   * (pqProver) for the post-quantum vault.
+   */
   prove: Prover;
 }
 
 /**
+ * The vault a cash out comes from: `vault` (default GLOAM_CASHOUT_VAULT),
+ * checksummed. Refused when it is not one of gloamCashoutVaults(), or when the
+ * quote names another vault.
+ */
+export function gloamCashoutVaultFor(req: GloamCashoutRequirement, vault?: string): Address {
+  const from = vault ?? GLOAM_CASHOUT_VAULT;
+  if (!isGloamCashoutVault(from)) {
+    throw new GloamCashoutRefusal("wrong_vault", `${from} is not Gloam's vault on Robinhood Chain (${gloamCashoutVaults().join(", ")}).`);
+  }
+  if (req.vault !== undefined && !same(req.vault, from)) {
+    throw new GloamCashoutRefusal("wrong_vault", `The quote asks for a cash out from the vault ${req.vault}, and this note is in ${getAddress(from)}.`);
+  }
+  return getAddress(from);
+}
+
+/**
  * The unsigned cash out for a gloam-cashout quote: an unshield of exactly G of
- * USDG to payTo from the Robinhood Chain vault. Checks the quote first
- * (gloamCashoutProblem) and refuses a note that is not exactly G.
+ * USDG to payTo from the vault the note is in (`vault`, default the old one).
+ * Checks the quote first (gloamCashoutProblem) and refuses a note that is not
+ * exactly G.
  */
 export async function buildGloamCashoutIntent(params: BuildGloamCashoutParams): Promise<GloamIntent<"unshield"> & { exec: IntentExec; gross: bigint; payTo: Address }> {
   const { gross, payTo } = assertGloamCashoutPayable(params.requirement, params);
+  const vault = gloamCashoutVaultFor(params.requirement, params.vault);
   if (params.note.amountWei !== gross) {
     throw new Error(
       `The note holds ${params.note.amountWei} base units and the quote asks for exactly ${gross}. A cash out spends a whole note: split one first with a private send to yourself (buildPrivateSendIntent), or use GloamAgent.payX402Cashout, which does it.`
@@ -487,7 +555,7 @@ export async function buildGloamCashoutIntent(params: BuildGloamCashoutParams): 
     to: payTo,
     path: params.note.path,
     prove: params.prove,
-    poolAddress: GLOAM_CASHOUT_VAULT,
+    poolAddress: vault,
     chainId: GLOAM_CASHOUT_CHAIN_ID,
   });
   return { ...intent, gross, payTo };
@@ -514,7 +582,8 @@ export interface PaidGloamCashout {
 /**
  * Pay a gloam-cashout quote: build the cash out of exactly G to payTo, send it
  * (the Gloam relay by default), wait until it is mined, check the receipt shows
- * the vault's Unshielded log for it, and return the txHash and the X-PAYMENT
+ * the Unshielded log for it from the vault the note is in (`vault`), and
+ * return the txHash and the X-PAYMENT
  * header. A send that throws may still land: look its note up before paying
  * the same quote again.
  */
@@ -525,8 +594,9 @@ export async function payGloamCashout(params: PayGloamCashoutParams): Promise<Pa
   const receipt = await params.client.waitForTransactionReceipt({ hash: txHash });
   if (receipt.status !== "success") throw new Error(`The cash out reverted (${txHash}).`);
   const nullifier = intent.exec.args[2] as Hex;
+  const vault = intent.exec.poolAddress;
   const logs = receipt.logs as readonly { address: string; topics: readonly string[]; data: string }[];
-  if (!unshieldedLogs(logs).some((l) => same(l.address, GLOAM_CASHOUT_VAULT) && same(l.nullifier, nullifier) && same(l.to, intent.payTo) && l.amount === intent.gross)) {
+  if (!unshieldedLogs(logs).some((l) => same(l.address, vault) && same(l.nullifier, nullifier) && same(l.to, intent.payTo) && l.amount === intent.gross)) {
     throw new Error(`The transaction ${txHash} succeeded, but the cash out inside it did not happen.`);
   }
   const payment: GloamCashoutPayment = { scheme: GLOAM_CASHOUT_SCHEME, txHash, quoteId: params.requirement.quoteId };
@@ -615,9 +685,10 @@ export const GLOAM_CASHOUT_REPLAY_NOTE =
  * Gateway side: check a gloam-cashout payment against the quote it answers.
  *   0. with openQuoteIds: the quote is the only open quote at its payTo and G
  *   1. the receipt exists on Robinhood Chain and succeeded
- *   2. it has Unshielded(nullifier, USDG, payTo, G) emitted by the Gloam vault
- *      (a log with that shape from any other contract does not count)
- *   3. it has a USDG Transfer from the vault to payTo of at least the price
+ *   2. it has Unshielded(nullifier, USDG, payTo, G) emitted by one of Gloam's
+ *      vaults, gloamCashoutVaults() (a log with that shape from any other
+ *      contract does not count)
+ *   3. it has a USDG Transfer from that vault to payTo of at least the price
  *   4. the block time is inside [issuedAt, issuedAt + windowSec]
  * ok is true only when all of them pass. It does NOT check that the txHash is
  * unused: that store is yours (see `replay`). Pass a client, an rpcUrl, or
@@ -683,22 +754,33 @@ export async function verifyGloamCashout(args: {
 
   const logs = receipt.logs as readonly RawLog[];
   const unshields = unshieldedLogs(logs).filter((l) => same(l.asset, GLOAM_CASHOUT_ASSET));
-  const fromVault = unshields.filter((l) => same(l.address, GLOAM_CASHOUT_VAULT));
+  // Gloam's vaults on Robinhood Chain: the old one, and the post-quantum one once PQ_VAULTS names it.
+  const vaults = gloamCashoutVaults();
+  const fromVault = unshields.filter((l) => vaults.some((v) => same(l.address, v)));
   if (!fromVault.length) {
     return unshields.length
-      ? fail("not_vault", "The Unshielded log in this transaction was not emitted by the Gloam vault.", at)
-      : fail("no_unshield", "This transaction has no USDG cash out from the Gloam vault.", at);
+      ? fail("not_vault", "The Unshielded log in this transaction was not emitted by a Gloam vault.", at)
+      : fail("no_unshield", "This transaction has no USDG cash out from a Gloam vault.", at);
   }
   const toPayee = fromVault.filter((l) => same(l.to, quote.payTo));
   if (!toPayee.length) return fail("wrong_payee", "The cash out in this transaction pays a different address than the quote's payTo.", at);
-  const exact = toPayee.find((l) => l.amount === gross);
-  if (!exact) return fail("wrong_amount", `The cash out is for ${toPayee[0]!.amount ?? "an unreadable amount"}, not the quoted ${gross}.`, at);
+  const exacts = toPayee.filter((l) => l.amount === gross);
+  if (!exacts.length) return fail("wrong_amount", `The cash out is for ${toPayee[0]!.amount ?? "an unreadable amount"}, not the quoted ${gross}.`, at);
 
-  const transfers = logs
-    .filter((l) => same(l.address, GLOAM_CASHOUT_ASSET) && l.topics[0] === TRANSFER_TOPIC && l.topics.length === 3)
-    .filter((l) => same(l.topics[1] ?? "", word(GLOAM_CASHOUT_VAULT)) && same(l.topics[2] ?? "", word(quote.payTo)))
-    .map((l) => amountOf(l.data) ?? 0n);
-  const received = transfers.reduce((m, v) => (v > m ? v : m), 0n);
+  // The USDG reaches payTo from the vault that emitted that Unshielded log.
+  const transfersFrom = (vault: string) =>
+    logs
+      .filter((l) => same(l.address, GLOAM_CASHOUT_ASSET) && l.topics[0] === TRANSFER_TOPIC && l.topics.length === 3)
+      .filter((l) => same(l.topics[1] ?? "", word(vault)) && same(l.topics[2] ?? "", word(quote.payTo)))
+      .map((l) => amountOf(l.data) ?? 0n);
+  const most = (xs: bigint[]) => xs.reduce((m, v) => (v > m ? v : m), 0n);
+  let exact = exacts[0]!;
+  let transfers = transfersFrom(exact.address);
+  for (const l of exacts.slice(1)) {
+    const t = transfersFrom(l.address);
+    if (most(t) > most(transfers)) [exact, transfers] = [l, t];
+  }
+  const received = most(transfers);
   const found = { ...at, nullifier: exact.nullifier as Hex, received };
   if (received < price) {
     return fail("short_transfer", transfers.length ? `payTo received ${received} USDG base units, below the price of ${price}.` : "There is no USDG transfer from the vault to payTo.", found);

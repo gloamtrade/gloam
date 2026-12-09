@@ -2,6 +2,8 @@
  * x402 scheme gloam-cashout: parsing a 402, the refusals before paying, the
  * X-PAYMENT round trip, the gross math, paying with a stub prover and send, and
  * the gateway verifier against mocked receipts (pass, and each way it fails).
+ * Robinhood Chain's two vaults during the move to its post-quantum vault: a
+ * cash out from either one pays and verifies, a third address never does.
  *
  * Run after build:  node test/x402Cashout.selftest.mjs
  */
@@ -14,6 +16,7 @@ import {
   GLOAM_CASHOUT_VAULT,
   GLOAM_X402_SCHEME,
   IncrementalMerkleTreePoseidon,
+  PQ_VAULTS,
   UNSHIELDED_EVENT,
   assertGloamCashoutPayable,
   buildGloamCashoutIntent,
@@ -28,10 +31,14 @@ import {
   fieldToHex,
   findGloamCashoutRequirement,
   gloamCashoutProblem,
+  gloamCashoutVaultFor,
+  gloamCashoutVaults,
+  isGloamCashoutVault,
   noteCommitmentPoseidon,
   parseGloamCashoutRequirement,
   payGloamCashout,
   quoteGross,
+  readGloamCashoutFeeBps,
   reserveCashoutGross,
   verifyGloamCashout,
   x402AcceptsOf,
@@ -346,6 +353,108 @@ const transferLog = ({ token = GLOAM_CASHOUT_ASSET, from = GLOAM_CASHOUT_VAULT, 
   const qbOpen = { payTo: SPLITTER, gross: b.gross, price: 5_000n, issuedAt, windowSec: 300, quoteId: "qb" };
   assert((await verifyGloamCashout({ txHash, quote: qaOpen, client, openQuoteIds: idsAt(qaOpen) })).ok, "the tx pays its own quote");
   assert((await verifyGloamCashout({ txHash, quote: qbOpen, client, openQuoteIds: idsAt(qbOpen) })).code === "wrong_amount", "and cannot be claimed for the other price");
+}
+
+// 9) Robinhood Chain's post-quantum vault: notes cash out from the vault they sit in, and the
+//    gateway takes a cash out from either of Gloam's vaults, never from a third address.
+{
+  const NEW = PQ_VAULTS[4663]?.pool;
+  assert(typeof NEW === "string" && NEW.toLowerCase() !== GLOAM_CASHOUT_VAULT.toLowerCase(), "the SDK names Robinhood Chain mainnet's post-quantum vault");
+  const vaults = gloamCashoutVaults();
+  assert(vaults.length === 2 && vaults[0] === GLOAM_CASHOUT_VAULT && vaults[1].toLowerCase() === NEW.toLowerCase() && /[A-F]/.test(vaults[1]), "the old vault first, then the new one, checksummed");
+  assert(gloamCashoutVaults({ ...PQ_VAULTS, 4663: { pool: null, deployBlock: null, router: null } }).join() === GLOAM_CASHOUT_VAULT, "before the new vault is filled in, only the old one");
+  assert(isGloamCashoutVault(NEW) && isGloamCashoutVault(GLOAM_CASHOUT_VAULT.toLowerCase()) && !isGloamCashoutVault(OTHER) && !isGloamCashoutVault("vault.eth") && !isGloamCashoutVault(undefined), "isGloamCashoutVault");
+  const NEW_C = vaults[1];
+
+  // The quote: naming either vault is payable, a third one is not, and payTo may be neither.
+  const code = (req) => gloamCashoutProblem(req, { maxAmount: G })?.code ?? null;
+  assert(code(ok({ vault: NEW })) === null, "a quote naming the new vault passes");
+  assert(code(ok({ vault: GLOAM_CASHOUT_VAULT })) === null, "a quote naming the old vault passes");
+  const third = gloamCashoutProblem(ok({ vault: OTHER }), { maxAmount: G });
+  assert(third?.code === "wrong_vault" && third.message.includes(GLOAM_CASHOUT_VAULT) && third.message.includes(NEW_C), "a third vault is refused, naming both of Gloam's");
+  assert(code(ok({ payTo: NEW })) === "bad_payee", "payTo the new vault is refused");
+  assert(code(ok({ payTo: PQ_VAULTS[4663].router })) === "bad_payee", "payTo the move router is refused");
+
+  // Which vault pays: the note's, which a quote naming a vault must agree with.
+  assert(gloamCashoutVaultFor(ok()) === GLOAM_CASHOUT_VAULT, "default: the old vault");
+  assert(gloamCashoutVaultFor(ok(), NEW.toLowerCase()) === NEW_C, "the new vault when the note is there");
+  await throwsCode(() => gloamCashoutVaultFor(ok(), OTHER), "wrong_vault", "a third address never pays");
+  await throwsCode(() => gloamCashoutVaultFor(ok({ vault: GLOAM_CASHOUT_VAULT }), NEW), "wrong_vault", "a note in the new vault does not pay a quote that names the old one");
+  await throwsCode(() => gloamCashoutVaultFor(ok({ vault: NEW })), "wrong_vault", "nor an old-vault note a quote that names the new one");
+
+  const path = await pathFor(NULL_SECRET, G, GLOAM_CASHOUT_ASSET);
+  const note = { secretHex: fieldToHex(NULL_SECRET), amountWei: G, path };
+  const proofs = [];
+  const prove = (system) => async () => (proofs.push(system), { proofBytes: system === "pq" ? `0x${"5a".repeat(1024)}` : "0xdeadbeef" });
+  const req = ok();
+
+  // A note in the old vault: Groth16, from the old vault.
+  const oldIntent = await buildGloamCashoutIntent({ requirement: req, maxAmount: G, note, prove: prove("groth16") });
+  assert(oldIntent.exec.poolAddress === GLOAM_CASHOUT_VAULT && oldIntent.exec.fn === "unshield", "an old-vault note cashes out from the old vault");
+  // A note in the new vault: the post-quantum proof, from the new vault, the same G to payTo.
+  const newIntent = await buildGloamCashoutIntent({ requirement: req, maxAmount: G, note, vault: NEW, prove: prove("pq") });
+  assert(newIntent.exec.poolAddress === NEW_C && newIntent.chainId === 4663, "a new-vault note cashes out from the new vault");
+  assert(newIntent.exec.args[0] === `0x${"5a".repeat(1024)}` && proofs.join() === "groth16,pq", "with the prover it was handed");
+  const [, , nf, asset, to, amount] = newIntent.exec.args;
+  assert(asset === GLOAM_CASHOUT_ASSET && to.toLowerCase() === SPLITTER && amount === G, "exactly G of USDG to payTo");
+  await throwsCode(() => buildGloamCashoutIntent({ requirement: req, maxAmount: G, note, vault: OTHER, prove: prove("pq") }), "wrong_vault", "the builder refuses a third vault");
+
+  // Paying: the receipt must show the paying vault's Unshielded log.
+  const txHash = `0x${"7e".repeat(32)}`;
+  const mined = (logs) => ({ waitForTransactionReceipt: async () => ({ status: "success", blockNumber: 501n, logs }) });
+  const paidNew = await payGloamCashout({
+    requirement: req,
+    maxAmount: G,
+    note,
+    vault: NEW,
+    prove: prove("pq"),
+    client: mined([unshieldLog({ address: NEW_C, nullifier: nf }), transferLog({ from: NEW_C })]),
+    submit: async (i) => (assert(i.exec.poolAddress === NEW_C, "sent from the new vault"), txHash),
+  });
+  assert(paidNew.txHash === txHash && decodeGloamCashoutHeader(paidNew.header).quoteId === req.quoteId, "a new-vault note pays");
+  await throwsCode(
+    () => payGloamCashout({ requirement: req, maxAmount: G, note, vault: NEW, prove: prove("pq"), client: mined([unshieldLog({ nullifier: nf }), transferLog()]), submit: async () => txHash }),
+    "did not happen",
+    "the old vault's log does not stand for a cash out sent from the new vault"
+  );
+  const oldNf = oldIntent.exec.args[2];
+  const paidOld = await payGloamCashout({ requirement: req, maxAmount: G, note, prove: prove("groth16"), client: mined([unshieldLog({ nullifier: oldNf }), transferLog()]), submit: async () => txHash });
+  assert(paidOld.txHash === txHash, "an old-vault note pays, as before");
+
+  // The gateway: either vault, the same binding; a third address never.
+  const issuedAt = 1_800_000_000;
+  const quote = { payTo: SPLITTER, gross: G, price: PRICE, issuedAt, windowSec: 300 };
+  const reader = (logs) => ({ getChainId: async () => 4663, getTransactionReceipt: async () => ({ status: "success", blockNumber: 901n, logs }), getBlock: async () => ({ timestamp: BigInt(issuedAt + 30) }) });
+  const v = (logs, q = quote) => verifyGloamCashout({ txHash, quote: q, client: reader(logs) });
+  const fromNew = await v([unshieldLog({ address: NEW_C }), transferLog({ from: NEW_C })]);
+  assert(fromNew.ok && fromNew.received === G - cashOutFee(G, BPS), "a cash out from the new vault verifies");
+  assert((await v([unshieldLog({ address: NEW.toLowerCase() }), transferLog({ from: NEW.toLowerCase() })])).ok, "in any letter case");
+  assert((await v([unshieldLog(), transferLog()])).ok, "a cash out from the old vault still verifies");
+  assert((await v([unshieldLog({ address: OTHER }), transferLog({ from: OTHER })])).code === "not_vault", "a third address's Unshielded log is refused");
+  assert((await v([unshieldLog({ address: OTHER }), transferLog()])).code === "not_vault", "even next to a transfer from a Gloam vault");
+  assert((await v([unshieldLog({ address: NEW_C }), transferLog()])).code === "short_transfer", "the USDG must come from the vault that emitted the log");
+  assert((await v([unshieldLog(), transferLog({ from: NEW_C })])).code === "short_transfer", "both ways");
+  assert((await v([unshieldLog({ address: NEW_C, amount: G - 1n }), transferLog({ from: NEW_C })])).code === "wrong_amount", "the amount binds on the new vault too");
+  assert((await v([unshieldLog({ address: NEW_C, to: OTHER }), transferLog({ from: NEW_C, to: OTHER })])).code === "wrong_payee", "and payTo");
+  assert((await v([unshieldLog({ address: NEW_C, asset: OTHER }), transferLog({ from: NEW_C })])).code === "no_unshield", "and the asset");
+  const both = await v([unshieldLog({ nullifier: `0x${"0a".repeat(32)}` }), unshieldLog({ address: NEW_C, nullifier: `0x${"0b".repeat(32)}` }), transferLog({ from: NEW_C })]);
+  assert(both.ok && both.nullifier === `0x${"0b".repeat(32)}`, "with logs from both vaults, the one whose USDG reached payTo");
+
+  // Pricing: the highest fee of the two vaults, so payTo gets the price from either.
+  const fees = (oldBps, newBps) => ({
+    readContract: async ({ address, functionName }) => {
+      assert(functionName === "withdrawFeeBps", "only the fee is read");
+      if (address.toLowerCase() === GLOAM_CASHOUT_VAULT.toLowerCase()) return oldBps;
+      if (address.toLowerCase() === NEW.toLowerCase()) return newBps;
+      throw new Error(`read from ${address}`);
+    },
+  });
+  assert((await readGloamCashoutFeeBps(fees(50, 80))) === 80 && (await readGloamCashoutFeeBps(fees(60, 25))) === 60, "the higher fee of the two vaults");
+  const q = await quoteGross(PRICE, 37, { client: fees(50, 80) });
+  assert(q.feeBps === 80 && q.gross === cashoutGross(PRICE, 37, 80), "quoteGross prices at it");
+  assert(q.gross - cashOutFee(q.gross, 50) >= PRICE && q.gross - cashOutFee(q.gross, 80) >= PRICE, "payTo gets the price from either vault");
+  const r = await reserveCashoutGross({ payTo: SPLITTER, price: PRICE, client: fees(50, 80), startTag: 37, reserve: () => true });
+  assert(r.feeBps === 80 && r.gross === q.gross, "reserveCashoutGross too");
 }
 
 console.log(`x402 gloam-cashout selftest: ${checks} checks passed.`);

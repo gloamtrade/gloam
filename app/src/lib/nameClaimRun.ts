@@ -30,8 +30,10 @@ import { assertNoteOnNetwork, saveLocalNote, shieldPoolAbi, updateLocalNote, typ
 import { getNetwork } from "./networks";
 import { GLOAM_TOKEN } from "./buybacks";
 import { GLOAM_NAMES_ADDRESS, gloamNamesAbi } from "./gloamNames";
+import { movedToPq } from "./pqVaults";
 import {
   NAMES_REGISTRAR_ADDRESS,
+  NAME_CLAIM_CHAIN_ID,
   claimEscrowKey,
   nameClaimRefundAmount,
   nameEscrowAddress,
@@ -74,6 +76,8 @@ export async function runPrivateNameClaim(args: {
   const registrar = NAMES_REGISTRAR_ADDRESS;
   const names = GLOAM_NAMES_ADDRESS;
   if (!registrar || !names) throw new Error("Private name claims are not live yet.");
+  // The registrar spends notes of the old vault only; after the move it waits for its own move.
+  if (movedToPq(NAME_CLAIM_CHAIN_ID)) throw new Error("Private name claims are paused while balances move to the new vault.");
   const network = getNetwork("robinhood-mainnet");
   if (!network.pool) throw new Error("The Robinhood Chain vault isn't set up here.");
   const client = publicClientFor(network);

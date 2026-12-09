@@ -22,6 +22,10 @@
  *   witness   unshield / transfer / sealedSwap witness builders
  *   proofs    proof-of-funds + proof-of-payment witnesses, verifier context
  *   prove     injected Groth16 prover (artifactProver) + proof packing
+ *   pq        the post-quantum vaults: PQ_VAULTS, proofSystemOf, pqNetwork,
+ *             the hash-based prover adapter (pqProver), its wasm backend
+ *             (pqWasmBackend) and its test stub
+ *   vaultMove move a note from the old vault to the new one (buildVaultMove)
  *   rates     sealed-rate math + size-privacy policy (pure)
  *   builders  shieldBound | unshield | privateSend | privateTrade intents
  *   swap      private swaps: the routers, pools, routes and quotes, the same
@@ -64,7 +68,7 @@
  * sealedSwap) is retired: its on-chain path reverts on every live pool.
  */
 
-export const SDK_VERSION = "0.12.0";
+export const SDK_VERSION = "0.13.0";
 
 export * from "./intents.js";
 export * from "./rates.js";
@@ -81,6 +85,9 @@ export * from "./proof.js";
 export * from "./witness.js";
 export * from "./proofs.js";
 export * from "./prove.js";
+export * from "./pq.js";
+export * from "./pqWasm.js";
+export * from "./vaultMove.js";
 export * from "./builders.js";
 export * from "./limits.js";
 export * from "./fee.js";

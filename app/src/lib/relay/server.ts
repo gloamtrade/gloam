@@ -148,6 +148,8 @@ import {
   senderSharePct,
 } from "@/lib/relay/spendCap";
 import { GAS_STATION_CHAIN_ID, GAS_STATION_FACTORY, gasStationAbi, gasStationFactoryAbi, readStationState } from "@/lib/gasStation";
+import { PQ_PROOF_MAX_BYTES, VAULT_MOVE_ROUTER_ABI, type MoveDeposit, type MoveSpend, type ProofSystem } from "@gloamtrade/sdk";
+import { PQ_VERIFY_GAS, movedToPq } from "@/lib/pqVaults";
 import { GAS_OVER_CAP_MESSAGE, fitsTxGasCap, padGasFor } from "@/lib/relay/txGasCap";
 import {
   STATION_BAD_STEP_MESSAGE,
@@ -269,6 +271,9 @@ const REVERT_MESSAGES: Record<string, string> = {
   ReceiveBlocked: "The receiving wallet won't take this payment from Gloam, so the exit didn't go. Pick another address.",
   EscrowUsed: "This swap's money has already left its escrow.",
   EscrowFailed: "This swap's escrow couldn't pay out, so nothing moved. Try again.",
+  // the move router's own (lib/relay relayMove; its EscrowUsed reads as "already moved" there)
+  EscrowNotOpened: "The token refused this move, so nothing moved. Try again later.",
+  ShortArrival: "The old vault's fee changed. Refresh and try again.",
   TokenCallFailed: "The token refused this payment, so nothing moved.",
   SwapExpired: "This swap's time ran out. Get a new quote and try again.",
   PoolNotAllowed: "This swap route is not allowed.",
@@ -312,6 +317,14 @@ const montraCallAbi = [...montraLauncherAbi, ...POOL_ERRORS, { type: "error" as 
 /** v3's calls, with the same vault errors. */
 const swapV3CallAbi = [
   ...vaultSwapV3Abi,
+  ...POOL_ERRORS,
+  { type: "error" as const, name: "OverDepositLimit", inputs: [] },
+  { type: "error" as const, name: "FeeOnTransferNotSupported", inputs: [] },
+] as const;
+
+/** The move router's call (GloamVaultMigrate), with the errors both vaults can bubble up through it. */
+const moveCallAbi = [
+  ...VAULT_MOVE_ROUTER_ABI,
   ...POOL_ERRORS,
   { type: "error" as const, name: "OverDepositLimit", inputs: [] },
   { type: "error" as const, name: "FeeOnTransferNotSupported", inputs: [] },
@@ -630,9 +643,18 @@ export function asAddress(v: unknown, field: string): Address {
   return v as Address;
 }
 
-export function asProof(v: unknown): Hex {
-  // Groth16 proof bytes: a handful of field elements, never more than 2 KB.
-  if (typeof v !== "string" || !/^0x([0-9a-fA-F]{2}){64,2048}$/.test(v)) {
+/** Groth16 proof bytes: a handful of field elements, never more than 2 KB. */
+const GROTH16_PROOF_MAX_BYTES = 2048;
+
+/**
+ * Proof bytes from a request. Groth16 (the default) is never more than 2 KB; a
+ * post-quantum vault's proof (lib/pqVaults) is tens of KB, up to the SDK's
+ * PQ_PROOF_MAX_BYTES. A network's own `proofSystem` says which.
+ */
+export function asProof(v: unknown, system: ProofSystem = "groth16"): Hex {
+  const max = system === "pq" ? PQ_PROOF_MAX_BYTES : GROTH16_PROOF_MAX_BYTES;
+  const bytes = typeof v === "string" ? (v.length - 2) / 2 : -1;
+  if (typeof v !== "string" || !Number.isInteger(bytes) || bytes < 64 || bytes > max || !/^0x[0-9a-fA-F]+$/.test(v)) {
     throw new RelayError("Invalid proof.");
   }
   return v as Hex;
@@ -772,6 +794,9 @@ const SEND_GAS_MOST: Partial<Record<Call["kind"], bigint>> = {
   // a cash out and one swap: about 450k
   montraBuy: 1_000_000n,
   montraExit: 400_000n,
+  // a move to the post-quantum vault: an old-vault cash out (Groth16, ~0.4M with the
+  // tree) and a new-vault deposit whose proof check is hash-based (a few million gas)
+  move: 12_000_000n,
 };
 // Elysium (99901, testnet 99801) is an Arbitrum Orbit chain like Robinhood Chain: its
 // estimates carry a parent-chain (HyperEVM) cost too, so it gets the same room.
@@ -781,7 +806,9 @@ export const GAS_TOO_MUCH_MESSAGE = "This costs more gas than the relay pays. Se
 export function sendGasMost(chainId: number, kind: Call["kind"]): bigint | null {
   const most = SEND_GAS_MOST[kind];
   if (!most || isTempoChain(chainId)) return null;
-  return most * (GAS_MOST_FACTOR[chainId] ?? 1n);
+  // A cash out from a post-quantum vault checks a hash-based proof (lib/pqVaults PQ_VERIFY_GAS).
+  const pq = kind === "unshield" && movedToPq(chainId) ? PQ_VERIFY_GAS : 0n;
+  return (most + pq) * (GAS_MOST_FACTOR[chainId] ?? 1n);
 }
 
 /** 30% over the estimate, never above the chain's per-transaction cap (lib/relay/txGasCap). */
@@ -808,7 +835,11 @@ export type Call =
   | { kind: "nameClaim"; registrar: Address; args: ReturnType<typeof claimArgs> }
   | { kind: "montraLaunch"; launcher: Address; args: readonly [MontraSpend, MontraLaunchParams, Address, MontraRefund, Address, bigint] }
   | { kind: "montraBuy"; launcher: Address; args: readonly [MontraSpend, MontraBuy, MontraRefund, Address, bigint] }
-  | { kind: "montraExit"; launcher: Address; args: readonly [Address, MontraEscrowKey, Address, Hex] };
+  | { kind: "montraExit"; launcher: Address; args: readonly [Address, MontraEscrowKey, Address, Hex] }
+  | { kind: "move"; router: Address; args: MoveArgs };
+
+/** router.migrate(unshieldProof, root, nullifier, asset, amount, newCommitment, newAmount, shieldProof) */
+type MoveArgs = readonly [MoveSpend, MoveDeposit];
 
 /** Public addresses a call pays out to: a cash out's and a swap exit's. */
 function publicRecipients(call: Call): Address[] {
@@ -968,6 +999,8 @@ function callTx(net: GloamNetwork, call: Call): { to: Address; data: Hex } | nul
       return { to: call.launcher, data: encodeFunctionData({ abi: montraCallAbi, functionName: "launch", args: call.args }) };
     case "montraBuy":
       return { to: call.launcher, data: encodeFunctionData({ abi: montraCallAbi, functionName: "buy", args: call.args }) };
+    case "move":
+      return { to: call.router, data: encodeFunctionData({ abi: moveCallAbi, functionName: "migrate", args: call.args }) };
     default:
       return null;
   }
@@ -1169,6 +1202,8 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
         return pub.estimateContractGas({ address: call.launcher, abi: montraCallAbi, functionName: "buy", args: call.args, account });
       case "montraExit":
         return pub.estimateContractGas({ address: call.launcher, abi: montraCallAbi, functionName: "exit", args: call.args, account });
+      case "move":
+        return pub.estimateContractGas({ address: call.router, abi: moveCallAbi, functionName: "migrate", args: call.args, account });
     }
   };
   let fees: FeeCap | undefined;
@@ -1199,6 +1234,8 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
         return wallet.writeContract({ address: call.launcher, abi: montraCallAbi, functionName: "buy", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
       case "montraExit":
         return wallet.writeContract({ address: call.launcher, abi: montraCallAbi, functionName: "exit", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
+      case "move":
+        return wallet.writeContract({ address: call.router, abi: moveCallAbi, functionName: "migrate", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
     }
   };
 
@@ -1361,7 +1398,7 @@ function afterReply(task: () => Promise<void>): void {
  */
 async function submitSpend(
   net: GloamNetwork,
-  call: Extract<Call, { kind: "transfer" | "unshield" | "swap" | "swapV3" | "swapExit" | "nameClaim" | "montraLaunch" | "montraBuy" | "montraExit" }>,
+  call: Extract<Call, { kind: "transfer" | "unshield" | "swap" | "swapV3" | "swapExit" | "nameClaim" | "montraLaunch" | "montraBuy" | "montraExit" | "move" }>,
   opts: Pick<SubmitOpts, "afterDryRun" | "returning" | "onEnd" | "sender" | "screened" | "watchUntil" | "beforeBroadcast"> & {
     precheck?: () => Promise<void>;
     /** What the lock is on, the nullifier unless said. */
@@ -1376,7 +1413,7 @@ async function submitSpend(
   const nullifier =
     call.kind === "swapExit" || call.kind === "montraExit"
       ? call.args[1].nullifier
-      : isSwap || call.kind === "nameClaim" || call.kind === "montraLaunch" || call.kind === "montraBuy"
+      : isSwap || call.kind === "nameClaim" || call.kind === "montraLaunch" || call.kind === "montraBuy" || call.kind === "move"
         ? call.args[0].nullifier
         : call.args[2];
   const key = inflightKey(net.chainId, lockOn ?? nullifier);
@@ -1483,7 +1520,7 @@ async function assertEarlierSendSettled(net: GloamNetwork, key: string): Promise
  * one's share of the cap.
  */
 export async function relayTransfer(net: GloamNetwork, body: Record<string, unknown>, sender?: Sender, hooks: SendHooks = {}) {
-  const proof = asProof(body.proof);
+  const proof = asProof(body.proof, net.proofSystem);
   const root = asBytes32(body.root, "root");
   const nullifier = asBytes32(body.nullifier, "nullifier");
   const commitments = body.commitments;
@@ -1497,11 +1534,130 @@ export async function relayTransfer(net: GloamNetwork, body: Record<string, unkn
   );
 }
 
+/**
+ * A network that moved to its post-quantum vault (lib/pqVaults), seen as its OLD
+ * vault: notes there keep their Groth16 proofs, so a cash out (or a scheduled one
+ * made before the move) goes to that vault.
+ */
+export function legacyNetwork(net: GloamNetwork): GloamNetwork {
+  const old = net.legacyVault;
+  if (!old) throw new RelayError("This network has no older vault.", 400, "network");
+  return { ...net, pool: old.pool, deployBlock: old.deployBlock, proofSystem: "groth16", legacyVault: null, moveRouter: null };
+}
+
+/**
+ * The vault a request names (`pool`): the network's own vault when it names none
+ * or that one, its old vault when it names that, refused otherwise.
+ */
+export function vaultNetwork(net: GloamNetwork, pool: unknown): GloamNetwork {
+  if (pool === undefined || pool === null || pool === "") return net;
+  const p = asAddress(pool, "vault").toLowerCase();
+  if (net.pool && net.pool.toLowerCase() === p) return net;
+  if (net.legacyVault && net.legacyVault.pool.toLowerCase() === p) return legacyNetwork(net);
+  throw new RelayError("The relay does not serve that vault.", 400, "network");
+}
+
+/**
+ * The vault a scheduled cash out goes to: the one it names, else (a job saved
+ * before the network moved to its post-quantum vault) the old one.
+ */
+export function jobNetwork(net: GloamNetwork, job: { pool?: string | null }): GloamNetwork {
+  if (job.pool) return vaultNetwork(net, job.pool);
+  return net.legacyVault ? legacyNetwork(net) : net;
+}
+
+export const MOVE_OFF_MESSAGE = "Moving to the new vault is not open on this network yet.";
+
+const MOVE_LANDED_MESSAGE = "This balance is already in the new vault.";
+
+/**
+ * Moves one note from a network's old vault into its new one, in one router call
+ * (GloamVaultMigrate.migrate): the old vault's unshield to this move's escrow
+ * (Groth16; the escrow is derived from the whole move, so the proof can't fund
+ * another note) and the new vault's shieldBound of what arrived, under a fresh
+ * commitment (post-quantum proof). Nothing here can be changed by the relay:
+ * the proofs pin the asset, the amounts and the new note.
+ *
+ * Checked before the dry run: the new commitment unseen, the new amount exactly
+ * what the router says arrives (arrivalFor, the old vault's live fee), and
+ * either the old note unspent at a root the old vault knows, or (a move whose
+ * unshield landed alone, sent again with no old-note proof) the money waiting
+ * at this move's escrow, unopened.
+ */
+export async function relayMove(net: GloamNetwork, body: Record<string, unknown>, sender?: Sender): Promise<Hex> {
+  const router = net.moveRouter;
+  if (!net.legacyVault || !router || !net.pool) throw new RelayError(MOVE_OFF_MESSAGE, 400, "move_off");
+  // "0x": finishing a move whose unshield already landed (the router skips a spent note's unshield)
+  const finishing = body.unshieldProof === "0x";
+  const unshieldProof = finishing ? ("0x" as Hex) : asProof(body.unshieldProof, "groth16");
+  const root = asBytes32(body.root, "root");
+  const nullifier = asBytes32(body.nullifier, "nullifier");
+  const asset = asAddress(body.asset, "asset");
+  const amount = asAmount(body.amount);
+  const newCommitment = asBytes32(body.newCommitment, "commitment");
+  const newAmount = asAmount(body.newAmount);
+  const shieldProof = asProof(body.shieldProof, "pq");
+  if (newAmount > amount) throw new RelayError("Invalid amount.");
+  const old = legacyNetwork(net);
+  const pub = relayPublicClient(net);
+  const spend: MoveSpend = { proof: unshieldProof, root, nullifier, asset, amount };
+  const deposit: MoveDeposit = { proof: shieldProof, commitment: newCommitment, amount: newAmount };
+  return submitSpend(
+    old,
+    { kind: "move", router, args: [spend, deposit] },
+    {
+      sender: () => sender,
+      precheck: async () => {
+        const [spent, seen] = await Promise.all([
+          pub.readContract({ address: old.pool!, abi: relayPoolAbi, functionName: "spent", args: [nullifier] }),
+          pub.readContract({ address: net.pool!, abi: relayPoolAbi, functionName: "commitmentSeen", args: [newCommitment] }),
+        ]);
+        if (seen) throw new RelayError(MOVE_LANDED_MESSAGE, 409, "DuplicateCommitment");
+        if (!spent) {
+          if (finishing) throw new RelayError("Invalid proof.");
+          await precheckSpend(old, root, nullifier);
+          const arrival = (await pub.readContract({ address: router, abi: VAULT_MOVE_ROUTER_ABI, functionName: "arrivalFor", args: [amount] })) as bigint;
+          if (arrival !== newAmount) throw new RelayError("The old vault's fee changed. Refresh and try again.", 409, "fee_changed");
+          return;
+        }
+        // spent: only this move's own unshield, sent alone, leaves its money at the escrow
+        if (!(await escrowWaits(pub, router, spend, deposit))) {
+          throw new RelayError(REVERT_MESSAGES.AlreadySpent, 409, "AlreadySpent");
+        }
+      },
+    }
+  ).catch((e: unknown) => {
+    // The router opens an escrow only in the move that makes its new note, so an opened one means this move landed.
+    if (e instanceof RelayError && e.code === "EscrowUsed") throw new RelayError(MOVE_LANDED_MESSAGE, 409, "DuplicateCommitment");
+    throw e;
+  });
+}
+
+const moveBalanceAbi = [
+  { type: "function", name: "balanceOf", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "uint256" }] },
+] as const;
+
+/** Whether a move's escrow holds at least the new note's amount and has not been opened (an opened escrow has code). */
+async function escrowWaits(pub: ReturnType<typeof relayPublicClient>, router: Address, s: MoveSpend, d: MoveDeposit): Promise<boolean> {
+  const escrow = (await pub.readContract({
+    address: router,
+    abi: VAULT_MOVE_ROUTER_ABI,
+    functionName: "escrowFor",
+    args: [s.nullifier, s.asset, s.amount, d.commitment, d.amount],
+  })) as Address;
+  const code = await pub.getCode({ address: escrow });
+  if (code && code !== "0x") return false;
+  const held = /^0x0{40}$/i.test(s.asset)
+    ? await pub.getBalance({ address: escrow })
+    : ((await pub.readContract({ address: s.asset, abi: moveBalanceAbi, functionName: "balanceOf", args: [escrow] })) as bigint);
+  return held >= d.amount;
+}
+
 type UnshieldCall = Extract<Call, { kind: "unshield" }>;
 
 /** A cash out from a request body, with its recipient checked and screened. */
 async function unshieldCall(net: GloamNetwork, body: Record<string, unknown>): Promise<UnshieldCall> {
-  const proof = asProof(body.proof);
+  const proof = asProof(body.proof, net.proofSystem);
   const root = asBytes32(body.root, "root");
   const nullifier = asBytes32(body.nullifier, "nullifier");
   const asset = asAddress(body.asset, "asset");

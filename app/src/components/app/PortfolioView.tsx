@@ -61,6 +61,7 @@ import { AddressChip } from "./AddressChip";
 import { FirstPaymentCard } from "./FirstPaymentCard";
 import { RecoveryNudge } from "./RecoveryPanel";
 import { OnboardingCard } from "./OnboardingCard";
+import { MoveToNewVault, useOldVaultNotes } from "./MoveToNewVault";
 import { PaymentNoteLine } from "./PaymentNote";
 import { TokenLogo } from "./TokenLogo";
 import { WalletMenu } from "./WalletMenu";
@@ -234,6 +235,8 @@ export function PortfolioView() {
   const router = useRouter();
   const { network } = useNetwork();
   const onProduct = chainId === network.chainId;
+  // a network that moved to its post-quantum vault: notes still in the old one wait to move (lib/vaultMove)
+  const oldVault = useOldVaultNotes(address, network);
   // Test funds exist on the testnets only; a mainnet has no faucet.
   const faucet = faucetFor(network.key);
   const faucetExternal = faucet?.url.startsWith("http") ?? false;
@@ -608,7 +611,9 @@ export function PortfolioView() {
         : balanceSyncing
         ? "Syncing your vault…"
         : !hasShield
-          ? shieldLive
+          ? oldVault.movable.length > 0
+            ? "Your balance is in the old vault. Move it below to keep using it."
+            : shieldLive
             ? addSuggestion
               ? `You have ${formatAssetAmount(addSuggestion.raw, addSuggestion.address)} ${addSuggestion.symbol} in your wallet. Add it privately and only you will see this number.`
               : "Nothing here yet. Add money privately and only you will see this number."
@@ -762,6 +767,9 @@ export function PortfolioView() {
           </div>
         )}
       </section>
+
+      {/* A network that moved to its post-quantum vault: one action moves what is left in the old one. */}
+      {isConnected && onProduct && address && network.legacyVault && <MoveToNewVault network={network} address={address} />}
 
       {/* Recovery: back the private balance up, or bring it back on a new device. */}
       {onProduct && shieldLive && (

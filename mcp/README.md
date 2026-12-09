@@ -93,6 +93,7 @@ The server reads its environment, then `~/.gloam/agent.env` (or the file in `GLO
 | `gloam_execute_shield` | execute | **Real private deposit** on the chosen network. Mints a note, generates the Groth16 proof server-side with that network's keys, broadcasts `shieldBound()`, and returns a note handle |
 | `gloam_execute_transfer` | execute | Public transfer of test ETH on Robinhood Chain testnet (funding while practicing). Amount and recipient are visible |
 | `gloam_list_notes` | read | This server's notes as handles (network, asset, amount, status, creating tx) and the private balance per asset. `refresh` checks pending notes on chain |
+| `gloam_move_to_new_vault` | execution | On a network moved to its post-quantum vault: moves this server's notes from the old vault to fresh notes in the new one, one whole note per transaction (the old vault keeps its cash-out fee). Not a payment, so not under the spending limits |
 | `gloam_receive_tag` | read | This server's receive tag (`gloamr2.…`, post-quantum), for others to pay it. Created on first use; a key from before 0.13.0 gains its ML-KEM half and keeps its old `gloamr1.…` tag working |
 | `gloam_payment_requirements` | server | Price an agent resource in a private payment; returns the x402 requirements and the MPP challenge (`mpp.wwwAuthenticate`). `payTo` defaults to this server's receive tag |
 | `gloam_pay_x402` | agent | Plan the private payment that satisfies a 402 challenge (x402 or MPP) |
