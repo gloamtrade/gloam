@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.13.1 (unreleased)
+## 0.13.2 (unreleased)
+
+**Agent signing allowlists follow the new vaults.** `agentSigningAllowlist` now points the approvals and the vault's shieldBound, transfer and unshield at the post-quantum vault on a chain that moved. It adds two entries for money still in the old vault: `gloam.move.migrate` (the move router's `migrate`, one note across in one transaction) and `gloam.vault.legacy.unshield` (cash it out instead). The old vault gets no deposit and no private send. Before this, an allowlist built from 0.13.1 named only the old vault, so a signer enforcing it refused every deposit into the new one. Signatures with tuples are now written out in full (`migrate((bytes,bytes32,bytes32,address,uint256),(bytes,bytes32,uint256))`).
+
+The README and the package header no longer say mainnet runs on the trusted setup's final keys: every mainnet vault checks post-quantum proofs, and the final keys cover the old vaults, the dev-key testnets and shareable proofs.
+
+## 0.13.1 (9 December 2026)
 
 **The new vaults on every EVM mainnet.** `PQ_VAULTS` names the post-quantum vault, its deploy block and its move router on Ethereum, Base, BNB Chain, Tempo and Elysium (all deployed 9 December 2026), next to Robinhood Chain's. Each of those networks moves to its new vault with this release: `networkVaults` and `pqNetwork` point it there and keep the old vault as `legacyPool`. Arc and the testnets other than Base Sepolia are unchanged.
 

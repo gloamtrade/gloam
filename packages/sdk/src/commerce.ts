@@ -58,6 +58,7 @@ import {
   parseEventLogs,
   stringToHex,
   toFunctionSelector,
+  toFunctionSignature,
   type AbiFunction,
   type Address,
   type Hex,
@@ -71,8 +72,9 @@ import { fieldToHex } from "./poseidon.js";
 import { RECEIPT_PUBLIC_SIGNALS, buildReceiptWitness, proofContext, readReceiptSignals } from "./proofs.js";
 import type { Prover } from "./prove.js";
 import { assertReceiveTag, encodeNotePackage, sealToReceiveTag } from "./receiveTag.js";
-import { pqVaultFor } from "./pq.js";
+import { networkVaults, pqVaultFor } from "./pq.js";
 import { POOL_TRANSFER_ABI } from "./sweep.js";
+import { VAULT_MOVE_ROUTER_ABI } from "./vaultMove.js";
 import type { NoteExport } from "./witness.js";
 
 // ── the leaf ─────────────────────────────────────────────────────────────────
@@ -669,7 +671,7 @@ export interface AgentSigningEntry {
 }
 
 function signatureOf(fn: AbiFunction): string {
-  return `${fn.name}(${fn.inputs.map((i) => i.type).join(",")})`;
+  return toFunctionSignature(fn);
 }
 
 function entry(
@@ -690,12 +692,20 @@ function entry(
  * the payment board's postMemo where the chain has one. Selectors come from
  * the ABIs the SDK signs with. Native value is 0 on every entry: tokens only.
  *
+ * On a chain whose vault moved to post-quantum proofs (PQ_VAULTS), the approve
+ * and vault calls go to the new vault, and two more entries cover money still
+ * in the old one: the move router's migrate (one note across, in one
+ * transaction) and the old vault's unshield (cash it out instead). The old
+ * vault gets no deposit and no private send.
+ *
  * `assets` defaults to every token the vault lists on that chain. Robinhood
  * Chain mainnet by default.
  */
 export function agentSigningAllowlist(opts: { chainId?: number; assets?: { symbol: string; address: Address }[] } = {}): AgentSigningEntry[] {
   const chainId = opts.chainId ?? RH_MAINNET_CHAIN_ID;
-  const pool = poolForChainId(chainId);
+  const net = networkForChainId(chainId);
+  const vaults = net ? networkVaults(net) : null;
+  const pool = vaults ? vaults.current.pool : poolForChainId(chainId);
   const tokens = (opts.assets ?? networkForChainId(chainId)?.assets ?? []).filter(
     (a) => a.address.toLowerCase() !== NATIVE_ASSET.toLowerCase()
   );
@@ -718,6 +728,18 @@ export function agentSigningAllowlist(opts: { chainId?: number; assets?: { symbo
       "to should be a wallet the business controls",
     ])
   );
+  if (vaults?.legacy && vaults.router) {
+    const migrate = (VAULT_MOVE_ROUTER_ABI as unknown as AbiFunction[]).find((f) => f.type === "function" && f.name === "migrate")!;
+    out.push(
+      entry("gloam.move.migrate", chainId, vaults.router, migrate, "Move a note from the old vault to the new one, in one transaction.", [
+        "no value; the proofs bind every argument",
+        "the old note's cash out pays this move's escrow (router.escrowFor), never another address",
+      ]),
+      entry("gloam.vault.legacy.unshield", chainId, vaults.legacy.pool, unshield, "Cash out a note still in the old vault to a public address (amount and recipient are public).", [
+        "to should be a wallet the business controls",
+      ])
+    );
+  }
   const board = payMemoBoardFor(chainId);
   if (board) {
     out.push(

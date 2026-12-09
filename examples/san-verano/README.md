@@ -67,15 +67,21 @@ JSON for `tosign-allowlist.json`. Native value is 0 on every one.
 | --- | --- | --- | --- | --- |
 | `erc20.usdg.approve` | USDG `0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168` | `approve(address,uint256)` | `0x095ea7b3` | spender is the vault; the exact deposit, not unlimited |
 | `erc20.grift.approve` | GRIFT `0x9f4BA41F91a59A34e17eE8C9EB3A51363B11aBD5` | `approve(address,uint256)` | `0x095ea7b3` | same |
-| `gloam.vault.shieldBound` | vault `0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194` | `shieldBound(address,uint256,bytes32,bytes)` | `0x67e763e0` | deposit; asset is USDG or GRIFT |
+| `gloam.vault.shieldBound` | vault `0xc62C2485F9CD4485F506BE5F8a897645E7Cf387e` (post-quantum) | `shieldBound(address,uint256,bytes32,bytes)` | `0x67e763e0` | deposit; asset is USDG or GRIFT |
 | `gloam.vault.transfer` | vault | `transfer(bytes,bytes32,bytes32,bytes32[2])` | `0xd02dddd1` | private send, and the supplier's sweep |
 | `gloam.vault.unshield` | vault | `unshield(bytes,bytes32,bytes32,address,address,uint256)` | `0x67cca6c5` | cash out; the recipient should be the business's own wallet |
+| `gloam.move.migrate` | move router `0xd484ecdC10D972684CdACe683F5312dAEBaA7b8d` | `migrate((bytes,bytes32,bytes32,address,uint256),(bytes,bytes32,uint256))` | `0x7dd77b52` | moves one note from the old vault to the new one; the proofs bind every argument |
+| `gloam.vault.legacy.unshield` | old vault `0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194` | `unshield(bytes,bytes32,bytes32,address,address,uint256)` | `0x67cca6c5` | cash out a note still in the old vault; nothing else goes to it |
 | `gloam.memo.postMemo` | payment board `0x01B3172d9900Cb26d57E986429b9b23854c74598` | `postMemo(bytes32,bytes)` | `0x82301844` | the payment's commitment and the sealed ticket |
 
 The burn is `transfer(address,uint256)` (`0xa9059cbb`) on the token, already on
 your list. A payment needs only `transfer` and `postMemo`. `postMemo` is
 optional: if your city already passes messages between agents, hand the
 supplier the sealed ticket (`gloam2t.…`) that way instead.
+
+Since 9 December 2026 the vault is the post-quantum one (SDK 0.13.2 and up).
+The payment walk-through in this example still proves with Groth16 for the old
+vault; it moves to the new vault in a later release.
 
 The vault checks a zero-knowledge proof on `shieldBound`, `transfer` and
 `unshield`, and every argument is bound by it, so a signer cannot be tricked

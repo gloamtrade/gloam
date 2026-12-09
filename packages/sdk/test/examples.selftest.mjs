@@ -121,8 +121,8 @@ assert(S.BURN_ADDRESS === "0x000000000000000000000000000000000000dEaD", "the bur
 const allow = S.sanVeranoAllowlist();
 assert(
   JSON.stringify(allow.map((e) => e.id)) ===
-    JSON.stringify(["erc20.usdg.approve", "erc20.grift.approve", "gloam.vault.shieldBound", "gloam.vault.transfer", "gloam.vault.unshield", "gloam.memo.postMemo"]),
-  "the San Verano allowlist: USDG and GRIFT approvals, the three vault calls, the memo"
+    JSON.stringify(["erc20.usdg.approve", "erc20.grift.approve", "gloam.vault.shieldBound", "gloam.vault.transfer", "gloam.vault.unshield", "gloam.move.migrate", "gloam.vault.legacy.unshield", "gloam.memo.postMemo"]),
+  "the San Verano allowlist: USDG and GRIFT approvals, the three vault calls, the move and the old vault's cash out, the memo"
 );
 assert(allow.every((e) => e.chainId === 4663), "every entry is on Robinhood Chain mainnet");
 
