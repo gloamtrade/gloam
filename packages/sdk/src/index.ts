@@ -3,7 +3,9 @@
  *
  * Shielded balances, private transfers, and private payments that any app or
  * agent can plug into. It runs on the chains Gloam deploys to: Robinhood Chain,
- * Tempo, Base, Ethereum and Elysium on mainnet (the ceremony's final keys), and
+ * Tempo, Base, Ethereum, Elysium and BNB Chain on mainnet (post-quantum vaults
+ * since 0.13.1; notes made before stay in the old vaults, on the ceremony's
+ * final keys, until moved), and
  * their testnets (dev keys on the Robinhood Chain and Tempo testnets; Base
  * Sepolia and Ethereum Sepolia run the mainnet pool and keys; Elysium's testnet
  * appears once its pool is filled in; BNB Chain mainnet appears once its
@@ -21,7 +23,8 @@
  *   sync      rebuild the pool tree from chain -> membership paths for spends
  *   witness   unshield / transfer / sealedSwap witness builders
  *   proofs    proof-of-funds + proof-of-payment witnesses, verifier context
- *   prove     injected Groth16 prover (artifactProver) + proof packing
+ *   prove     injected Groth16 prover (artifactProver) + proof packing, for
+ *             the old vaults, the dev-key testnets and shareable proofs
  *   pq        the post-quantum vaults: PQ_VAULTS, proofSystemOf, pqNetwork,
  *             the hash-based prover adapter (pqProver), its wasm backend
  *             (pqWasmBackend) and its test stub
@@ -68,7 +71,7 @@
  * sealedSwap) is retired: its on-chain path reverts on every live pool.
  */
 
-export const SDK_VERSION = "0.13.1";
+export const SDK_VERSION = "0.13.2";
 
 export * from "./intents.js";
 export * from "./rates.js";
