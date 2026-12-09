@@ -850,12 +850,19 @@ export function SettingsView() {
       <Card
         title="Proof files"
         description={
-          <>
-            Your browser builds private payments with these files.{" "}
-            {network.ceremony === "dev"
-              ? "This network uses test keys, for testnet only."
-              : "This network uses the final keys from Gloam's trusted setup."}
-          </>
+          network.proofSystem === "pq" ? (
+            <>
+              This network&apos;s vault checks post-quantum proofs, which need no keys. Money still in its
+              old vault proves with the final keys from Gloam&apos;s trusted setup: these files.
+            </>
+          ) : (
+            <>
+              Your browser builds private payments with these files.{" "}
+              {network.ceremony === "dev"
+                ? "This network uses test keys, for testnet only."
+                : "This network uses the final keys from Gloam's trusted setup."}
+            </>
+          )
         }
       >
         <ul className="divide-y divide-line rounded-[14px] bg-surface px-4">

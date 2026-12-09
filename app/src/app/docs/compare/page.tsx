@@ -5,6 +5,7 @@ import { DocsLayout } from "@/components/DocsLayout";
 import { FlowDiagram } from "@/components/docs/FlowDiagram";
 import { liveMainnetNames } from "@/lib/mainnet";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
+import { PQ_MAINNET } from "@/lib/proofSystemCopy";
 import { RINGS_PRIVACY_NOTE, SOLANA_NAME, SOLANA_RINGS_ENABLED, SOLANA_RINGS_NETWORK } from "@/lib/solanaRings/config";
 import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
 import { STARKNET_DOCS_NAME, STARKNET_DOCS_NOTE } from "../starknet/starknetDocs";
@@ -123,7 +124,10 @@ export default function DocsComparePage() {
       <h2 id="not-new-cryptography">Not new cryptography</h2>
       <p>
         Gloam does not invent new maths. It uses the zero-knowledge proofs of
-        the Zcash lineage: notes, nullifiers, a Merkle tree and Groth16 proofs.
+        the Zcash lineage: notes, nullifiers, a Merkle tree and{" "}
+        {PQ_MAINNET
+          ? "zero-knowledge proofs, Groth16 at launch and, since 9 December 2026, hash-based post-quantum proofs built from published designs (Spartan and a Reed-Solomon commitment) on the mainnet vaults."
+          : "Groth16 proofs."}
         Then it builds the payments product on top, the way Stripe built on
         card networks. What is new is the product layer. See{" "}
         <Link href="/docs/privacy-model#whats-new">what is new and what is not</Link>.
@@ -470,11 +474,13 @@ export default function DocsComparePage() {
           <strong>New on mainnet.</strong> Gloam went live on mainnet on 21
           October 2026, on the final keys from a 13-contributor ceremony, with
           deposit limits on what the pools take.
+          {PQ_MAINNET && " Its post-quantum vaults, with no trusted setup, are newer still: 9 December 2026."}
         </li>
         <li>
           <strong>External review covers the vault only.</strong> Kann Audits reviewed the vault
           contracts (<Link href="/security">report, 1 November 2026</Link>) and found no Critical, High or Medium issues.
-          The swap routers, circuits, app and relay were not part of it. Before
+          The swap routers, circuits, app and relay were not part of it
+          {PQ_MAINNET ? ", nor were the post-quantum verifiers and move routers" : ""}. Before
           that came several internal rounds, with fixes deployed, and a review
           before launch that finished on 20 October with no Critical or High
           findings open.

@@ -7,6 +7,7 @@ import { ELYSIUM, ELYSIUM_LIVE_SINCE } from "@/lib/elysium";
 import { BNB, BNB_LIVE_SINCE } from "@/lib/bnb";
 import { ARC, ARC_LIVE_SINCE } from "@/lib/arc";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
+import { FINAL_KEY_TESTNET_NAMES, MAINNET_PROOFS_SENTENCE, PQ_EVERY_MAINNET, PQ_MAINNET, PQ_MAINNET_NAMES, PQ_TESTNET_NAMES, agree } from "@/lib/proofSystemCopy";
 
 /** Base and Ethereum mainnet move from "still ahead" to live once their pools are in (lib/mainnet.ts). */
 const BASE_LIVE = mainnetPool(8453) !== null;
@@ -30,7 +31,7 @@ export default function DocsProductionPage() {
       lede="What mainnet cleared before launch, and what is still ahead."
       glance={[
         { label: "Mainnet", value: "Live since 21 Oct, 13:00 UTC" },
-        { label: "Keys", value: "Final, 13 contributors" },
+        PQ_MAINNET ? { label: "Proofs", value: "Post-quantum, no setup" } : { label: "Keys", value: "Final, 13 contributors" },
         { label: "Review", value: "Internal; Kann on the vault" },
         { label: "Testnet", value: "Test funds" },
       ]}
@@ -40,12 +41,31 @@ export default function DocsProductionPage() {
         Mainnet is live, and we keep a plain list of
         what had to be true before it opened, what is in place now, and what is
         not done yet. The app proves shield, unshield, and private send in the
-        browser, and that is real cryptography. On mainnet the proofs use the
-        final keys from the production trusted setup (see the{" "}
-        <a href="https://github.com/gloamtrade/gloam/releases/tag/ceremony-final">transcript</a>).
+        browser, and that is real cryptography.{" "}
+        {PQ_MAINNET ? (
+          <>
+            {MAINNET_PROOFS_SENTENCE} The old vaults, which keep the notes made
+            before the move until their owner moves them, use the final keys
+            from the production trusted setup (see the{" "}
+            <a href="https://github.com/gloamtrade/gloam/releases/tag/ceremony-final">transcript</a>).
+          </>
+        ) : (
+          <>
+            On mainnet the proofs use the
+            final keys from the production trusted setup (see the{" "}
+            <a href="https://github.com/gloamtrade/gloam/releases/tag/ceremony-final">transcript</a>).
+          </>
+        )}{" "}
         The Robinhood Chain and Tempo testnets keep development keys, which
         are <strong>not</strong> safe for mainnet, so they stay testnet only.
-        Base Sepolia and Ethereum Sepolia run the final keys.
+        {PQ_MAINNET ? (
+          <>
+            {PQ_TESTNET_NAMES ? ` ${PQ_TESTNET_NAMES} ${agree(PQ_TESTNET_NAMES, "checks", "check")} post-quantum proofs like mainnet.` : ""}
+            {FINAL_KEY_TESTNET_NAMES ? ` ${FINAL_KEY_TESTNET_NAMES} ${agree(FINAL_KEY_TESTNET_NAMES, "runs", "run")} the final keys.` : ""}
+          </>
+        ) : (
+          " Base Sepolia and Ethereum Sepolia run the final keys."
+        )}
       </p>
 
       <FlowDiagram
@@ -69,7 +89,7 @@ export default function DocsProductionPage() {
           {
             n: "4",
             title: "Mainnet deploy (done)",
-            body: `New ShieldPoolPayments pools on Robinhood Chain and Tempo mainnet (21 October 2026), then Base and Ethereum mainnet (26 October 2026)${ELYSIUM ? `, then Elysium mainnet (${ELYSIUM_LIVE_SINCE}), owned by a VaultOwnerGuard from its deploy` : ""}${BNB ? `, then BNB Chain mainnet (${BNB_LIVE_SINCE}), owned the same way and run by a 2 of 3 Safe` : ""}${ARC ? `, then Arc mainnet (${ARC_LIVE_SINCE}), owned by VaultOwnerGuardArc, a guard with no sweep, run by the same Safe` : ""}: payments only, no sealed swap. The app proves with the final keys there.`,
+            body: `New ShieldPoolPayments pools on Robinhood Chain and Tempo mainnet (21 October 2026), then Base and Ethereum mainnet (26 October 2026)${ELYSIUM ? `, then Elysium mainnet (${ELYSIUM_LIVE_SINCE}), owned by a VaultOwnerGuard from its deploy` : ""}${BNB ? `, then BNB Chain mainnet (${BNB_LIVE_SINCE}), owned the same way and run by a 2 of 3 Safe` : ""}${ARC ? `, then Arc mainnet (${ARC_LIVE_SINCE}), owned by VaultOwnerGuardArc, a guard with no sweep, run by the same Safe` : ""}: payments only, no sealed swap. ${PQ_MAINNET ? "Until the move to post-quantum vaults, the app proved with the final keys there." : "The app proves with the final keys there."}`,
           },
           {
             n: "5",
@@ -81,6 +101,15 @@ export default function DocsProductionPage() {
             title: "Kann Audits vault review (done)",
             body: "After launch, Kann Audits reviewed the vault contracts (report, 1 November 2026) and found no Critical, High or Medium issues. Its findings are acknowledged and not fixed: the vault cannot be upgraded, so changes land in the next vault.",
           },
+          ...(PQ_MAINNET
+            ? [
+                {
+                  n: "7",
+                  title: "Post-quantum vaults (done)",
+                  body: `On 6 December 2026 the Ethereum Foundation said BN254, the curve under Groth16, should be treated as insecure. By 9 December ${PQ_EVERY_MAINNET ? "every EVM mainnet" : PQ_MAINNET_NAMES} had a new vault: the same vault contract code with hash-based verifiers (no trusted setup, no proving keys), and a move router next to it. New deposits go to the new vaults; a note made before moves across in one transaction, which only its owner can start. The post-quantum verifiers and move routers were not part of the Kann Audits review.`,
+                },
+              ]
+            : []),
         ]}
       />
 
@@ -104,6 +133,8 @@ export default function DocsProductionPage() {
           Done: their SHA-256 fingerprints are pinned, and each network proves with its own
           set: dev keys on the Robinhood Chain and Tempo testnets, the final
           keys on mainnet, Base Sepolia and Ethereum Sepolia
+          {PQ_MAINNET &&
+            ". Since the move, the final keys serve the old vaults, Ethereum Sepolia and shareable proofs; the new vaults need no keys"}
         </li>
         <li>
           Done: the mainnet deploy refuses to create a pool unless its verifiers accept
@@ -163,7 +194,7 @@ export default function DocsProductionPage() {
           <strong>External review beyond the vault.</strong> The{" "}
           <Link href="/security">Kann Audits report</Link> covers the vault
           contracts only. The swap routers, circuits, app and relay were not
-          part of it. Deposit limits cap how much the pools can hold.
+          part of it{PQ_MAINNET ? ", nor were the post-quantum verifiers and move routers" : ""}. Deposit limits cap how much the pools can hold.
         </li>
         <li>
           <strong>Multisig owner.</strong> One wallet is the owner (

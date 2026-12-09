@@ -39,14 +39,15 @@ export default function DocsSdkReferencePage() {
         One entry point. Tree-shake what you do not use. <code>viem</code> types
         (<code>Address</code>, <code>Hex</code>) flow through the surface;{" "}
         <code>snarkjs</code> is a lazy peer, imported only inside{" "}
-        <code>proveGroth16</code>.
+        <code>proveGroth16</code>. The post-quantum prover needs no peer: it is
+        a WebAssembly module you fetch and hand to <code>pqWasmBackend</code>.
       </p>
       <pre>
         <code>{`import {
   buildShieldBoundIntent, buildUnshieldIntent, buildPrivateSendIntent,
-  makeBoundNotePoseidon, artifactProver,
+  makeBoundNotePoseidon, artifactProver, pqProver, pqWasmBackend,
   syncTree, IncrementalMerkleTreePoseidon,
-  mainnetNetwork, gloamNetworks, circuitArtifactUrls, cashOutFee,
+  mainnetNetwork, pqNetwork, gloamNetworks, circuitArtifactUrls, cashOutFee,
   SEALED_VAULT, NATIVE_ASSET,
 } from "@gloamtrade/sdk";`}</code>
       </pre>
@@ -92,9 +93,10 @@ export default function DocsSdkReferencePage() {
               </td>
               <td>
                 0.3.0. A chain&apos;s testnet: the Robinhood Chain and Tempo
-                testnets, or Base Sepolia, which runs the mainnet pool and keys.
-                0.4.0 adds <code>&quot;ethereum&quot;</code>, Ethereum Sepolia, with
-                its pool
+                testnets, or Base Sepolia, which runs the mainnet pool (post-quantum
+                through <code>pqNetwork</code>, like mainnet). 0.4.0 adds{" "}
+                <code>&quot;ethereum&quot;</code>, Ethereum Sepolia, with its pool
+                on the final keys
               </td>
             </tr>
             <tr>
@@ -165,9 +167,11 @@ export default function DocsSdkReferencePage() {
                 <code>ceremonyForChainId(chainId)</code>
               </td>
               <td>
-                Which keys a chain&apos;s verifiers hold: <code>&quot;production&quot;</code>{" "}
+                Which Groth16 keys a chain uses: <code>&quot;production&quot;</code>{" "}
                 (the final keys) on mainnet, Base Sepolia and Ethereum Sepolia,{" "}
-                <code>&quot;dev&quot;</code> on the Robinhood Chain and Tempo testnets
+                <code>&quot;dev&quot;</code> on the Robinhood Chain and Tempo testnets.
+                On a chain that moved, that is the old vault&apos;s set and the one
+                shareable proofs use; the new vault has no keys
               </td>
             </tr>
             <tr>
@@ -177,8 +181,34 @@ export default function DocsSdkReferencePage() {
               <td>
                 <code>{"{ wasm, zkey }"}</code> URLs on{" "}
                 <code>https://www.gloam.trade/circuits</code> for that chain&apos;s
-                keys (mainnet under <code>/circuits/final/</code>). Mainnet proofs
-                must use the final keys
+                Groth16 keys (mainnet under <code>/circuits/final/</code>), for the
+                old vaults and the Groth16 testnets. A post-quantum vault needs{" "}
+                <code>PQ_ARTIFACTS</code> instead
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <code>pqNetwork(net)</code> / <code>networkVaults(net)</code>
+              </td>
+              <td>
+                0.13.0. The network pointed at its post-quantum vault:{" "}
+                <code>pool</code> and <code>deployBlock</code> are the new
+                vault&apos;s, with <code>proofSystem</code>, the old vault (
+                <code>legacyPool</code>) and <code>moveRouter</code>. A network
+                with no new vault comes back unchanged, on Groth16.{" "}
+                <code>mainnetNetwork</code> and builders called without{" "}
+                <code>poolAddress</code> still give the old vault
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <code>PQ_VAULTS</code> / <code>proofSystemOf(chainId, pool)</code>
+              </td>
+              <td>
+                Each chain&apos;s new vault, deploy block and move router (every
+                EVM mainnet and Base Sepolia from 0.13.1), and the proof system of
+                a vault by its address: <code>&quot;pq&quot;</code> or{" "}
+                <code>&quot;groth16&quot;</code>
               </td>
             </tr>
             <tr>
@@ -303,12 +333,14 @@ export default function DocsSdkReferencePage() {
         </table>
       </div>
       <pre>
-        <code>{`const net = mainnetNetwork("robinhood");     // null until the pool is published
-if (!net) throw new Error("not published yet");
+        <code>{`const rh = mainnetNetwork("robinhood");      // null until the pool is published
+if (!rh) throw new Error("not published yet");
+const net = pqNetwork(rh);
 
 net.testnet;                                  // false: mainnet
-net.ceremony;                                 // "production"
-circuitArtifactUrls("unshield", net.chainId); // the final keys
+net.proofSystem;                              // "pq": the new vault checks post-quantum proofs
+net.legacyPool;                               // the old vault, Groth16 on the final keys
+circuitArtifactUrls("unshield", net.chainId); // the final keys, for a note in the old vault
 cashOutFee(500_000_000n);                     // what the pool keeps on a 500 USDG cash out`}</code>
       </pre>
 
@@ -505,14 +537,25 @@ interface BoundNote {
       <h2>Prover</h2>
       <p>
         Proving is environment-bound, so it is injected. A <code>Prover</code>{" "}
-        takes a circom input and returns packed proof bytes.{" "}
-        <code>artifactProver</code> binds snarkjs to a fixed set of artifacts
-        (file paths in node, URLs in the browser).
+        takes a circom input and returns packed proof bytes. Which one you
+        inject follows the vault: <code>pqProver</code> for a post-quantum vault
+        (every mainnet from 0.13.1, and Base Sepolia),{" "}
+        <code>artifactProver</code> for a Groth16 one (the old vaults, the
+        Robinhood Chain and Tempo testnets, Ethereum Sepolia).
       </p>
       <pre>
         <code>{`type Prover = (input: Record<string, string | string[]>) => Promise<ProveResult>
 type ProveResult = { proofBytes: Hex; publicSignals?: string[] }
 
+// post-quantum: hash-based, no trusted setup, no proving keys (0.13.0)
+pqWasmBackend(proverWasm: Uint8Array | ArrayBuffer): Promise<PqWasmBackend>
+pqProver({ backend, circuit, load }): PqProve   // a Prover with publicSignals always set
+  // circuit: "shield" | "transfer" | "unshield"
+  // load: () => Promise<{ blob: Uint8Array; wasm: Uint8Array }>  (.pqc blob + witness generator)
+PQ_ARTIFACTS          // pq/pq_prover.wasm and pq/<circuit>.pqc, each with its SHA-256
+PQ_PROOF_MAX_BYTES    // 256 KB: a larger proof is refused
+
+// Groth16: the old vaults and the Groth16 testnets
 interface Groth16Artifacts { wasm: string; zkey: string }
 
 artifactProver(a: Groth16Artifacts): Prover
@@ -520,10 +563,27 @@ proveGroth16(input, wasm: string, zkey: string)
   : Promise<{ proofBytes: Hex; publicSignals: string[]; proof: Groth16Proof }>`}</code>
       </pre>
       <p>
+        <code>pqWasmBackend</code> draws each proof&apos;s randomness itself and
+        refuses a proof whose public inputs are not the witness&apos;s. Fetch
+        the prover module, the circuit&apos;s <code>.pqc</code> blob and its
+        witness generator (<code>{"<circuit>.wasm"}</code>) from{" "}
+        <code>GLOAM_ARTIFACTS_URL</code> and check each against its pin first;
+        the <Link href="/docs/quickstart">quickstart</Link> has the code. A
+        deposit proof is about 61 KB, a payment or cash-out proof about 152 KB.
+      </p>
+      <p>
         <code>snarkjs</code> is imported dynamically inside{" "}
-        <code>proveGroth16</code>; install it as a peer where you prove. A browser
-        app and a node signer differ only in whether <code>wasm</code>/
-        <code>zkey</code> are URLs or paths.
+        <code>proveGroth16</code>; install it as a peer where you make Groth16
+        proofs. A browser app and a node signer differ only in whether{" "}
+        <code>wasm</code>/<code>zkey</code> are URLs or paths.
+      </p>
+      <p>
+        <strong>Moving a note.</strong> <code>planVaultMove</code> and{" "}
+        <code>buildVaultMove</code> move a note from the old vault to the new
+        one in one call to the move router: a Groth16 unshield proof for the old
+        note (<code>proveUnshield</code>) and a post-quantum shield proof for
+        the new one (<code>proveShield</code>). The old vault&apos;s cash-out fee
+        comes off; only the note&apos;s owner can make the proofs.
       </p>
 
       {/* ─────────────────────────  merkle  ───────────────────────── */}
@@ -826,12 +886,15 @@ fieldToBytes32(field: bigint | string): Hex`}</code>
         {mainnetPool(8453) ? <>, <code>8453</code></> : null}
         {mainnetPool(1) ? <>, <code>1</code></> : null}
         {ELYSIUM ? <>, <code>{ELYSIUM.chainId}</code> (Elysium)</> : null}
-        {BNB ? <>, <code>{BNB.chainId}</code> (BNB Chain)</> : null}) runs
-        on the final ceremony keys, with deposit limits and a
-        {CASH_OUT_FEE_PERCENT} cash-out fee. The Robinhood Chain and Tempo testnets (
+        {BNB ? <>, <code>{BNB.chainId}</code> (BNB Chain)</> : null}) vaults
+        check post-quantum proofs, with deposit limits and a{" "}
+        {CASH_OUT_FEE_PERCENT} cash-out fee; notes made before the move stay in
+        the old vaults, on the final ceremony keys, until they move. The
+        Robinhood Chain and Tempo testnets (
         <code>46630</code>, <code>42431</code>) run on dev-ceremony keys with
-        test funds; Base Sepolia (<code>84532</code>) and Ethereum Sepolia (
-        <code>11155111</code>) run the final keys with test funds. Real proofs only, never a mock.
+        test funds; Base Sepolia (<code>84532</code>) checks post-quantum proofs
+        and Ethereum Sepolia (<code>11155111</code>) runs the final keys, both
+        with test funds. Real proofs only, never a mock.
         Note secrets are the sole spend authority: persist and protect them. See
         the <Link href="/docs/quickstart">quickstart</Link> to put this together,
         or <Link href="/docs/production">the production gate</Link> for what is

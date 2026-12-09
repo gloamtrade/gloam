@@ -4,6 +4,7 @@ import { DocsLayout } from "@/components/DocsLayout";
 import { VAULT_SWAP_V2_ROUTER, swapV3Live } from "@/lib/vaultSwap";
 import { ELYSIUM_ENABLED } from "@/lib/elysium";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
+import { PQ_MAINNET } from "@/lib/proofSystemCopy";
 
 /** Private swaps v2 on Robinhood Chain (lib/vaultSwap VAULT_SWAP_V2_ROUTER): the page follows the switch. */
 const V2 = Boolean(VAULT_SWAP_V2_ROUTER[4663]);
@@ -89,7 +90,9 @@ const ACTORS: { who: string; can: string; cannot: string }[] = [
   {
     who: "Whoever ran the trusted setup",
     can: "On the Robinhood Chain and Tempo testnets, where the dev keys had one contributor, forge proofs if they kept its secret, and so drain the test pool.",
-    cannot: "Do the same on mainnet, provided one of the 13 contributors to the mainnet ceremony destroyed their secret.",
+    cannot: PQ_MAINNET
+      ? "Forge proofs for the new mainnet vaults, which use no trusted setup. Or for the old mainnet vaults, which hold the notes not yet moved, provided one of the 13 contributors to the mainnet ceremony destroyed their secret."
+      : "Do the same on mainnet, provided one of the 13 contributors to the mainnet ceremony destroyed their secret.",
   },
 ];
 
@@ -341,8 +344,30 @@ export default function DocsThreatModelPage() {
 
       <h2 id="assumptions">What we assume</h2>
       <ul>
-        <li>Groth16 and the Poseidon hash are sound, and our circuits enforce what we say they do.</li>
-        <li>At least one contributor to the mainnet trusted setup destroys their secret.</li>
+        {PQ_MAINNET ? (
+          <>
+            <li>
+              The post-quantum proof system (Spartan sumchecks and a hiding Reed-Solomon commitment,
+              hashed with Keccak, over the BN254 scalar field) and the Poseidon hash are sound, and our
+              circuits enforce what we say they do. The new vaults need no trusted setup.
+            </li>
+            <li>
+              For notes still in the old vaults: Groth16 is sound, and at least one contributor to the
+              mainnet trusted setup destroyed their secret. The Ethereum Foundation said on 6 December
+              2026 that BN254, the curve under these proofs, should be treated as insecure, which is why
+              new deposits go to the new vaults and old notes can move across.
+            </li>
+            <li>
+              Shareable proofs (funds, payment, payroll total) are still Groth16 on BN254 with the
+              ceremony&apos;s final keys, checked off chain, so they rest on the same two assumptions.
+            </li>
+          </>
+        ) : (
+          <>
+            <li>Groth16 and the Poseidon hash are sound, and our circuits enforce what we say they do.</li>
+            <li>At least one contributor to the mainnet trusted setup destroys their secret.</li>
+          </>
+        )}
         <li>Tempo, Robinhood Chain and the stablecoin contracts behave as documented.</li>
         <li>The browser&apos;s built-in cryptography is correct, and the device is not compromised.</li>
       </ul>
@@ -357,7 +382,10 @@ export default function DocsThreatModelPage() {
           <strong>External review covers the vault only.</strong> Kann Audits reviewed the vault
           contracts (<Link href="/security">report, 1 November 2026</Link>) and found no Critical, High or Medium issues.
           Its findings are acknowledged and not fixed; changes land in the next vault.
-          The swap routers, circuits, app and relay were not part of it. Before that
+          The swap routers, circuits, app and relay were not part of it.
+          {PQ_MAINNET &&
+            " The new vaults run the same vault code with new verifiers, but the post-quantum verifiers and the move routers came later and were not part of it either."}{" "}
+          Before that
           came several internal rounds, with fixes deployed. The pre-mainnet review
           finished on 20 October 2026 with no Critical or High findings open.
         </li>
@@ -366,9 +394,11 @@ export default function DocsThreatModelPage() {
           few notes to hide among at first. Few people use the testnet vaults either.
         </li>
         <li>
-          <strong>Dev-ceremony keys on testnet.</strong> Testnet proving keys had one
-          contributor, so testnet is for practice only. Mainnet uses the final keys
-          from the 13-contributor ceremony.
+          <strong>Dev-ceremony keys on testnet.</strong> The Robinhood Chain and Tempo
+          testnets&apos; proving keys had one contributor, so they are for practice only.{" "}
+          {PQ_MAINNET
+            ? "The new mainnet vaults have no proving keys; the old ones use the final keys from the 13-contributor ceremony."
+            : "Mainnet uses the final keys from the 13-contributor ceremony."}
         </li>
         <li>
           <strong>Read metadata.</strong> Checking whether a specific payment was spent

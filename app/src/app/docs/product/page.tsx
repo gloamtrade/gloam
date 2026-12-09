@@ -8,11 +8,14 @@ import { ELYSIUM, ELYSIUM_FLAG, ELYSIUM_LIVE_SINCE } from "@/lib/elysium";
 import { BNB, BNB_LIVE_SINCE } from "@/lib/bnb";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 import { SHOW_TESTNETS } from "@/lib/showTestnets";
+import { PQ_EVERY_MAINNET, PQ_MAINNET, PQ_MAINNET_NAMES } from "@/lib/proofSystemCopy";
 
 /** Base and Ethereum mainnet show as live once their pools are in (lib/mainnet.ts). */
 const BASE_LIVE = mainnetPool(8453) !== null;
 const ETHEREUM_LIVE = mainnetPool(1) !== null;
 const LATER = [BASE_LIVE ? "Base" : null, ETHEREUM_LIVE ? "Ethereum" : null].filter(Boolean).join(" and ");
+/** " and final keys" until the mainnet vaults moved to post-quantum proofs (lib/proofSystemCopy). */
+const KEYS = PQ_MAINNET ? "" : " and final keys";
 
 export const metadata: Metadata = {
   title: "What ships when",
@@ -135,7 +138,7 @@ export default function DocsProductPage() {
           {
             n: "●",
             title: "Vault review",
-            body: "Reviewed internally before launch, with no Critical or High findings open on 20 October. Kann Audits then reviewed the vault contracts (report, 1 November 2026) and found no Critical, High or Medium issues. The swap routers, circuits, app and relay were not part of it.",
+            body: `Reviewed internally before launch, with no Critical or High findings open on 20 October. Kann Audits then reviewed the vault contracts (report, 1 November 2026) and found no Critical, High or Medium issues. The swap routers, circuits, app and relay were not part of it${PQ_MAINNET ? ", nor were the post-quantum verifiers and move routers" : ""}.`,
           },
           {
             n: "○",
@@ -145,7 +148,7 @@ export default function DocsProductPage() {
           {
             n: BASE_LIVE && ETHEREUM_LIVE ? "●" : "○",
             title: "Base and Ethereum",
-            body: `The mainnet vault and final keys, on Base and Ethereum. Their testnets, Base Sepolia (since 24 October) and Ethereum Sepolia (since 25 October), are live.${BASE_LIVE && ETHEREUM_LIVE ? " Base and Ethereum mainnet are live too." : LATER ? ` ${LATER} mainnet is live too; the other is next.` : " Base and Ethereum mainnet are next."}`,
+            body: `The mainnet vault${KEYS}, on Base and Ethereum. Their testnets, Base Sepolia (since 24 October) and Ethereum Sepolia (since 25 October), are live.${BASE_LIVE && ETHEREUM_LIVE ? " Base and Ethereum mainnet are live too." : LATER ? ` ${LATER} mainnet is live too; the other is next.` : " Base and Ethereum mainnet are next."}`,
           },
           // Elysium, only while NEXT_PUBLIC_ELYSIUM_ENABLED is on: coming until its values are in, then live.
           ...(ELYSIUM_FLAG
@@ -154,8 +157,8 @@ export default function DocsProductPage() {
                   n: ELYSIUM ? "●" : "○",
                   title: "Elysium",
                   body: ELYSIUM
-                    ? `The mainnet vault and final keys on Elysium, live since ${ELYSIUM_LIVE_SINCE}: USDC, gas in HYPE, and money brought over from other chains through Relay. Private swaps are not on Elysium yet.`
-                    : "Coming: the mainnet vault and final keys on Elysium, USDC first, gas in HYPE.",
+                    ? `The mainnet vault${KEYS} on Elysium, live since ${ELYSIUM_LIVE_SINCE}: USDC, gas in HYPE, and money brought over from other chains through Relay. Private swaps are not on Elysium yet.`
+                    : `Coming: the mainnet vault${KEYS} on Elysium, USDC first, gas in HYPE.`,
                 },
               ]
             : []),
@@ -165,7 +168,17 @@ export default function DocsProductPage() {
                 {
                   n: "●",
                   title: "BNB Chain",
-                  body: `The mainnet vault and final keys on BNB Chain, live since ${BNB_LIVE_SINCE}: USDT, USDC, BNB and BDX, gas in BNB. Private swaps are not on BNB Chain yet.`,
+                  body: `The mainnet vault${KEYS} on BNB Chain, live since ${BNB_LIVE_SINCE}: USDT, USDC, BNB and BDX, gas in BNB. Private swaps are not on BNB Chain yet.`,
+                },
+              ]
+            : []),
+          // The post-quantum vaults, once a mainnet moved (lib/pqVaults).
+          ...(PQ_MAINNET
+            ? [
+                {
+                  n: "●",
+                  title: "Post-quantum vaults",
+                  body: `Since 9 December 2026, a new vault on ${PQ_EVERY_MAINNET ? "every EVM mainnet" : PQ_MAINNET_NAMES} checks hash-based proofs, with no trusted setup. New deposits go there. Money added before stays in the old vault, on the ceremony's final keys, until its owner moves it in one transaction.`,
                 },
               ]
             : []),

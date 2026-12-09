@@ -9,6 +9,7 @@ import { BNB_ENABLED } from "@/lib/bnb";
 import { ARC_ENABLED } from "@/lib/arc";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 import { SHOW_TESTNETS } from "@/lib/showTestnets";
+import { FINAL_KEY_TESTNET_NAMES, MAINNET_PROOFS_SENTENCE, agree, OLD_VAULTS_SENTENCE, PQ_MAINNET, PQ_TESTNET_NAMES } from "@/lib/proofSystemCopy";
 import { RINGS_PRIVACY_NOTE, SOLANA_NAME, SOLANA_RINGS_ENABLED, ringsAssets } from "@/lib/solanaRings/config";
 import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
 import { STARKNET_DOCS_NAME, STARKNET_DOCS_NOTE } from "./starknet/starknetDocs";
@@ -62,14 +63,25 @@ export default function DocsOverviewPage() {
         </p>
       )}
       <p>
-        Mainnet is <strong>live</strong>. It uses
-        the final keys from a 13-contributor trusted setup, and deposit
-        limits cap what goes in. The code was reviewed internally before
+        Mainnet is <strong>live</strong>.{" "}
+        {PQ_MAINNET ? (
+          <>
+            {MAINNET_PROOFS_SENTENCE} {OLD_VAULTS_SENTENCE} Deposit limits cap what goes in.
+          </>
+        ) : (
+          <>
+            It uses the final keys from a 13-contributor trusted setup, and deposit
+            limits cap what goes in.
+          </>
+        )}{" "}
+        The code was reviewed internally before
         launch, and Kann Audits has since reviewed the vault contracts (
-        <Link href="/security">report, 1 November 2026</Link>) and found no Critical, High or Medium issues. Deposits and private payments are
+        <Link href="/security">report, 1 November 2026</Link>) and found no Critical, High or Medium issues
+        {PQ_MAINNET ? "; the post-quantum verifiers came later and were not part of it" : ""}. Deposits and private payments are
         free, and cashing out costs {CASH_OUT_FEE_PERCENT}. The Robinhood Chain and Tempo
-        testnets keep <strong>development proving keys</strong>; Base Sepolia
-        and Ethereum Sepolia run the final keys. Details: <Link href="/docs/chain">Networks</Link>.
+        testnets keep <strong>development proving keys</strong>
+        {PQ_TESTNET_NAMES ? <>; {PQ_TESTNET_NAMES} {agree(PQ_TESTNET_NAMES, "checks", "check")} post-quantum proofs like mainnet</> : null}
+        {FINAL_KEY_TESTNET_NAMES ? <>; {FINAL_KEY_TESTNET_NAMES} {agree(FINAL_KEY_TESTNET_NAMES, "runs", "run")} the final keys</> : null}. Details: <Link href="/docs/chain">Networks</Link>.
       </p>
 
       <PoolPicture title="One picture" />

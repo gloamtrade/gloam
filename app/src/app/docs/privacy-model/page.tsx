@@ -6,6 +6,7 @@ import { FlowDiagram } from "@/components/docs/FlowDiagram";
 import { liveMainnetNames } from "@/lib/mainnet";
 import { SCREEN_LIST_INFO } from "@/lib/screening";
 import { swapMainnets, swapsPausedForMove } from "@/lib/vaultSwap";
+import { FINAL_KEY_TESTNET_NAMES, MAINNET_PROOFS_SENTENCE, OLD_VAULTS_SENTENCE, PQ_MAINNET, PQ_TESTNET_NAMES, agree } from "@/lib/proofSystemCopy";
 import { RINGS_PRIVACY_NOTE, SOLANA_NAME, SOLANA_RINGS_ENABLED } from "@/lib/solanaRings/config";
 import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
 import { STARKNET_DOCS_NAME, STARKNET_DOCS_NOTE } from "../starknet/starknetDocs";
@@ -469,11 +470,24 @@ export default function DocsPrivacyPage() {
       </p>
       <ul>
         <li>
-          <strong>Final keys on mainnet, dev keys on testnet.</strong> The
-          multi-party trusted setup closed on 17 October with 13 contributors,
-          and mainnet uses its final keys, as do Base Sepolia and Ethereum
-          Sepolia. The Robinhood Chain and Tempo testnet setup had a single
-          contributor, so testnet is for practice only.
+          {PQ_MAINNET ? (
+            <>
+              <strong>Post-quantum proofs on mainnet, dev keys on testnet.</strong>{" "}
+              {MAINNET_PROOFS_SENTENCE} {OLD_VAULTS_SENTENCE}
+              {FINAL_KEY_TESTNET_NAMES ? ` ${FINAL_KEY_TESTNET_NAMES} ${agree(FINAL_KEY_TESTNET_NAMES, "uses", "use")} those final keys too.` : ""}
+              {PQ_TESTNET_NAMES ? ` ${PQ_TESTNET_NAMES} ${agree(PQ_TESTNET_NAMES, "checks", "check")} post-quantum proofs like mainnet.` : ""}{" "}
+              The Robinhood Chain and Tempo testnet setup had a single
+              contributor, so testnet is for practice only.
+            </>
+          ) : (
+            <>
+              <strong>Final keys on mainnet, dev keys on testnet.</strong> The
+              multi-party trusted setup closed on 17 October with 13 contributors,
+              and mainnet uses its final keys, as do Base Sepolia and Ethereum
+              Sepolia. The Robinhood Chain and Tempo testnet setup had a single
+              contributor, so testnet is for practice only.
+            </>
+          )}
         </li>
         <li>
           <strong>External review covers the vault only.</strong> Kann Audits reviewed the vault

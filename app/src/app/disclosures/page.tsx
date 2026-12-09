@@ -5,6 +5,7 @@ import { ARC, ARC_LIVE_SINCE } from "@/lib/arc";
 import Link from "next/link";
 import { LegalLayout } from "@/components/LegalLayout";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
+import { FINAL_KEY_TESTNET_NAMES, MAINNET_PROOFS_SENTENCE, OLD_VAULTS_SENTENCE, PQ_MAINNET, PQ_TESTNET_NAMES, agree } from "@/lib/proofSystemCopy";
 
 export const metadata: Metadata = { title: "Disclosures" };
 
@@ -40,7 +41,8 @@ export default function DisclosuresPage() {
         reviewed the vault contracts (<Link href="/security">report, 1 November
         2026</Link>) and found no Critical, High or Medium issues. Its findings
         are acknowledged and not fixed; changes land in the next vault. The
-        swap routers, circuits, app and relay were not part of that review.
+        swap routers, circuits, app and relay were not part of that review
+        {PQ_MAINNET ? ", nor were the post-quantum verifiers and move routers" : ""}.
       </p>
       <p>
         Deposits have limits: 50,000 per deposit and 2,500,000
@@ -70,12 +72,22 @@ export default function DisclosuresPage() {
         {ARC &&
           " Arc's vault is owned the same way from its deploy, by a guard with no sweep, and a 2 of 3 multisig runs it."}
       </p>
-      <p>
-        The Robinhood Chain and Tempo testnets use test tokens and
-        single-party development keys. Base Sepolia and Ethereum Sepolia use
-        test tokens and the final keys.
-        Mainnet uses the final keys from the 13-contributor trusted setup.
-      </p>
+      {PQ_MAINNET ? (
+        <p>
+          The Robinhood Chain and Tempo testnets use test tokens and
+          single-party development keys.
+          {PQ_TESTNET_NAMES ? ` ${PQ_TESTNET_NAMES} ${agree(PQ_TESTNET_NAMES, "uses", "use")} test tokens and post-quantum proofs.` : ""}
+          {FINAL_KEY_TESTNET_NAMES ? ` ${FINAL_KEY_TESTNET_NAMES} ${agree(FINAL_KEY_TESTNET_NAMES, "uses", "use")} test tokens and the final keys.` : ""}{" "}
+          {MAINNET_PROOFS_SENTENCE} {OLD_VAULTS_SENTENCE}
+        </p>
+      ) : (
+        <p>
+          The Robinhood Chain and Tempo testnets use test tokens and
+          single-party development keys. Base Sepolia and Ethereum Sepolia use
+          test tokens and the final keys.
+          Mainnet uses the final keys from the 13-contributor trusted setup.
+        </p>
+      )}
       <h2>Privacy is not absolute</h2>
       <p>
         Shielded balances and private transactions reduce public visibility;

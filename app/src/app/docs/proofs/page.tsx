@@ -3,6 +3,7 @@ import Link from "next/link";
 import { AppLink } from "@/components/AppLink";
 import { DocsLayout } from "@/components/DocsLayout";
 import { FlowDiagram } from "@/components/docs/FlowDiagram";
+import { MAINNET_PROOFS_SENTENCE, PQ_MAINNET } from "@/lib/proofSystemCopy";
 
 export const metadata: Metadata = {
   title: "Proofs",
@@ -204,10 +205,12 @@ export default function DocsProofsPage() {
       <ul>
         <li>
           <strong>Mainnet and testnet use different keys.</strong> On mainnet,
-          proofs use the final keys from the production ceremony, which closed
+          {PQ_MAINNET ? " these proofs" : " proofs"} use the final keys from the production ceremony, which closed
           on 17 October with 13 contributors, and so do Base Sepolia and
           Ethereum Sepolia. On the Robinhood Chain and Tempo testnets they use
-          development keys and test funds. The code was
+          development keys and test funds.
+          {PQ_MAINNET && ` These are Groth16 proofs, checked off chain, and separate from the proofs the vaults check. ${MAINNET_PROOFS_SENTENCE}`}{" "}
+          The code was
           reviewed internally before launch, and Kann Audits reviewed the vault
           contracts (<Link href="/security">report, 1 November 2026</Link>) and found no Critical, High or Medium
           issues. The circuits were not part of that review.
