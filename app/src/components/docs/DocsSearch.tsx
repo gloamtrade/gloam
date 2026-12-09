@@ -35,12 +35,12 @@ const PAGE_META: Record<string, PageMeta> = {
   },
   "/docs/quickstart": {
     description: "From an empty project to a private balance on mainnet or testnet in about ten minutes.",
-    keywords: ["install", "create gloam app", "first app", "hello world", "start building", "npm", "mainnet", "approve", "usdg", "circuit artifacts", "final keys"],
+    keywords: ["install", "create gloam app", "first app", "hello world", "start building", "npm", "mainnet", "approve", "usdg", "circuit artifacts", "final keys", "post-quantum", "prover", "pqNetwork", "pqProver", "old vault"],
     headings: [
       "Fastest start",
       "What you need",
       "1. Install",
-      "2. Get the circuit artifacts",
+      "2. Get the prover",
       "3. Shield your first note",
       "4. Confirm it landed",
       "5. Cash out",
@@ -79,7 +79,7 @@ const PAGE_META: Record<string, PageMeta> = {
   },
   "/docs/sdk": {
     description: "Add private balances, payments and proofs to any app or agent, on mainnet or testnet.",
-    keywords: ["package", "npm", "typescript", "library", "integrate", "intents", "@gloamtrade/sdk", "mainnet", "testnet", "mainnetNetwork", "gloamNetworks", "cash out fee"],
+    keywords: ["package", "npm", "typescript", "library", "integrate", "intents", "@gloamtrade/sdk", "mainnet", "testnet", "mainnetNetwork", "gloamNetworks", "cash out fee", "post-quantum", "pqNetwork"],
     headings: [
       "What Gloam gives your app",
       "Install",
@@ -95,7 +95,7 @@ const PAGE_META: Record<string, PageMeta> = {
   },
   "/docs/sdk/reference": {
     description: "Every export in @gloamtrade/sdk, with signatures and status.",
-    keywords: ["api", "functions", "exports", "signatures", "methods", "prover", "x402", "constants", "types", "mainnet", "mainnetNetwork", "gloamNetworks", "getGloamNetwork", "circuitArtifactUrls", "ceremonyForChainId", "cashOutFee", "CASH_OUT_FEE_BPS", "MAINNET_POOLS"],
+    keywords: ["api", "functions", "exports", "signatures", "methods", "prover", "x402", "constants", "types", "mainnet", "mainnetNetwork", "gloamNetworks", "getGloamNetwork", "circuitArtifactUrls", "ceremonyForChainId", "cashOutFee", "CASH_OUT_FEE_BPS", "MAINNET_POOLS", "post-quantum", "pqNetwork", "pqProver", "pqWasmBackend", "PQ_VAULTS", "buildVaultMove"],
     headings: [
       "Import",
       "Networks and mainnet",
@@ -281,7 +281,7 @@ const PAGE_META: Record<string, PageMeta> = {
   },
   "/docs/threat-model": {
     description: "Who Gloam defends against, what each can and cannot do, our assumptions and known gaps.",
-    keywords: ["threat model", "security", "attacker", "relay", "owner", "timelock", "trusted setup", "ceremony", "issuer", "freeze", "rpc", "bug bounty", "report", "vulnerability", "researcher", "swap", "swap router", "escrow", "refund", "griefing"],
+    keywords: ["threat model", "security", "attacker", "relay", "owner", "timelock", "trusted setup", "ceremony", "post-quantum", "bn254", "groth16", "issuer", "freeze", "rpc", "bug bounty", "report", "vulnerability", "researcher", "swap", "swap router", "escrow", "refund", "griefing"],
     headings: ["What we protect", "Who can do what", "The details that matter", "What we assume", "Known gaps", "Out of scope", "How to report"],
   },
   "/docs/privacy-model": {
@@ -317,7 +317,7 @@ const PAGE_META: Record<string, PageMeta> = {
   },
   "/docs/chain": {
     description: `${liveMainnetNames()} mainnet, and their testnets: chain IDs, RPCs, pools, assets and deposit limits.`,
-    keywords: ["robinhood", "tempo", "base", "base sepolia", "chain id", "rpc", "network", "mainnet", "testnet", "4663", "4217", "8453", "46630", "42431", "84532", "1", "ethereum", "explorer", "pool address", "deposit limits", "deposit limit", "usdg", "usdc.e", "usdt0", "usdc", "eurc", "usdt", "pyusd", "gas", "gloam token", "relayer", "fees", "swap router", "treasury", "ethereum sepolia", "sepolia", "11155111", ...(ELYSIUM_FLAG || ELYSIUM_TESTNET_FLAG ? ["elysium", "hype", "hyperliquid", "99801"] : []), ...(BNB_ENABLED ? ["bnb", "bnb chain", "bsc", "56", "bdx", "beldex"] : []), ...(SOLANA_RINGS_ENABLED ? ["solana", "sol", "privacy rings", "helius"] : []), ...(STARKNET_ENABLED ? ["starknet", "strk20", "strk", "privacy pool"] : [])],
+    keywords: ["robinhood", "tempo", "base", "base sepolia", "chain id", "rpc", "network", "mainnet", "testnet", "4663", "4217", "8453", "46630", "42431", "84532", "1", "ethereum", "explorer", "pool address", "deposit limits", "deposit limit", "usdg", "usdc.e", "usdt0", "usdc", "eurc", "usdt", "pyusd", "gas", "gloam token", "relayer", "fees", "swap router", "treasury", "ethereum sepolia", "sepolia", "11155111", "post-quantum vault", "old vault", "move router", ...(ELYSIUM_FLAG || ELYSIUM_TESTNET_FLAG ? ["elysium", "hype", "hyperliquid", "99801"] : []), ...(BNB_ENABLED ? ["bnb", "bnb chain", "bsc", "56", "bdx", "beldex"] : []), ...(SOLANA_RINGS_ENABLED ? ["solana", "sol", "privacy rings", "helius"] : []), ...(STARKNET_ENABLED ? ["starknet", "strk20", "strk", "privacy pool"] : [])],
     headings: [
       `${liveMainnetCountWords().replace(/^./, (c) => c.toUpperCase())}, one shielded pool design`,
       "Mainnet",
@@ -354,7 +354,7 @@ const PAGE_META: Record<string, PageMeta> = {
   },
   "/docs/production": {
     description: "What mainnet cleared before launch, and what is still ahead.",
-    keywords: ["mainnet", "launch", "ceremony", "keys", "security", "audit", "kann", "review", "multisig", "deposit limits", "timelock", "checklist"],
+    keywords: ["mainnet", "launch", "ceremony", "keys", "security", "audit", "kann", "review", "multisig", "deposit limits", "timelock", "checklist", "post-quantum"],
     headings: [
       "Why this page exists",
       "Ceremony checklist (keys)",

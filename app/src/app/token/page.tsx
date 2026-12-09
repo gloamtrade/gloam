@@ -16,6 +16,7 @@ import { ELYSIUM } from "@/lib/elysium";
 import { BNB } from "@/lib/bnb";
 import { chainLogoSrc } from "@/lib/chainLogo";
 import { displayAmount } from "@/lib/amountShort";
+import { PQ_EVERY_MAINNET, PQ_MAINNET, PQ_MAINNET_NAMES } from "@/lib/proofSystemCopy";
 
 /**
  * The fees and the burn address are read from chain on the server
@@ -541,18 +542,32 @@ function SecuritySection({ live }: { live: TokenLive }) {
         </>
       ),
     },
-    {
-      title: "Trusted setup",
-      body: (
-        <>
-          Closed on 17 October 2026 with 13 contributors, sealed with drand round 6561386. Mainnet uses its final keys:{" "}
-          <ExtLink href={`${GITHUB}/releases/tag/ceremony-final`}>the ceremony-final release</ExtLink>.
-        </>
-      ),
-    },
+    PQ_MAINNET
+      ? {
+          title: "Post-quantum proofs",
+          body: (
+            <>
+              Since 9 December 2026, {PQ_EVERY_MAINNET ? "every mainnet vault" : `the vaults on ${PQ_MAINNET_NAMES}`} checks
+              hash-based proofs, with no trusted setup and no proving keys. Notes made before then stay in the old vaults
+              until their owner moves them; those still use the final keys of the trusted setup that closed on 17 October
+              2026 with 13 contributors (<ExtLink href={`${GITHUB}/releases/tag/ceremony-final`}>ceremony-final</ExtLink>).
+            </>
+          ),
+        }
+      : {
+          title: "Trusted setup",
+          body: (
+            <>
+              Closed on 17 October 2026 with 13 contributors, sealed with drand round 6561386. Mainnet uses its final keys:{" "}
+              <ExtLink href={`${GITHUB}/releases/tag/ceremony-final`}>the ceremony-final release</ExtLink>.
+            </>
+          ),
+        },
     {
       title: "Proofs checked on chain",
-      body: "Every private payment and cash-out carries a Groth16 proof, and the vault checks it on chain before anything moves.",
+      body: PQ_MAINNET
+        ? "Every private payment and cash-out carries a zero-knowledge proof, and the vault checks it on chain before anything moves."
+        : "Every private payment and cash-out carries a Groth16 proof, and the vault checks it on chain before anything moves.",
     },
     {
       title: "Three days of notice",

@@ -7,6 +7,7 @@ import { ELYSIUM_ENABLED } from "@/lib/elysium";
 import { BNB_ENABLED } from "@/lib/bnb";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
+import { MAINNET_PROOFS_SENTENCE, OLD_VAULTS_SENTENCE, PQ_MAINNET } from "@/lib/proofSystemCopy";
 import { STARKNET_DOCS_NAME, STARKNET_DOCS_NOTE } from "../starknet/starknetDocs";
 
 export const metadata: Metadata = {
@@ -344,12 +345,15 @@ const hash = await wallet.writeContract({
 // persist intent.note.secret in the agent's note store, keyed by commitment`}</code>
       </pre>
       <p>
-        That snippet runs on the testnet, the SDK default. For mainnet,
-        pass a mainnet network (<code>mainnetNetwork(&quot;tempo&quot;)</code>,{" "}
+        That snippet runs on the Robinhood Chain testnet, the SDK default,
+        whose vault checks Groth16 proofs with dev keys. For mainnet, pass a
+        mainnet network through <code>pqNetwork</code> (
+        <code>pqNetwork(mainnetNetwork(&quot;tempo&quot;)!)</code>, or{" "}
         <code>&quot;robinhood&quot;</code>, <code>&quot;base&quot;</code> or{" "}
-        <code>&quot;ethereum&quot;</code>), its stablecoin as <code>asset</code>,
-        and prove with <code>circuitArtifactUrls(&quot;shield&quot;, net.chainId)</code>{" "}
-        so the final keys are used. See the <Link href="/docs/quickstart">quickstart</Link>.
+        <code>&quot;ethereum&quot;</code>) as <code>chainId</code> and{" "}
+        <code>poolAddress</code>, its stablecoin as <code>asset</code>, and
+        prove with <code>pqProver</code>: the mainnet vaults check post-quantum
+        proofs. See the <Link href="/docs/quickstart">quickstart</Link>.
       </p>
       <p>
         From there the agent can cash out, pay a receive tag, or prove a balance
@@ -733,11 +737,11 @@ GLOAM_VEYA_AGENT_ID=an-id-you-choose`}</code>
         in the Gloam app, the SDK (<code>buildSwapIntent</code>) and the
         MCP server (<code>gloam_execute_private_swap</code>): a swap hides who swapped, not the
         tokens or the amounts. The old sealed trade is retired. Shield, private send, cash out,
-        swaps and disclosure are proof-gated. Mainnet uses the final keys from the 13-contributor
-        ceremony; testnet runs on dev-ceremony keys. The code was reviewed
+        swaps and disclosure are proof-gated. {PQ_MAINNET ? `${MAINNET_PROOFS_SENTENCE} ${OLD_VAULTS_SENTENCE}` : "Mainnet uses the final keys from the 13-contributor ceremony."}{" "}
+        The Robinhood Chain and Tempo testnets run on dev-ceremony keys. The code was reviewed
         internally before launch, and Kann Audits reviewed the vault contracts
         (<Link href="/security">report, 1 November 2026</Link>) and found no Critical, High or Medium issues. The SDK
-        and the MCP server were not part of that review. Start an agent on
+        and the MCP server were not part of that review{PQ_MAINNET ? ", nor were the post-quantum verifiers and move routers" : ""}. Start an agent on
         small limits and raise them as you go.
       </p>
     </DocsLayout>

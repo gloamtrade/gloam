@@ -11,6 +11,7 @@ import { CodeBlock } from "@/components/ui/CodeBlock";
 import { ArrowUpRight } from "@/components/ui/ArrowUpRight";
 import { liveMainnetNames } from "@/lib/mainnet";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
+import { MAINNET_PROOFS_SENTENCE, PQ_MAINNET } from "@/lib/proofSystemCopy";
 
 export const metadata: Metadata = {
   title: "SDK",
@@ -116,26 +117,34 @@ const SURFACE = [
 
 const PAY_SNIPPET = `import {
   mainnetNetwork,
+  pqNetwork,
+  pqProver,
+  pqWasmBackend,
   buildShieldBoundIntent,
   buildPrivateSendIntent,
   relayIntent,
-  artifactProver,
-  circuitArtifactUrls,
   syncTree,
   TEMPO_USDCE,
+  type PqCircuit,
 } from "@gloamtrade/sdk";
 
-// Tempo mainnet. GLOAM_NETWORKS.tempo is the testnet.
-const net = mainnetNetwork("tempo");
-if (!net) throw new Error("Tempo mainnet pool not published yet");
+// Tempo mainnet, on its post-quantum vault.
+const tempo = mainnetNetwork("tempo");
+if (!tempo) throw new Error("Tempo mainnet pool not published yet");
+const net = pqNetwork(tempo);
 const target = { chainId: net.chainId, poolAddress: net.pool, asset: TEMPO_USDCE };
+
+// Post-quantum proofs, no trusted setup. loadPinned is yours: fetch the
+// circuit's files and check them against PQ_ARTIFACTS and CIRCUIT_SHA256.
+const backend = await pqWasmBackend(proverWasm);
+const prove = (circuit: PqCircuit) => pqProver({ backend, circuit, load: () => loadPinned(circuit) });
 
 // 1. Add money privately. Sign deposit.exec from your own wallet.
 // Keep deposit.note.secret: it is the only key to this balance.
 const deposit = await buildShieldBoundIntent({
   ...target,
   amountWei: parseUnits("10", 6),
-  prover: artifactProver(circuitArtifactUrls("shield", net.chainId)),
+  prover: prove("shield"),
 });
 
 // 2. Pay privately from that balance. The rest comes back as change.
@@ -146,7 +155,7 @@ const send = await buildPrivateSendIntent({
   amountInWei: parseUnits("10", 6),
   amountPayWei: parseUnits("4", 6),
   path: await tree.pathForCommitment(deposit.note.commitment),
-  prove: artifactProver(circuitArtifactUrls("transfer", net.chainId)),
+  prove: prove("transfer"),
 });
 
 // 3. Send it through the relay. Your wallet never shows up.
@@ -197,12 +206,11 @@ if (result.grantAccess) serve();`;
 const CASHOUT_SNIPPET = `import {
   buildUnshieldIntent,
   relayIntent,
-  artifactProver,
-  circuitArtifactUrls,
   cashOutFee,
   syncTree,
 } from "@gloamtrade/sdk";
 
+// net and prove as in the payment example: the post-quantum vault and prover.
 const tree = await syncTree(publicClient, { pool: net.pool, fromBlock: net.deployBlock });
 
 // Cash out to any public wallet. The recipient is fixed inside the proof.
@@ -214,7 +222,7 @@ const exit = await buildUnshieldIntent({
   amountWei: parseUnits("6", 6),
   to: "0xYourPublicWallet",
   path: await tree.pathForCommitment(note.commitment),
-  prove: artifactProver(circuitArtifactUrls("unshield", net.chainId)),
+  prove: prove("unshield"),
 });
 
 // On mainnet the pool keeps cashOutFee(amount), ${CASH_OUT_FEE_PERCENT}, and pays the rest.
@@ -572,10 +580,15 @@ export default function SdkPage() {
                   title: "Live on mainnet",
                   body: `Live on ${liveMainnetNames()} mainnet, under deposit limits. The testnets stay open.`,
                 },
-                {
-                  title: "Keys",
-                  body: "Mainnet, Base Sepolia and Ethereum Sepolia proofs use the final keys from the 13-contributor ceremony; the Robinhood Chain and Tempo testnets use development keys. Reviewed internally before launch; Kann Audits has since reviewed the vault contracts and found no Critical, High or Medium issues.",
-                },
+                PQ_MAINNET
+                  ? {
+                      title: "Proofs",
+                      body: `${MAINNET_PROOFS_SENTENCE} Notes made before the move keep the final keys from the 13-contributor ceremony until they move. Reviewed internally before launch; Kann Audits has since reviewed the vault contracts and found no Critical, High or Medium issues; the post-quantum verifiers were not part of it.`,
+                    }
+                  : {
+                      title: "Keys",
+                      body: "Mainnet, Base Sepolia and Ethereum Sepolia proofs use the final keys from the 13-contributor ceremony; the Robinhood Chain and Tempo testnets use development keys. Reviewed internally before launch; Kann Audits has since reviewed the vault contracts and found no Critical, High or Medium issues.",
+                    },
                 {
                   title: "Nothing faked",
                   body: "If a path cannot be private yet, the SDK returns a plan instead of a pretend result.",

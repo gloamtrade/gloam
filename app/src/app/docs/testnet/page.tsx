@@ -18,6 +18,7 @@ const POW_SEPOLIA_FAUCET_URL = "https://sepolia-faucet.pk910.de/";
 import { ArrowUpRight } from "@/components/ui/ArrowUpRight";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 import { SHOW_TESTNETS } from "@/lib/showTestnets";
+import { BASE_SEPOLIA_PQ, FINAL_KEY_TESTNET_NAMES, MAINNET_PROOFS_SENTENCE, PQ_MAINNET, PQ_TESTNET_NAMES, agree } from "@/lib/proofSystemCopy";
 
 export const metadata: Metadata = {
   title: "Practice on testnet",
@@ -51,10 +52,23 @@ export default function DocsTestnetPage() {
       ]}
     >
       <div className="rounded-[14px] bg-surface px-5 py-4 text-[14px] leading-relaxed text-mute">
-        Robinhood Chain and Tempo testnet proofs use development keys; Base
-        Sepolia and Ethereum Sepolia use the final keys, like mainnet. For
-        mainnet, pick a network marked Mainnet in the app&apos;s network
-        selector; mainnet uses the final keys from the 13-contributor ceremony. Test funds never move to
+        {PQ_MAINNET ? (
+          <>
+            Robinhood Chain and Tempo testnet proofs use development keys.
+            {PQ_TESTNET_NAMES ? <> {PQ_TESTNET_NAMES} {agree(PQ_TESTNET_NAMES, "checks", "check")} post-quantum proofs, like mainnet.</> : null}
+            {FINAL_KEY_TESTNET_NAMES ? <> {FINAL_KEY_TESTNET_NAMES} {agree(FINAL_KEY_TESTNET_NAMES, "uses", "use")} the final keys from the 13-contributor ceremony.</> : null}{" "}
+            For mainnet, pick a network marked Mainnet in the app&apos;s network
+            selector. {MAINNET_PROOFS_SENTENCE}
+          </>
+        ) : (
+          <>
+            Robinhood Chain and Tempo testnet proofs use development keys; Base
+            Sepolia and Ethereum Sepolia use the final keys, like mainnet. For
+            mainnet, pick a network marked Mainnet in the app&apos;s network
+            selector; mainnet uses the final keys from the 13-contributor ceremony.
+          </>
+        )}{" "}
+        Test funds never move to
         mainnet. Network details:{" "}
         <Link href="/docs/chain">Networks</Link>.
       </div>
@@ -218,11 +232,12 @@ export default function DocsTestnetPage() {
         {BASE_SEPOLIA_LIVE
           ? "Gloam also runs on Base Sepolia (chain ID 84532)."
           : "Base Sepolia (chain ID 84532) is next. It is not in the app yet; this is how it will work."}{" "}
-        It is the testnet for Base, and it runs the mainnet vault: the
-        final keys, its own deposit limits (500 USDC or EURC
+        It is the testnet for Base, and it runs the mainnet vault: {BASE_SEPOLIA_PQ ? "post-quantum proofs with no trusted setup" : "the final keys"}, its own deposit limits (500 USDC or EURC
         per deposit and 25,000 in total, 0.2 ETH per deposit and 10 in total)
         and a 0.25% cash-out fee (Base mainnet&apos;s is {CASH_OUT_FEE_PERCENT}), all on test funds. It takes test USDC, EURC
         and ETH; there is no USDT on Base Sepolia.
+        {BASE_SEPOLIA_PQ &&
+          " Test money added before the move stays in the old Base Sepolia vault, on the final keys, until you move it."}
       </p>
       <ul>
         <li>
@@ -255,7 +270,9 @@ export default function DocsTestnetPage() {
         {ETHEREUM_SEPOLIA_LIVE
           ? "Gloam also runs on Ethereum Sepolia (chain ID 11155111), Ethereum's testnet."
           : "Ethereum Sepolia (chain ID 11155111), Ethereum's testnet, is next. It is not in the app yet; this is how it will work."}{" "}
-        Like Base Sepolia it runs the mainnet vault: the final keys, its
+        {BASE_SEPOLIA_PQ
+          ? "It runs the mainnet vault as it was before the move: Groth16 proofs with the final keys, its"
+          : "Like Base Sepolia it runs the mainnet vault: the final keys, its"}{" "}
         own deposit limits (500 of each stablecoin per deposit and 25,000
         in total, 0.2 ETH per deposit and 10 in total) and a 0.25% cash-out
         fee (mainnet&apos;s is {CASH_OUT_FEE_PERCENT}). It takes test USDC, USDG, PYUSD, EURC and ETH; Tether issues no
@@ -456,8 +473,20 @@ export default function DocsTestnetPage() {
         </li>
         <li>
           Robinhood Chain and Tempo testnet proofs use the dev keys, so they
-          never check out on mainnet. Mainnet, Base Sepolia and Ethereum
-          Sepolia proofs use the final keys from the 13-contributor ceremony. See the{" "}
+          never check out on mainnet.{" "}
+          {PQ_MAINNET ? (
+            <>
+              {MAINNET_PROOFS_SENTENCE}
+              {PQ_TESTNET_NAMES ? <> So {agree(PQ_TESTNET_NAMES, "does", "do")} {PQ_TESTNET_NAMES}.</> : null} The old
+              mainnet vaults{FINAL_KEY_TESTNET_NAMES ? <> and {FINAL_KEY_TESTNET_NAMES}</> : null} use the final keys from the
+              13-contributor ceremony.
+            </>
+          ) : (
+            <>
+              Mainnet, Base Sepolia and Ethereum Sepolia proofs use the final keys from the 13-contributor ceremony.
+            </>
+          )}{" "}
+          See the{" "}
           <Link href="/docs/production">production gate</Link>.
         </li>
       </ul>

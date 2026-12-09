@@ -107,19 +107,20 @@ export default function DocsCommitmentsPage() {
       </p>
       <pre>
         <code>{`import {
-  mainnetNetwork, buildPrivatePaymentWithReceipt, buildPaymentReceipt,
-  POOL_TRANSFER_ABI, transferCallArgs, syncTree, artifactProver, proveGroth16,
+  mainnetNetwork, pqNetwork, buildPrivatePaymentWithReceipt, buildPaymentReceipt,
+  POOL_TRANSFER_ABI, transferCallArgs, syncTree, proveGroth16,
 } from "@gloamtrade/sdk";
 
-const net = mainnetNetwork("robinhood")!;
+const net = pqNetwork(mainnetNetwork("robinhood")!);   // the post-quantum vault
 
 const pay = await buildPrivatePaymentWithReceipt({
   payTo: supplierTag,                      // the payee's gloamr2.… address
   chainId: net.chainId,
+  poolAddress: net.pool,                   // left out, it would be the old vault
   asset: usdg.address,
   amountWei: parseUnits("25", 6),
   from: { secretHex: note.secret, amountWei: note.amount, path },  // the payer's private note
-  prove: transferProver,                   // artifactProver over transfer.wasm + final/transfer_final.zkey
+  prove: transferProver,                   // pqProver for "transfer": the vault checks post-quantum proofs
   note: "order 8812",                      // only the payee reads it
   receipt: { verifier: "nightly-root:sale:8812" },  // sealed into the proof
 });
@@ -143,6 +144,7 @@ const record = await buildPaymentReceipt({
   plan: pay.receiptPlan,
   path: (await synced.pathForCommitment(pay.paymentNote.commitment))!,
   txHash,
+  // receipt proofs stay Groth16 on the ceremony's final keys, checked off chain
   prove: (input) => proveGroth16(input, "receipt.wasm", "final/receipt_final.zkey"),
 });
 
@@ -332,11 +334,16 @@ const result = await checkPaymentReceipt(record, {
           verifier contract, which does not exist yet.
         </li>
         <li>
-          <strong>Mainnet.</strong> Mainnet runs on the final keys of the
-          13-contributor trusted setup, with deposit limits. It had an
+          <strong>Mainnet.</strong> The mainnet vaults check post-quantum proofs,
+          with no trusted setup, under deposit limits. Receipt proofs, and notes
+          left in the old vaults, use the final keys of the 13-contributor
+          trusted setup. Gloam had an
           internal review on 20 October 2026, and Kann Audits reviewed the vault
           contracts (<Link href="/security">report, 1 November 2026</Link>) and found no Critical, High or Medium issues.
-          The circuits and the SDK were not part of that review.
+          The circuits, the SDK, the post-quantum verifiers and the move routers
+          were not part of that review. A receipt names the vault the payment
+          went through; <code>checkPaymentReceipt</code> takes either vault on a
+          chain.
         </li>
       </ul>
 

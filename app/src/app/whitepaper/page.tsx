@@ -11,6 +11,7 @@ import { joinNames, liveMainnetNames, liveMainnetsSinceText, mainnetPool } from 
 import { ELYSIUM } from "@/lib/elysium";
 import { BNB } from "@/lib/bnb";
 import { SOLANA_RINGS_ENABLED } from "@/lib/solanaRings/config";
+import { PQ_EVERY_MAINNET, PQ_MAINNET, PQ_MAINNET_NAMES } from "@/lib/proofSystemCopy";
 
 /** Base and Ethereum mainnet join the lists once their pools are in (lib/mainnet.ts). */
 const BASE_LIVE = mainnetPool(8453) !== null;
@@ -229,7 +230,9 @@ export default function WhitepaperPage() {
                   { term: "Vault (ShieldPool)", body: "Holds deposits, keeps the tree, takes proof-bound deposits, and pays out only against a verified proof. No admin withdraw." },
                   { term: "Hash and tree", body: "Poseidon commitments in a depth-20 Merkle tree, matched to the circuits." },
                   { term: "Circuits", body: "Shield (binds a deposit to its note), transfer (private send and split) and unshield (cash out), plus three proof circuits (06)." },
-                  { term: "Verifiers", body: "Groth16 verifiers per circuit. A dual verifier routes transfer and unshield; deposits use their own." },
+                  PQ_MAINNET
+                    ? { term: "Verifiers", body: "On the new vaults, one post-quantum verifier per circuit: hash-based, with no trusted setup. The old vaults keep Groth16 verifiers: a dual verifier routes transfer and unshield; deposits use their own." }
+                    : { term: "Verifiers", body: "Groth16 verifiers per circuit. A dual verifier routes transfer and unshield; deposits use their own." },
                   { term: "Memo board", body: "An encrypted message contract that lets a recipient find payments sent to them. It holds no funds." },
                   {
                     term: "Swap routers",
@@ -305,11 +308,31 @@ export default function WhitepaperPage() {
             </Section>
 
             <Section s={S.cryptography}>
-              <p>
-                Circuits are written in Circom 2.1.6 with Poseidon hashing. Proofs are Groth16 on BN254, made in the browser
-                with snarkjs 0.7.5 and checked by onchain verifiers. Mainnet uses the keys from a multi-party ceremony that
-                closed on 17 October 2026 with 13 contributors, sealed with drand round 6561386.
-              </p>
+              {PQ_MAINNET ? (
+                <>
+                  <p>
+                    Circuits are written in Circom 2.1.6 with Poseidon hashing. Since 9 December 2026{" "}
+                    {PQ_EVERY_MAINNET ? "every mainnet vault checks" : `the vaults on ${PQ_MAINNET_NAMES} check`} hash-based
+                    proofs of these same circuits: Spartan sumchecks over the circuit&apos;s constraints, a hiding Reed-Solomon
+                    commitment, Keccak Merkle trees and a Keccak transcript, over the BN254 scalar field. The proofs are
+                    zero-knowledge and post-quantum, and need no trusted setup and no proving keys. They are made in the
+                    browser: about 61 KB for a deposit and 152 KB for a payment or cash out.
+                  </p>
+                  <p>
+                    On 6 December 2026 the Ethereum Foundation said BN254 should be treated as insecure, which is why the
+                    vaults moved. The old vaults, which keep the notes made before the move until their owner moves them,
+                    check Groth16 proofs on BN254, made with snarkjs 0.7.5 and the keys from a multi-party ceremony that
+                    closed on 17 October 2026 with 13 contributors, sealed with drand round 6561386. The proofs people share
+                    (funds, payment, payroll total) still use those keys and are checked off chain.
+                  </p>
+                </>
+              ) : (
+                <p>
+                  Circuits are written in Circom 2.1.6 with Poseidon hashing. Proofs are Groth16 on BN254, made in the browser
+                  with snarkjs 0.7.5 and checked by onchain verifiers. Mainnet uses the keys from a multi-party ceremony that
+                  closed on 17 October 2026 with 13 contributors, sealed with drand round 6561386.
+                </p>
+              )}
               <p>
                 Public inputs are versioned. Shield binds the commitment, amount and asset. Cash out binds the root,
                 nullifier, asset, amount and recipient. Transfer binds the root, nullifier and two new commitments.
@@ -479,9 +502,12 @@ export default function WhitepaperPage() {
                   {
                     k: "Live",
                     on: true,
-                    v: `${liveMainnetsSinceText()}, on the same vault and the final ceremony keys: private add, pay and cash out, the relay, payroll, proofs, private agent payments, private swaps, deposit limits, no admin withdraw and timelocked rules.`,
+                    v: `${liveMainnetsSinceText()}, on the same vault ${PQ_MAINNET ? "design, with post-quantum proofs since 9 December 2026" : "and the final ceremony keys"}: private add, pay and cash out, the relay, payroll, proofs, private agent payments, ${swapsPausedForMove() ? "" : "private swaps, "}deposit limits, no admin withdraw and timelocked rules.`,
                   },
-                  { k: "Done", v: "Multi-party trusted setup (13 contributors), internal review, and Kann Audits on the vault contracts (no Critical, High or Medium findings, 1 November 2026)." },
+                  {
+                    k: "Done",
+                    v: `Multi-party trusted setup (13 contributors), internal review, and Kann Audits on the vault contracts (no Critical, High or Medium findings, 1 November 2026).${PQ_MAINNET ? " Post-quantum vaults with no trusted setup (9 December 2026); their verifiers and move routers were not part of the Kann review." : ""}`,
+                  },
                   { k: "Next", v: "A designated-verifier mode for proofs, a larger anonymity set, and monitoring." },
                   { k: "Later", v: "Issuer-scoped disclosure for regulated stablecoins, and a public incident process." },
                   { k: "Retired", v: "The first sealed-swap path. Private swaps replaced it." },
