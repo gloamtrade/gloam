@@ -145,7 +145,16 @@ contract PQStageForkTest is Test {
         _deployStage();
         // 1 USDC a note (6 decimals): the deposit pulls it through the ERC-20
         _run(ARC_USDC, 1e6, false);
-        assertEq(_bal(address(vault)), 1e6, "the vault holds the sent note's USDC; the cashed-out one left");
+        // The sent note's 1 USDC stays; the cashed-out one left but its 0.5% fee, owed to the
+        // treasury until collectFees. Then the treasury's USDC arrives through the ERC-20 too.
+        uint256 owed = vault.feesOwed(ARC_USDC);
+        assertEq(owed, 5_000, "0.5% of 1 USDC owed to the treasury");
+        assertEq(_bal(address(vault)), 1e6 + owed, "the vault holds the sent note and the fee owed");
+        address treasury = vault.feeRecipient();
+        uint256 t0 = _bal(treasury);
+        vault.collectFees(ARC_USDC);
+        assertEq(_bal(treasury) - t0, owed, "the fee reaches the treasury");
+        assertEq(_bal(address(vault)), 1e6, "and the vault holds the sent note alone");
     }
 
     /// The runbook from the planned deployer at its live nonce, through the real scripts: the

@@ -29,10 +29,14 @@ Only you run the steps that send. No agent holds a key or broadcasts.
 - **Size and gas.** Arc's nodes take a transaction of at most 131,072 bytes (reth's default,
   which arc-node does not change) and at most 16,777,216 gas (EIP-7825, active from Arc's
   genesis); a block holds 30M gas. A post-quantum cash out or private send carries a proof of
-  about 152 KB, so the app, the relay and the SDK send it through `GloamProofStage`: two parts
-  of up to 24,575 bytes per write (a write of two is about 10.6M gas, three would be about
-  15.9M, too close to the cap), then the call. A deposit is about 5.7M gas, a cash out 8.9M, a
-  private send 10.2M. The relay may spend 25 USDC of gas an hour on Arc by default.
+  about 152 KB, so the app, the relay and the SDK send it through `GloamProofStage`: as little
+  of the proof as needed is written first, in parts of up to 24,575 bytes, at most two a write
+  (two are about 10.6M gas; three would be about 15.9M, too close to the cap), then the call.
+  Measured on a fork of Arc with real proofs (`test/fork/PQStageFork.t.sol`, two runs): a
+  cash out writes one part (about 22 KB, 4.8M to 4.9M gas), then a call of 130,532 bytes and
+  about 9.1M gas; a private send writes one part (about 4.9M gas), then a call of 130,532
+  bytes and about 10.5M gas. Both fit under 131,072 bytes and 16,777,216 gas. The relay may
+  spend 25 USDC of gas an hour on Arc by default.
 - **Logs.** `https://rpc.mainnet.arc.io` keeps every log and takes `eth_getLogs` over at most
   9,999 blocks (10,000 is refused with -32012). The app and the SDK read 9,999 at a time.
 - **Fees.** The base fee sits at its floor, 20 gwei; `eth_gasPrice` answers 25 gwei.
@@ -319,7 +323,7 @@ and add Arc last (no partnership wording). Then release `@gloamtrade/sdk` and
 ## Before you announce
 
 - [ ] One small deposit, a private send and a cash out in the app, gas in USDC; the send and
-      the cash out go through GloamProofStage (two part writes, then the call).
+      the cash out go through GloamProofStage (a part written, then the call).
 - [ ] A Max deposit leaves a little USDC for gas, and the next transaction goes through.
 - [ ] A cash out from Arc to Base, and one from Base to Arc, both arrive.
 - [ ] Bring money over with Land in private balance on: a small private landing in the Arc
