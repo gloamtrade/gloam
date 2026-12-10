@@ -8,7 +8,7 @@ import { ELYSIUM, ELYSIUM_FLAG, ELYSIUM_LIVE_SINCE } from "@/lib/elysium";
 import { BNB, BNB_LIVE_SINCE } from "@/lib/bnb";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 import { SHOW_TESTNETS } from "@/lib/showTestnets";
-import { PQ_EVERY_MAINNET, PQ_MAINNET, PQ_MAINNET_NAMES } from "@/lib/proofSystemCopy";
+import { PQ_BORN_NAMES, PQ_EVERY_MOVED, PQ_MAINNET, PQ_MOVED_NAMES } from "@/lib/proofSystemCopy";
 import { swapsPausedForMove } from "@/lib/vaultSwap";
 
 /** Base and Ethereum mainnet show as live once their pools are in (lib/mainnet.ts). */
@@ -185,7 +185,7 @@ export default function DocsProductPage() {
                 {
                   n: "●",
                   title: "Post-quantum vaults",
-                  body: `Since 9 December 2026, a new vault on ${PQ_EVERY_MAINNET ? "every EVM mainnet" : PQ_MAINNET_NAMES} checks hash-based proofs, with no trusted setup. New deposits go there. Money added before stays in the old vault, on the ceremony's final keys, until its owner moves it in one transaction.`,
+                  body: `Since 9 December 2026, a new vault on ${PQ_EVERY_MOVED ? (PQ_BORN_NAMES ? "every EVM mainnet live then" : "every EVM mainnet") : PQ_MOVED_NAMES} checks hash-based proofs, with no trusted setup. New deposits go there. Money added before stays in the old vault, on the ceremony's final keys, until its owner moves it in one transaction.${PQ_BORN_NAMES ? ` ${PQ_BORN_NAMES} launched on a post-quantum vault from the start, with no old vault.` : ""}`,
                 },
               ]
             : []),

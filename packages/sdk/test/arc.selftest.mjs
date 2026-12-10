@@ -11,6 +11,11 @@
  * id, a plain http RPC, USDC with 18 decimals or another address, a keyed RPC in
  * the file) throw.
  *
+ * Arc is born post-quantum: its one vault proves post-quantum (PQ_VAULTS[5042]
+ * is that vault, with no move router), pqNetwork never finds an older vault, and
+ * a send too large for one transaction goes in parts of at most 131,072 bytes
+ * (Arc's transaction pool limit), two parts a transaction.
+ *
  * Nothing here reaches any host: fetch throws.
  *
  * Run after build:  node test/arc.selftest.mjs
@@ -25,8 +30,9 @@ globalThis.fetch = async (url) => {
 const arc = await import("../dist/arc.js");
 const MODE = process.env.GLOAM_SELFTEST_ARC ?? (arc.arcMainnetConfig() ? "live" : "empty");
 
-const POOL = "0x89d3042390204f57b8b4F8949D3c2203E4002164";
-const MEMO = "0x6f9fB06e7aF1e15193CC0C1E5fd2Aa923967B9DB";
+// The planned addresses (contracts/deployments/arc-mainnet.json): the post-quantum vault and the memo board.
+const POOL = "0xe4AC8ed1B6B0B6a7e74D2182A9B658A771C81210";
+const MEMO = "0x828990FcCe34EF8F813aA4D10641C880E12D1e1a";
 if (MODE === "filled" || MODE === "filled-memo") {
   Object.assign(arc.ARC_MAINNET, {
     pool: POOL,
@@ -95,7 +101,24 @@ const ZERO = "0x0000000000000000000000000000000000000000";
   assert(assets[0].depositLimit.perDeposit === NO_LIMIT && assets[0].depositLimit.total === NO_LIMIT, "USDC: no limit, like Base");
 
   assert(sdk.isMainnetChainId(5042) && sdk.isPaymentsPoolChainId(5042), "5042 is a mainnet payments pool");
-  assert(sdk.ceremonyForChainId(5042) === "production", "a proof for 5042 uses the final keys");
+  assert(sdk.ceremonyForChainId(5042) === "production", "a shareable proof (funds, payment) for 5042 uses the final keys");
+  // Born post-quantum: no Groth16 vault, ever.
+  assert(sdk.isPqOnlyChain(5042) && sdk.PQ_ONLY_CHAIN_IDS.has(5042), "Arc is born post-quantum");
+  assert([1, 56, 4663, 4217, 8453, 99901, 84532].every((id) => !sdk.isPqOnlyChain(id)), "no chain that moved is born post-quantum");
+  assert(sdk.proofSystemOf(5042, POOL) === "pq" && sdk.proofSystemOf(5042, "0x1111111111111111111111111111111111111111") === "pq", "every vault on Arc proves post-quantum");
+  assert(sdk.proofSystemOf(5042, null) === "groth16" || sdk.proofSystemOf(5042, null) === "pq", "no pool, no vault to name");
+  {
+    const v = sdk.networkVaults({ chainId: 5042, pool: POOL, deployBlock: 1n });
+    assert(v.current.pool === POOL && v.current.proofSystem === "pq" && v.legacy === null && v.router === null, "networkVaults: the vault itself, post-quantum, nothing older, no router");
+    const p = sdk.pqNetwork({ chainId: 5042, pool: POOL, deployBlock: 1n });
+    assert(p.pool === POOL && p.proofSystem === "pq" && p.legacyPool === null && p.moveRouter === null, "pqNetwork: the same");
+    // even a table that names another vault for 5042 never turns Arc's own into an old vault
+    const other = sdk.networkVaults({ chainId: 5042, pool: POOL, deployBlock: 1n }, { 5042: { pool: MEMO, deployBlock: 2, router: null } });
+    assert(other.current.pool === POOL && other.legacy === null, "a table never gives Arc an old vault");
+  }
+  // A cash out or private send too large for one transaction: parts of at most 131,072 bytes, two a transaction.
+  assert(sdk.txMaxBytes(5042) === 131_072, "Arc's transaction pool takes 131,072 bytes (encoded)");
+  assert(sdk.partsPerTx(5042) === 2, "two parts a transaction on Arc");
   assert(sdk.circuitArtifactUrls("shield", 5042).zkey.endsWith("/final/shield_final.zkey"), "final-key artifacts for 5042");
   assert(sdk.networkName(5042) === "Arc", "named Arc");
   assert(!sdk.isMainnetChainId(5042002) && sdk.ceremonyForChainId(5042002) === "dev", "5042002, Arc's testnet, is not a Gloam chain");
@@ -135,8 +158,15 @@ if (MODE === "empty") {
 if (MODE === "filled" || MODE === "filled-memo" || MODE === "live") {
   const n = sdk.mainnetNetwork("arc");
   assert(n && n.key === "arc-mainnet" && n.label === "Arc" && n.family === "arc", "the network");
-  assert(n.chainId === 5042 && !n.testnet && n.ceremony === "production" && !n.nativeShield, "mainnet, final keys, no native deposits");
+  assert(n.chainId === 5042 && !n.testnet && n.ceremony === "production" && !n.nativeShield, "mainnet, final keys for shareable proofs, no native deposits");
   if (MODE !== "live") assert(n.pool === POOL && n.deployBlock === 34_300_000n, "pool and deploy block from the file");
+  // The post-quantum vault: PQ_VAULTS names the same vault, no router; pqNetwork changes nothing but the proof system.
+  const row = sdk.pqVaultFor(5042);
+  assert(row && row.pool.toLowerCase() === n.pool.toLowerCase() && row.deployBlock === n.deployBlock && row.router === null, "PQ_VAULTS[5042] is Arc's vault, with no move router");
+  const pn = sdk.pqNetwork(n);
+  assert(pn.pool === n.pool && pn.deployBlock === n.deployBlock && pn.proofSystem === "pq" && pn.legacyPool === null && pn.moveRouter === null, "pqNetwork: Arc's own vault, post-quantum, nothing to move from");
+  assert(sdk.proofSystemOf(5042, n.pool) === "pq", "its vault proves post-quantum");
+  assert(n.assets.every((a) => a.address !== ZERO), "never address(0)");
   assert(n.rpcUrl === "https://rpc.mainnet.arc.io" && n.explorerUrl === "https://explorer.arc.io" && n.historyRpc === null, "RPC and explorer");
   assert(!n.logCanary, "no pruned-logs canary: the RPC keeps every log");
   assert(sdk.gloamNetworks().at(-1 - sdk.gloamNetworks().filter((x) => x.testnet).length).key === "arc-mainnet", "Arc is the last mainnet");

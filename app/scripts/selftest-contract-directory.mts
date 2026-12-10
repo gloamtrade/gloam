@@ -251,6 +251,10 @@ check("what a vault answers becomes the checker rows, marked as read on chain", 
     ]
   );
   for (const r of rows) assert.equal(r.source, "chain");
+  // A post-quantum vault (a network that moved, or Arc, born post-quantum): no checker row names Groth16 keys.
+  const pqRows = dir.chainRows({ ...n, proofSystem: "pq" }, RH_READ);
+  assert.ok(pqRows.filter((r) => /proof_checker/.test(r.role) && r.role !== "proof_checker").every((r) => r.contract?.startsWith("PQInputCheck")));
+  assert.ok(!pqRows.some((r) => /Verifier(Final)?$/.test(r.contract ?? "") && /^(Shield|Unshield|Transfer)I/.test(r.contract ?? "")));
   // The older testnet vault: its owner comes from the chain, its checkers hold the dev keys.
   const t = dir.chainRows(nets.getNetwork("robinhood"), RH_TESTNET_READ);
   assert.equal(t[0]!.role, "owner");

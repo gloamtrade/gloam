@@ -66,11 +66,14 @@ export const DEFAULT_HOURLY_SPEND: Readonly<Record<number, string>> = {
   // 0.05 gwei BNB Chain charged then, 0.05 BNB an hour is about 500 sends, and at the
   // 1 gwei ceiling (lib/relay/gasCeiling) about 25. GLOAM_RELAY_HOURLY_SPEND_56 changes it.
   ...(BNB ? { [BNB.chainId]: "0.05" } : {}),
-  // Arc, in USDC (its gas coin), only while it is on (lib/arc). Gas was 25 gwei on
-  // 2 Dec 2026 (base fee 20), so a relayed private send of about 1.9M gas costs about
-  // 0.05 USDC and 5 USDC an hour is about 100 sends; at the 100 gwei ceiling
-  // (lib/relay/gasCeiling) about 25. GLOAM_RELAY_HOURLY_SPEND_5042 changes it.
-  ...(ARC ? { [ARC.chainId]: "5" } : {}),
+  // Arc, in USDC (its gas coin), only while it is on (lib/arc). Arc's vault checks
+  // post-quantum proofs: a relayed private send is about 10.2M gas and a cash out about
+  // 8.9M, plus about 10.6M to write the proof's parts when it is too large for one
+  // transaction (lib/relay/server stagePlan). Gas was 25 gwei on 10 Dec 2026 (base fee
+  // 20), so a send in parts costs about 0.52 USDC and 25 USDC an hour is about 48 of
+  // them; at the 100 gwei ceiling (lib/relay/gasCeiling) about 12.
+  // GLOAM_RELAY_HOURLY_SPEND_5042 changes it.
+  ...(ARC ? { [ARC.chainId]: "25" } : {}),
 };
 export const NEW_SEND_SHARE_PCT = 80n;
 /** Cash outs stop here. What is left above it is for refunds and exits only. */

@@ -19,7 +19,7 @@ import type { DelayWindow } from "./relay/scheduled";
 import { scanDeposits } from "./depositScan";
 import { isElysiumFamilyChainId } from "./elysium";
 import { BNB_GAS_PRICE_FALLBACK, isBnbChainId } from "./bnb";
-import { ARC_GAS_PRICE_FALLBACK, isArcChainId } from "./arc";
+import { ARC_CHAIN_ID, ARC_GAS_PRICE_FALLBACK, isArcChainId } from "./arc";
 import { PQ_VERIFY_GAS, movedToPq } from "./pqVaults";
 import { chainTxGasCap } from "./relay/txGasCap";
 import {
@@ -290,14 +290,28 @@ export const APPROVE_GAS_LIMIT = 120_000n;
  * Arc too, while it is on: blocks every 0.51 s, and a wallet pays for the gas used.
  */
 export function gasFor(chainId: number, limit: bigint): bigint | undefined {
-  const fixed = chainId === 46630 || chainId === 4663 || isElysiumFamilyChainId(chainId) || isBnbChainId(chainId) || isArcChainId(chainId);
-  if (!fixed) return undefined;
+  if (!fixedGasChain(chainId)) return undefined;
   // A post-quantum vault checks a hash-based proof: millions of gas more than Groth16 (lib/pqVaults),
   // never past what one transaction on the chain may ask for (a node refuses a limit above it).
   if (!movedToPq(chainId)) return limit;
   const pq = limit + PQ_VERIFY_GAS;
   const cap = chainTxGasCap(chainId);
   return pq > cap ? cap : pq;
+}
+
+function fixedGasChain(chainId: number): boolean {
+  return chainId === 46630 || chainId === 4663 || isElysiumFamilyChainId(chainId) || isBnbChainId(chainId) || isArcChainId(chainId);
+}
+
+/**
+ * The gas limit for a token's approve(): APPROVE_GAS_LIMIT where the app fixes
+ * limits (gasFor's chains), else the wallet estimates. An approve checks no proof,
+ * so it never takes the post-quantum check's gas: a wallet only sends when it
+ * holds the limit times its highest fee, and 16M gas of headroom would ask a
+ * wallet on BNB Chain or Arc for far more gas coin than an approve costs.
+ */
+export function approveGasFor(chainId: number): bigint | undefined {
+  return fixedGasChain(chainId) ? APPROVE_GAS_LIMIT : undefined;
 }
 
 /** The least a native deposit leaves in the wallet for its gas: 0.00005, the fixed buffer every chain kept before. */
@@ -336,14 +350,22 @@ export function nativeGasReserve(chainId: number, gasPrice?: bigint | null): big
 
 /**
  * Arc's gas coin is USDC itself: the ERC-20 the vault lists (6 decimals) and the
- * native balance that pays gas (18) are the same money. So a USDC deposit there
- * keeps back the approval's and the deposit's gas, at three times the gas price
- * now (Arc's 40 gwei fallback while unread), in the ERC-20's 6 decimals, rounded
- * up: about 0.15 USDC at 25 gwei. Elsewhere a token keeps nothing back for gas.
+ * native balance that pays gas (18) are the same money. Before a deposit runs,
+ * the chain takes its whole gas limit at the price paid out of that balance (the
+ * unused part comes back after), so the USDC the vault pulls must fit beside it.
+ * The vault on Arc checks post-quantum proofs, so a deposit goes out with the
+ * limit gasFor gives it (16,777,216, Arc's per-transaction cap; it uses about
+ * 5.7M). A Max deposit keeps back the approval's and the deposit's limits at
+ * twice the gas price now (Arc's 40 gwei fallback while unread; the base fee can
+ * double before it lands), in the ERC-20's 6 decimals, rounded up: about 0.85
+ * USDC at 25 gwei. Elsewhere a token keeps nothing back for gas.
  */
 export function arcUsdcGasReserve(gasPrice?: bigint | null): bigint {
   const price = gasPrice && gasPrice > 0n ? gasPrice : ARC_GAS_PRICE_FALLBACK;
-  const wei = (APPROVE_GAS_LIMIT + SHIELD_BOUND_GAS_LIMIT) * price * 3n;
+  const pq = SHIELD_BOUND_GAS_LIMIT + PQ_VERIFY_GAS;
+  const cap = chainTxGasCap(ARC_CHAIN_ID);
+  const deposit = pq > cap ? cap : pq;
+  const wei = (APPROVE_GAS_LIMIT + deposit) * price * 2n;
   const step = 1_000_000_000_000n;
   return (wei + step - 1n) / step;
 }

@@ -35,6 +35,8 @@ import {PQUnshieldVerifier} from "../src/verifiers/pq/PQUnshieldVerifier.sol";
  *   forge script script/DeployPQVerifiers.s.sol:DeployPQVerifiers --rpc-url $RPC_URL --broadcast --slow
  * A run that stops part way resumes with the same command plus --resume.
  *
+ * Arc (DEPLOY-ARC.md) runs this too, after PoseidonT3 and before its vault.
+ *
  * Gas, measured on forks (contracts/test/fork/PQMigrateFork.t.sol): 17
  * transactions; 13 data contracts, 5.4M gas each at most (25.5M on Tempo: use
  * --gas-estimate-multiplier 110 there, under its 30M cap), and the verifiers 1.7M
@@ -47,7 +49,7 @@ contract DeployPQVerifiers is PQVaultDeploy {
         // Only a chain the plan knows: a typo'd RPC stops here, before the key is used.
         require(_planHasChain(block.chainid), "this chain is not in deployments/pq-plan.json");
         // No circuit check saved: stop before anything is simulated.
-        string memory check = CIRCUIT_CHECK;
+        string memory check = _circuitCheckPath();
         require(
             vm.exists(check),
             string.concat(
@@ -95,7 +97,7 @@ contract DeployPQVerifiers is PQVaultDeploy {
     }
 
     function _planHasChain(uint256 id) internal view returns (bool) {
-        string[10] memory keys = [
+        string[11] memory keys = [
             "base-sepolia",
             "ethereum-sepolia",
             "robinhood-testnet",
@@ -105,7 +107,8 @@ contract DeployPQVerifiers is PQVaultDeploy {
             "base-mainnet",
             "ethereum-mainnet",
             "bnb-mainnet",
-            "elysium-mainnet"
+            "elysium-mainnet",
+            "arc-mainnet"
         ];
         for (uint256 i = 0; i < keys.length; i++) {
             if (_plan(keys[i]).chainId == id) return true;

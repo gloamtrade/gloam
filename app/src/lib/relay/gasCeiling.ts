@@ -10,8 +10,9 @@
  * "0.5"); "off" turns it off for that chain. The default is 3 gwei on Ethereum
  * mainnet, 1 gwei on BNB Chain (56; it charged 0.05 gwei on 18 Nov 2026, so the
  * ceiling is 20 times that, and a 1.9M-gas send at it costs about 0.0019 BNB), 100
- * gwei on Arc (5042; gas there is USDC, 25 gwei on 2 Dec 2026, so a 1.9M-gas send at
- * the ceiling costs about 0.19 USDC), and no ceiling elsewhere, where gas costs a
+ * gwei on Arc (5042; gas there is USDC, 25 gwei on 10 Dec 2026; its vault checks
+ * post-quantum proofs, so a private send of about 10.2M gas costs about 1 USDC at the
+ * ceiling, 0.26 USDC at 25 gwei), and no ceiling elsewhere, where gas costs a
  * fraction of a cent.
  *
  * Under the ceiling, a send still caps what it can pay: its max fee per gas is

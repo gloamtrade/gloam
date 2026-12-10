@@ -1,25 +1,32 @@
 #!/bin/bash
-# After the Arc mainnet deploy (DEPLOY-ARC.md, step 8). Run from contracts/, with the
-# same settings as the deploy still set (source arc-mainnet-env.sh, or export them):
+# After the Arc mainnet deploy (DEPLOY-ARC.md, step 11). Run from contracts/:
 #   RPC_URL=... DEPLOYER=0x... ./arc-mainnet-after-deploy.sh
 # Optional:
-#   GUARD_CONTROLLER=0x...      the controller the deploy named (default: the Gloam Owner Safe)
-#   ACCEPT_CONTROLLER_TX=0x...  GUARD_CONTROLLER's acceptController() on the guard (step 7);
+#   GUARD_CONTROLLER=0x...      the controller the plan named (default: the Gloam Owner Safe)
+#   ACCEPT_CONTROLLER_TX=0x...  GUARD_CONTROLLER's acceptController() on the guard (step 10);
 #                               it is checked and recorded
-# It stops unless the guard's controller is GUARD_CONTROLLER with no handover pending: run it
-# after the Safe accepts the guard (step 7), never before, so the pool is only switched on in
-# packages/sdk/src/arc.ts once the deployer no longer runs the guard. A controller other than
-# the Safe also needs ARC_ALLOW_OTHER_CONTROLLER=1.
-#   ARC_USDC_LIMITS             if the deploy used another USDC limit than the default (see
-#                               arc-mainnet-env.sh); it is checked against the chain
-# It reads the deploy back from the chain and stops at the first thing that is not as the
-# runbook set it. If all is right it writes deployments/arc-mainnet.json and the switch-on:
-# the pool and its deploy block (and the memo board, if it was deployed) in
+# Arc is born post-quantum: one vault, the post-quantum vault, with no old vault and no move
+# router. This reads the whole deploy back from the chain and stops at the first thing that is
+# not as the runbook set it:
+#  - every transaction of steps 6 (verifiers), 7 (vault) and 8 (memo board) succeeded, all sent
+#    by the deployer, and step 7 made no move router;
+#  - the vault: setup ended, deposit limits on, the 0.5% fee to the treasury, USDC's limit as the
+#    plan says in its 6 decimals, the native coin (address(0)) not listed, its code byte for
+#    byte every other chain's;
+#  - its proof checkers: the PQInputChecks (3, 5 and 4 inputs) in front of the three verifiers
+#    step 6 deployed, the spend pair behind the DualProofVerifier, each verifier pinning
+#    pq-core's circuit data and circom's .r1cs, taking pq-core's proofs and refusing changed
+#    ones, through the vault's own checkers too (script/CheckPQVault.s.sol);
+#  - the guard: VaultOwnerGuardArc owns the vault, nobody is offered it, it refuses to replace a
+#    proof checker, its code has no sweepStrayNative, and its controller is GUARD_CONTROLLER
+#    with nothing pending (so run this after the Safe accepts it, never before), the Safe on Arc
+#    with its three signers at 2 of 3;
+#  - PoseidonT3, the memo board and GloamProofStage: code byte for byte the other chains'.
+# If all is right it writes deployments/arc-mainnet.json, adds pqVault, pqDeployBlock, pqGuard
+# and pqVerifiers to arc-mainnet in deployments/pq-plan.json (so a rerun of the vault deploy
+# stops), and the switch-on: the pool and its deploy block (and the memo board) in
 # packages/sdk/src/arc.ts, the one file the app, the SDK and the MCP read Arc from. The app
-# still shows Arc only once NEXT_PUBLIC_ARC_ENABLED is on (DEPLOY-ARC.md, the flip).
-# On Arc it also checks what is Arc's own: the guard is VaultOwnerGuardArc, whose code has no
-# sweepStrayNative, USDC is listed through its 6-decimal ERC-20 0x3600...0000, and the native
-# coin (address(0)) is not listed at all.
+# still shows Arc only once NEXT_PUBLIC_ARC_ENABLED is on (DEPLOY-ARC.md, the switch-on PR).
 # Reads only: it sends nothing and needs no key.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -28,15 +35,19 @@ export PATH="$HOME/.foundry/bin:/Users/duke/.nvm/versions/node/v24.11.1/bin:$PAT
 : "${RPC_URL:?set RPC_URL, an Arc mainnet RPC}"
 CHAIN=5042
 NAME="Arc mainnet"
-# BROADCAST_DIR and OUT are for arc-mainnet-rehearsal.sh only, which runs all of this on a local fork.
+# BROADCAST_DIR, OUT, PLAN_OUT and SDK_ARC are for arc-mainnet-rehearsal.sh only, which runs all
+# of this on a local fork and writes into a scratch folder.
 BROADCAST_DIR=${BROADCAST_DIR:-broadcast}
+VRUN=$BROADCAST_DIR/DeployPQVerifiers.s.sol/$CHAIN/run-latest.json
 RUN=$BROADCAST_DIR/DeployArcMainnet.s.sol/$CHAIN/run-latest.json
 MRUN=$BROADCAST_DIR/DeployGloamPayMemo.s.sol/$CHAIN/run-latest.json
 OUT=${OUT:-deployments/arc-mainnet.json}
+PLAN=deployments/pq-plan.json
+PLAN_OUT=${PLAN_OUT:-$PLAN}
 SDK_ARC=${SDK_ARC:-../packages/sdk/src/arc.ts}
-# What the relayer should hold before the flag is turned on (DEPLOY-ARC.md, step 2): about
-# an hour of relayed sends at the hourly cap (GLOAM_RELAY_HOURLY_SPEND_5042, default 5 USDC).
-RELAYER_TARGET=${RELAYER_TARGET:-5}
+# What the relayer should hold before the flag is turned on (DEPLOY-ARC.md, step 2): about half
+# an hour of relayed post-quantum sends at the hourly cap (GLOAM_RELAY_HOURLY_SPEND_5042, default 25 USDC).
+RELAYER_TARGET=${RELAYER_TARGET:-25}
 
 DEPLOYER=${DEPLOYER:?set DEPLOYER, the address that ran the deploy}
 SAFE=0x8E74b2b85b40f36771f92392b42BBaeacDC75507
@@ -47,29 +58,14 @@ ZERO=0x0000000000000000000000000000000000000000
 FEE_BPS=50
 # USDC through its ERC-20 view: 6 decimals over the native balance (18).
 USDC=0x3600000000000000000000000000000000000000
-# Where everything lands from the planned deployer 0xec99...6b60 at nonce 0: the same
-# addresses as on Elysium and BNB Chain (deployments/elysium-mainnet.json, bnb-mainnet.json).
-PLANNED_POSEIDON=0x62c435CE6886fa91e3b0e91500c6dC9219723457
-PLANNED_POOL=0x89d3042390204f57b8b4F8949D3c2203E4002164
-# Code hashes as on every other chain.
+# GloamProofStage: one address on every chain (CREATE2), the code there with it.
+STAGE=0x2c00706190Ea23f8c56Fe6f8706e83b5F9D177d2
+# Code hashes as on every other chain. The vault's code holds no address, so its hash is the
+# same wherever it lands (old and post-quantum vaults alike).
+POOL_CODE=0x6c08d853f894304930eb234dac17256cdbe0bf1141c3c0df2ef61690603c629d
 POSEIDON_T3_CODE=0x354b26999e434f8256d168395315e1f51fc15bf49bf2e6bb58fc549bd597e7da
 MEMO_CODE=0xf24e84ff514b7b8e3eba03c4b7ac70bbeb8b799b5fd3006d552a34362cf5edae
-# The three Groth16 verifiers hold the final keys in their code, so their hash is the same at any address.
-KEY_CODES=(
-  "ShieldVerifierFinal 0xf6a771ca5059d079059ea1352d0d962ac87766169a6c87504d0adcc568531a37"
-  "UnshieldVerifierFinal 0x29aa6c0a70397a3fd697f4c7add0599da4d137b61e659d95f390c0ed4247c55a"
-  "TransferVerifierFinal 0x82a755477429f574f86070c02778a87b4806e6fc9ba7c26076dfe74af57947e2"
-)
-# The adapters, the DualProofVerifier and the vault hold the addresses of what they point at,
-# so these match only at the planned addresses. Read from Elysium's live contracts on
-# 18 Nov 2026; test/DeployArc.t.sol checks a fresh build lands on the same hashes.
-PLANNED_CODES=(
-  "ShieldIVerifierFinal 0xabdd6484a23bcb1c26d272c7ed95c616e6a55838f0d819ca33eb4f7ff276eadb"
-  "UnshieldIVerifierFinal 0x560633c29a286559c39d0731926915bd132904c6f4cb36983afa97a9a8aca91b"
-  "TransferIVerifierFinal 0x8bfdc146365f01d330cd0e4d54a0346c24b74dd3a48f53027e293d989b29159a"
-  "DualProofVerifier 0xa3b1c3d3f4fc9393ffdee6ab52ec8590e2d07ba230dd236ee8837d97e81e45ef"
-  "ShieldPoolPayments 0x6c08d853f894304930eb234dac17256cdbe0bf1141c3c0df2ef61690603c629d"
-)
+STAGE_CODE=0xad1280ef754e1915e1cbdd316cd24aabd367a69c016cef274a595710ce4ea984
 
 fail() { echo "STOP: $*" >&2; echo "Nothing was written. Fix it, or tell the team before turning $NAME on." >&2; exit 1; }
 ok() { echo "ok    $*"; }
@@ -88,7 +84,9 @@ BLOCK_OFF='  deployBlock: null,'
 MEMO_OFF='  payMemo: null,'
 MEMO_BLOCK_OFF='  payMemoBlock: null,'
 
-[ -f "$RUN" ] || fail "$RUN is missing: run this from the contracts/ folder the deploy ran in."
+for f in "$VRUN" "$RUN" "$MRUN"; do
+  [ -f "$f" ] || fail "$f is missing: run this from the contracts/ folder the deploy ran in, after steps 6, 7 and 8."
+done
 [ -f "$SDK_ARC" ] || fail "$SDK_ARC is missing."
 for t in "$POOL_OFF" "$BLOCK_OFF" "$MEMO_OFF" "$MEMO_BLOCK_OFF"; do
   n=$(count "$SDK_ARC" "$t")
@@ -96,43 +94,45 @@ for t in "$POOL_OFF" "$BLOCK_OFF" "$MEMO_OFF" "$MEMO_BLOCK_OFF"; do
 done
 [ "$(cast chain-id --rpc-url "$RPC_URL")" = "$CHAIN" ] || fail "$RPC_URL is not chain $CHAIN."
 
-created() { jq -r --arg n "$1" '[.transactions[] | select(.transactionType=="CREATE" and .contractName==$n)][0].contractAddress // empty' "$RUN"; }
-createTx() { jq -r --arg n "$1" '[.transactions[] | select(.transactionType=="CREATE" and .contractName==$n)][0].hash // empty' "$RUN"; }
+createdIn() { jq -r --arg n "$2" --argjson i "${3:-0}" '[.transactions[] | select(.transactionType=="CREATE" and .contractName==$n)][$i].contractAddress // empty' "$1"; }
+createTx() { jq -r --arg n "$2" '[.transactions[] | select(.transactionType=="CREATE" and .contractName==$n)][0].hash // empty' "$1"; }
 blockOf() { cast to-dec "$(cast receipt "$1" blockNumber --rpc-url "$RPC_URL")"; }
-addr() { local a; a=$(created "$1"); [ -n "$a" ] || fail "the run has no $1."; cast to-check-sum-address "$a"; }
+addr() { local a; a=$(createdIn "$@"); [ -n "$a" ] || fail "$1 has no $2."; cast to-check-sum-address "$a"; }
 
-POOL=$(addr ShieldPoolPayments)
-POOL_TX=$(createTx ShieldPoolPayments)
+POOL=$(addr "$RUN" ShieldPoolPayments)
+POOL_TX=$(createTx "$RUN" ShieldPoolPayments)
 BLOCK=$(blockOf "$POOL_TX")
-DUAL=$(addr DualProofVerifier)
-SHIELD_I=$(addr ShieldIVerifierFinal)
-GUARD=$(addr VaultOwnerGuardArc)
+DUAL=$(addr "$RUN" DualProofVerifier)
+CHECK_SHIELD=$(addr "$RUN" PQInputCheck 0)
+CHECK_UNSHIELD=$(addr "$RUN" PQInputCheck 1)
+CHECK_TRANSFER=$(addr "$RUN" PQInputCheck 2)
+GUARD=$(addr "$RUN" VaultOwnerGuardArc)
+STORE=$(addr "$VRUN" PQDataStore)
+V_SHIELD=$(addr "$VRUN" PQShieldVerifier)
+V_UNSHIELD=$(addr "$VRUN" PQUnshieldVerifier)
+V_TRANSFER=$(addr "$VRUN" PQTransferVerifier)
 POSEIDON=$(cast to-check-sum-address "$(call "$POOL" 'poseidon2()(address)')")
-MEMO=""; MEMO_TX=""; MEMO_BLOCK=""
-if [ -f "$MRUN" ]; then
-  MEMO=$(cast to-check-sum-address "$(jq -r '.transactions[0].contractAddress' "$MRUN")")
-  MEMO_TX=$(jq -r '.transactions[0].hash' "$MRUN")
-  MEMO_BLOCK=$(blockOf "$MEMO_TX")
-  echo "pool $POOL block $BLOCK, guard $GUARD, memo board $MEMO block $MEMO_BLOCK"
-else
-  echo "pool $POOL block $BLOCK, guard $GUARD, no memo board yet (step 6)"
-fi
+MEMO=$(cast to-check-sum-address "$(jq -r '.transactions[0].contractAddress' "$MRUN")")
+MEMO_TX=$(jq -r '.transactions[0].hash' "$MRUN")
+MEMO_BLOCK=$(blockOf "$MEMO_TX")
+echo "vault $POOL block $BLOCK, guard $GUARD, memo board $MEMO block $MEMO_BLOCK"
 
-# Every transaction landed, all from the deployer.
-RUNS=("$RUN"); [ -n "$MEMO" ] && RUNS+=("$MRUN")
-for r in "${RUNS[@]}"; do
+# Every transaction landed, all from the deployer; no move router.
+for r in "$VRUN" "$RUN" "$MRUN"; do
   bad=$(jq -r '[.receipts[] | select(.status != "0x1")] | length' "$r")
   [ "$bad" = "0" ] || fail "$bad transaction(s) in $r did not succeed."
   others=$(jq -r --arg d "$(lc "$DEPLOYER")" '[.transactions[] | select((.transaction.from | ascii_downcase) != $d)] | length' "$r")
   [ "$others" = "0" ] || fail "$others transaction(s) in $r were not sent by the deployer."
 done
-[ -z "$MEMO" ] || [ "$MEMO_BLOCK" -ge "$BLOCK" ] || fail "the memo board is older than the vault."
-ok "every deploy transaction succeeded, all from the deployer"
+[ -z "$(createdIn "$RUN" GloamVaultMigrate)" ] || fail "the vault deploy made a move router: Arc has no old vault."
+[ "$MEMO_BLOCK" -ge "$BLOCK" ] || fail "the memo board is older than the vault."
+ok "every deploy transaction succeeded, all from the deployer; no move router"
 
 # The vault as the runbook set it up.
+[ "$(codehash "$POOL")" = "$POOL_CODE" ] || fail "the vault's code is not ShieldPoolPayments as on every other chain."
 [ "$(call "$POOL" 'setupMode()(bool)')" = "false" ] || fail "setup was not ended."
 [ "$(call "$POOL" 'depositLimitsOn()(bool)')" = "true" ] || fail "deposit limits are off."
-ok "setup ended, deposit limits on"
+ok "the vault's code byte for byte every other chain's; setup ended, deposit limits on"
 [ "$(call "$POOL" 'withdrawFeeBps()(uint16)')" = "$FEE_BPS" ] || fail "the cash-out fee is not $FEE_BPS bps."
 same "$(call "$POOL" 'feeRecipient()(address)')" "$TREASURY" || fail "the fee does not go to the treasury."
 ok "cash-out fee 0.5% to the treasury 0xB390…30B8"
@@ -156,11 +156,15 @@ PENDING=$(cast to-check-sum-address "$(call "$GUARD" 'pendingController()(addres
 same "$GUARD_CONTROLLER" "$SAFE" || [ "${ARC_ALLOW_OTHER_CONTROLLER:-0}" = 1 ] || fail "GUARD_CONTROLLER is $GUARD_CONTROLLER, not the Gloam Owner Safe $SAFE. Set ARC_ALLOW_OTHER_CONTROLLER=1 only if that was the plan."
 same "$GUARD_CONTROLLER" "$DEPLOYER" && fail "GUARD_CONTROLLER is the deployer: the guard must be handed to the Safe before Arc is switched on."
 if same "$CONTROLLER" "$DEPLOYER" && same "$PENDING" "$GUARD_CONTROLLER"; then
-  fail "GUARD_CONTROLLER $GUARD_CONTROLLER has not called acceptController() on the guard yet (step 7). Run this again once it has."
+  fail "GUARD_CONTROLLER $GUARD_CONTROLLER has not called acceptController() on the guard yet (step 10). Run this again once it has."
 fi
 same "$CONTROLLER" "$GUARD_CONTROLLER" || fail "the guard's controller is $CONTROLLER, not GUARD_CONTROLLER $GUARD_CONTROLLER."
 same "$PENDING" "$ZERO" || fail "the guard has another controller handover pending ($PENDING)."
 ok "guard controller is $GUARD_CONTROLLER, accepted, nothing pending"
+if [ -n "${ACCEPT_CONTROLLER_TX:-}" ]; then
+  [ "$(cast receipt "$ACCEPT_CONTROLLER_TX" --json --rpc-url "$RPC_URL" | jq -r .status)" = "0x1" ] || fail "ACCEPT_CONTROLLER_TX $ACCEPT_CONTROLLER_TX did not succeed."
+  ok "acceptController() in $ACCEPT_CONTROLLER_TX"
+fi
 if same "$GUARD_CONTROLLER" "$SAFE"; then
   owners=$(call "$SAFE" 'getOwners()(address[])' | tr -d ' ')
   thr=$(call "$SAFE" 'getThreshold()(uint256)')
@@ -169,65 +173,42 @@ if same "$GUARD_CONTROLLER" "$SAFE"; then
   ok "the Safe on Arc is the Gloam Owner Safe: the same three signers, 2 of 3"
 fi
 
-# The verifiers: the deploy's own, holding the ceremony's final keys.
+# The proof checkers: the deploy's own, in front of the verifiers step 6 deployed.
 same "$(call "$POOL" 'verifier()(address)')" "$DUAL" || fail "the spend verifier is not the deploy's DualProofVerifier."
-same "$(call "$POOL" 'shieldVerifier()(address)')" "$SHIELD_I" || fail "the shield verifier is not the deploy's."
-for k in "${KEY_CODES[@]}"; do
-  read -r name hash <<<"$k"
-  [ "$(codehash "$(addr "$name")")" = "$hash" ] || fail "$name's code is not the final-key verifier's."
-done
-keys=$(POOL=$POOL forge script script/CheckCeremonyKeys.s.sol:CheckCeremonyKeys --rpc-url "$RPC_URL" 2>&1) || true
-grep -q "ceremony keys ok" <<<"$keys" || { echo "$keys" | tail -20 >&2; fail "the vault's verifiers do not hold the ceremony's final keys."; }
-ok "the deploy's verifiers, on the final keys: they accept final-key proofs and refuse dev-key ones"
+same "$(call "$POOL" 'shieldVerifier()(address)')" "$CHECK_SHIELD" || fail "the shield checker is not the deploy's PQInputCheck."
+same "$(call "$DUAL" 'unshieldVerifier()(address)')" "$CHECK_UNSHIELD" || fail "the unshield checker is not the deploy's PQInputCheck."
+same "$(call "$DUAL" 'transferVerifier()(address)')" "$CHECK_TRANSFER" || fail "the transfer checker is not the deploy's PQInputCheck."
+same "$(call "$CHECK_SHIELD" 'inner()(address)')" "$V_SHIELD" || fail "the shield checker wraps another verifier than step 6's."
+same "$(call "$CHECK_UNSHIELD" 'inner()(address)')" "$V_UNSHIELD" || fail "the unshield checker wraps another verifier than step 6's."
+same "$(call "$CHECK_TRANSFER" 'inner()(address)')" "$V_TRANSFER" || fail "the transfer checker wraps another verifier than step 6's."
+pq=$(POOL=$POOL forge script script/CheckPQVault.s.sol:CheckPQVault --rpc-url "$RPC_URL" 2>&1) || true
+grep -q "pq vault ok" <<<"$pq" || { echo "$pq" | tail -20 >&2; fail "the vault's post-quantum checkers did not pass script/CheckPQVault.s.sol."; }
+ok "the post-quantum checkers: each verifier pins pq-core's circuit data and .r1cs, takes its proofs and refuses changed ones, through the vault too"
 
-# The assets: each token is what it should be, each limit in its own decimals.
-lim() { # spec decimals -> "per total"
-  python3 - "$1" "$2" <<'PY'
-import sys
-spec, dec = sys.argv[1].strip().lower(), int(sys.argv[2])
-MAX = 2**128 - 1
-if spec == "max":
-    print(MAX, MAX)
-else:
-    per, total = (int(x.replace("_", "").replace(",", "")) for x in spec.split("/"))
-    print(per * 10**dec, total * 10**dec)
-PY
-}
-ASSETS_JSON="{}"
-check_asset() { # symbol address spec
-  local sym=$1 a=$2 spec=$3 dec want got human
-  if [ "$a" = "$ZERO" ]; then
-    dec=18
-  else
-    [ "$(call "$a" 'symbol()(string)')" = "\"$sym\"" ] || fail "$a is not $sym."
-    dec=$(call "$a" 'decimals()(uint8)')
-  fi
-  want=$(lim "$spec" "$dec")
-  got=$(call "$POOL" 'depositLimit(address)(uint128,uint128)' "$a" | awk '{print $1}' | paste -sd' ' -)
-  [ "$got" = "$want" ] || fail "$sym limit is '$got', not '$want' ($spec in $dec decimals)."
-  human=$([ "$spec" = max ] && echo "no limit" || echo "$spec")
-  ok "$sym ($dec decimals): $human"
-  ASSETS_JSON=$(jq -c --arg s "$sym" --arg a "$a" --argjson d "$dec" --arg p "${want% *}" --arg t "${want#* }" '. + {($s): {address: $a, decimals: $d, perDeposit: $p, total: $t}}' <<<"$ASSETS_JSON")
-}
-check_asset USDC "$USDC" "${ARC_USDC_LIMITS:-max}"
+# The assets: USDC as the plan says, in its 6 decimals; the native coin never listed.
+want=$(jq -r '.networks["arc-mainnet"].assets[] | select((.address | ascii_downcase) == "0x3600000000000000000000000000000000000000") | "\(.perDeposit) \(.total)"' "$PLAN")
+[ -n "$want" ] || fail "$PLAN lists no USDC for arc-mainnet."
+[ "$(jq -r '.networks["arc-mainnet"].assets | length' "$PLAN")" = 1 ] || fail "$PLAN lists more than USDC for arc-mainnet."
+[ "$(call "$USDC" 'symbol()(string)')" = '"USDC"' ] || fail "$USDC is not USDC."
 [ "$(call "$USDC" 'decimals()(uint8)')" = "6" ] || fail "USDC's ERC-20 on Arc does not have 6 decimals."
-# The native coin is the same USDC: never listed (a deposit would count it a second way).
+got=$(call "$POOL" 'depositLimit(address)(uint128,uint128)' "$USDC" | awk '{print $1}' | paste -sd' ' -)
+[ "$got" = "$want" ] || fail "USDC's limit is '$got', not the plan's '$want'."
+MAX=340282366920938463463374607431768211455
+ok "USDC (6 decimals): $([ "$want" = "$MAX $MAX" ] && echo "no limit" || echo "$want")"
 native=$(call "$POOL" 'depositLimit(address)(uint128,uint128)' "$ZERO" | awk '{print $1}' | paste -sd' ' -)
 [ "$native" = "0 0" ] || fail "the native coin (address(0)) has a deposit limit ($native): on Arc it must not be listed."
 ok "the native coin is not listed: USDC goes in through its ERC-20 only"
 
-# The code, the same as on the other chains.
+# The rest, byte for byte the other chains'.
 [ "$(codehash "$POSEIDON")" = "$POSEIDON_T3_CODE" ] || fail "PoseidonT3's code is not circomlibjs's."
-[ -z "$MEMO" ] || [ "$(codehash "$MEMO")" = "$MEMO_CODE" ] || fail "the memo board's code differs from the other chains'."
-ok "PoseidonT3${MEMO:+ and the memo board} byte for byte the other chains'"
-if same "$POOL" "$PLANNED_POOL" && same "$POSEIDON" "$PLANNED_POSEIDON"; then
-  for c in "${PLANNED_CODES[@]}"; do
-    read -r name hash <<<"$c"
-    [ "$(codehash "$(addr "$name")")" = "$hash" ] || fail "$name's code differs from Elysium's."
-  done
-  ok "the vault, its verifiers and adapters are byte for byte Elysium's, at the same addresses"
+[ "$(codehash "$MEMO")" = "$MEMO_CODE" ] || fail "the memo board's code differs from the other chains'."
+[ "$(codehash "$STAGE")" = "$STAGE_CODE" ] || fail "GloamProofStage is not at $STAGE with its code (step 9)."
+ok "PoseidonT3, the memo board and GloamProofStage byte for byte the other chains'"
+PLANNED_POOL=$(jq -r '.networks["arc-mainnet"].plan.ShieldPoolPayments' "$PLAN")
+if same "$POOL" "$PLANNED_POOL"; then
+  ok "everything landed at the plan's addresses"
 else
-  echo "note  the addresses differ from the planned ones (the deployer's nonce was not 0); the vault's code embeds them, so its hash is not compared"
+  echo "note  the vault is not at the plan's $PLANNED_POOL (the deployer's nonce was not as planned); the read-back above stands on its own"
 fi
 
 RELAYER_BAL=$(cast balance "$RELAYER" --rpc-url "$RPC_URL" --ether)
@@ -237,14 +218,13 @@ if awk -v b="$RELAYER_BAL" -v t="$RELAYER_TARGET" 'BEGIN { exit !(b < t) }'; the
 fi
 
 # The deployment record.
-contract() { jq -n --arg n "$1" --arg a "$(addr "$1")" '{($n): $a}'; }
-VERIFIERS=$(jq -s 'add' <(contract ShieldVerifierFinal) <(contract UnshieldVerifierFinal) <(contract UnshieldIVerifierFinal) <(contract TransferVerifierFinal) <(contract TransferIVerifierFinal))
 jq -n \
   --arg date "$(date -u +%Y-%m-%d)" --argjson chainId "$CHAIN" --arg pool "$POOL" --argjson block "$BLOCK" --arg tx "$POOL_TX" \
-  --arg poseidon "$POSEIDON" --arg dual "$DUAL" --arg shieldI "$SHIELD_I" --arg guard "$GUARD" \
-  --arg controller "$CONTROLLER" --arg pending "$PENDING" --arg acceptCtl "${ACCEPT_CONTROLLER_TX:-}" \
-  --arg memo "$MEMO" --arg memoBlock "$MEMO_BLOCK" --arg memoTx "$MEMO_TX" \
-  --argjson verifiers "$VERIFIERS" --argjson assets "$ASSETS_JSON" \
+  --arg poseidon "$POSEIDON" --arg dual "$DUAL" --arg cs "$CHECK_SHIELD" --arg cu "$CHECK_UNSHIELD" --arg ct "$CHECK_TRANSFER" \
+  --arg store "$STORE" --arg vs "$V_SHIELD" --arg vu "$V_UNSHIELD" --arg vt "$V_TRANSFER" --arg guard "$GUARD" \
+  --arg controller "$CONTROLLER" --arg acceptCtl "${ACCEPT_CONTROLLER_TX:-}" \
+  --arg memo "$MEMO" --argjson memoBlock "$MEMO_BLOCK" --arg memoTx "$MEMO_TX" --arg stage "$STAGE" \
+  --arg usdc "$USDC" --arg per "${want% *}" --arg total "${want#* }" \
   --arg deployer "$DEPLOYER" --arg treasury "$TREASURY" --arg relayer "$RELAYER" \
   --arg poseidonCode "$POSEIDON_T3_CODE" \
   '{
@@ -252,39 +232,50 @@ jq -n \
     network: "Arc",
     chainId: $chainId,
     testnet: false,
-    note: "Arc mainnet (Circle'"'"'s stablecoin chain): ShieldPoolPayments on the ceremony'"'"'s final keys, with the 0.5% cash-out fee, owned from its deploy by a VaultOwnerGuardArc (no proof checker can be replaced, ownership cannot move, and no sweepStrayNative). Deployed with script/DeployArcMainnet.s.sol (DEPLOY-ARC.md) and read back by arc-mainnet-after-deploy.sh. Gas is paid in USDC. USDC is listed through its ERC-20 0x3600...0000 (6 decimals) only, never as the native coin.",
-    ceremony: "final (13 contributors, drand 6561386, release ceremony-final)",
+    proofSystem: "pq",
+    note: "Arc mainnet (Circle'"'"'s stablecoin chain, gas paid in USDC), born post-quantum: ShieldPoolPayments (the same runtime code as every other chain'"'"'s vault) with pq-core'"'"'s hash-based verifiers behind PQInputCheck and a DualProofVerifier, with the 0.5% cash-out fee, owned from its deploy by a VaultOwnerGuardArc (no proof checker can be replaced, ownership cannot move, and no sweepStrayNative). No old vault and no move router. GloamProofStage carries cash outs and private sends too large for one transaction. Deployed with script/DeployPQVerifiers.s.sol and script/DeployArcMainnet.s.sol (DEPLOY-ARC.md) and read back by arc-mainnet-after-deploy.sh. USDC is listed through its ERC-20 0x3600...0000 (6 decimals) only, never as the native coin.",
     deployer: $deployer,
     owner: $guard,
-    guard: { address: $guard, controller: $controller, pendingController: (if $pending == "0x0000000000000000000000000000000000000000" then null else $pending end), acceptControllerTx: (if $acceptCtl == "" then null else $acceptCtl end) },
+    guard: { address: $guard, controller: $controller, pendingController: null, acceptControllerTx: (if $acceptCtl == "" then null else $acceptCtl end) },
     feeRecipient: $treasury,
     withdrawFeeBps: 50,
     relayer: $relayer,
     rpc: "https://rpc.mainnet.arc.io",
     explorer: "https://explorer.arc.io",
-    contracts: ({
+    contracts: {
       ShieldPoolPayments: $pool, deployBlock: $block, deployTx: $tx,
       PoseidonT3: $poseidon, PoseidonT3CodeHash: $poseidonCode,
-      DualProofVerifier: $dual, ShieldIVerifier: $shieldI, VaultOwnerGuardArc: $guard
-    } + $verifiers + (if $memo == "" then {} else {GloamPayMemo: $memo, GloamPayMemoDeployBlock: ($memoBlock | tonumber), GloamPayMemoDeployTx: $memoTx} end)),
-    assets: $assets
+      DualProofVerifier: $dual,
+      PQInputCheckShield: $cs, PQInputCheckUnshield: $cu, PQInputCheckTransfer: $ct,
+      PQDataStore: $store, PQShieldVerifier: $vs, PQUnshieldVerifier: $vu, PQTransferVerifier: $vt,
+      VaultOwnerGuardArc: $guard,
+      GloamPayMemo: $memo, GloamPayMemoDeployBlock: $memoBlock, GloamPayMemoDeployTx: $memoTx,
+      GloamProofStage: $stage
+    },
+    assets: { USDC: { address: $usdc, decimals: 6, perDeposit: $per, total: $total } }
   }' > "$OUT"
 ok "wrote $OUT"
 
-# The switch-on: the pool and its block, and the memo board when there is one.
+# The plan: the vault is in, so a rerun of the vault deploy stops (script/PQVaultDeploy.sol).
+tmp=$(mktemp)
+jq --indent 1 --arg pool "$(lc "$POOL")" --argjson block "$BLOCK" --arg guard "$(lc "$GUARD")" \
+  --arg vs "$(lc "$V_SHIELD")" --arg vu "$(lc "$V_UNSHIELD")" --arg vt "$(lc "$V_TRANSFER")" \
+  '.networks["arc-mainnet"] |= ({network: .network, chainId: .chainId, testnet: .testnet,
+    pqVault: $pool, pqDeployBlock: $block, pqGuard: $guard,
+    pqVerifiers: {shield: $vs, unshield: $vu, transfer: $vt}} + .)' "$PLAN" > "$tmp"
+mv "$tmp" "$PLAN_OUT"
+ok "recorded the vault in $PLAN_OUT (arc-mainnet: pqVault, pqDeployBlock, pqGuard, pqVerifiers)"
+
+# The switch-on: the pool and its block, and the memo board.
 swap "$SDK_ARC" "$POOL_OFF" "  pool: \"$POOL\","
 swap "$SDK_ARC" "$BLOCK_OFF" "  deployBlock: ${BLOCK}n,"
-ON=("  pool: \"$POOL\"," "  deployBlock: ${BLOCK}n,")
-if [ -n "$MEMO" ]; then
-  swap "$SDK_ARC" "$MEMO_OFF" "  payMemo: \"$MEMO\","
-  swap "$SDK_ARC" "$MEMO_BLOCK_OFF" "  payMemoBlock: ${MEMO_BLOCK}n,"
-  ON+=("  payMemo: \"$MEMO\"," "  payMemoBlock: ${MEMO_BLOCK}n,")
-fi
-for t in "${ON[@]}"; do
+swap "$SDK_ARC" "$MEMO_OFF" "  payMemo: \"$MEMO\","
+swap "$SDK_ARC" "$MEMO_BLOCK_OFF" "  payMemoBlock: ${MEMO_BLOCK}n,"
+for t in "  pool: \"$POOL\"," "  deployBlock: ${BLOCK}n," "  payMemo: \"$MEMO\"," "  payMemoBlock: ${MEMO_BLOCK}n,"; do
   [ "$(count "$SDK_ARC" "$t")" = "1" ] || { echo "STOP: could not write the switch-on into $SDK_ARC. Undo with: git checkout -- $SDK_ARC" >&2; exit 1; }
 done
-ok "$NAME filled in: the pool and its block${MEMO:+, and the memo board,} in $SDK_ARC"
+ok "$NAME filled in: the pool, its block and the memo board in $SDK_ARC"
 echo
-git --no-pager diff --stat -- "$SDK_ARC" 2>/dev/null || true
+git --no-pager diff --stat -- "$SDK_ARC" "$OUT" "$PLAN_OUT" 2>/dev/null || true
 echo
-echo "Next: step 9 (verify the source), then the switch-on PR."
+echo "Next: step 12 (verify the source), then the switch-on PR."

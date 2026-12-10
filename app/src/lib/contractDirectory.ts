@@ -112,13 +112,13 @@ export const BORN_GUARDED: Partial<
     controller: GLOAM_OWNER,
     controllerIsSafe: false,
   },
-  // Arc, planned (contracts/deployments/arc-mainnet.json): the same deployer at nonce 0, so the
-  // same PoseidonT3 and vault addresses and Elysium's guard address, but VaultOwnerGuardArc's
-  // code (no sweepStrayNative). Shown only while Arc's flag is on.
+  // Arc, planned (contracts/deployments/arc-mainnet.json), born post-quantum: the same deployer
+  // at nonce 0, so the same PoseidonT3; then the post-quantum verifiers, the vault at nonce 22 and
+  // its VaultOwnerGuardArc at nonce 27 (no sweepStrayNative). Shown only while Arc's flag is on.
   "arc-mainnet": {
     deployer: "0xec9993765e249e8e9DC677B7BCB61F78b31c6b60",
     poseidon: "0x62c435CE6886fa91e3b0e91500c6dC9219723457",
-    guard: "0x268D7CAd645282D1e77461b5B2dd997bd54eFAf5",
+    guard: "0xEA326913e4CC1ff1C1d61e766Cc28853d4ecaC14",
     // The Gloam Owner Safe (2 of 3), replayed on Arc at its address on the other chains.
     controller: GLOAM_OWNER_SAFE,
     controllerIsSafe: true,
@@ -281,6 +281,9 @@ function appRows(n: GloamNetwork): DirectoryRow[] {
         source: "app",
       });
     }
+  }
+  // GloamProofStage serves every post-quantum vault: one that moved, or Arc, born post-quantum.
+  if (n.proofSystem === "pq") {
     rows.push({
       role: "proof_stage",
       name: "Proof stage",
@@ -808,7 +811,9 @@ export function vaultChecks(n: GloamNetwork, r: VaultRead): VaultCheck[] {
   if (n.paymentsPool) {
     // A post-quantum vault has a guard of its own (PQ_GUARDS). Otherwise a testnet
     // vault is held by the owner wallet alone, so the guard does not count there.
-    const guard = n.proofSystem === "pq" ? (PQ_GUARDS[n.key]?.guard ?? null) : (own?.guard ?? (n.testnet ? null : GLOAM_OWNER_GUARD));
+    // A vault born post-quantum (Arc, no original vault) is held by its BORN_GUARDED guard.
+    const guard =
+      n.proofSystem === "pq" && n.legacyVault ? (PQ_GUARDS[n.key]?.guard ?? null) : (own?.guard ?? (n.testnet ? null : GLOAM_OWNER_GUARD));
     checks.push(ownerCheck(r.owner, guard));
   }
   checks.push({
@@ -833,7 +838,7 @@ export function vaultChecks(n: GloamNetwork, r: VaultRead): VaultCheck[] {
       label: "Hash library as listed",
       ok: isAddressEqual(r.poseidon, poseidon),
       detail: isAddressEqual(r.poseidon, poseidon)
-        ? n.proofSystem === "pq"
+        ? n.proofSystem === "pq" && n.legacyVault
           ? "PoseidonT3, the same one the original vault uses."
           : own
             ? "PoseidonT3, the same code as on every mainnet vault, made by this vault's own deployer."

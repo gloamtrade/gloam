@@ -36,7 +36,7 @@ import { lacksGasFunds, surelyNotSent, walletErrorForPeople } from "@/lib/wallet
 import { publicClientFor } from "@/lib/rhClient";
 
 import { isNoLimit } from "@gloamtrade/sdk";
-import { APPROVE_GAS_LIMIT, arcUsdcGasReserve, gasFor, HASH_SCHEME, NATIVE_ASSET, SHIELD_GAS_LIMIT, SHIELD_BOUND_GAS_LIMIT, type LocalNote, assetLabel, dropUnsentNote, isShieldDeployed, makeNoteMaterial, markAllNotesRecovered, nativeGasReserve, saveLocalNote, shieldPoolAbi } from "@/lib/shield";
+import { approveGasFor, arcUsdcGasReserve, gasFor, HASH_SCHEME, NATIVE_ASSET, SHIELD_GAS_LIMIT, SHIELD_BOUND_GAS_LIMIT, type LocalNote, assetLabel, dropUnsentNote, isShieldDeployed, makeNoteMaterial, markAllNotesRecovered, nativeGasReserve, saveLocalNote, shieldPoolAbi } from "@/lib/shield";
 import { makeBoundNotePoseidon } from "@/lib/notePoseidon";
 import { createTxLog, depositAfterLostApproval, depositCall, networkMovedMessage, type DepositCall } from "@/lib/depositFlow";
 import { SCREEN_BLOCKED_MESSAGE } from "@/lib/screening";
@@ -470,7 +470,7 @@ export function ShieldView() {
           abi: erc20Abi,
           functionName: "approve",
           args: [network.pool, nextApproval],
-          gas: gasFor(network.chainId, APPROVE_GAS_LIMIT),
+          gas: approveGasFor(network.chainId),
           chainId: network.chainId,
         });
         return;
@@ -941,7 +941,7 @@ export function ShieldView() {
       // Exactly this deposit, never an open-ended allowance: a standing
       // approval would let any key on this account move more than it meant to.
       args: [network.pool, value],
-      gas: gasFor(network.chainId, APPROVE_GAS_LIMIT),
+      gas: approveGasFor(network.chainId),
       chainId: network.chainId,
     });
   }

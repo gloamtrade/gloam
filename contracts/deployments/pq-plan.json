@@ -545,6 +545,48 @@
     }
    ]
   },
+  "arc-mainnet": {
+   "network": "Arc",
+   "chainId": 5042,
+   "testnet": false,
+   "bornPostQuantum": true,
+   "note": "Arc launches on the post-quantum vault directly: no old vault, no move router (oldVaultKind none). Its guard is VaultOwnerGuardArc (no sweepStrayNative: on Arc the native coin is the USDC behind the notes). USDC is listed through its ERC-20 0x3600...0000 (6 decimals) only, never as the native coin. PoseidonT3 is the planned deployer's first contract (deploy-poseidon.mjs). Deployed with script/DeployPQVerifiers.s.sol then script/DeployArcMainnet.s.sol (DEPLOY-ARC.md); arc-mainnet-after-deploy.sh adds pqVault, pqDeployBlock, pqGuard and pqVerifiers here once it reads the deploy back. Limits are the plan's own (nothing to mirror): USDC with no limit, the stablecoin policy live on Base and BNB Chain; for a cap, set perDeposit and total here in 6 decimals before the vault deploy.",
+   "oldVault": "0x0000000000000000000000000000000000000000",
+   "oldVaultKind": "none",
+   "poseidon2": "0x62c435ce6886fa91e3b0e91500c6dc9219723457",
+   "controller": "0x8e74b2b85b40f36771f92392b42bbaeacdc75507",
+   "controllerKind": "Safe 2-of-3",
+   "withdrawFeeBps": 50,
+   "feeRecipient": "0xb3900ac9350903218e4c7597bab0f008f01b30b8",
+   "allowNative": false,
+   "plan": {
+    "deployer": "0xec9993765e249e8e9DC677B7BCB61F78b31c6b60",
+    "deployerNonceChecked": "0 on 2026-12-10",
+    "addressesNote": "Where each lands if the deployer sends nothing else first. Nonce 0 PoseidonT3; 1 to 17 DeployPQVerifiers (PQDataStore, 13 data contracts written through it at nonces 2-4, 6-10 and 12-16, the three verifiers at 5, 11 and 17); 18 to 31 DeployArcMainnet (the three input checks, the DualProofVerifier, the vault at 22, its four settings, the guard at 27, its handover); 32 the memo board; 33 GloamProofStage through the CREATE2 deployer (the same address on every chain). The guard controller is the Gloam Owner Safe (2 of 3), replayed on Arc at the same address first (DEPLOY-ARC.md step 1).",
+    "PoseidonT3": "0x62c435CE6886fa91e3b0e91500c6dC9219723457",
+    "PQDataStore": "0x2B28b693EA3A880085fe582E55B7f0EEC86d3EDB",
+    "PQShieldVerifier": "0xA0c65bcb9417e07DCd1b1F97F0761B73A73823f6",
+    "PQUnshieldVerifier": "0x4190336D6018f26354166773A26c05d56864d440",
+    "PQTransferVerifier": "0xF3681f77570dA1497908c9dfc337f77f74Fae862",
+    "PQInputCheckShield": "0x6f9fB06e7aF1e15193CC0C1E5fd2Aa923967B9DB",
+    "PQInputCheckUnshield": "0x474C66c65878ff4A43070ab0EDa7A6650b3B1871",
+    "PQInputCheckTransfer": "0x2dCF76cB1cD70d3f735958779e2e8266EE7038e6",
+    "DualProofVerifier": "0xb692c86B13f65a123f45cF9A21580b2dDC7B8a79",
+    "ShieldPoolPayments": "0xe4AC8ed1B6B0B6a7e74D2182A9B658A771C81210",
+    "VaultOwnerGuardArc": "0xEA326913e4CC1ff1C1d61e766Cc28853d4ecaC14",
+    "GloamPayMemo": "0x828990FcCe34EF8F813aA4D10641C880E12D1e1a",
+    "GloamProofStage": "0x2c00706190Ea23f8c56Fe6f8706e83b5F9D177d2"
+   },
+   "assets": [
+    {
+     "symbol": "USDC",
+     "address": "0x3600000000000000000000000000000000000000",
+     "decimals": 6,
+     "perDeposit": "340282366920938463463374607431768211455",
+     "total": "340282366920938463463374607431768211455"
+    }
+   ]
+  },
   "base-sepolia": {
    "network": "Base Sepolia",
    "chainId": 84532,

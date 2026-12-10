@@ -17,6 +17,14 @@
  *    naming VaultOwnerGuardArc, the Safe and its own deployer, Glim and the
  *    remote MCP naming it (public RPC only), and no private swaps there.
  *
+ * Arc is born post-quantum, in every run: its network proves post-quantum
+ * whatever NEXT_PUBLIC_PQ_VAULTS says, with no old vault and no move router; the
+ * SDK's PQ_VAULTS row for 5042 is the SDK's own pool with no router; the plan
+ * (contracts/deployments/pq-plan.json, arc-mainnet) names no old vault and lists
+ * USDC through its ERC-20 alone, never address(0); a deposit takes the
+ * post-quantum check's gas, an approve does not; and a proof too large for one
+ * transaction goes in parts of at most 131,072 bytes, two a transaction.
+ *
  * Every run also reads the source: a file under src/ that writes Arc as a
  * Gloam network outside a comment must be gated (it imports lib/arc, names
  * NETWORK_KEYS or an ARC_* value, or keys off family "arc"). A new ungated
@@ -38,16 +46,18 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { encodeFunctionData } from "viem";
 
 const MODE = process.env.GLOAM_SELFTEST_ARC_EVERYWHERE ?? "unset";
 const LIVE = process.env.XCHAIN_LIVE === "1";
 /** Is the pool written into the SDK file yet (arc-mainnet-after-deploy.sh)? The CSP reads the same file. */
 const SDK_POOL_IN = /^\s*pool:\s*"0x[0-9a-fA-F]{40}",\s*$/m.test(readFileSync(new URL("../../packages/sdk/src/arc.ts", import.meta.url), "utf8"));
 const CHAIN_ID = 5042;
-const POOL = "0x89d3042390204f57b8b4F8949D3c2203E4002164";
+// The planned post-quantum vault (nonce 22) and its guard (nonce 27): contracts/deployments/arc-mainnet.json
+const POOL = "0xe4AC8ed1B6B0B6a7e74D2182A9B658A771C81210";
 const USDC = "0x3600000000000000000000000000000000000000";
 const SAFE = "0x8E74b2b85b40f36771f92392b42BBaeacDC75507";
-const GUARD = "0x268D7CAd645282D1e77461b5B2dd997bd54eFAf5";
+const GUARD = "0xEA326913e4CC1ff1C1d61e766Cc28853d4ecaC14";
 const ZERO = "0x0000000000000000000000000000000000000000";
 const PUBLIC_RPC = "https://rpc.mainnet.arc.io";
 
@@ -128,11 +138,22 @@ if (record.contracts?.ShieldPoolPayments) {
   ok(same(planned.guard, record.contracts.VaultOwnerGuardArc), "BORN_GUARDED[arc-mainnet].guard = the deploy's VaultOwnerGuardArc");
   ok(same(planned.controller, record.guard?.controller) || same(planned.controller, record.guard?.pendingController), "BORN_GUARDED[arc-mainnet].controller = the guard's controller");
 } else {
+  ok(record.proofSystem === "pq", "the plan is the post-quantum vault");
+  ok(same(record.plan.ShieldPoolPayments, POOL), "the planned vault is the one this test uses");
   ok(same(planned.deployer, record.plan.deployer), "BORN_GUARDED[arc-mainnet].deployer = the plan's");
   ok(same(planned.poseidon, record.plan.PoseidonT3), "BORN_GUARDED[arc-mainnet].poseidon = the plan's PoseidonT3");
   ok(same(planned.guard, record.plan.VaultOwnerGuardArc) && same(planned.guard, GUARD), "BORN_GUARDED[arc-mainnet].guard = the plan's VaultOwnerGuardArc");
   ok(same(planned.controller, record.plan.guardController) && same(planned.controller, SAFE), "BORN_GUARDED[arc-mainnet].controller = the Safe");
 }
+
+// The post-quantum plan the deploy reads (contracts/deployments/pq-plan.json): no old vault, USDC alone, never address(0).
+const pqPlan = JSON.parse(readFileSync(join(APP, "../contracts/deployments/pq-plan.json"), "utf8")).networks["arc-mainnet"];
+ok(pqPlan && pqPlan.chainId === CHAIN_ID && !pqPlan.testnet, "pq-plan.json has arc-mainnet, chain 5042");
+ok(pqPlan.oldVaultKind === "none" && pqPlan.oldVault === ZERO, "Arc's plan names no old vault: born post-quantum, no move router");
+ok(pqPlan.assets.length === 1 && pqPlan.assets[0].address.toLowerCase() === USDC && pqPlan.assets[0].decimals === 6, "the plan lists USDC through its ERC-20, 6 decimals, alone");
+ok(!pqPlan.assets.some((a: { address: string }) => a.address === ZERO) && pqPlan.allowNative === false, "the plan never lists address(0)");
+ok(same(pqPlan.controller, SAFE) && pqPlan.withdrawFeeBps === 50 && same(pqPlan.poseidon2, record.plan?.PoseidonT3 ?? record.contracts?.PoseidonT3), "the Safe runs the guard, 0.5% fee, the deployer's PoseidonT3");
+if (!record.contracts?.ShieldPoolPayments) ok(same(pqPlan.plan.ShieldPoolPayments, POOL) && same(pqPlan.plan.VaultOwnerGuardArc, GUARD), "pq-plan.json and arc-mainnet.json plan the same vault and guard");
 
 // ---------------------------------------------------------------- the lists
 
@@ -141,7 +162,7 @@ const nets = await import("../src/lib/networks");
 const mainnet = await import("../src/lib/mainnet");
 const tokens = await import("../src/lib/tokens");
 const { chainLogoSrc } = await import("../src/lib/chainLogo");
-const { contractDirectory, vaultChecks } = await import("../src/lib/contractDirectory");
+const { contractDirectory, vaultChecks, chainRows } = await import("../src/lib/contractDirectory");
 const { CSP_CONNECT_SOURCES, arcConnectSources } = await import("../csp.config.mjs");
 const { knowledgeBlock, arcFacts } = await import("../src/lib/telegramBot/knowledge");
 const { chainFix } = await import("../src/lib/telegramBot/rules");
@@ -151,7 +172,9 @@ const { relayNetworks, networkForChain } = await import("../src/lib/relay/server
 const { hourlySpendWei } = await import("../src/lib/relay/spendCap");
 const { maxGasPriceWei } = await import("../src/lib/relay/gasCeiling");
 const { amountOf } = await import("../src/components/verify/ProofVerdict");
-const { arcUsdcGasReserve } = await import("../src/lib/shield");
+const { arcUsdcGasReserve, approveGasFor, gasFor, SHIELD_BOUND_GAS_LIMIT, APPROVE_GAS_LIMIT } = await import("../src/lib/shield");
+const pqv = await import("../src/lib/pqVaults");
+const sdk = await import("@gloamtrade/sdk");
 const { BRIDGE_DESTINATIONS, BRIDGE_CHAINS, bridgeVisible } = await import("../src/lib/bridge");
 const xc = await import("../src/lib/cashOutCrossChain");
 
@@ -162,6 +185,31 @@ const tool = async (name: string, args: Record<string, unknown> = {}) => {
 };
 const toolText = JSON.stringify(TOOLS);
 const mainnetKeys = () => nets.NETWORK_KEYS.filter((k) => !nets.getNetwork(k).testnet);
+
+// Every run: born post-quantum, whatever the post-quantum switch says.
+for (const on of [false, true]) {
+  const w = pqv.withPqVault({ chainId: CHAIN_ID, pool: POOL, deployBlock: 40_000_000n, testnet: false }, on);
+  ok(w.pool === POOL && w.proofSystem === "pq" && w.legacyVault === null && w.moveRouter === null, `switch ${on ? "on" : "off"}: Arc's vault proves post-quantum, nothing older, no router`);
+  ok(pqv.movedToPq(CHAIN_ID, on), `switch ${on ? "on" : "off"}: Arc counts as post-quantum (gas, swaps)`);
+}
+ok(pqv.proofSystemFor({ chainId: CHAIN_ID, pool: POOL }) === "pq", "every vault on Arc is post-quantum by address too");
+ok(sdk.isPqOnlyChain(CHAIN_ID) && sdk.proofSystemOf(CHAIN_ID, POOL) === "pq", "the SDK says the same");
+{
+  const row = sdk.PQ_VAULTS[CHAIN_ID];
+  ok(row && row.router === null, "the SDK's PQ_VAULTS row for Arc has no move router");
+  ok(row.pool === sdk.ARC_MAINNET.pool && row.deployBlock === sdk.ARC_MAINNET.deployBlock, "and is the SDK's own Arc pool (written once, by the after-deploy script)");
+  ok(!pqv.everyMoveRouter().some((r) => same(r, ZERO)), "no move router is address(0)");
+}
+ok(sdk.txMaxBytes(CHAIN_ID) === 131_072 && sdk.partsPerTx(CHAIN_ID) === 2, "a proof too large for one transaction: parts up to 131,072 bytes, two a transaction");
+{
+  // a private send's call: transfer(proof, root, nullifier, [c0, c1]) with a 152 KB proof goes in parts on Arc
+  const proof = `0x${"ab".repeat(152_000)}` as `0x${string}`;
+  const H = `0x${"11".repeat(32)}` as `0x${string}`;
+  const data = encodeFunctionData({ abi: sdk.POOL_TRANSFER_ABI, functionName: "transfer", args: [proof, H, H, [H, H]] });
+  const plan = sdk.stagePlan(CHAIN_ID, POOL, data);
+  ok(plan !== null && plan.stage === sdk.PROOF_STAGE_ADDRESS && plan.writes.every((w) => w.parts.length <= 2), "a post-quantum private send on Arc goes through GloamProofStage, two parts a write");
+  ok(sdk.fitsOneTx(CHAIN_ID, (plan!.forward.length - 2) / 2) && plan!.writes.every((w) => sdk.fitsOneTx(CHAIN_ID, (w.data.length - 2) / 2)), "and every transaction of it fits Arc's 131,072 bytes");
+}
 
 // Every run: no private swaps on Arc, and the flag's words.
 ok(vaultSwapRouter(CHAIN_ID) === null, "no swap router on Arc");
@@ -221,19 +269,23 @@ if (MODE !== "on") {
   const n = nets.getNetwork("arc-mainnet");
   ok(n.label === "Arc" && n.family === "arc" && n.chainId === CHAIN_ID, "on: the Arc network");
   ok(n.primaryAsset.symbol === "USDC" && n.primaryAsset.decimals === 18 && n.chain.nativeCurrency.symbol === "USDC" && n.chain.nativeCurrency.decimals === 18, "on: gas in USDC, 18 decimals natively");
-  ok(n.ceremony === "production" && n.paymentsPool && !n.logCanary && n.logRange === 9_999n, "on: final keys, payments pool, logs in 9,999-block ranges");
+  ok(n.ceremony === "production" && n.paymentsPool && !n.logCanary && n.logRange === 9_999n, "on: final keys for shareable proofs, payments pool, logs in 9,999-block ranges");
+  ok(n.pool === POOL && n.proofSystem === "pq" && n.legacyVault === null && n.moveRouter === null, "on: the network is the post-quantum vault, with no old vault and no move router");
+  ok(gasFor(CHAIN_ID, SHIELD_BOUND_GAS_LIMIT) === 16_777_216n, "on: a deposit asks for Arc's whole per-transaction cap (the post-quantum check)");
+  ok(approveGasFor(CHAIN_ID) === APPROVE_GAS_LIMIT, "on: an approve never takes the post-quantum check's gas");
   ok(networkForChain(CHAIN_ID).key === "arc-mainnet", "on: the relay serves it on its public RPC");
   ok(relayNetworks().some((x) => x.family === "arc"), "on: listed among the relay's networks");
-  ok(hourlySpendWei(CHAIN_ID) === 5n * 10n ** 18n, "on: the relay spends at most 5 USDC of gas an hour on Arc");
+  ok(hourlySpendWei(CHAIN_ID) === 25n * 10n ** 18n, "on: the relay spends at most 25 USDC of gas an hour on Arc (post-quantum sends)");
   ok(maxGasPriceWei(CHAIN_ID) === 100n * 10n ** 9n, "on: the relay waits while Arc's gas is above 100 gwei");
   // The vault's one asset: USDC through its ERC-20, 6 decimals; the native coin is never shieldable.
   const list = tokens.shieldTokensFor(CHAIN_ID);
   ok(list.length === 1 && list[0]!.symbol === "USDC" && list[0]!.decimals === 6 && list[0]!.address.toLowerCase() === USDC, "on: USDC through 0x3600...0000, 6 decimals, and nothing else");
   ok(tokens.nativeTokenFor(CHAIN_ID).symbol === "USDC" && tokens.nativeTokenFor(CHAIN_ID).decimals === 18, "on: the native coin is USDC with 18 decimals");
   ok(!tokens.supportsNativeShield(CHAIN_ID), "on: the native coin is never added privately");
-  // Max keeps back gas: about three shields' worth at the price read, in 6 decimals, rounded up.
+  ok(!list.some((t) => same(t.address ?? undefined, ZERO)) && !n.stableAssets.some((t) => same(t.address ?? undefined, ZERO)), "on: address(0) is never listed on Arc");
+  // Max keeps back the approve's and the post-quantum deposit's gas limits at twice the price read, in 6 decimals, rounded up.
   const reserve = arcUsdcGasReserve(25_000_000_000n);
-  ok(reserve === 151_500n, `on: at 25 gwei a Max keeps back 0.1515 USDC (${reserve})`);
+  ok(reserve === 844_861n, `on: at 25 gwei a Max keeps back 0.844861 USDC (${reserve})`);
   ok(arcUsdcGasReserve(1n) === 1n, "on: any gas at all keeps back at least one unit");
   // A proof on Arc reads its USDC in 6 decimals.
   ok(amountOf("1500000", USDC, CHAIN_ID) === "1.5", "on: an Arc USDC proof reads in 6 decimals");
@@ -255,13 +307,18 @@ if (MODE !== "on") {
   ok(rows.some((r) => r.name === "Guard controller" && same(r.address, SAFE)), "on: the Safe runs the guard");
   ok(!rows.some((r) => same(r.address, "0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8")), "on: no owner-wallet row");
   ok(rows.some((r) => r.role === "deployer" && same(r.address, "0xec9993765e249e8e9DC677B7BCB61F78b31c6b60")), "on: its own deployer");
+  // Born post-quantum: GloamProofStage is listed, and nothing of a move (no original vault, no move router).
+  ok(rows.some((r) => r.role === "proof_stage" && same(r.address, "0x2c00706190Ea23f8c56Fe6f8706e83b5F9D177d2")), "on: /verify lists GloamProofStage");
+  ok(!rows.some((r) => r.role === "original_vault" || r.role === "move_router"), "on: /verify lists no original vault and no move router");
+  ok(!rows.some((r) => same(r.address, ZERO)), "on: /verify lists no address(0)");
   const read = {
     owner: GUARD,
     pendingOwner: ZERO,
     setupMode: false,
     changeDelay: 3n * 24n * 60n * 60n,
-    verifier: "0x29053A713E3a7D37053374446869a6f55858FcEf",
-    shieldVerifier: "0xAEB8cb99B3BB43eB230F9fEB7293fB5E39080016",
+    // the planned DualProofVerifier (nonce 21) and shield PQInputCheck (nonce 18)
+    verifier: "0xb692c86B13f65a123f45cF9A21580b2dDC7B8a79",
+    shieldVerifier: "0x6f9fB06e7aF1e15193CC0C1E5fd2Aa923967B9DB",
     poseidon: planned.poseidon,
     feeRecipient: "0xB3900ac9350903218e4c7597bAb0f008F01B30B8",
     withdrawFeeBps: 50,
@@ -270,6 +327,10 @@ if (MODE !== "on") {
   } as Parameters<typeof vaultChecks>[1];
   const vc = vaultChecks(n, read);
   ok(vc.every((c) => c.ok), `on: a vault as planned passes every check (${vc.filter((c) => !c.ok).map((c) => c.label).join(", ")})`);
+  ok(!vc.some((c) => /original vault/.test(c.detail)), "on: no check speaks of an original vault");
+  ok(!vaultChecks(n, { ...read, owner: "0x268D7CAd645282D1e77461b5B2dd997bd54eFAf5" }).every((c) => c.ok), "on: a vault held by any other guard fails the owner check");
+  const checkers = chainRows(n, { ...read, cashOutVerifier: "0x474C66c65878ff4A43070ab0EDa7A6650b3B1871", sendVerifier: "0x2dCF76cB1cD70d3f735958779e2e8266EE7038e6" });
+  ok(checkers.filter((r) => /proof_checker/.test(r.role) && r.role !== "proof_checker").every((r) => r.contract?.startsWith("PQInputCheck")), "on: /verify names the post-quantum checkers, never Groth16 keys");
   ok(CSP_CONNECT_SOURCES.includes(PUBLIC_RPC), "on: the CSP allows Arc's public RPC");
   // Glim: live facts, the public RPC, no partnership.
   const facts = arcFacts() ?? "";
