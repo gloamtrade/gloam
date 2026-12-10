@@ -7,7 +7,7 @@
  * is stuck for good (audit I-3). The memo board has no way to pay anything
  * out either. The same goes for a token contract (the asset's own, or any other
  * token listed on the network) and a swap router, which sends what it holds to
- * the treasury. The zero address the vault refuses itself, but only after a
+ * the treasury, and GloamProofStage, which passes on any call for anyone. The zero address the vault refuses itself, but only after a
  * split cash out has already spent its first step. Only the note owner picks
  * the address, so this guards against a slip, not an attack.
  *
@@ -25,6 +25,7 @@ import { swapRoutersOn } from "./vaultSwap";
 export {
   CASH_OUT_TO_BOARD_MESSAGE,
   CASH_OUT_TO_ROUTER_MESSAGE,
+  CASH_OUT_TO_STAGE_MESSAGE,
   CASH_OUT_TO_TOKEN_MESSAGE,
   CASH_OUT_TO_VAULT_MESSAGE,
   CASH_OUT_TO_ZERO_MESSAGE,
