@@ -1,5 +1,5 @@
 {
-  "note": "What the post-quantum swap routers are pinned to: GloamVaultSwapV4c and GloamVaultSwapTempo2, source unchanged, bound to each chain's post-quantum vault (deployments/pq-plan.json), with DeployVaultSwapV4c's treasury, owner, venue and pools (the lists in router-next.json), through the CREATE2 factory with salt keccak256(\"gloam.vault-swap.pq.v1\"). From launch/router-pq-fixture.mjs; VaultSwapPQDeploy.t.sol checks it, and script/DeployVaultSwapPQ.s.sol refuses to send a compile that lands elsewhere.",
+  "note": "What the post-quantum swap routers are pinned to: GloamVaultSwapV4c and GloamVaultSwapTempo2, source unchanged, bound to each chain's post-quantum vault (deployments/pq-plan.json), owned by the Gloam Owner Safe (0x8E74b2b85b40f36771f92392b42BBaeacDC75507) on Robinhood Chain, Base and Ethereum and by the owner wallet on Elysium, where that Safe is not deployed (pqOwnerOf; Tempo's router has no owner), with DeployVaultSwapV4c's treasury, venue and pools (the lists in router-next.json), through the CREATE2 factory with salt keccak256(\"gloam.vault-swap.pq.v1\"). From launch/router-pq-fixture.mjs; VaultSwapPQDeploy.t.sol checks it, and script/DeployVaultSwapPQ.s.sol refuses to send a compile that lands elsewhere.",
   "salt": "gloam.vault-swap.pq.v1",
   "escrowCodeHash": "0x929521c51ece2df1d9b72eb6ff3b7e94b036bfe9d7c70d18cea088fcb6a079c6",
   "chains": {
@@ -7,7 +7,8 @@
       "name": "Ethereum",
       "venue": "v4",
       "vault": "0x0754B84232f18f6718Cf4B7Fc6463863a7dae51D",
-      "address": "0xe21E2296112E1A8ee7c650FD7A07Bef71bB354a3",
+      "address": "0x3AB30929b572cB9a38B8a24f786A81Bcc0E66A55",
+      "owner": "0x8E74b2b85b40f36771f92392b42BBaeacDC75507",
       "poolManager": "0x000000000004444c5dc75cB358380D2e3dE08A90",
       "weth": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
       "pools": 13
@@ -23,7 +24,8 @@
       "name": "Robinhood Chain",
       "venue": "v4",
       "vault": "0xc62C2485F9CD4485F506BE5F8a897645E7Cf387e",
-      "address": "0xc314Ef5beC4EcDB11924DFbe2af21dB856349cEF",
+      "address": "0x587D167b6436fAF194420B1EcEb7C65D12911431",
+      "owner": "0x8E74b2b85b40f36771f92392b42BBaeacDC75507",
       "poolManager": "0x8366a39CC670B4001A1121B8F6A443A643e40951",
       "weth": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
       "pools": 45
@@ -32,7 +34,8 @@
       "name": "Base",
       "venue": "v4",
       "vault": "0xeCbA273cbECe6B3B26d8f5C95C52a9685fAB45c6",
-      "address": "0x055C226F058ecffd2EFF4837CA9C621C558ee1CE",
+      "address": "0xE0027EdeA3b5B623F7eaA61D0987810Dce074915",
+      "owner": "0x8E74b2b85b40f36771f92392b42BBaeacDC75507",
       "poolManager": "0x498581fF718922c3f8e6A244956aF099B2652b2b",
       "weth": "0x4200000000000000000000000000000000000006",
       "pools": 7
@@ -42,6 +45,7 @@
       "venue": "v4",
       "vault": "0x10c4B04c78C9d4713877f36F0dEd13ac61F487e1",
       "address": "0x308d8d5bf5Dce0e1e0cb46e91f3c9A3612aD3F3B",
+      "owner": "0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8",
       "poolManager": "0xE2e105d3F7209A9DA11f83cCf3E7398a753823F1",
       "weth": "0xbA876237B0F021A6c6D852d6c26E107997cC5E81",
       "pools": 3

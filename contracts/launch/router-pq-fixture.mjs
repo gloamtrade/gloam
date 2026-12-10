@@ -35,11 +35,12 @@ for (const [id, name] of CHAINS) {
     chains[id] = { name, venue: "tempo", vault, address, dex: "0xDEc0000000000000000000000000000000000000" };
   } else {
     const r = call(V3, "config(uint256)", id);
-    chains[id] = { name, venue: "v4", vault, address, poolManager: r.poolManager.value, weth: r.weth.value, pools: next.chains[id].pools.length };
+    const owner = first(call(PQ, "pqOwnerOf(uint256)", id));
+    chains[id] = { name, venue: "v4", vault, address, owner, poolManager: r.poolManager.value, weth: r.weth.value, pools: next.chains[id].pools.length };
   }
   console.log(`${name}: ${address} (vault ${vault})`);
 }
 const note =
-  "What the post-quantum swap routers are pinned to: GloamVaultSwapV4c and GloamVaultSwapTempo2, source unchanged, bound to each chain's post-quantum vault (deployments/pq-plan.json), with DeployVaultSwapV4c's treasury, owner, venue and pools (the lists in router-next.json), through the CREATE2 factory with salt keccak256(\"gloam.vault-swap.pq.v1\"). From launch/router-pq-fixture.mjs; VaultSwapPQDeploy.t.sol checks it, and script/DeployVaultSwapPQ.s.sol refuses to send a compile that lands elsewhere.";
+  "What the post-quantum swap routers are pinned to: GloamVaultSwapV4c and GloamVaultSwapTempo2, source unchanged, bound to each chain's post-quantum vault (deployments/pq-plan.json), owned by the Gloam Owner Safe (0x8E74b2b85b40f36771f92392b42BBaeacDC75507) on Robinhood Chain, Base and Ethereum and by the owner wallet on Elysium, where that Safe is not deployed (pqOwnerOf; Tempo's router has no owner), with DeployVaultSwapV4c's treasury, venue and pools (the lists in router-next.json), through the CREATE2 factory with salt keccak256(\"gloam.vault-swap.pq.v1\"). From launch/router-pq-fixture.mjs; VaultSwapPQDeploy.t.sol checks it, and script/DeployVaultSwapPQ.s.sol refuses to send a compile that lands elsewhere.";
 const path = new URL("../test/fixtures/router-pq.json", import.meta.url);
 writeFileSync(path, JSON.stringify({ note, salt: "gloam.vault-swap.pq.v1", escrowCodeHash: next.escrowCodeHash, chains }, null, 2) + "\n");

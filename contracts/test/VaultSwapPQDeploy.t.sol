@@ -9,7 +9,7 @@ import {DeployVaultSwapV4c} from "../script/DeployVaultSwapV4c.s.sol";
 import {DeployVaultSwapPQ} from "../script/DeployVaultSwapPQ.s.sol";
 
 /// The post-quantum swap routers (script/DeployVaultSwapPQ.s.sol): where they land, and that
-/// each is the next router as reviewed with only its vault changed.
+/// each is the next router as reviewed with only its vault and owner changed.
 contract VaultSwapPQDeployTest is Test {
     /// The keyless CREATE2 factory's runtime code (0x4e59b448...4956C on every chain).
     bytes constant FACTORY_CODE =
@@ -37,18 +37,23 @@ contract VaultSwapPQDeployTest is Test {
             assertTrue(want != vm.parseJsonAddress(next, string.concat(at, ".address")), "not the old vault's router");
         }
         assertEq(
-            vm.parseJsonBytes32(fx, ".escrowCodeHash"), vm.parseJsonBytes32(next, ".escrowCodeHash"), "the same escrow code"
+            vm.parseJsonBytes32(fx, ".escrowCodeHash"),
+            vm.parseJsonBytes32(next, ".escrowCodeHash"),
+            "the same escrow code"
         );
     }
 
-    /// Each router's init code is DeployVaultSwapV4c's with the post-quantum vault in place of the old one, nothing else.
+    /// Each router's init code is DeployVaultSwapV4c's with the post-quantum vault in place of the old one and
+    /// pqOwnerOf in place of the owner wallet, nothing else.
     function test_pq_router_is_the_next_router_with_the_new_vault() public {
         for (uint256 c = 0; c < chains.length; c++) {
             uint256 id = chains[c];
             bytes memory a = v3.initCode(id);
             bytes memory b = pq.pqInitCode(id);
             assertEq(a.length, b.length, "same length");
-            uint256 codeLen = id == 4217 ? type(GloamVaultSwapTempo2).creationCode.length : type(GloamVaultSwapV4c).creationCode.length;
+            uint256 codeLen = id == 4217
+                ? type(GloamVaultSwapTempo2).creationCode.length
+                : type(GloamVaultSwapV4c).creationCode.length;
             assertEq(keccak256(_slice(a, 0, codeLen)), keccak256(_slice(b, 0, codeLen)), "the same creation code");
             bytes memory argsA = _slice(a, codeLen, a.length - codeLen);
             bytes memory argsB = _slice(b, codeLen, b.length - codeLen);
@@ -60,7 +65,18 @@ contract VaultSwapPQDeployTest is Test {
             assembly {
                 mstore(add(argsA, 32), newVault)
             }
-            assertEq(keccak256(argsA), keccak256(argsB), "treasury, venue, owner and pools unchanged");
+            if (id != 4217) {
+                // (vault, treasury, poolManager, weth, owner, pools): the owner is the fifth word
+                address newOwner;
+                assembly {
+                    newOwner := mload(add(argsB, 160))
+                }
+                assertEq(newOwner, pq.pqOwnerOf(id), "the owner pqOwnerOf names");
+                assembly {
+                    mstore(add(argsA, 160), newOwner)
+                }
+            }
+            assertEq(keccak256(argsA), keccak256(argsB), "treasury, venue and pools unchanged");
         }
     }
 
@@ -86,11 +102,44 @@ contract VaultSwapPQDeployTest is Test {
         }
     }
 
+    /// The Gloam Owner Safe owns each v4 router where it is deployed; on Elysium, where it is not,
+    /// the owner wallet does. Tempo's router has no owner.
+    function test_pq_owner_is_the_safe_where_it_is_deployed() public view {
+        address safe = 0x8E74b2b85b40f36771f92392b42BBaeacDC75507;
+        assertEq(pq.OWNER_SAFE(), safe);
+        assertEq(pq.pqOwnerOf(4663), safe, "Robinhood Chain");
+        assertEq(pq.pqOwnerOf(8453), safe, "Base");
+        assertEq(pq.pqOwnerOf(1), safe, "Ethereum");
+        assertEq(pq.pqOwnerOf(99901), 0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8, "Elysium: the owner wallet");
+        assertEq(pq.pqOwnerOf(4217), address(0), "Tempo: no owner");
+    }
+
+    /// The deploy refuses on a chain the Safe owns when the Safe is not there, or has one signer.
+    function test_pq_check_refuses_without_the_safe() public {
+        string memory fx = vm.readFile("test/fixtures/router-pq.json");
+        address vault = vm.parseJsonAddress(fx, ".chains.8453.vault");
+        vm.chainId(8453);
+        // the vault, GloamProofStage and the factory there; the Safe not
+        vm.mockCall(vault, abi.encodeWithSignature("setupMode()"), abi.encode(false));
+        vm.etch(vault, hex"00");
+        vm.etch(pq.PROOF_STAGE(), hex"00");
+        vm.etch(pq.factory(), FACTORY_CODE);
+        vm.expectRevert(bytes("the Gloam Owner Safe is not deployed on this chain"));
+        pq.checkChain(8453);
+        address safe = pq.OWNER_SAFE();
+        vm.etch(safe, hex"00");
+        vm.mockCall(safe, abi.encodeWithSignature("getThreshold()"), abi.encode(uint256(1)));
+        vm.expectRevert(bytes("the Gloam Owner Safe needs at least two signers"));
+        pq.checkChain(8453);
+    }
+
     function test_pq_no_router_off_the_swap_chains() public {
         vm.expectRevert(bytes("no post-quantum swap router on this chain"));
         pq.pqVaultOf(56);
         vm.expectRevert(bytes("no post-quantum swap router on this chain"));
         pq.pqVaultOf(84532);
+        vm.expectRevert(bytes("no post-quantum swap router on this chain"));
+        pq.pqOwnerOf(56);
     }
 
     function _slice(bytes memory b, uint256 from, uint256 len) internal pure returns (bytes memory out) {
