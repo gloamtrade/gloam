@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { useWriteContract } from "wagmi";
+import { useConfig, useWriteContract } from "wagmi";
 import type { Address, Hex } from "viem";
 import { demoHistory, simulatePayroll, useAppAccount } from "@/lib/demo";
 import { useNetwork } from "./NetworkProvider";
@@ -26,6 +26,7 @@ import { SealedField } from "@/components/ui/SealedField";
 import { useLocalShieldNotes } from "@/hooks/useLocalShieldNotes";
 import { useShieldTree } from "@/hooks/useShieldTree";
 import { getRhPublicClient, publicClientFor } from "@/lib/rhClient";
+import { stageWalletSpend } from "@/lib/stagedWallet";
 import { track } from "@/lib/track";
 import { countPerson } from "@/lib/people";
 import { addableTokensFor, isNativeAddable } from "@/lib/tokens";
@@ -350,6 +351,7 @@ export function PayrollView() {
   const shownAccount = useShownAccount();
   const { loading: treeLoading, leafIndexForCommitment, refresh: refreshTree } = useShieldTree();
   const { writeContractAsync } = useWriteContract();
+  const wagmiConfig = useConfig();
   const openGated = useOpenGatedTokens();
 
   // ---------------------------------------------------------------- assets
@@ -604,20 +606,35 @@ export function PayrollView() {
     // receipts stay there if the page switches (runPayroll refuses a run of another network)
     const runNet = runNetwork(batch);
     const runClient = runNet ? publicClientFor(runNet) : getRhPublicClient();
+    // From the wallet: a post-quantum proof too large for one transaction goes in parts (lib/stagedWallet).
+    const sendPayrollFromWallet = async (a: { proof: Hex; root: Hex; nullifier: Hex; commitments: readonly [Hex, Hex] }) => {
+      const args = [a.proof, a.root, a.nullifier, [a.commitments[0], a.commitments[1]]] as const;
+      const staged = pool
+        ? await stageWalletSpend(wagmiConfig, {
+            chainId: network.chainId,
+            pool,
+            spend: { functionName: "transfer", args },
+            account: address as Address,
+            client: runClient,
+          })
+        : null;
+      if (staged) return writeContractAsync({ ...staged, chainId: network.chainId });
+      return writeContractAsync({
+        address: pool!,
+        abi: shieldPoolAbi,
+        functionName: "transfer",
+        args,
+        gas: gasFor(network.chainId, TRANSFER_GAS_LIMIT),
+        chainId: network.chainId,
+      });
+    };
     try {
       const done = await runPayroll(batch, {
         client: runClient,
         submitTransfer: (a) =>
           useRelay
             ? relayTransfer({ chainId: network.chainId, ...a })
-            : writeContractAsync({
-                address: pool,
-                abi: shieldPoolAbi,
-                functionName: "transfer",
-                args: [a.proof, a.root, a.nullifier, [a.commitments[0], a.commitments[1]]],
-                gas: gasFor(network.chainId, TRANSFER_GAS_LIMIT),
-                chainId: network.chainId,
-              }),
+            : sendPayrollFromWallet(a),
         submitMemo: memoOn
           ? (m) => {
               const fromWallet = () =>

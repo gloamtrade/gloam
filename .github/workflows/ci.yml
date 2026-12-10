@@ -68,6 +68,7 @@ jobs:
         run: |
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-relay-review.mts
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-relay-txgas.mts
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-relay-stage.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-screening-routes.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-sweep-web.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-montra.mts
