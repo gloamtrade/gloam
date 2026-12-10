@@ -13,6 +13,21 @@ import {SwapEscrow2} from "../src/SwapEscrow2.sol";
 
 interface IPQVaultState {
     function setupMode() external view returns (bool);
+    function verifier() external view returns (address);
+    function shieldVerifier() external view returns (address);
+    function withdrawFeeBps() external view returns (uint16);
+    function feeRecipient() external view returns (address);
+}
+
+/// DualProofVerifier2: the vault's verifier(), routing cash outs and sends.
+interface IDualVerifier {
+    function unshieldVerifier() external view returns (address);
+    function transferVerifier() external view returns (address);
+}
+
+/// PQInputCheck: stands in front of each post-quantum verifier.
+interface IPQInputCheck {
+    function inner() external view returns (address);
 }
 
 interface ISafeOwners {
@@ -23,9 +38,12 @@ interface ISafeOwners {
 /**
  * Private swaps on the post-quantum vaults. The routers are the next swap routers
  * (GloamVaultSwapV4c on Robinhood Chain, Base, Ethereum and Elysium, GloamVaultSwapTempo2
- * on Tempo), their source unchanged, bound to each chain's post-quantum vault
+ * on Tempo), their source as the next router's (with the review of 10 December 2026: an
+ * exit never pays GloamProofStage), bound to each chain's post-quantum vault
  * (deployments/pq-plan.json, pqVault) instead of the old one, and owned by the Gloam Owner
- * Safe where that Safe is deployed (pqOwnerOf). Everything else is DeployVaultSwapV4c's,
+ * Safe where that Safe is deployed (pqOwnerOf). Before anything is sent, checkVault reads
+ * the vault and refuses one whose proof checks are not in front of the plan's post-quantum
+ * verifiers (pqVerifiers), or whose cash-out fee or fee recipient is not the plan's. Everything else is DeployVaultSwapV4c's,
  * which this script extends: the treasury, the PoolManager, WETH (WHYPE on Elysium), every
  * pool list and the checks on them. A swap's
  * call carries an unshield proof of about 150 KB, so it goes through GloamProofStage
@@ -187,6 +205,7 @@ contract DeployVaultSwapPQ is DeployerBroadcast, DeployVaultSwapV4c {
         address vault = pqVaultOf(id);
         require(vault.code.length > 0, "the plan's post-quantum vault has no code on this chain");
         require(!IPQVaultState(vault).setupMode(), "the post-quantum vault is still in setup");
+        checkVault(id, vault);
         require(
             PROOF_STAGE.code.length > 0,
             "GloamProofStage is not on this chain: deploy it first (script/DeployProofStage.s.sol)"
@@ -208,6 +227,49 @@ contract DeployVaultSwapPQ is DeployerBroadcast, DeployVaultSwapV4c {
         }
         // the pool manager, WETH and every pool, as the next router's deploy checks them
         _checkV4(id);
+    }
+
+    /// The vault at the plan's address is the plan's post-quantum vault: each of its proof checks
+    /// stands in front of the plan's post-quantum verifier (pqVerifiers), and its cash-out fee and
+    /// fee recipient are the plan's. A router is fixed to its vault for good, so this is read
+    /// before anything is sent.
+    function checkVault(uint256 id, address vault) public view {
+        string memory json = vm.readFile(PLAN);
+        string memory n = string.concat(".networks.", planKey(id));
+        IPQVaultState v = IPQVaultState(vault);
+        address dual = _contract(v.verifier(), "the vault has no verifier");
+        require(
+            _behind(v.shieldVerifier()) == json.readAddress(string.concat(n, ".pqVerifiers.shield")),
+            "the vault's deposit check is not the plan's post-quantum verifier"
+        );
+        require(
+            _behind(IDualVerifier(dual).unshieldVerifier())
+                == json.readAddress(string.concat(n, ".pqVerifiers.unshield")),
+            "the vault's cash-out check is not the plan's post-quantum verifier"
+        );
+        require(
+            _behind(IDualVerifier(dual).transferVerifier())
+                == json.readAddress(string.concat(n, ".pqVerifiers.transfer")),
+            "the vault's send check is not the plan's post-quantum verifier"
+        );
+        require(
+            v.withdrawFeeBps() == json.readUint(string.concat(n, ".withdrawFeeBps")),
+            "the vault's cash-out fee is not the plan's"
+        );
+        require(
+            v.feeRecipient() == json.readAddress(string.concat(n, ".feeRecipient")),
+            "the vault's cash-out fee goes somewhere the plan does not say"
+        );
+    }
+
+    /// The post-quantum verifier a PQInputCheck stands in front of.
+    function _behind(address check) internal view returns (address) {
+        return IPQInputCheck(_contract(check, "the vault has a proof check with no code")).inner();
+    }
+
+    function _contract(address a, string memory why) internal view returns (address) {
+        require(a.code.length > 0, why);
+        return a;
     }
 
     /// The deploy as run() sends it, for a fork rehearsal: the factory, this salt, the chain's init code.
