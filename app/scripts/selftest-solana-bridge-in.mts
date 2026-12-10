@@ -68,6 +68,7 @@ env.NEXT_PUBLIC_SOLANA_RINGS_NETWORK = "mainnet";
 env.NEXT_PUBLIC_SOLANA_BRIDGE_IN = "1";
 env.HELIUS_API_KEY = "selftest-helius-key-0000";
 delete env.CHAINALYSIS_API_KEY;
+env.SCREENING_CHAINALYSIS_ORACLE = "0"; // no live Ethereum read: selftest-screening-oracle covers the oracle
 delete env.RELAY_API_KEY;
 delete env.BRIDGE_FEE_BPS;
 // The relay's key: a throwaway made here, in this process only.

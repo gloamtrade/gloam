@@ -34,7 +34,8 @@
  *   - memos only for commitments the pool has actually inserted, and no larger
  *     than a real sealed ticket needs (RELAY_MEMO_MAX_BYTES)
  *   - sanctions screening of every public recipient (a cash out's `to`) before
- *     anything is checked or sent (lib/screeningServer.ts), plus on Tempo the
+ *     anything is checked or sent (lib/screeningServer.ts: the OFAC list and
+ *     Chainalysis's on-chain sanctions oracle), plus on Tempo the
  *     asset's TIP-403 issuer policy for the vault and `to`; private sends and
  *     memos carry no public address, so there is nothing to screen
  *   - a gas ceiling per chain (lib/relay/gasCeiling: 3 gwei on Ethereum by

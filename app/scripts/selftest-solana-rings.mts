@@ -66,6 +66,7 @@ env.NEXT_PUBLIC_SOLANA_RINGS_NETWORK = "mainnet";
 const FAKE_KEY = "selftest-helius-key-0000";
 env.HELIUS_API_KEY = FAKE_KEY;
 delete env.CHAINALYSIS_API_KEY;
+env.SCREENING_CHAINALYSIS_ORACLE = "0"; // no live Ethereum read: selftest-screening-oracle covers the oracle
 
 const account = await import("../src/lib/solanaRings/account");
 const proxy = await import("../src/lib/solanaRings/proxyPolicy");

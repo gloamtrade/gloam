@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { clientIp, hitRateLimit } from "@/lib/mcpRemote/rateLimit";
 import { SCREEN_BLOCKED_MESSAGE, SCREEN_LIST_INFO, normalizeAddress, type ScreenOptions } from "@/lib/screening";
-import { chainalysisEnabled, screenAddresses } from "@/lib/screeningServer";
+import { chainalysisEnabled, chainalysisOracleEnabled, screenAddresses } from "@/lib/screeningServer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,16 +9,21 @@ export const maxDuration = 60;
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
-/** Which list screening uses right now (no secrets, no addresses). */
+/**
+ * What screening checks right now (no secrets, no addresses): the OFAC list,
+ * whether Chainalysis's on-chain sanctions oracle is read (`chainalysisOracle`),
+ * and whether the optional Chainalysis API key is set (`chainalysis`).
+ */
 export async function GET() {
   return NextResponse.json(
-    { ok: true, list: SCREEN_LIST_INFO, chainalysis: chainalysisEnabled() },
+    { ok: true, list: SCREEN_LIST_INFO, chainalysis: chainalysisEnabled(), chainalysisOracle: chainalysisOracleEnabled() },
     { headers: NO_STORE }
   );
 }
 
 // Shared across instances (lib/mcpRemote/rateLimit). The list is public; this
-// keeps the route from being a free proxy for the chain or the Chainalysis key.
+// keeps the route from being a free proxy for the chain, the sanctions oracle
+// or the Chainalysis key.
 const WINDOW_SEC = 10 * 60;
 const PER_IP = 120;
 
@@ -36,7 +41,8 @@ function readOptions(body: Record<string, unknown>): ScreenOptions | null {
 }
 
 /**
- * Screen public addresses before a deposit or a cash out.
+ * Screen public addresses before a deposit or a cash out, against the OFAC list
+ * and Chainalysis's sanctions oracle (lib/screeningServer).
  * Body: { addresses: string[] } (1 to 4 addresses), plus optional
  * { chainId, asset, flow: "deposit" | "cashout" } so that on Tempo the asset's
  * TIP-403 issuer policy is checked too. Addresses go in the body, never the

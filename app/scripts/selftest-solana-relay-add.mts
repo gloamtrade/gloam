@@ -70,6 +70,7 @@ env.NEXT_PUBLIC_SOLANA_RINGS_ENABLED = "1";
 env.NEXT_PUBLIC_SOLANA_RINGS_NETWORK = "mainnet";
 env.HELIUS_API_KEY = "selftest-helius-key-0000";
 delete env.CHAINALYSIS_API_KEY;
+env.SCREENING_CHAINALYSIS_ORACLE = "0"; // no live Ethereum read: selftest-screening-oracle covers the oracle
 delete env.UPSTASH_REDIS_REST_URL;
 delete env.UPSTASH_REDIS_REST_TOKEN;
 // The relay's key: a throwaway made here, in this process only.

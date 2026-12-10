@@ -762,8 +762,8 @@ function planDeposit(args: Args, ctx: ToolContext): CallToolResult {
     anonymity: n.testnet ? ANONYMITY : MAINNET_ANONYMITY,
     checks:
       n.family === "tempo"
-        ? "Before you sign, the app checks the depositing wallet against the OFAC sanctions list and the stablecoin's TIP-403 transfer policy."
-        : "Before you sign, the app checks the depositing wallet against the OFAC sanctions list.",
+        ? "Before you sign, the app checks the depositing wallet against the OFAC sanctions list, Chainalysis's sanctions oracle and the stablecoin's TIP-403 transfer policy."
+        : "Before you sign, the app checks the depositing wallet against the OFAC sanctions list and Chainalysis's sanctions oracle.",
     fasterWay: `Rather not click through it? Add the local server (${LOCAL_SERVER}) with a capped key and the agent can make this deposit for you with gloam_execute_shield, inside limits you set. See gloam_connect_full_agent.`,
     status: STATUS,
   });

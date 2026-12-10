@@ -42,6 +42,7 @@ import { generatePrivateKey } from "viem/accounts";
 delete process.env.UPSTASH_REDIS_REST_URL;
 delete process.env.UPSTASH_REDIS_REST_TOKEN;
 delete process.env.CHAINALYSIS_API_KEY;
+process.env.SCREENING_CHAINALYSIS_ORACLE = "0"; // no live Ethereum read: selftest-screening-oracle covers the oracle
 delete process.env.GLOAM_RELAY_GAS_STATION;
 delete process.env.GLOAM_RELAY_GAS_STATION_DAILY;
 process.env.GLOAM_RELAYER_PRIVATE_KEY = generatePrivateKey();

@@ -417,7 +417,7 @@ export default function DocsComparePage() {
                 Screened before they are credited. Most take minutes, some up to 24 hours, a few
                 longer (<Src href={NM.docsChecks}>deposit checks</Src>)
               </td>
-              <td>The depositing wallet is checked against the OFAC list before you sign. Credited when it lands</td>
+              <td>The depositing wallet is checked against the OFAC list and Chainalysis&apos;s sanctions oracle before you sign. Credited when it lands</td>
             </tr>
             <tr>
               <td>Paying someone new</td>

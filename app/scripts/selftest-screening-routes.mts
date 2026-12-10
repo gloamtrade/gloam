@@ -28,6 +28,7 @@ delete env.UPSTASH_REDIS_REST_URL;
 delete env.UPSTASH_REDIS_REST_TOKEN;
 delete env.RELAY_API_KEY;
 delete env.CHAINALYSIS_API_KEY;
+env.SCREENING_CHAINALYSIS_ORACLE = "0"; // no live Ethereum read: selftest-screening-oracle covers the oracle
 delete env.VERCEL;
 env.GLOAM_RATE_LIMIT_KEY = "11".repeat(32);
 

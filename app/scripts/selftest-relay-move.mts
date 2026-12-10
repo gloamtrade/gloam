@@ -27,6 +27,7 @@ import { generatePrivateKey } from "viem/accounts";
 delete process.env.UPSTASH_REDIS_REST_URL;
 delete process.env.UPSTASH_REDIS_REST_TOKEN;
 delete process.env.CHAINALYSIS_API_KEY;
+process.env.SCREENING_CHAINALYSIS_ORACLE = "0"; // no live Ethereum read: selftest-screening-oracle covers the oracle
 process.env.GLOAM_RELAYER_PRIVATE_KEY = generatePrivateKey();
 const NEW = "0x7777777777777777777777777777777777777777" as Address;
 const ROUTER = "0x8888888888888888888888888888888888888888" as Address;

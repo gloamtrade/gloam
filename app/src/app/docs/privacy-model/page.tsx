@@ -6,6 +6,7 @@ import { FlowDiagram } from "@/components/docs/FlowDiagram";
 import { BNB_ENABLED } from "@/lib/bnb";
 import { ELYSIUM_ENABLED } from "@/lib/elysium";
 import { liveMainnetNames } from "@/lib/mainnet";
+import { CHAINALYSIS_ORACLE_ADDRESS, ORACLE_DEADLINE_MS } from "@/lib/sanctionsOracle";
 import { SCREEN_LIST_INFO } from "@/lib/screening";
 import { swapMainnets, swapsPausedForMove } from "@/lib/vaultSwap";
 import { FINAL_KEY_TESTNET_NAMES, MAINNET_PROOFS_SENTENCE, OLD_VAULTS_SENTENCE, PQ_MAINNET, PQ_TESTNET_NAMES, agree } from "@/lib/proofSystemCopy";
@@ -348,13 +349,14 @@ export default function DocsPrivacyPage() {
       <p>
         Before a deposit, and before the relay submits a cash out, Gloam checks
         the public addresses involved against the OFAC list of sanctioned digital
-        currency addresses: the wallet that deposits, and the address a cash out
-        pays. Nothing private is screened. Notes, receive tags, amounts and
-        private sends are never looked at.
+        currency addresses and Chainalysis&apos;s on-chain sanctions oracle: the
+        wallet that deposits, and the address a cash out pays. Nothing private is
+        screened. Notes, receive tags, amounts and private sends are never looked
+        at.
       </p>
       <ul>
         <li>
-          <strong>Against what:</strong> a snapshot of the EVM addresses in the{" "}
+          <strong>The OFAC list:</strong> a snapshot of the EVM addresses in the{" "}
           <a href={SCREEN_LIST_INFO.source} target="_blank" rel="noreferrer">
             0xB10C OFAC list
           </a>
@@ -364,9 +366,32 @@ export default function DocsPrivacyPage() {
           can lag the official list until the next refresh.
         </li>
         <li>
-          <strong>When:</strong> in the app before your wallet signs a deposit,
-          on the server at <code>/api/screen</code>, and inside the relay before
-          it checks or sends anything.
+          <strong>The oracle:</strong>{" "}
+          <a href={`https://etherscan.io/address/${CHAINALYSIS_ORACLE_ADDRESS}`} target="_blank" rel="noreferrer">
+            Chainalysis&apos;s sanctions oracle
+          </a>
+          , a public contract on Ethereum mainnet that Chainalysis keeps up to
+          date and anyone can read. Our server asks it{" "}
+          <code>isSanctioned(address)</code> through an Ethereum RPC node. That
+          node sees the address inside a read-only call; nothing is written on
+          chain, and the request doesn&apos;t go to Chainalysis. An EVM address is
+          the same on every EVM chain, so one read on Ethereum screens a wallet
+          for every EVM network Gloam runs on. It reads EVM addresses only
+          {SOLANA_RINGS_ENABLED ? `: a ${SOLANA_NAME} address is still checked against OFAC's Solana entries` : ""}.
+        </li>
+        <li>
+          <strong>If the oracle can&apos;t be reached:</strong> the server waits
+          up to {ORACLE_DEADLINE_MS / 1000} seconds. After that the OFAC
+          snapshot&apos;s answer stands and the miss is logged, without the
+          address. An Ethereum outage never blocks a wallet the snapshot allows,
+          and never lets through one it lists. A hit on the oracle blocks exactly
+          as a hit on the list does.
+        </li>
+        <li>
+          <strong>When:</strong> in the app before your wallet signs a deposit
+          (the OFAC list in the browser, then both on the server at{" "}
+          <code>/api/screen</code>), and inside the relay before it checks or
+          sends anything.
         </li>
         <li>
           <strong>What you see:</strong> a blocked wallet gets one neutral
@@ -374,13 +399,17 @@ export default function DocsPrivacyPage() {
           more.
         </li>
         <li>
-          <strong>Optional:</strong> an operator can add the Chainalysis free
-          sanctions API by setting <code>CHAINALYSIS_API_KEY</code> on the server.
+          <strong>Switches:</strong> the oracle is on unless the server sets{" "}
+          <code>SCREENING_CHAINALYSIS_ORACLE=0</code>. An operator can also add
+          Chainalysis&apos;s sanctions API by setting{" "}
+          <code>CHAINALYSIS_API_KEY</code> on the server; Chainalysis then
+          receives the address.
         </li>
       </ul>
       <p>
         Screening lives in the app and the relay, not in the vault contract, which
-        stays permissionless.
+        stays permissionless: a transaction sent straight to the contract,
+        outside Gloam&apos;s software, isn&apos;t screened.
       </p>
       <h3>Stablecoin issuer policies on Tempo (TIP-403)</h3>
       <p>

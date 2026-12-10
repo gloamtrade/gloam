@@ -40,6 +40,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 delete process.env.UPSTASH_REDIS_REST_URL;
 delete process.env.UPSTASH_REDIS_REST_TOKEN;
 delete process.env.CHAINALYSIS_API_KEY;
+process.env.SCREENING_CHAINALYSIS_ORACLE = "0"; // no live Ethereum read: selftest-screening-oracle covers the oracle
 // Two relay keys: the first one empty, the second funded (finding 7).
 const EMPTY_KEY = generatePrivateKey();
 const FUNDED_KEY = generatePrivateKey();

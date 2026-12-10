@@ -20,6 +20,9 @@ import { POST as relayPost } from "../src/app/api/relay/route";
 import { screenCall } from "../src/lib/relay/server";
 import { NETWORK_KEYS, getNetwork, isNetworkWritable } from "../src/lib/networks";
 
+// The list alone: no live Ethereum read (selftest-screening-oracle covers Chainalysis's oracle).
+process.env.SCREENING_CHAINALYSIS_ORACLE = "0";
+
 let passed = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
   await fn();

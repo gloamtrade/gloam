@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Privacy Policy" };
 
 export default function PrivacyPage() {
   return (
-    <LegalLayout title="Privacy Policy" updated="December 3, 2026">
+    <LegalLayout title="Privacy Policy" updated="December 10, 2026">
       <p>
         This Privacy Policy describes what information Gloam (&ldquo;we,&rdquo;
         &ldquo;us&rdquo;) handles when you use gloam.trade, the Gloam app, the
@@ -217,9 +217,12 @@ export default function PrivacyPage() {
         Before a deposit, a trade or a cash out, we check the public wallet
         address involved against a copy of the US Treasury&apos;s OFAC list of
         sanctioned digital currency addresses. The check runs in your browser,
-        then again on our server and in the relay. We may also ask
-        Chainalysis&apos;s free sanctions API about the address. When that is
-        on, Chainalysis receives the address. On Tempo we also read the
+        then again on our server and in the relay. Our server also checks the
+        address with Chainalysis&apos;s public sanctions oracle on Ethereum. That
+        is a read-only call to an Ethereum RPC node, which sees the address;
+        nothing is written on chain, and the request doesn&apos;t go to
+        Chainalysis. We may also ask Chainalysis&apos;s sanctions API about the
+        address. When that is on, Chainalysis receives the address. On Tempo we also read the
         stablecoin issuer&apos;s transfer policy from the chain. We do not log
         the addresses we screen, and the answer is only allowed or blocked.
       </p>
@@ -542,7 +545,7 @@ export default function PrivacyPage() {
         <li>Anthropic: writing Glim&apos;s answers and daily summary.</li>
         <li>Raeto: choosing which model writes Glim&apos;s answers in the group.</li>
         <li>Telegram: runs the group and delivers its messages to Glim.</li>
-        <li>Chainalysis: sanctions checks, when we turn them on.</li>
+        <li>Chainalysis: sanctions checks through its API, when we turn that on.</li>
         <li>
           The RPC nodes and explorers of each network Gloam runs on, on{" "}
           {liveMainnetNames()}, and Tempo&apos;s fee
