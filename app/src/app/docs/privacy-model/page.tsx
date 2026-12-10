@@ -492,8 +492,10 @@ export default function DocsPrivacyPage() {
         <li>
           <strong>External review covers the vault only.</strong> Kann Audits reviewed the vault
           contracts (<Link href="/security">report, 1 November 2026</Link>) and found no Critical, High or Medium issues.
-          The swap routers, circuits, app and relay were not part of it. Before
-          that came several internal rounds, with fixes deployed, and a review
+          The swap routers, circuits, app and relay were not part of it.
+          {PQ_MAINNET &&
+            " The post-quantum vaults run the same vault code with new verifiers. Those verifiers, the move routers and GloamProofStage came later, were tested internally and have not had an outside review yet; the security page gives each finding's status in the new vaults."}{" "}
+          Before that came several internal rounds, with fixes deployed, and a review
           before launch that finished on 20 October with no Critical or High
           findings open. Deposit limits cap how much each pool can hold: 50,000 per
           deposit and 2,500,000 in total for each stablecoin, and 2,500,000 per

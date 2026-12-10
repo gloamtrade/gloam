@@ -39,10 +39,12 @@ export default function DisclosuresPage() {
         {ARC ? `, and since ${ARC_LIVE_SINCE} the pool on Arc` : ""}.
         The contracts were reviewed internally before launch. Kann Audits then
         reviewed the vault contracts (<Link href="/security">report, 1 November
-        2026</Link>) and found no Critical, High or Medium issues. Its findings
-        are acknowledged and not fixed; changes land in the next vault. The
-        swap routers, circuits, app and relay were not part of that review
-        {PQ_MAINNET ? ", nor were the post-quantum verifiers and move routers" : ""}.
+        2026</Link>) and found no Critical, High or Medium issues.
+        {PQ_MAINNET
+          ? " The post-quantum vaults run the same vault code, so none of its findings is fixed in them; the security page gives each finding's status."
+          : " Its findings are acknowledged and not fixed; changes land in the next vault."}{" "}
+        The swap routers, circuits, app and relay were not part of that review
+        {PQ_MAINNET ? ", nor were the post-quantum verifiers, the move routers and GloamProofStage, which have not had an outside review yet" : ""}.
       </p>
       <p>
         Deposits have limits: 50,000 per deposit and 2,500,000

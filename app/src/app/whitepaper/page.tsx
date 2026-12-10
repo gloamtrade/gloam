@@ -506,7 +506,7 @@ export default function WhitepaperPage() {
                   },
                   {
                     k: "Done",
-                    v: `Multi-party trusted setup (13 contributors), internal review, and Kann Audits on the vault contracts (no Critical, High or Medium findings, 1 November 2026).${PQ_MAINNET ? " Post-quantum vaults with no trusted setup (9 December 2026); their verifiers and move routers were not part of the Kann review." : ""}`,
+                    v: `Multi-party trusted setup (13 contributors), internal review, and Kann Audits on the vault contracts (no Critical, High or Medium findings, 1 November 2026).${PQ_MAINNET ? " Post-quantum vaults with no trusted setup (9 December 2026): the same vault code, so none of Kann's findings is fixed there, and their verifiers, move routers and GloamProofStage were not part of the Kann review." : ""}`,
                   },
                   { k: "Next", v: "A designated-verifier mode for proofs, a larger anonymity set, and monitoring." },
                   { k: "Later", v: "Issuer-scoped disclosure for regulated stablecoins, and a public incident process." },
@@ -523,8 +523,16 @@ export default function WhitepaperPage() {
             <Section s={S.risks}>
               <ul className="wp-risks">
                 <li>Deposit limits cap what the vaults take on mainnet.</li>
-                <li>Kann Audits reviewed the vault contracts only; the routers, circuits, app and relay were not part of it, and no review rules out bugs.</li>
-                <li>A single owner wallet can change rules after a public 3-day delay, until the owner guard holds that vault.</li>
+                <li>
+                  Kann Audits reviewed the vault contracts only; the routers, circuits, app and relay were not part of it
+                  {PQ_MAINNET ? ", nor were the post-quantum verifiers, which have had internal testing only" : ""}, and no
+                  review rules out bugs.
+                </li>
+                <li>
+                  The team, through an owner guard run by a 2 of 3 Safe{ELYSIUM ? " (one wallet on Elysium)" : ""}, can
+                  raise deposit limits and the fee after a public 3-day delay and lower them at once, never touch a proof
+                  checker or a balance.
+                </li>
                 <li>Notes live in the browser; a lost device without a backup loses them.</li>
                 <li>A payer can reclaim a direct payment until the payee claims it.</li>
                 <li>The Gloam team runs the relay; it can refuse or go down, never redirect.</li>

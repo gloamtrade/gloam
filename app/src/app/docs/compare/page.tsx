@@ -389,8 +389,9 @@ export default function DocsComparePage() {
               <td>
                 External review of the vault contracts (Kann Audits,{" "}
                 <Link href="/security">report, 1 November 2026</Link>), with no Critical, High or Medium
-                issues found. The swap routers and circuits were not part of it. The circuits are public in
-                the repo
+                issues found. The swap routers and circuits were not part of it
+                {PQ_MAINNET ? ", nor the post-quantum verifiers, which have no outside review yet" : ""}. The circuits are
+                public in the repo
               </td>
             </tr>
             <tr>
@@ -480,7 +481,7 @@ export default function DocsComparePage() {
           <strong>External review covers the vault only.</strong> Kann Audits reviewed the vault
           contracts (<Link href="/security">report, 1 November 2026</Link>) and found no Critical, High or Medium issues.
           The swap routers, circuits, app and relay were not part of it
-          {PQ_MAINNET ? ", nor were the post-quantum verifiers and move routers" : ""}. Before
+          {PQ_MAINNET ? ", nor were the post-quantum verifiers, the move routers and GloamProofStage, which have no outside review yet" : ""}. Before
           that came several internal rounds, with fixes deployed, and a review
           before launch that finished on 20 October with no Critical or High
           findings open.
