@@ -389,7 +389,7 @@ export default function SecurityPage() {
             {ARC_ENABLED &&
               " Arc's vault went live after the review too, built from the same reviewed files. Its owner is VaultOwnerGuardArc, the same guard without the sweep, which the review did not cover."}
             {PQ_MAINNET &&
-              " Each post-quantum vault is built from the same reviewed files, and its bytecode matches the original vault's on the same chain. Its proof checkers are new, and the review did not cover them."}
+              ` Each post-quantum vault is built from the same reviewed files, and its bytecode matches the original vault's on the same chain${ARC_ENABLED ? " (Arc has no original vault: its vault's bytecode matches the others')" : ""}. Its proof checkers are new, and the review did not cover them.`}
           </p>
           <Link href="/verify#contracts" className="gl-arrowlink mt-5">
             Check the contracts <span aria-hidden>→</span>
