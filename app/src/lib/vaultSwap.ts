@@ -99,15 +99,16 @@ function v3On(chainId: number): boolean {
 
 /**
  * Where the post-quantum routers land, known before they deploy: v3's contracts with the
- * chain's post-quantum vault in place of the old one, through the CREATE2 factory with the
- * salt "gloam.vault-swap.pq.v1" (contracts/test/fixtures/router-pq.json pins these, and
+ * chain's post-quantum vault in place of the old one, owned by the Gloam Owner Safe (the
+ * owner wallet on Elysium, where that Safe is not deployed; none on Tempo), through the
+ * CREATE2 factory with the salt "gloam.vault-swap.pq.v1" (contracts/test/fixtures/router-pq.json pins these, and
  * contracts/script/DeployVaultSwapPQ.s.sol refuses a compile that lands elsewhere).
  */
 export const VAULT_SWAP_PQ_ADDRESS: Record<number, Address> = {
-  4663: "0xc314Ef5beC4EcDB11924DFbe2af21dB856349cEF",
+  4663: "0x587D167b6436fAF194420B1EcEb7C65D12911431",
   4217: "0xE0E7F1D5e45f33eDd1C8f52641CA5183baf36bcd",
-  8453: "0x055C226F058ecffd2EFF4837CA9C621C558ee1CE",
-  1: "0xe21E2296112E1A8ee7c650FD7A07Bef71bB354a3",
+  8453: "0xE0027EdeA3b5B623F7eaA61D0987810Dce074915",
+  1: "0x3AB30929b572cB9a38B8a24f786A81Bcc0E66A55",
   99901: "0x308d8d5bf5Dce0e1e0cb46e91f3c9A3612aD3F3B",
 };
 
