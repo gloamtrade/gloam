@@ -53,11 +53,7 @@ export type Tab =
   | "events"
   | "partners"
   | "testers"
-  | "contest"
   | "updates"
-  | "bugs"
-  | "votes"
-  | "hunt"
   | "names";
 
 /** The two views: mainnet or the testnets. Never mixed. */

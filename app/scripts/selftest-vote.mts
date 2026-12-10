@@ -683,9 +683,6 @@ await test("connected holders: the signed votes are noted, and stay noted", asyn
   await saveBallot(v.id, { voter: getAddress(topHolder), option: 0, choice: v.options[0]!, weight: topWei, timestamp: nowSec, signature: `0x${"cd".repeat(65)}`, receivedAt: NOW });
   const rec = await holders.recordHolder(await holders.holderFacts(getAddress(topHolder), undefined, BigInt(topWei)), null, 2_000);
   assert.deepEqual(rec!.signed, [v.id]);
-  const csv = holders.holdersCsv([{ ...rec!, voted: rec!.signed }]);
-  assert.ok(csv.startsWith('"wallet","first_seen_utc"'));
-  assert.ok(csv.includes(getAddress(topHolder)) && csv.includes(topWei) && csv.includes('"yes"'));
 });
 
 await test("holder records: only a wallet with $GLOAM, a signed vote or a team listing is stored new", () => {

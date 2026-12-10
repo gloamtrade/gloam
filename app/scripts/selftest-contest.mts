@@ -1,6 +1,6 @@
 /**
  * Self-test: the video contest (lib/contest, lib/contestEntries,
- * api/contest/submit, api/contest/entries).
+ * api/contest/submit).
  *
  *  - validation: name, X handle (with or without @, lowercased), the post link
  *    (x.com or twitter.com, /<user>/status/<digits>, normalized to
@@ -11,8 +11,6 @@
  *  - the route: same-site JSON only, unknown fields refused, oversized
  *    bodies, bad JSON, the bot field, the hourly limit per IP, closed after the
  *    close time
- *  - admin: the list and the CSV need an admin session; a post by another
- *    account is flagged; formula cells are quoted
  *
  * Uses the in-process store (GLOAM_PARTNERS_STORE=memory); nothing reaches any host.
  *
@@ -37,17 +35,13 @@ delete process.env.UPSTASH_REDIS_REST_URL;
 delete process.env.UPSTASH_REDIS_REST_TOKEN;
 const env = process.env as Record<string, string | undefined>;
 env.NODE_ENV = "test";
-env.ADMIN_ACCESS_CODE = "a-long-random-admin-code-for-the-contest-selftest";
 env.GLOAM_RATE_LIMIT_KEY = "cd".repeat(32);
 
 const contest = await import("../src/lib/contest");
 const entries = await import("../src/lib/contestEntries");
 const submit = await import("../src/app/api/contest/submit/route");
-const admin = await import("../src/app/api/contest/entries/route");
-const { createAdminSession, ADMIN_COOKIE } = await import("../src/lib/adminAuth");
 
 const { parseContestInput, ContestInputError, normalizeXPost, contestClosed, CONTEST } = contest;
-const g = globalThis as { __testCookies?: Record<string, string> };
 let n = 0;
 
 const GOOD = {
@@ -264,31 +258,6 @@ try {
   n += 3;
 } finally {
   Date.now = realNow;
-}
-
-// ------------------------------------------------------------ admin
-{
-  const get = (csv = false) => admin.GET(new Request(`https://gloam.trade/api/contest/entries${csv ? "?format=csv" : ""}`));
-  g.__testCookies = {};
-  assert.equal((await get()).status, 401, "no session");
-  assert.equal((await get(true)).status, 401, "no session, no CSV");
-  g.__testCookies = { [ADMIN_COOKIE]: `${Math.floor(Date.now() / 1000) + 3600}.forged` };
-  assert.equal((await get()).status, 401, "a forged session");
-  g.__testCookies = { [ADMIN_COOKIE]: createAdminSession()! };
-  const res = await get();
-  assert.equal(res.status, 200);
-  const json = (await res.json()) as { data: { backend: string; entries: { handle: string }[] } };
-  assert.equal(json.data.backend, "memory");
-  assert.equal(json.data.entries.length, 13);
-  const csv = await (await get(true)).text();
-  assert.ok(csv.startsWith('"Submitted (UTC)","Updated (UTC)","Name","X handle","Video post"'), "CSV header");
-  assert.ok(csv.includes(`"'=HYPERLINK(""x"")"`), "formula cells quoted as text");
-  assert.ok(csv.includes('"Yes (@someone_else)"'), "the flag is in the CSV");
-  assert.ok(!csv.includes("Full video link"), "no full video link column");
-  assert.ok(csv.includes(',"Marketing consent (UTC)",') && csv.includes('"2026-11-11 12:00"'), "consent time in the CSV");
-  assert.ok(csv.includes('"https://x.com/Ada_L/status/1850000000000000001"'), "earlier posts in the CSV");
-  g.__testCookies = {};
-  n += 11;
 }
 
 console.log(`video contest: ${n} passed`);

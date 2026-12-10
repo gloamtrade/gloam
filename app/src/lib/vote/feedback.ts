@@ -152,10 +152,3 @@ export async function listFeedback(limit = FEEDBACK_MAX_KEPT): Promise<Feedback[
   return (Array.isArray(raw) ? raw : []).map((r) => jsonOf<Feedback>(r)).filter((f): f is Feedback => f !== null);
 }
 
-export function feedbackCsv(rows: Feedback[]): string {
-  const cell = (s: string) => `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
-  const header = ["received_utc", "author", "category", "message", "timestamp", "signature"];
-  const lines = rows.map((f) => [new Date(f.receivedAt).toISOString(), f.author, f.category, f.message, String(f.timestamp), f.signature].map(cell));
-  return [header.map(cell), ...lines].map((r) => r.join(",")).join("\r\n") + "\r\n";
-}
-
