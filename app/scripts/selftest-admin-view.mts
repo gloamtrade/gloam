@@ -10,6 +10,7 @@
  * Run from app/:  ../mcp/node_modules/.bin/tsx scripts/selftest-admin-view.mts
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { claimSide, splitProduct, weekChange } from "../src/components/admin/data";
 import { fmtUsdBig, fmtUsdShort, lastDays, pctText, utcDay } from "../src/components/admin/format";
 import { countPoints, dayPoints, markDays } from "../src/components/admin/series";
@@ -141,6 +142,20 @@ ok(claimSide(before, "mainnet").link_created === 0 && claimSide(before, "testnet
   });
   const sorted = [row("a", 10, 0), row("sol", null, 900), row("b", 500, 1), row("sn", null, 1000), row("c", 10, 5)].sort(byHeld).map((r) => r.key);
   ok(sorted.join(",") === "b,c,a,sn,sol", "held first, a tie by money moved, unreadable pools last by money moved");
+}
+
+// Cash in and cash out: the overview's two volume figures read the same totals as the network table's Total row
+{
+  const src = readFileSync(new URL("../src/components/admin/tabs/Overview.tsx", import.meta.url), "utf8");
+  ok(/const cashIn = rev \? rev\.depositVolume : null;/.test(src) && /const cashOut = rev \? rev\.cashoutVolume : null;/.test(src), "cash in is deposits, cash out is cash-outs");
+  ok(/label: `Cash in, \$\{since\}`, value: cashIn \? fmtUsd\(cashIn\.all\)/.test(src), "the Cash in figure is the all-time deposits, to the cent");
+  ok(/label: `Cash out, \$\{since\}`, value: cashOut \? fmtUsd\(cashOut\.all\)/.test(src), "the Cash out figure is the all-time cash-outs, to the cent");
+  ok(/inUsd: rev \? rev\.depositVolume\.all : null,\s*outUsd: rev \? rev\.cashoutVolume\.all : null,/.test(src), "the Total row reads the same two totals");
+  ok(/Last 30 days \$\{fmtUsd\(w\.d30\)\} · last 24 hours \$\{fmtUsd\(w\.d1\)\}/.test(src), "under each: the last 30 days and the last 24 hours");
+  ok(!/Money moved, \$\{since\}/.test(src), "no single money-moved figure any more");
+  const charts = readFileSync(new URL("../src/components/admin/AdminCharts.tsx", import.meta.url), "utf8");
+  ok(/"Held now", "Cash in", "Cash out", "Deposits"/.test(charts), "the table's columns say Cash in and Cash out");
+  ok(/Cash in, deposits<\/Key>/.test(charts) && /Cash out, cash-outs<\/Key>/.test(charts), "the chart's legend matches");
 }
 
 console.log(`selftest-admin-view: ${checks} checks passed`);

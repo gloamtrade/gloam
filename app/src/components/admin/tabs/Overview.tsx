@@ -1,9 +1,10 @@
 "use client";
 
 /**
- * The overview, top to bottom: four figures, money moved in against out, one
- * row per network and the latest vault activity. Everything else sits in the
- * other tabs, and the rest of the detail under "More figures", closed.
+ * The overview, top to bottom: cash in and cash out (shielded volume), held
+ * now, people and revenue; money moved in against out; one row per network
+ * and the latest vault activity. Everything else sits in the other tabs, and
+ * the rest of the detail under "More figures", closed.
  */
 import { useState, type ReactNode } from "react";
 import { getNetwork, solanaSlot } from "@/lib/networks";
@@ -22,17 +23,30 @@ import { PeopleOff } from "./Wallets";
 
 type Go = (t: Tab) => void;
 
-type Figure = { label: string; value: string | null; title?: string };
+type Figure = {
+  label: string;
+  value: string | null;
+  title?: string;
+  /** A small line under the numeral, such as the last 30 days. */
+  sub?: string | null;
+  /** The cell's place in the grid: the two volume figures share the first row on a wide screen. */
+  span: string;
+};
 
-/** Four figures in a row, two then one a row as the screen narrows: a small label, a big light numeral, nothing else. */
+/**
+ * The headline figures: a small label, a big light numeral, and at most one
+ * small line under it. On a phone one a row; from sm two a row (revenue across
+ * both); from lg cash in and cash out share the first row and the other three
+ * the second.
+ */
 function Figures({ items }: { items: Figure[] }) {
   return (
     <section
       aria-label="Headline figures"
-      className="grid grid-cols-1 gap-px overflow-hidden rounded-[18px] border border-line bg-line shadow-card sm:grid-cols-2 xl:grid-cols-4"
+      className="grid grid-cols-1 gap-px overflow-hidden rounded-[18px] border border-line bg-line shadow-card sm:grid-cols-2 lg:grid-cols-6"
     >
       {items.map((f) => (
-        <div key={f.label} className="min-w-0 bg-panel px-5 py-6 sm:px-6 sm:py-7">
+        <div key={f.label} className={`min-w-0 bg-panel px-5 py-6 sm:px-6 sm:py-7 ${f.span}`}>
           <p className="text-[13px] leading-snug text-mute">{f.label}</p>
           {f.value == null ? (
             <span role="status" aria-label={`${f.label}: loading`} className="gl-skeleton mt-4 block h-[40px] w-36" />
@@ -41,10 +55,21 @@ function Figures({ items }: { items: Figure[] }) {
               {f.value}
             </p>
           )}
+          {f.sub !== undefined &&
+            (f.sub == null ? (
+              <span aria-hidden className="gl-skeleton mt-3 block h-[14px] w-48" />
+            ) : (
+              <p className="tnum mt-3 text-[13px] leading-snug text-mute">{f.sub}</p>
+            ))}
         </div>
       ))}
     </section>
   );
+}
+
+/** "Last 30 days $1,204.50 · last 24 hours $80.00": the recent part of a volume, at a glance. */
+function recentLine(w: { d30: number; d1: number } | null): string | null {
+  return w ? `Last 30 days ${fmtUsd(w.d30)} · last 24 hours ${fmtUsd(w.d1)}` : null;
 }
 
 /** 30 days or all: the chart's range. */
@@ -100,17 +125,20 @@ export function OverviewTab({ side }: { side: Side; go: Go }) {
   const moves = nets.reduce((a, m) => a + (m.moves ?? 0), 0);
   const since = isMain ? "since launch" : "all time";
   const people = data?.people?.[side.env];
-  const moved = rev ? rev.depositVolume.all + rev.cashoutVolume.all : null;
+  // Shielded volume: deposits in and cash-outs out, both vaults of a network together, moves left out.
+  // The same numbers as the network table's Total row.
+  const cashIn = rev ? rev.depositVolume : null;
+  const cashOut = rev ? rev.cashoutVolume : null;
 
   const moneyDays = sideMoneyDays(side).map((d) => ({ day: d.day, inUsd: d.depositUsd, outUsd: d.cashoutUsd }));
   const buckets = movedBuckets(moneyDays, range);
   const firstDay = moneyDays[0]?.day;
   const rangeSub =
     range === "30d"
-      ? "In and out by day, last 30 days, UTC"
+      ? "Cash in and cash out by day, last 30 days, UTC"
       : isMain && firstDay === MAINNET_DAY
-        ? `In and out by week, since launch on ${fmtDay(MAINNET_DAY)}, UTC weeks from Monday`
-        : `In and out by week${firstDay ? ` from ${fmtDay(firstDay)}` : ""}, UTC weeks from Monday`;
+        ? `Cash in and cash out by week, since launch on ${fmtDay(MAINNET_DAY)}, UTC weeks from Monday`
+        : `Cash in and cash out by week${firstDay ? ` from ${fmtDay(firstDay)}` : ""}, UTC weeks from Monday`;
 
   // One row per network, both vaults of a network that moved counted together; Solana and Starknet where they are read.
   const evmRows: NetworkRow[] = nets.map((m) => ({
@@ -157,13 +185,15 @@ export function OverviewTab({ side }: { side: Side; go: Go }) {
 
       <Figures
         items={[
-          { label: `Money moved, ${since}`, value: moved == null ? null : fmtUsdBig(moved), title: moved == null ? undefined : fmtUsd(moved) },
-          { label: "Held now", value: agg ? fmtUsdBig(agg.heldUsd) : null, title: agg ? fmtUsd(agg.heldUsd) : undefined },
-          { label: "People", value: !data ? null : people ? n(people.all) : "Not counted" },
+          { label: `Cash in, ${since}`, value: cashIn ? fmtUsd(cashIn.all) : null, sub: recentLine(cashIn), span: "lg:col-span-3" },
+          { label: `Cash out, ${since}`, value: cashOut ? fmtUsd(cashOut.all) : null, sub: recentLine(cashOut), span: "lg:col-span-3" },
+          { label: "Held now", value: agg ? fmtUsdBig(agg.heldUsd) : null, title: agg ? fmtUsd(agg.heldUsd) : undefined, span: "lg:col-span-2" },
+          { label: "People", value: !data ? null : people ? n(people.all) : "Not counted", span: "lg:col-span-2" },
           {
             label: isMain ? "Revenue, since launch" : "Testnet fees, all time",
             value: revenue ? fmtUsdBig(revenue.total.all) : null,
             title: revenue ? fmtUsd(revenue.total.all) : undefined,
+            span: "sm:col-span-2 lg:col-span-2",
           },
         ]}
       />
@@ -172,14 +202,14 @@ export function OverviewTab({ side }: { side: Side; go: Go }) {
         {rev ? (
           <MovedChart
             buckets={buckets}
-            caption={`Money in and out by ${range === "30d" ? "day, last 30 days" : "week"}, in dollars, ${money}`}
+            caption={`Cash in and cash out by ${range === "30d" ? "day, last 30 days" : "week"}, in dollars, ${money}`}
             empty={range === "30d" ? "Nothing moved in the last 30 days" : "Nothing moved yet"}
           />
         ) : (
           <div role="status" aria-label="Reading the chains" className="gl-skeleton h-[300px] rounded-[12px]" />
         )}
         <Note>
-          Deposits in, cash-outs out. {oc ? flowPricing(oc, isMain, rev?.atToday) : "Priced once the chains are read"}
+          Cash in is deposits into the vaults, cash out is cash-outs from them. {oc ? flowPricing(oc, isMain, rev?.atToday) : "Priced once the chains are read"}
           {noPrice ? `. Not in dollars: ${noPrice}` : ""}. Private payment amounts stay hidden and a private swap stays inside the vault, so neither is in it.
         </Note>
       </Panel>
@@ -191,8 +221,8 @@ export function OverviewTab({ side }: { side: Side; go: Go }) {
           <div role="status" aria-label="Reading the chains" className="gl-skeleton h-[240px] rounded-[14px]" />
         )}
         <Note>
-          Held now is at today&apos;s prices{heldNoPrice ? `; ${heldNoPrice} have no dollar price and are left out` : ""}. In, out and revenue are {since}, priced
-          as in the chart; revenue is the vaults&apos; cash-out fees
+          Held now is at today&apos;s prices{heldNoPrice ? `; ${heldNoPrice} have no dollar price and are left out` : ""}. Cash in, cash out and revenue are {since},
+          priced as in the chart; revenue is the vaults&apos; cash-out fees
           {sn ? ` and what ${sn.label}'s relay was paid` : ""}. A network that moved to its post-quantum vault counts its old vault with it
           {moves ? `; the ${n(moves)} ${moves === 1 ? "move" : "moves"} from old to new are not deposits or cash-outs` : ""}.
           {sol || sn ? ` ${[sol?.label, sn?.label].filter(Boolean).join(" and ")} keep money in a pool shared with other apps, so what Gloam's users hold there can't be read.` : ""}

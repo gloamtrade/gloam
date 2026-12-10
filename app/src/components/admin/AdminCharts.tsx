@@ -194,8 +194,8 @@ export function MovedChart({ buckets, caption, empty }: { buckets: MovedBucket[]
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-mute">
-        <Key series="in">In, deposits</Key>
-        <Key series="out">Out, cash-outs</Key>
+        <Key series="in">Cash in, deposits</Key>
+        <Key series="out">Cash out, cash-outs</Key>
       </div>
       <div ref={setWrap} className="relative" onPointerLeave={() => setPick(null)}>
         <svg
@@ -258,14 +258,14 @@ export function MovedChart({ buckets, caption, empty }: { buckets: MovedBucket[]
               <div className="flex items-center justify-between gap-4">
                 <dt className="inline-flex items-center gap-2 text-mute">
                   <span aria-hidden className="h-2 w-2 rounded-[2px]" style={{ background: "var(--chart-in)" }} />
-                  In
+                  Cash in
                 </dt>
                 <dd className="text-foreground">{fmtUsd(h.inUsd)}</dd>
               </div>
               <div className="flex items-center justify-between gap-4">
                 <dt className="inline-flex items-center gap-2 text-mute">
                   <span aria-hidden className="h-2 w-2 rounded-[2px]" style={{ background: "var(--chart-out)" }} />
-                  Out
+                  Cash out
                 </dt>
                 <dd className="text-foreground">{fmtUsd(h.outUsd)}</dd>
               </div>
@@ -283,7 +283,7 @@ export function MovedChart({ buckets, caption, empty }: { buckets: MovedBucket[]
           <table className="tnum w-full min-w-[420px] text-left text-[13.5px]">
             <thead className="sticky top-0 border-b border-line bg-surface">
               <tr>
-                {["When", "In", "Out", "Moved"].map((t, i) => (
+                {["When", "Cash in", "Cash out", "Moved"].map((t, i) => (
                   <th key={t} scope="col" className={`t-label px-4 py-2.5 font-medium ${i ? "text-right" : ""}`}>
                     {t}
                   </th>
@@ -333,7 +333,7 @@ export function byHeld(a: NetworkRow, b: NetworkRow): number {
   return (b.inUsd ?? 0) + (b.outUsd ?? 0) - ((a.inUsd ?? 0) + (a.outUsd ?? 0));
 }
 
-const NET_COLS = ["Held now", "In", "Out", "Deposits", "Cash-outs", "Private payments", "Revenue"] as const;
+const NET_COLS = ["Held now", "Cash in", "Cash out", "Deposits", "Cash-outs", "Private payments", "Revenue"] as const;
 
 function figureCells(f: NetworkFigures, strong: boolean) {
   const cell = `h-12 whitespace-nowrap px-4 text-right ${strong ? "text-foreground" : "text-soft"}`;
