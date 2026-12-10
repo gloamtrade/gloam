@@ -54,4 +54,4 @@ export async function solanaUsdcAta(owner: Address): Promise<Address> {
 /** What a Solana recipient needs, from /api/starknet/cctp/solana-recipient. */
 export type SolanaRecipientState =
   | { ok: true; owner: string; ata: string; hasAccount: boolean }
-  | { ok: false; code: "not_a_wallet" | "bad_address" | "unavailable"; message: string };
+  | { ok: false; code: "not_a_wallet" | "bad_address" | "unavailable" | "screened"; message: string };

@@ -14,6 +14,7 @@ import { joinNames, liveMainnetNames } from "@/lib/mainnet";
 import { CHAINALYSIS_ORACLE_ADDRESS, ORACLE_DEADLINE_MS } from "@/lib/sanctionsOracle";
 import { SCREEN_LIST_INFO } from "@/lib/screening";
 import { chainalysisEnabled, chainalysisOracleEnabled } from "@/lib/screeningServer";
+import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
 
 const description =
   "For regulators, law enforcement and anyone labelling addresses: how to reach Gloam, how deposits and cash-outs are screened, who can change what, and every address Gloam runs.";
@@ -90,12 +91,22 @@ export default function CompliancePage() {
           Before the Gloam app asks a wallet to sign a deposit, it checks that wallet against the {list.name} ({list.count}{" "}
           addresses, snapshot of {list.snapshotDate}), then our server checks it against {serverLists}. A listed wallet is
           refused and sees only &ldquo;This wallet can&apos;t use Gloam.&rdquo; Nothing is sent, so nothing reaches the vault.
+          {STARKNET_ENABLED ? " On Starknet, deposits are screened by the Starknet privacy pool's own check rather than by Gloam." : null}
         </>
       ),
     },
     {
       label: "Cashing out",
-      body: `The app checks the address a cash out pays before it asks the wallet to sign. Every cash out the Gloam relay sends is screened again on our server before it goes out, against ${serverLists}, and a listed address is refused.`,
+      // What each relay path screens: lib/relay/server (EVM), the Solana routes and
+      // lib/starknetPrivacy/cctpOutServer (EVM and Solana); Starknet addresses aren't ours to screen.
+      body: [
+        "The app checks the address a cash out pays before it asks the wallet to sign.",
+        `Every cash out the Gloam relay sends to an EVM or Solana address is screened again on our server before it goes out: an EVM address against ${serverLists}, a Solana address against OFAC's Solana addresses${chainalysisApi ? " and Chainalysis's sanctions API" : ""}.`,
+        "A listed address is refused.",
+        ...(STARKNET_ENABLED
+          ? ["A cash out to a Starknet address isn't screened by Gloam: it relies on the Starknet privacy pool's own screening, which checks each deposit as it goes in."]
+          : []),
+      ].join(" "),
     },
     {
       label: "On Tempo",

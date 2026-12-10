@@ -139,7 +139,12 @@ export default function DocsStarknetPage() {
           to another network is screened by Gloam as well: before your device
           proves it, and again before Gloam&apos;s relay sends it, an EVM
           recipient is checked against the OFAC list and Chainalysis&apos;s
-          sanctions oracle, and a listed one is refused.
+          sanctions oracle
+          {STARKNET_CASHOUT_SOLANA
+            ? ", and a Solana one, with the wallet that owns its USDC account, against OFAC's Solana addresses"
+            : ""}
+          . A listed one is refused. A cash out to a Starknet address isn&apos;t
+          screened by Gloam: it relies on the pool&apos;s own screening.
         </li>
       </ul>
       <p>

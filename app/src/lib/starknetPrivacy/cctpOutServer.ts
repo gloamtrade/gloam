@@ -5,7 +5,8 @@ import "server-only";
  * (lib/starknetPrivacy/cctpOut says the whole transaction): checked against the
  * pool's own rules (relayPolicy checkRelayCall on the proven apply) and the
  * burn's (cctpOut checkCctpBurn), an EVM recipient screened (screenAddresses: the
- * OFAC list and Chainalysis's sanctions oracle), then against the chain, then sent as one
+ * OFAC list and Chainalysis's sanctions oracle) or a Solana one with its owner
+ * (screenOtherChainAddresses: OFAC's Solana addresses), then against the chain, then sent as one
  * transaction: [STRK.approve(pool, its fee), apply_actions, STRK.approve(pool,
  * 0), the one-time account's deploy, its outside execution].
  *
@@ -23,7 +24,7 @@ import { num, type Call } from "starknet";
 import { SharedCountUnavailable, addRateCount, clientIp } from "@/lib/mcpRemote/rateLimit";
 import { kv1 } from "@/lib/partnersKv";
 import { SCREEN_BLOCKED_MESSAGE } from "@/lib/screening";
-import { screenAddresses } from "@/lib/screeningServer";
+import { screenAddresses, screenOtherChainAddresses } from "@/lib/screeningServer";
 import { deployAccountCall } from "./account";
 import { CCTP_STARKNET_DOMAIN, type StarknetCctp } from "./cctp";
 import { CCTP_DESTINATIONS, cctpDestinationByDomain, checkCctpBurn, forwardFeeFrom, type CctpBurnDecision, type ForwardFee } from "./cctpOut";
@@ -141,7 +142,10 @@ export async function cctpBurnSend(input: {
     if (cfg.network !== "mainnet") return { ok: false, status: 422, code: "not_relayable", message: "Gloam's relay doesn't send this: solana_mainnet_only." };
     const sol = await (input.solana ?? checkSolanaBurn)({ recipient: burn.recipient, setupOwner: burn.setupOwner });
     if (sol === "unavailable") return { ok: false, status: 502, code: "upstream_unavailable", message: "Solana is slow to answer. Try again." };
-    if (sol !== "ok") return { ok: false, status: 422, code: "not_relayable", message: `Gloam's relay doesn't send this: ${sol.refused}.` };
+    if ("refused" in sol) return { ok: false, status: 422, code: "not_relayable", message: `Gloam's relay doesn't send this: ${sol.refused}.` };
+    // The USDC account and the wallet that owns it, screened as the Solana paths screen
+    // (screenOtherChainAddresses: OFAC's Solana addresses), with the same neutral refusal.
+    if (!(await screenOtherChainAddresses([sol.recipient, sol.owner]))) return { ok: false, status: 403, code: "screened", message: SCREEN_BLOCKED_MESSAGE };
   }
 
   const unavailable: CctpBurnResult = { ok: false, status: 502, code: "upstream_unavailable", message: "Starknet is slow to answer. Try again." };
