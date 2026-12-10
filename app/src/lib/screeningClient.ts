@@ -16,7 +16,9 @@ import { anySanctioned, normalizeAddress, type ScreenOptions, type ScreenResult 
 
 export async function screenWallets(
   addresses: readonly (string | null | undefined)[],
-  opts?: ScreenOptions
+  opts?: ScreenOptions,
+  /** Where /api/screen is: this page's own site unless set (self-tests). */
+  origin = ""
 ): Promise<ScreenResult> {
   // Recording demo: a pretend wallet, nothing to screen.
   if (readDemo()) return { allowed: true };
@@ -31,7 +33,7 @@ export async function screenWallets(
       ? { chainId: opts.chainId, asset, ...(opts.flow ? { flow: opts.flow } : {}) }
       : {};
   try {
-    const res = await fetch("/api/screen", {
+    const res = await fetch(`${origin}/api/screen`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ addresses: list, ...context }),

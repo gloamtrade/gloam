@@ -135,7 +135,11 @@ export default function DocsStarknetPage() {
           </li>
         )}
         <li>
-          <strong>Screening.</strong> {STARKNET_PRIVACY.screening}
+          <strong>Screening.</strong> {STARKNET_PRIVACY.screening} A cash out
+          to another network is screened by Gloam as well: before your device
+          proves it, and again before Gloam&apos;s relay sends it, an EVM
+          recipient is checked against the OFAC list and Chainalysis&apos;s
+          sanctions oracle, and a listed one is refused.
         </li>
       </ul>
       <p>

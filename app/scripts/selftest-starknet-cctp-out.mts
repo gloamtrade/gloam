@@ -22,6 +22,11 @@
  *    proof; refuses what the pool's rule refuses, a used one-time account, a
  *    changed pool or minter, a transaction that wouldn't run, a cost over the
  *    cap, the day's counts; the route refuses malformed bodies.
+ *  - screening: an EVM recipient on the OFAC list or named by Chainalysis's
+ *    sanctions oracle (stubbed, no Ethereum read) is refused by the relay with
+ *    the neutral line (403 "screened") before anything is counted or sent; the
+ *    oracle down leaves the list's answer standing; a Solana burn never reaches
+ *    the EVM screen; the browser asks /api/screen before it proves or signs.
  *  - Circle's answer about a cash out: pending, signed, delivered.
  *  - to Solana: the recipient is the wallet's USDC token account (derived as
  *    @solana/web3.js derives it), Circle's hook in its 32-byte form or the
@@ -72,6 +77,20 @@ const { PublicKey } = await import("@solana/web3.js");
 const config = await import("../src/lib/starknetPrivacy/config");
 const account = await import("../src/lib/starknetPrivacy/account");
 const { PrivacyPoolABI } = await import("@starkware-libs/starknet-privacy-sdk/abi");
+const { SCREEN_BLOCKED_MESSAGE } = await import("../src/lib/screening");
+const { setSanctionsOracleReader } = await import("../src/lib/sanctionsOracle");
+
+// Chainalysis's sanctions oracle, answered here (no Ethereum read): what `says` decides. Each
+// call forgets the answers kept so far.
+delete env.CHAINALYSIS_API_KEY;
+delete env.SCREENING_CHAINALYSIS_ORACLE;
+const oracleAsked: string[] = [];
+const oracle = (says: (a: string) => Promise<boolean>) =>
+  setSanctionsOracleReader(async (a) => {
+    oracleAsked.push(a.toLowerCase());
+    return says(a.toLowerCase());
+  });
+oracle(async () => false);
 
 let pass = 0;
 const ok = (c: unknown, msg: string) => {
@@ -324,6 +343,43 @@ const send = (chain: CctpChain, over: Partial<Parameters<typeof outServer.cctpBu
   eq(await code(fakeChain()), "sent", "and the same one can go again after a failed send");
 }
 
+/* ------------------------------------------------------------------ the EVM recipient, screened */
+{
+  // The Ronin bridge exploiter, on OFAC's SDN list; and an address only the (stubbed) oracle names.
+  const OFAC = "0x098b716b8aaf21512996dc57eb0615e2383e2f96";
+  const NAMED = "0x" + "cd".repeat(20);
+  oracle(async (a) => a === NAMED);
+  oracleAsked.length = 0;
+  for (const [r, why] of [
+    [OFAC, "on the OFAC list"],
+    [NAMED, "named by Chainalysis's sanctions oracle"],
+  ] as const) {
+    const chain = fakeChain();
+    let counted = 0;
+    const x = await send(chain, {
+      outside: outside(calls({ recipient: r })),
+      rate: async () => (counted++, "ok"),
+      outRate: async () => (counted++, "ok"),
+    });
+    eq(x.ok ? "sent" : [x.status, x.code, x.message], [403, "screened", SCREEN_BLOCKED_MESSAGE], `a recipient ${why}: refused with the neutral line`);
+    eq([chain.sent.length, counted], [0, 0], `${why}: nothing sent, nothing counted`);
+  }
+  eq(oracleAsked, [NAMED], "an OFAC hit never asks the oracle");
+  // The oracle can't be read: the OFAC list's answer stands, so a clean recipient is sent.
+  oracle(async () => Promise.reject(new Error("rpc down")));
+  const warn = console.warn;
+  const warned: string[] = [];
+  console.warn = (...a: unknown[]) => void warned.push(a.map(String).join(" "));
+  try {
+    const x = await send(fakeChain(), { outside: outside(calls({ recipient: NAMED })), proof: { proofFacts: ["0x1", "0x3"], proof: "AAAA" } });
+    ok(x.ok, `the oracle down: the list's answer stands and it is sent${x.ok ? "" : `: ${x.code} ${x.message}`}`);
+    ok(warned.some((l) => l.startsWith("gloam_screen_oracle_unavailable")) && !warned.some((l) => l.includes(NAMED.slice(2))), "the miss is logged, without the address");
+  } finally {
+    console.warn = warn;
+  }
+  oracle(async () => false);
+}
+
 /* ------------------------------------------------------------------ to Solana */
 {
   // The hook: Circle's static 32 bytes, or the 65-byte form asking it to open the owner's USDC account.
@@ -421,6 +477,9 @@ const send = (chain: CctpChain, over: Partial<Parameters<typeof outServer.cctpBu
   }
   eq(await solSend(async () => "unavailable"), "upstream_unavailable", "Solana doesn't answer: not sent");
   let seen: unknown = null;
+  // An oracle that names everything: a Solana burn names a USDC token account, never an EVM address, so it isn't asked.
+  oracle(async () => true);
+  oracleAsked.length = 0;
   eq(
     await solSend(async (d) => {
       seen = d;
@@ -430,6 +489,8 @@ const send = (chain: CctpChain, over: Partial<Parameters<typeof outServer.cctpBu
     "Solana agrees: sent"
   );
   eq(seen, { recipient: ATA32, setupOwner: OWNER32 }, "with what the burn names");
+  eq(oracleAsked, [], "a Solana recipient never reaches the EVM screen");
+  oracle(async () => false);
 
   // The browser: derives the account itself and refuses a server answer that differs.
   const realFetch = globalThis.fetch;
@@ -555,9 +616,15 @@ const send = (chain: CctpChain, over: Partial<Parameters<typeof outServer.cctpBu
   };
   let burn: { deploy?: string; outside?: { contractAddress?: string } } | null = null;
   let looks = 0;
+  const screened: unknown[] = [];
+  let screenAllows = true;
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
     const u = String(url);
+    if (u === "https://gloam.test/api/screen") {
+      screened.push(JSON.parse(String(init?.body)));
+      return Response.json(screenAllows ? { ok: true, allowed: true } : { ok: true, allowed: false, message: SCREEN_BLOCKED_MESSAGE });
+    }
     if (u === "https://gloam.test/api/starknet/cctp/burn") {
       burn = JSON.parse(String(init?.body));
       return Response.json({ ok: true, txHash: "0xabc" });
@@ -588,6 +655,46 @@ const send = (chain: CctpChain, over: Partial<Parameters<typeof outServer.cctpBu
     eq(BigInt(burn!.outside!.contractAddress!), BigInt(fresh1.address), "whose own signed burn follows");
     eq([r.txHash, r.delivered, looks], ["0xabc", true, 3], "Circle's answer is followed until it delivers");
     eq(steps, [0, 1, 2, 3], "every step, in order");
+    eq(screened, [{ addresses: ["0x" + "ab".repeat(20)] }], "the recipient was screened at /api/screen first");
+
+    // A recipient /api/screen refuses: stopped before anything is proved, signed or sent.
+    screenAllows = false;
+    burn = null;
+    log.length = 0;
+    await assert.rejects(
+      outClient.cashOutToChain({
+        session: session as never,
+        token: cfg.tokens[0]!,
+        info: info as never,
+        dest: out.cctpDestinationByChain(8453)!,
+        recipient: "0x" + "cd".repeat(20),
+        amount: 5_000_000n,
+        step: () => {},
+        origin: "https://gloam.test",
+        pollMs: 1,
+      }),
+      (e: Error & { code?: string }) => e.code === "screened" && e.message === SCREEN_BLOCKED_MESSAGE
+    );
+    pass++;
+    eq([log, burn], [[], null], "a screened recipient: no proof, no burn sent");
+    // An OFAC-listed recipient is stopped by the list in the browser, before /api/screen.
+    const asked = screened.length;
+    await assert.rejects(
+      outClient.cashOutToChain({
+        session: session as never,
+        token: cfg.tokens[0]!,
+        info: info as never,
+        dest: out.cctpDestinationByChain(8453)!,
+        recipient: "0x098B716B8Aaf21512996dC57EB0615e2383E2f96",
+        amount: 5_000_000n,
+        step: () => {},
+        origin: "https://gloam.test",
+        pollMs: 1,
+      }),
+      (e: Error & { code?: string }) => e.code === "screened"
+    );
+    pass++;
+    eq(screened.length, asked, "the OFAC list stops it in the browser");
   } finally {
     globalThis.fetch = realFetch;
   }
