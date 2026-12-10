@@ -79,6 +79,35 @@ const TAG2 = await gloamAddress();
 const FEES = { privatePaymentCents: 5, cashoutBps: 25, depositBps: 10 };
 const USD6 = { decimals: 6, stable: true };
 
+// ---------------------------------------------------------------- fees per day (Reports)
+
+await test("fees per day: one tier's fees on the day they landed, priced ones in USD, and whether the log reaches back", () => {
+  const day = (d: string, h = 12) => Date.parse(`${d}T${String(h).padStart(2, "0")}:00:00Z`);
+  const rec = (network: string, ts: number, usd: number | null) =>
+    ({ id: `f${ts}`, network, chainId: 4663, kind: "private_payment", asset: USDG, symbol: "USDG", decimals: 6, amount: "50000", usd, txHash: TX(ts % 1000), source: "link", ts, reported: true }) as never;
+  const days = ["2026-12-01", "2026-12-02", "2026-12-03"];
+  const log = [
+    rec("robinhood-mainnet", day("2026-12-03", 23), 0.05),
+    rec("robinhood-mainnet", day("2026-12-03", 0), 0.05),
+    rec("tempo-mainnet", day("2026-12-01"), null),
+    rec("robinhood", day("2026-12-02"), 0.05),
+    rec("robinhood-mainnet", day("2026-11-30"), 1),
+  ];
+  const main = F.feesByDay(log, "mainnet", days);
+  assert.deepEqual(main.daily, [
+    { day: "2026-12-01", count: 1, usd: 0 },
+    { day: "2026-12-02", count: 0, usd: 0 },
+    { day: "2026-12-03", count: 2, usd: 0.1 },
+  ]);
+  assert.equal(main.complete, true, "a short log holds every fee");
+  const test = F.feesByDay(log, "testnet", days);
+  assert.deepEqual(test.daily.map((d) => [d.count, d.usd]), [[0, 0], [1, 0], [0, 0]], "testnet: counted, never valued");
+  // a full log whose oldest fee is inside the range may have lost earlier ones
+  const full = Array.from({ length: 200 }, (_, i) => rec("robinhood-mainnet", day("2026-12-02") + i, 0.05));
+  assert.equal(F.feesByDay(full, "mainnet", days).complete, false);
+  assert.equal(F.feesByDay([...full.slice(0, 199), rec("robinhood-mainnet", day("2026-11-29"), 0.05)], "mainnet", days).complete, true);
+});
+
 // ---------------------------------------------------------------- math
 
 await test("math: a flat fee is cents of a dollar stablecoin; other tokens carry none", () => {

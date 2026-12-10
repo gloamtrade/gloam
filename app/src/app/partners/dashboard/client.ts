@@ -6,7 +6,7 @@
 import { getAddress, toHex, type Address } from "viem";
 import { createSiweMessage } from "viem/siwe";
 import type { ActivityRecord, PartnerStats } from "@/lib/partners";
-import type { FeesCharged } from "@/lib/partnerFees";
+import type { FeeDay, FeesCharged } from "@/lib/partnerFees";
 import { demoMode, demoPortal } from "./demo";
 
 type Eip1193 = { request(args: { method: string; params?: unknown[] }): Promise<unknown> };
@@ -177,6 +177,8 @@ export type Stats = PartnerStats & {
   charged: false;
   /** Fees charged: each fee's own private payment once it landed, with the amount the client reported. */
   feesCharged: FeesCharged;
+  /** The same fees per UTC day over `days`; `complete` is false when the log no longer reaches the first day. */
+  feesDaily?: { daily: FeeDay[]; complete: boolean };
   notMatched?: { privatePayments: string; swaps: string };
 };
 
