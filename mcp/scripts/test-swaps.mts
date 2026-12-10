@@ -15,9 +15,10 @@
  * move of a note whose swap reverted to a fresh note (held, and retried, until it lands).
  *
  * Swaps run through the old vault's router, so they pause on a network moved to its
- * post-quantum vault (Robinhood Chain mainnet, in the SDK's PQ_VAULTS). These tests drive
- * the swaps on the old vault, with GLOAM_PQ_VAULTS=0; a child process checks the pause
- * with the switch on.
+ * post-quantum vault (Robinhood Chain mainnet, in the SDK's PQ_VAULTS) until its
+ * post-quantum router is on (the SDK's VAULT_SWAP_PQ_LIVE). These tests drive the swaps on
+ * the old vault, with GLOAM_PQ_VAULTS=0; a child process checks the pause with the switch
+ * on, and that a quote goes through the post-quantum router once it is live.
  */
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -32,6 +33,8 @@ import { keccak256, toHex, type Address, type Hex } from "viem";
 import {
   GloamRelayError,
   IncrementalMerkleTreePoseidon,
+  VAULT_SWAP_PQ_ADDRESS,
+  VAULT_SWAP_PQ_LIVE,
   VAULT_SWAP_V3_ADDRESS,
   VAULT_SWAP_V3_LIVE,
   encodeRoute,
@@ -327,6 +330,13 @@ if (PQ_ON) {
     assert.match(r.message, /Private swaps are paused on Robinhood Chain mainnet while balances move to its new vault\. Move with gloam_move_to_new_vault\./);
   }
   console.log("swaps paused on robinhood-mainnet");
+  // the post-quantum router switched on in the SDK: quotes go through it, against the new vault
+  VAULT_SWAP_PQ_LIVE[4663] = VAULT_SWAP_PQ_ADDRESS[4663]!;
+  const q = await call("gloam_swap_quote", { network: "robinhood-mainnet", from: "USDG", to: "GLOAM", amount: 1 });
+  assert.equal(q.status, "ok", JSON.stringify(q));
+  assert.equal(lc(q.router), lc(VAULT_SWAP_PQ_ADDRESS[4663]!));
+  assert.equal(q.routerVersion, 3);
+  console.log("swaps through the post-quantum router on robinhood-mainnet");
   process.exit(0);
 }
 
@@ -391,6 +401,7 @@ test("with the switch on, Robinhood Chain mainnet's swaps are paused while balan
   });
   assert.equal(child.status, 0, child.stdout + child.stderr);
   assert.match(child.stdout, /swaps paused on robinhood-mainnet/);
+  assert.match(child.stdout, /swaps through the post-quantum router on robinhood-mainnet/);
 });
 
 test("a swap is refused by the limits unless the owner listed swap, before any proof", async () => {
