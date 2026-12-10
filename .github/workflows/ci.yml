@@ -104,6 +104,19 @@ jobs:
         run: |
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-vault-move.mts
 
+      # A network's figures (admin, /stats, /api/v1/stats, the MCP's vault stats and
+      # /transparency) count its old and new vault together: deposits, cash-outs, volume,
+      # fees and holdings from both, a wallet in both once, a move from the old vault to the
+      # new one in no count, and a network with no old vault read as before. Stubbed chain
+      # and Redis; no network.
+      - name: App vault figures self-tests
+        working-directory: app
+        run: |
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-vault-figures.mts
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-vault-holdings.mts
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-public-stats.mts
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-admin-pricing.mts
+
       # Restoring a notes backup file (lib/shield importNotesBackup): made-up notes left out,
       # one the vault has not seen kept out of the balance, each rebuilt under a new id with
       # nothing the file says about its state, and the leaf index the restore drops found
@@ -253,12 +266,19 @@ jobs:
       # reads one more window, a call answers at its time limit while the read goes
       # on, and nothing read in time is an error with Retry, never a skeleton. On
       # Base and on BNB Chain; a stand-in chain, nothing reaches a host.
+      # Robinhood Chain: every read within its limits (one value per position past
+      # 100,000 blocks), so the week comes back in time; a range refusal naming a
+      # block like 133429067 splits, never waits as a rate limit; with the
+      # post-quantum vaults on and off, the list reaches past the move, with the
+      # old vault's ETH, and the BNB Chain proxy takes a read of the old vault.
       - name: App activity self-tests
         working-directory: app
         run: |
           ../mcp/node_modules/.bin/tsx scripts/selftest-activity-window.mts
           NEXT_PUBLIC_BNB_ENABLED=1 NEXT_PUBLIC_BNB_POOL=0x89d3042390204f57b8b4F8949D3c2203E4002164 NEXT_PUBLIC_BNB_DEPLOY_BLOCK=134300000 NEXT_PUBLIC_BNB_LIVE_SINCE="21 November 2026" ../mcp/node_modules/.bin/tsx scripts/selftest-activity-window.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-activity-eth.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-activity-robinhood.mts
+          GLOAM_SELFTEST_PQ=off ../mcp/node_modules/.bin/tsx scripts/selftest-activity-robinhood.mts
 
       # The public site, from its source: every page that sets its own openGraph still
       # shares with a picture, next/link only points at Next pages (a static page

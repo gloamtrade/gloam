@@ -6,7 +6,7 @@ import { displayAmount } from "@/lib/amountShort";
 import { useAppAccount } from "@/lib/demo";
 import { useNetwork } from "./NetworkProvider";
 import { useActivity } from "@/hooks/useActivity";
-import { activityView } from "@/lib/walletActivity";
+import { activityVaults, activityView } from "@/lib/walletActivity";
 import { SIGN_IN_WORDS } from "@/lib/embeddedWallet";
 
 const PAGE_SIZE = 5;
@@ -70,6 +70,7 @@ export function ActivityFeed() {
   const days = scope?.days ?? 7;
   const lastDays = days === 1 ? "the last day" : `the last ${days} days`;
   const txs = useMemo(() => data?.txs ?? [], [data]);
+  const vaults = useMemo(() => activityVaults(network).map((v) => v.toLowerCase()), [network]);
   const pageCount = Math.max(1, Math.ceil(txs.length / PAGE_SIZE));
 
   // The page belongs to one address: it resets when the address changes and is
@@ -162,9 +163,8 @@ export function ActivityFeed() {
               const zero = raw === BigInt(0);
               const sym = tx.token?.symbol ?? network.primaryAsset.symbol;
               const counterparty = out ? tx.to : tx.from;
-              const isVault =
-                network.pool != null &&
-                counterparty?.toLowerCase() === network.pool.toLowerCase();
+              // the network's vault, or the one it moved from (lib/pqVaults)
+              const isVault = vaults.includes(counterparty?.toLowerCase() ?? "");
               // Human-readable label, not raw call metadata.
               const title = !zero
                 ? tx.token && isVault

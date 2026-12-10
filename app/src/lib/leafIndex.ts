@@ -186,7 +186,8 @@ function errText(e: unknown): string {
 
 function isRateLimit(e: unknown): boolean {
   const status = (e as { status?: number })?.status;
-  return status === 429 || /429|too many requests|rate ?limit/i.test(errText(e));
+  // 429 as a word: a range refusal names its blocks, and one like 133429067 is not a rate limit
+  return status === 429 || /\b429\b|too many requests|rate ?limit/i.test(errText(e));
 }
 
 /** The span the node says it allows ("only 100000 are allowed", "max block range 100000"), if it says. */

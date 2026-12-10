@@ -28,7 +28,7 @@ const EVENT_BLOCK = BigInt(net.deployBlock) + 1000n;
 const pad = (h: string) => `0x${h.replace(/^0x/, "").padStart(64, "0")}`;
 let head = 0n;
 
-type Rpc = { id: number; method: string; params: { fromBlock: string; toBlock: string }[] };
+type Rpc = { id: number; method: string; params: { address?: string; fromBlock: string; toBlock: string }[] };
 globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
   const body = JSON.parse(String(init?.body)) as Rpc | Rpc[];
   const one = (q: Rpc) => {
@@ -38,7 +38,8 @@ globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => 
     if (q.method === "eth_getLogs") {
       const from = BigInt(q.params[0]!.fromBlock);
       const to = BigInt(q.params[0]!.toBlock);
-      if (EVENT_BLOCK < from || EVENT_BLOCK > to) return ok([]);
+      // only the pool's own logs (with the post-quantum vaults on, the old vault is read too)
+      if (EVENT_BLOCK < from || EVENT_BLOCK > to || q.params[0]!.address?.toLowerCase() !== POOL) return ok([]);
       return ok([
         {
           address: POOL,

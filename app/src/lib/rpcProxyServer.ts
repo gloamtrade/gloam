@@ -10,9 +10,10 @@
  *  - only the read methods in RPC_PROXY_METHODS, never a send;
  *  - a log read names the contracts it reads, as every read the app makes does;
  *  - on BNB Chain (a network with a logCanary, whose server RPC is a paid archive
- *    plan) a log read names only the vault, its memo board, its listed tokens and
- *    the canary, over at most the network's logRange blocks; a token read that no
- *    wallet topic narrows (the canary check) over at most the canary's few blocks;
+ *    plan) a log read names only the vault (and the one it moved from), its memo
+ *    board, its listed tokens and the canary, over at most the network's logRange
+ *    blocks; a token read that no wallet topic narrows (the canary check) over at
+ *    most the canary's few blocks;
  *  - each call in a batch counts towards a per-IP limit, and the calls that
  *    pass it towards one limit for everyone, so the proxy is no free public RPC.
  *
@@ -105,17 +106,22 @@ const numberedBlock = (v: unknown): bigint | null => (typeof v === "string" && /
  * Why a log read is refused on a network with a logCanary (BNB Chain), or null.
  * There the proxy reads through the server's paid archive RPC, which the relay
  * and the leaf list need too, so it takes only the reads the app makes: the
- * vault and its board over at most `logRange` blocks, a listed token narrowed
- * to a wallet (an activity read) over as many, and a token read that no wallet
- * narrows (the pruned-logs canary) over at most the canary's blocks. A range
- * refusal says "maximum block range is N", which a log walk splits on.
+ * vault (and the one it moved from) and its board over at most `logRange`
+ * blocks, a listed token narrowed to a wallet (an activity read) over as many,
+ * and a token read that no wallet narrows (the pruned-logs canary) over at most
+ * the canary's blocks. A range refusal says "maximum block range is N", which a
+ * log walk splits on.
  */
-export function bnbLogReadProblem(filter: unknown, net: Pick<GloamNetwork, "chainId" | "pool" | "payMemo" | "logRange" | "logCanary">): RpcError | null {
+export function bnbLogReadProblem(
+  filter: unknown,
+  net: Pick<GloamNetwork, "chainId" | "pool" | "payMemo" | "logRange" | "logCanary"> & { legacyVault?: GloamNetwork["legacyVault"] }
+): RpcError | null {
   const canary = net.logCanary;
   if (!canary) return null;
   const f = filter as { address?: unknown; fromBlock?: unknown; toBlock?: unknown; topics?: unknown; blockHash?: unknown };
   const addresses = (typeof f.address === "string" ? [f.address] : (f.address as string[])).map((a) => a.toLowerCase());
-  const vault = [net.pool, net.payMemo?.address].filter((a): a is `0x${string}` => Boolean(a)).map((a) => a.toLowerCase());
+  // the vault, the one it moved from (lib/pqVaults: a wallet's history reads both) and the memo board
+  const vault = [net.pool, net.legacyVault?.pool, net.payMemo?.address].filter((a): a is `0x${string}` => Boolean(a)).map((a) => a.toLowerCase());
   const tokens = [...shieldTokensFor(net.chainId).map((t) => t.address), canary.address].map((a) => a.toLowerCase());
   if (!addresses.every((a) => vault.includes(a) || tokens.includes(a))) {
     return { code: -32602, message: "eth_getLogs here reads only the Gloam vault, its memo board and its listed tokens" };
@@ -136,7 +142,10 @@ export function bnbLogReadProblem(filter: unknown, net: Pick<GloamNetwork, "chai
 }
 
 /** One call checked against the rules above: the call to make, or the error to answer. */
-export function checkCall(item: unknown, net?: Pick<GloamNetwork, "chainId" | "pool" | "payMemo" | "logRange" | "logCanary">): { call: RpcCall } | { reply: RpcReply } {
+export function checkCall(
+  item: unknown,
+  net?: Pick<GloamNetwork, "chainId" | "pool" | "payMemo" | "logRange" | "logCanary"> & { legacyVault?: GloamNetwork["legacyVault"] }
+): { call: RpcCall } | { reply: RpcReply } {
   if (!item || typeof item !== "object" || Array.isArray(item)) return { reply: fail(null, INVALID_REQUEST) };
   const o = item as { id?: unknown; method?: unknown; params?: unknown };
   const id = typeof o.id === "number" || typeof o.id === "string" ? o.id : null;

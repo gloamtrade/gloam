@@ -336,6 +336,8 @@ export function OverviewTab({ side, go }: { side: Side; go: Go }) {
   const volumeDays: VolumeDay[] = sideRevenueDays(side).map((d) => ({ day: d.day, inUsd: d.depositUsd, outUsd: d.cashoutUsd, txs: d.txs }));
   const movedIn = rev?.depositVolume.all ?? 0;
   const movedOut = rev?.cashoutVolume.all ?? 0;
+  // moves from an old vault to its network's new one: left out of every figure (lib/onchainMetrics mergedView)
+  const moves = nets.reduce((a, m) => a + (m.moves ?? 0), 0);
   // Solana's column sits right after Base and Starknet's right after it, as in the network menu.
   const solAt = sol ? solanaSlot(nets.map((m) => m.key)) : nets.length;
   const sides: (SolanaMetrics | StarknetMetrics)[] = [...(sol ? [sol] : []), ...(sn ? [sn] : [])];
@@ -514,7 +516,7 @@ export function OverviewTab({ side, go }: { side: Side; go: Go }) {
         </Note>
       </Panel>
 
-      <Panel title="By network, in detail" sub="Current vaults only">
+      <Panel title="By network, in detail" sub="Vaults in use, old and new together">
         <DataTable
           headers={["", ...columns, "Total"]}
           rows={[
@@ -587,6 +589,30 @@ export function OverviewTab({ side, go }: { side: Side; go: Go }) {
                   )
               ),
             ],
+            ...(nets.some((m) => m.legacyPool)
+              ? [
+                  [
+                    "Old vault",
+                    ...byNetwork(
+                      (m) =>
+                        m.legacyPool ? (
+                          <a
+                            key="o"
+                            href={getNetwork(m.key).explorerAddress(m.legacyPool)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-mute transition-colors hover:text-foreground"
+                          >
+                            {shortAddress(m.legacyPool, 4)} <ArrowUpRight />
+                          </a>
+                        ) : (
+                          ""
+                        ),
+                      () => ""
+                    ),
+                  ],
+                ]
+              : []),
             [
               "Read to block",
               ...byNetwork(
@@ -600,8 +626,9 @@ export function OverviewTab({ side, go }: { side: Side; go: Go }) {
           dense
         />
         <Note>
-          Current vaults only, {money}. Active wallets deposited or received a cash-out; transfers and trades carry no wallet. The total counts a wallet used on both
-          networks once.
+          Vaults in use, {money}. A network that moved to its post-quantum vault counts its old vault with it
+          {moves ? `; the ${n(moves)} ${moves === 1 ? "move" : "moves"} from old to new are not deposits or cash-outs and are left out` : ""}. Active wallets
+          deposited or received a cash-out; transfers and trades carry no wallet. The total counts a wallet used on both networks once.
           {sol ? solanaNote(sol) : ""}
           {sn ? starknetNote(sn) : ""}
         </Note>
