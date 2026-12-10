@@ -84,8 +84,9 @@ jobs:
       # VAULT_SWAP_PQ_*, lib/relay/server): off unless the pinned address is in and
       # NEXT_PUBLIC_PQ_SWAPS is on; a swap written in parts inside its unshield proof, then
       # forward() to GloamProofStage, every transaction under the chain's size limit; its
-      # refund and exit in one transaction, the flag off or on; the old routers still bound
-      # to the old vault. Real proof fixtures, a fake chain, no network.
+      # refund and exit in one transaction, the flag off or on; the proofs the router never
+      # reads held to the 64-byte placeholder, and a refund that would need parts refused;
+      # the old routers still bound to the old vault. Real proof fixtures, a fake chain, no network.
       - name: App post-quantum swap self-tests
         working-directory: app
         run: |
@@ -116,11 +117,13 @@ jobs:
       # in the new vault (recorded as it lands, or found on the next load, so it never reads
       # as confirming for good), and the same for any note counted without its place (a
       # restored payment, change, claimed link or swap output, in the new vault or the old
-      # one), each from its own vault's tree. No network.
+      # one), each from its own vault's tree. A note left in the old vault (a swap's refund
+      # from before the move) is read on that vault, and the sync settles it there. No network.
       - name: App vault move self-tests
         working-directory: app
         run: |
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-vault-move.mts
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-old-vault-notes.mts
 
       # A network's figures (admin, /stats, /api/v1/stats, the MCP's vault stats and
       # /transparency) count its old and new vault together: deposits, cash-outs, volume,

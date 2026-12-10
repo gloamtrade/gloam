@@ -832,7 +832,19 @@ export function sendGasMost(chainId: number, kind: Call["kind"], pqChecks?: numb
 function pqChecksOf(chainId: number, call: Call): number | undefined {
   if (call.kind !== "swapV3" || !swapRouterFor(chainId, call.router)?.pq) return undefined;
   // a refund's spend proof is a placeholder: the router checks only the refund note's shield
-  return /^0x0+$/.test(call.args[0].proof) ? 1 : 2;
+  return isUnusedProof(call.args[0].proof) ? 1 : 2;
+}
+
+/**
+ * The proof a post-quantum router's call carries where the router never reads one: the
+ * refund proof of a new swap, the spend and new-note proofs of a refund. Exactly 64 zero
+ * bytes, as the app and the SDK send it, so a call can't carry kilobytes the relay would
+ * pay to write and send.
+ */
+const UNUSED_PROOF = `0x${"00".repeat(64)}` as Hex;
+
+function isUnusedProof(proof: Hex): boolean {
+  return proof.toLowerCase() === UNUSED_PROOF;
 }
 
 /** 30% over the estimate, never above the chain's per-transaction cap (lib/relay/txGasCap). */
@@ -2018,6 +2030,9 @@ export async function relayVaultSwap(moved: GloamNetwork, body: Record<string, u
   const left = await pub.readContract({ address: net.pool!, abi: relayPoolAbi, functionName: "spent", args: [spend.nullifier] });
   await assertRefundRule(net, config.version, spend.amount, refund.amount, left);
   const unshieldTx = body.unshieldTx == null ? null : asBytes32(body.unshieldTx, "unshield transaction");
+  const call: Extract<Call, { kind: "swap" | "swapV3" }> = exitKey
+    ? { kind: "swapV3", router, args: [spend, deposit, refund, routeBytes, exitKey, deadline!] }
+    : { kind: "swap", router, args: [spend, deposit, refund, routeBytes] };
   let refunding = false;
   const precheck = async () => {
     const [spent, known] = await Promise.all([
@@ -2029,6 +2044,8 @@ export async function relayVaultSwap(moved: GloamNetwork, body: Record<string, u
       if (config.address.toLowerCase() !== vaultSwapRouter(net.chainId)?.toLowerCase()) {
         throw new RelayError("This quote was for an earlier swap router. Get a new quote and try again.", 409, "swap_router_old");
       }
+      // a post-quantum router never reads a new swap's refund proof: only the placeholder goes
+      if (config.pq && !isUnusedProof(refund.proof)) throw new RelayError("Invalid refund note.");
       if (!known) throw new RelayError(REVERT_MESSAGES.UnknownRoot, 409, "UnknownRoot");
       // only a swap has a deadline: below this line is a refund, which never does. One
       // about to pass would pass the dry run and revert on the way in, at the relay's expense.
@@ -2040,7 +2057,19 @@ export async function relayVaultSwap(moved: GloamNetwork, body: Record<string, u
       await assertRefundRoom(pub, net, spend.asset, spend.amount, refund.amount, SWAP_REFUND_ROOM_MESSAGE);
       return;
     }
-    // spent: only worth a send if this swap's money is waiting at its escrow (the refund)
+    // spent: only worth a send if this swap's money is waiting at its escrow (the refund).
+    // Through a post-quantum router the refund carries the refund note's proof alone (the
+    // router reads no other on that path) and goes in one transaction, never in parts.
+    if (config.pq) {
+      if (!isUnusedProof(spend.proof) || !isUnusedProof(deposit.proof)) throw new RelayError("Invalid proof.");
+      let staged: boolean;
+      try {
+        staged = stagedSpend(net, call) !== null;
+      } catch {
+        staged = true;
+      }
+      if (staged) throw new RelayError(GAS_OVER_CAP_MESSAGE, 422, "too_large");
+    }
     if ((await heldAt(pub, spend.asset, escrow)) < refund.amount) throw new RelayError(REVERT_MESSAGES.AlreadySpent, 409, "AlreadySpent");
     await assertEscrowPaid(net, unshieldTx, { nullifier: spend.nullifier, asset: spend.asset, escrow, amount: spend.amount });
     await assertNoteMayRetry(net, `refund|${escrow}`);
@@ -2048,9 +2077,7 @@ export async function relayVaultSwap(moved: GloamNetwork, body: Record<string, u
   };
   return submitSpend(
     net,
-    exitKey
-      ? { kind: "swapV3", router, args: [spend, deposit, refund, routeBytes, exitKey, deadline!] }
-      : { kind: "swap", router, args: [spend, deposit, refund, routeBytes] },
+    call,
     {
       precheck,
       lockOn: left ? escrow : undefined,
@@ -2063,7 +2090,7 @@ export async function relayVaultSwap(moved: GloamNetwork, body: Record<string, u
       // from then on a plain cash out to this escrow is refused
       afterDryRun: async (gasLimit) => {
         await keepSwapEscrow(net, escrow);
-        return refunding ? holdWaiting(net, spend.asset, refund.amount, gasLimit) : holdSwap(net, gasLimit, config.pq === true);
+        return refunding ? holdWaiting(net, spend.asset, refund.amount, gasLimit, config.pq === true) : holdSwap(net, gasLimit, config.pq === true);
       },
       onEnd: async (status) => {
         // each on its own: one that throws never stops the other
@@ -2542,10 +2569,11 @@ async function holdSwap(net: GloamNetwork, gasLimit: bigint, pq = false): Promis
  * floor it counts whatever happens, and waits once the budget is gone. At or over the floor
  * it goes regardless, and only a revert stays counted.
  */
-async function holdWaiting(net: GloamNetwork, asset: Address, amount: bigint, gasLimit: bigint): Promise<Hold | null> {
+async function holdWaiting(net: GloamNetwork, asset: Address, amount: bigint, gasLimit: bigint, pq = false): Promise<Hold | null> {
   if (!hasSwapFloor(net.chainId)) return null;
   const floor = await readFloor(net).catch(() => null);
-  const worthIt = floor !== null && noteUsd(net.chainId, asset, amount, floor.ethUsd) >= smallestSwapUsd({ ...floor, hops: 1 });
+  // worth it at the floor of a swap through the same router: a post-quantum one costs far more gas
+  const worthIt = floor !== null && noteUsd(net.chainId, asset, amount, floor.ethUsd) >= smallestSwapUsd({ ...floor, hops: 1, pq });
   const held = await takeHold(`chain:${net.chainId}`, "relay-waiting-gas", Number(gasLimit), worthIt ? null : WAITING_GAS_HOURLY, (end) =>
     worthIt && end.status === "success" ? 0 : Number(end.gasUsed + end.priorGas)
   );
@@ -2622,7 +2650,7 @@ export async function relayVaultSwapExit(moved: GloamNetwork, body: Record<strin
     lockOn: escrow,
     returning: () => true,
     sender: () => sender,
-    afterDryRun: (gasLimit) => holdWaiting(net, asset, waiting, gasLimit),
+    afterDryRun: (gasLimit) => holdWaiting(net, asset, waiting, gasLimit, config.pq === true),
     onEnd: (status) => noteEnded(net, `exit|${escrow}`, status),
   });
 }

@@ -160,13 +160,40 @@ export const swapV3Live = v3On;
 
 const v3Address = (chainId: number): Address | null => (v3On(chainId) ? VAULT_SWAP_V3_ADDRESS[chainId]! : null);
 
-/** The router new swaps go through on a chain, or null while swaps are off there (the app's VAULT_SWAP_ROUTERS). */
-export function vaultSwapRouter(chainId: number): Address | null {
-  if (pqOn(chainId)) return VAULT_SWAP_PQ_ADDRESS[chainId]!;
+/** The newest router bound to a chain's old vault, whatever moved since (the app's VAULT_SWAP_ROUTERS). */
+function oldVaultRouter(chainId: number): Address | null {
   if (chainId === 4663) return v3Address(4663) ?? VAULT_SWAP_V2_ROUTER[4663] ?? RH_ROUTER_V1;
   if (chainId === 4217) return v3Address(4217) ?? TEMPO_ROUTER;
   if (chainId === 8453 || chainId === 1 || chainId === 99901) return v3Address(chainId);
   return null;
+}
+
+/** Whether a chain's vault moved to its post-quantum one (PQ_VAULTS), so its old vault takes no new swaps. */
+function movedToPq(chainId: number): boolean {
+  return pqVaultFor(chainId) !== null;
+}
+
+/**
+ * Whether a new swap may go through `r` on `chainId`. Once the chain's vault moved to its
+ * post-quantum one (PQ_VAULTS), only the post-quantum router takes new swaps: a router
+ * bound to the old vault stays for the refunds and exits of swaps made through it, as the
+ * relay has it (swap_router_old).
+ */
+export function takesNewSwaps(chainId: number, r: Pick<SwapRouter, "pq">): boolean {
+  return r.pq === true || !movedToPq(chainId);
+}
+
+/** What a new swap through a router that takes none now is told (the relay's swap_router_old). */
+export const SWAP_ROUTER_OLD_MESSAGE = "This quote was for an earlier swap router. Get a new quote and try again.";
+
+/**
+ * The router new swaps go through on a chain, or null while swaps are off there: the
+ * post-quantum router once it is live, else, on a chain whose vault has not moved, the
+ * old vault's newest router.
+ */
+export function vaultSwapRouter(chainId: number): Address | null {
+  if (pqOn(chainId)) return VAULT_SWAP_PQ_ADDRESS[chainId]!;
+  return movedToPq(chainId) ? null : oldVaultRouter(chainId);
 }
 
 /** The chains where a new private swap can be made right now. */
@@ -485,6 +512,8 @@ const ELYSIUM_SWAP_ASSETS: readonly Address[] = [ELY_USDC, NATIVE, ELY_KNTQ];
 /** The assets a new swap can go between on a chain (the current router's list; the app's VAULT_SWAP_ASSETS). */
 export function vaultSwapAssets(chainId: number): readonly Address[] {
   if (pqOn(chainId)) return routerV3(chainId)?.assets ?? [];
+  // a chain whose vault moved takes new swaps through its post-quantum router alone
+  if (movedToPq(chainId)) return [];
   if (chainId === 4663) {
     return v3On(4663) ? RH_SWAP_ASSETS_V3 : VAULT_SWAP_V2_ROUTER[4663] ? [...RH_SWAP_ASSETS_V2, ...RH_SWAP_ASSETS_V2_QUEUED] : RH_SWAP_ASSETS_V1;
   }
@@ -580,10 +609,15 @@ function olderRouters(chainId: number): SwapRouter[] {
  * swap used). null while swaps are off on the chain, or for an unknown address.
  */
 export function swapRouterFor(chainId: number, address?: string | null): SwapRouter | null {
-  const current = vaultSwapRouter(chainId);
+  const pq = pqOn(chainId) ? routerPq(chainId) : null;
+  // the post-quantum router: by its address, or for new swaps while it is on
+  if (pq && (!address || same(address, pq.address))) return pq;
+  const current = oldVaultRouter(chainId);
   if (!current) return null;
-  const all = routerList(chainId);
+  const all = routerList(chainId).filter((r) => !r.pq);
   if (!all.length) return null;
+  // The old vault's routers take no new swaps once the chain's vault moved; a refund or an exit names its router.
+  if (!address && movedToPq(chainId)) return null;
   if (!address || same(address, current)) return { ...all[0]!, address: current };
   return all.find((r) => same(r.address, address)) ?? null;
 }
@@ -594,10 +628,10 @@ export function swapRouterFor(chainId: number, address?: string | null): SwapRou
  * swaps are off there. For the contract list on /verify.
  */
 export function swapRoutersOn(chainId: number): SwapRouter[] {
-  const current = vaultSwapRouter(chainId);
-  if (!current) return [];
-  const all = routerList(chainId);
-  return all.map((r, i) => (i === 0 ? { ...r, address: current } : r));
+  const current = oldVaultRouter(chainId);
+  const pq = pqOn(chainId) ? routerPq(chainId) : null;
+  const old = current ? routerList(chainId).filter((r) => !r.pq).map((r, i) => (i === 0 ? { ...r, address: current } : r)) : [];
+  return pq ? [pq, ...old] : old;
 }
 
 export function isSwapAsset(chainId: number, asset: string, router?: string | null): boolean {
@@ -1416,6 +1450,7 @@ export type SwapAsk = {
 
 export async function planVaultSwap(client: PublicClient, chainId: number, p: SwapAsk): Promise<SwapPlan> {
   const r = swapRouterFor(chainId, p.router);
+  if (r && !takesNewSwaps(chainId, r)) throw new Error(SWAP_ROUTER_OLD_MESSAGE);
   if (!r) {
     const id = elysiumChainId();
     if ((id !== null && chainId === id) || chainId === ELYSIUM_TESTNET_CHAIN_ID) throw new Error("Private swaps are not on Elysium yet.");

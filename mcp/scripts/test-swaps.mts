@@ -17,8 +17,9 @@
  * Swaps run through the old vault's router, so they pause on a network moved to its
  * post-quantum vault (Robinhood Chain mainnet, in the SDK's PQ_VAULTS) until its
  * post-quantum router is on (the SDK's VAULT_SWAP_PQ_LIVE). These tests drive the swaps on
- * the old vault, with GLOAM_PQ_VAULTS=0; a child process checks the pause with the switch
- * on, and that a quote goes through the post-quantum router once it is live.
+ * the old vault as before the move, with GLOAM_PQ_VAULTS=0 and the SDK's PQ_VAULTS emptied
+ * for those chains; a child process checks the pause with the switch on, and that a quote
+ * goes through the post-quantum router once it is live.
  */
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -33,6 +34,7 @@ import { keccak256, toHex, type Address, type Hex } from "viem";
 import {
   GloamRelayError,
   IncrementalMerkleTreePoseidon,
+  PQ_VAULTS,
   VAULT_SWAP_PQ_ADDRESS,
   VAULT_SWAP_PQ_LIVE,
   VAULT_SWAP_V3_ADDRESS,
@@ -53,6 +55,9 @@ import type { StoredNote } from "../src/noteStore.js";
 const PQ_ON = process.env.GLOAM_TEST_SWAPS === "pq-on";
 // The networks are built from process.env when ../src loads, so the switch is set before it does.
 process.env.GLOAM_PQ_VAULTS = PQ_ON ? "1" : "0";
+// With the switch off these run as before the move: the SDK, which takes no new swap through
+// an old vault's router on a chain in its PQ_VAULTS, reads these chains as not moved either.
+if (!PQ_ON) for (const id of [4663, 8453]) PQ_VAULTS[id] = { pool: null, deployBlock: null, router: null };
 const { createGloamServer } = await import("../src/server.js");
 const { openNoteStore } = await import("../src/noteStore.js");
 

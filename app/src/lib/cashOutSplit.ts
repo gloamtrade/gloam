@@ -25,6 +25,7 @@ import { publicClientFor } from "./rhClient";
 import { readDemo } from "./demoFlag";
 import { demoLeafIndex } from "./demo/store";
 import { NETWORK_KEYS, getActiveNetwork, getNetwork, type GloamNetwork } from "./networks";
+import { oldVaultNetwork } from "./pqVaults";
 import {
   assertNoteOnNetwork,
   dropUnsentNote,
@@ -61,9 +62,24 @@ export type TransferArgs = {
   commitments: readonly [Hex, Hex];
 };
 
-/** The network a note is on (its chain and vault), if Gloam runs it now. */
+/**
+ * The network a note is on (its chain and vault), if Gloam runs it now. A note in the
+ * vault its network moved from (a swap's refund from before the move, say) gets that
+ * vault: its address, its first block and its Groth16 proofs (lib/pqVaults oldVaultNetwork).
+ */
 export function networkOfNote(n: Pick<LocalNote, "chainId" | "pool">): GloamNetwork | undefined {
-  return NETWORK_KEYS.map(getNetwork).find((x) => x.chainId === n.chainId && x.pool?.toLowerCase() === n.pool.toLowerCase());
+  const pool = n.pool.toLowerCase();
+  const nets = NETWORK_KEYS.map(getNetwork).filter((x) => x.chainId === n.chainId);
+  const own = nets.find((x) => x.pool?.toLowerCase() === pool);
+  if (own) return own;
+  const moved = nets.find((x) => x.legacyVault?.pool.toLowerCase() === pool);
+  return (moved && oldVaultNetwork(moved)) ?? undefined;
+}
+
+/** Whether a note is in the vault its network moved from (lib/pqVaults legacyVault). */
+export function inOldVault(n: Pick<LocalNote, "chainId" | "pool">): boolean {
+  const pool = n.pool.toLowerCase();
+  return NETWORK_KEYS.map(getNetwork).some((x) => x.chainId === n.chainId && x.legacyVault?.pool.toLowerCase() === pool);
 }
 
 /**

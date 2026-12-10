@@ -76,6 +76,8 @@ import {
   swapFloorShown,
   swapGasUnits,
   swapRouterFor,
+  SWAP_ROUTER_OLD_MESSAGE,
+  takesNewSwaps,
   valueGapBps,
   vaultSwapAbi,
   vaultSwapV3Abi,
@@ -102,6 +104,7 @@ export type SwapStopCode =
   | "wrong_prover"
   | "unknown_router"
   | "router_mismatch"
+  | "router_old"
   | "swap_asset"
   | "same_asset"
   | "bad_amount"
@@ -677,6 +680,8 @@ export async function buildSwapIntent(p: SwapIntentParams): Promise<SwapIntent> 
   // the router, the route and the pools, as the relay checks them
   const r: SwapRouter | null = swapRouterFor(chainId, q.router);
   if (!r || !same(r.address, q.router)) return refuse("unknown_router", "That is not a Gloam swap router on this network.");
+  // a router bound to the old vault takes no new swaps once the chain's vault moved (refunds and exits still go)
+  if (!takesNewSwaps(chainId, r)) return refuse("router_old", SWAP_ROUTER_OLD_MESSAGE);
   if (!isKnownRoute(chainId, note.asset, p.assetOut, plan.route, r.address)) return refuse("no_route", "This swap route is not allowed.");
   if (r.venue === "v4") {
     const live = await livePools(client, r);

@@ -425,6 +425,85 @@ await test("Base: the swap's refund goes straight to the router, in one transact
   assert.equal(decodeFunctionData({ abi: vaultSwapV3Abi, data: sent[0]!.data }).functionName, "swap");
 });
 
+/** A refund through Base's post-quantum router whose swap money waits at its escrow. */
+function waitingRefund(n: number) {
+  const route = baseRoute();
+  const nullifier = h32(n);
+  chain.spent.add(nullifier.toLowerCase());
+  const amount = 100_000_000n;
+  const refundAmount = refundAmountFor(amount, 50);
+  const key = {
+    nullifier,
+    amountIn: amount,
+    outCommitment: h32(n + 1),
+    assetOut: BASE_USDT,
+    amountOut: 99_000_000n,
+    refundCommitment: h32(n + 2),
+    refundAmount,
+    routeHash: keccak256(vs.encodeRoute(route)),
+    exitKey: "0x00000000000000000000000000000000000000ee" as Address,
+    deadline: 1_800_000_000n,
+  };
+  const escrow = vs.escrowAddress(VAULT_SWAP_PQ_ADDRESS[8453]!, BASE_USDC, key);
+  const tx = h32(n + 0xff);
+  paidReceipt(tx, base.pool!, nullifier, BASE_USDC, escrow, amount);
+  return {
+    router: VAULT_SWAP_PQ_ADDRESS[8453],
+    spend: { proof: UNUSED, root: UNUSED_ROOT, nullifier, asset: BASE_USDC, amount: String(amount) },
+    deposit: { proof: UNUSED, commitment: key.outCommitment, asset: BASE_USDT, amount: "99000000" },
+    refund: { proof: shieldProof, commitment: key.refundCommitment, asset: BASE_USDC, amount: String(refundAmount) },
+    route: routeJson(route),
+    exitKey: key.exitKey,
+    deadline: "1800000000",
+    unshieldTx: tx,
+  };
+}
+const junkOf = (bytes: number, step: number) => toHex(Uint8Array.from({ length: bytes }, (_, i) => (i * step + 1) & 0xff));
+
+await test("Base: a refund's unused proofs must be the 64-byte placeholder, so the relay never writes or sends junk", async () => {
+  // 256 KB in the spend proof the router never reads on a refund would be written in parts first
+  for (const [what, body] of [
+    ["a 256 KB spend proof", (b: ReturnType<typeof waitingRefund>) => ({ ...b, spend: { ...b.spend, proof: junkOf(256 * 1024, 7) } })],
+    ["a 60 KB new-note proof", (b: ReturnType<typeof waitingRefund>) => ({ ...b, deposit: { ...b.deposit, proof: junkOf(60 * 1024, 11) } })],
+    ["a longer run of zeros", (b: ReturnType<typeof waitingRefund>) => ({ ...b, spend: { ...b.spend, proof: `0x${"00".repeat(4096)}` as Hex } })],
+  ] as const) {
+    reset();
+    const n = 0x900 + what.length * 0x10;
+    await assert.rejects(relayVaultSwap(base, body(waitingRefund(n))), (e: unknown) => e instanceof RelayError && /Invalid proof/.test(e.message), what);
+    assert.equal(sent.length, 0, `${what}: nothing written or sent`);
+    assert.equal(chain.dryRuns.length, 0, `${what}: refused before the dry run`);
+  }
+});
+
+await test("Base: a refund that would need writing in parts is refused: only its refund note's proof goes, in one transaction", async () => {
+  reset();
+  const b = waitingRefund(0x940);
+  await assert.rejects(
+    relayVaultSwap(base, { ...b, refund: { ...b.refund, proof: `${shieldProof}${junkOf(120 * 1024, 3).slice(2)}` as Hex } }),
+    (e: unknown) => e instanceof RelayError && e.code === "too_large"
+  );
+  assert.equal(sent.length, 0, "nothing written or sent");
+  assert.equal(chain.dryRuns.length, 0, "refused before the dry run");
+});
+
+await test("Base: a new swap's refund proof must be the placeholder: junk there would add paid writes", async () => {
+  reset();
+  const route = baseRoute();
+  await assert.rejects(
+    relayVaultSwap(base, {
+      router: VAULT_SWAP_PQ_ADDRESS[8453],
+      spend: { proof: unshieldProof, root, nullifier: h32(0x960), asset: BASE_USDC, amount: "100000000" },
+      deposit: { proof: shieldProof, commitment: h32(0x961), asset: BASE_USDT, amount: "99000000" },
+      refund: { proof: junkOf(60 * 1024, 13), commitment: h32(0x962), asset: BASE_USDC, amount: String(refundAmountFor(100_000_000n, 50)) },
+      route: routeJson(route),
+      exitKey: "0x00000000000000000000000000000000000000ee",
+      deadline: deadline(),
+    }),
+    (e: unknown) => e instanceof RelayError && /Invalid refund note/.test(e.message)
+  );
+  assert.equal(sent.length, 0, "nothing written or sent");
+});
+
 await test("Base, with new swaps off again: a waiting swap's exit through the post-quantum router still goes", async () => {
   reset();
   delete process.env.NEXT_PUBLIC_PQ_SWAPS;
