@@ -92,7 +92,9 @@ const TOOL_TABS: [ToolTab, string][] = [
 function Toolkit({ origin, liveKeys, hasKey, onKeys }: { origin: string; liveKeys: boolean; hasKey: boolean; onKeys: () => void }) {
   const [tab, setTab] = useState<ToolTab>("sdk");
   const base = origin || "https://gloam.trade";
-  const chains = [4663, 4217, 8453, 1, ...(ELYSIUM ? [ELYSIUM.chainId] : []), ...(BNB ? [BNB.chainId] : []), ...(ARC ? [ARC.chainId] : [])]
+  // Mainnet first: a test key (all there is before a mainnet opens) uses Robinhood Chain testnet instead.
+  const chainId = liveKeys ? 4663 : 46630;
+  const others = [4217, 8453, 1, ...(ELYSIUM ? [ELYSIUM.chainId] : []), ...(BNB ? [BNB.chainId] : []), ...(ARC ? [ARC.chainId] : [])]
     .join(", ")
     .replace(/, (\d+)$/, " or $1");
   const code: Record<ToolTab, { code: string; lang: "ts" | "bash" | "json"; title: string; meta?: string }> = {
@@ -112,7 +114,7 @@ const { hash, attribution } = await gloam.relay(sendIntent);
 await gloam.relay(cashOutIntent);
 
 // A deposit your app helped make, from the user's own wallet (within 24 hours).
-await gloam.attributeDeposit({ chainId: 46630, txHash: depositHash });`,
+await gloam.attributeDeposit({ chainId: ${chainId}, txHash: depositHash });`,
     },
     http: {
       title: "Terminal",
@@ -125,7 +127,7 @@ curl ${base}/api/v1/me \\
 curl ${base}/api/v1/relay \\
   -H "Authorization: Bearer $GLOAM_API_KEY" \\
   -H "Content-Type: application/json" \\
-  -d '{ "chainId": 46630, "action": "transfer",
+  -d '{ "chainId": ${chainId}, "action": "transfer",
         "proof": "0x…", "root": "0x…", "nullifier": "0x…",
         "commitments": ["0x…", "0x…"] }'`,
     },
@@ -152,7 +154,7 @@ curl ${base}/api/v1/relay \\
   const note: Record<ToolTab, ReactNode> = {
     sdk: "Your users prove each payment in their own browser or agent with the SDK. Your server relays it with your key, and it counts to you.",
     http: liveKeys
-      ? `These examples use Robinhood Chain testnet (46630) and a test key. On mainnet, use a gloam_live_ key and the mainnet's chain id (${chains}).`
+      ? `These examples use Robinhood Chain (4663) and a gloam_live_ key. On another mainnet, use its chain id (${others}). A gloam_test_ key works on the testnets.`
       : "These examples use Robinhood Chain testnet (46630) and a test key.",
     proofs: "Check a proof of funds, a payment or a payroll total that someone shared with you. Vault status, the leaf list and payment request links are in the API reference.",
     mcp: "For agents: private payments with spending limits set by the owner. With no settings it reads and plans, and never signs.",
@@ -175,7 +177,7 @@ curl ${base}/api/v1/relay \\
           <Link href="/sdk" className="gl-arrowlink">
             SDK
           </Link>
-          <Link href="/mcp" className="gl-arrowlink">
+          <Link href="/docs/agents" className="gl-arrowlink">
             MCP server
           </Link>
         </div>
