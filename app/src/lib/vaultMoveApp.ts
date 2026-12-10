@@ -15,7 +15,7 @@ import { RelaySubmitError, relayFor, relayMove, relayPreferred, waitForTx } from
 import { publicClientFor } from "./rhClient";
 import { assetDecimals, assetLabel, dropUnsentNote, gasFor, loadLocalNotes, saveLocalNote, shieldPoolAbi, updateLocalNote } from "./shield";
 import { syncShieldTree } from "./treeSync";
-import { MoveSendError, type MoveEnv } from "./vaultMove";
+import { confirmMovedNotes, MoveSendError, type MoveEnv } from "./vaultMove";
 import { surelyNotSent } from "./walletErrors";
 
 /** The router call's own work (the old vault's unshield, the new vault's insert); gasFor adds the post-quantum check. */
@@ -67,6 +67,28 @@ export async function readOldVaultFeeBps(client: PublicClient, pool: Address): P
   return to.toLowerCase() === zeroAddress ? 0 : bps;
 }
 
+/** `net`'s own vault tree (the new vault on a network that moved). */
+async function newVaultTree(client: PublicClient, net: GloamNetwork) {
+  const tree = await syncShieldTree(client, net);
+  if (!tree) throw new Error("Could not read the new vault. Try again.");
+  return tree;
+}
+
+/**
+ * The app's sync (hooks/useLocalShieldNotes): moved notes in `net`'s vault that
+ * landed without their leaf index get it from the vault's tree (lib/vaultMove
+ * confirmMovedNotes). Reads nothing when none needs it. True when a note changed.
+ */
+export function confirmMovedNotesOn(net: GloamNetwork): Promise<boolean> {
+  if (!net.pool) return Promise.resolve(false);
+  return confirmMovedNotes({
+    net,
+    notes: () => loadLocalNotes(undefined, net),
+    update: updateLocalNote,
+    newTree: () => newVaultTree(publicClientFor(net), net),
+  });
+}
+
 export function appMoveEnv(net: GloamNetwork, owner: Address, walletSend?: WalletMoveSend): MoveEnv {
   const old = oldVaultNetwork(net);
   if (!old || !net.pool || !net.moveRouter) throw new Error("Moving is not open on this network yet.");
@@ -99,6 +121,7 @@ export function appMoveEnv(net: GloamNetwork, owner: Address, walletSend?: Walle
       return tree;
     },
     oldSpent: (nullifier) => (demo ? Promise.resolve(false) : readBool(client, old.pool!, "isSpent", nullifier)),
+    newTree: () => newVaultTree(client, net),
     newSeen: (commitment) =>
       demo ? Promise.resolve(demoLeafIndex(net.chainId, commitment) != null) : readBool(client, pool, "commitmentSeen", commitment),
     escrowFor,

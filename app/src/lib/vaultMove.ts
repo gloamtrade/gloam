@@ -21,6 +21,13 @@
  * The fresh note is on disk before anything is sent (sweepPending, sweptFrom the
  * old note), so a closed tab never loses it: the next run (or the app's sync,
  * lib/claimSweep reconcileClaims) counts it once the new vault shows it.
+ *
+ * Once it lands, the fresh note records its leaf index in the new vault, which is
+ * what makes it read as ready rather than confirming. The router shields it, so
+ * the vault's Shielded log names the router as `from` and the wallet's own deposit
+ * scan (lib/depositScan) never lists it: the new vault's tree is the only place to
+ * find it. Notes moved before this was recorded (8-9 Dec 2026), or whose tree read
+ * failed as they landed, find it on the app's next sync (confirmMovedNotes).
  */
 import { buildVaultMove, buildVaultMoveFinish, moveAmount, type MoveEscrowKey, type MoveEscrowReader, type Prover, type VaultMove } from "@gloamtrade/sdk";
 import type { Address, Hex } from "viem";
@@ -29,7 +36,10 @@ import type { LocalNote } from "./shield";
 import type { PoseidonMerklePath } from "./merklePoseidon";
 
 /** What a move changes on a saved note. */
-export type NotePatch = Partial<Pick<LocalNote, "status" | "sweepPending" | "txHash">>;
+export type NotePatch = Partial<Pick<LocalNote, "status" | "sweepPending" | "txHash" | "leafIndex">>;
+
+/** The id of a fresh note a move saves in the new vault starts with this. */
+export const MOVED_NOTE_PREFIX = "pqm-";
 
 /** Where one note's move stands. */
 export type MoveStatus = "waiting" | "proving" | "sending" | "landing" | "done" | "retired" | "held" | "failed";
@@ -60,6 +70,8 @@ export interface MoveEnv {
   oldTree(): Promise<{ indexByCommitment: Map<string, number>; pathForLeaf: (i: number) => Promise<unknown> }>;
   oldSpent(nullifier: Hex): Promise<boolean>;
   newSeen(commitment: Hex): Promise<boolean>;
+  /** The new vault's tree, for where a fresh note landed. */
+  newTree(): Promise<{ indexByCommitment: Map<string, number> }>;
   /** router.escrowFor: where a move's unshield pays. */
   escrowFor: MoveEscrowReader;
   /** Whether a move's escrow holds its money unopened (its unshield landed alone); null when unread. */
@@ -132,9 +144,22 @@ function pendingFreshFor(env: MoveEnv, note: LocalNote): LocalNote[] {
 const RETIRED_EMPTY = "Holds nothing, so there is nothing to move.";
 const RETIRED_SPENT = "Already moved or spent.";
 
+/** Where `commitment` sits in the new vault's tree, or undefined when it is not there or the tree can't be read. */
+async function newLeafIndex(env: Pick<MoveEnv, "newTree">, commitment: Hex): Promise<number | undefined> {
+  const tree = await env.newTree().catch(() => null);
+  return tree?.indexByCommitment.get(commitment.toLowerCase());
+}
+
 /** Counts a fresh note that landed, and retires the old one and any other try for it. */
 async function settleLanded(env: MoveEnv, note: LocalNote, fresh: LocalNote, hash?: Hex) {
-  await env.update(fresh.id, { status: "open", sweepPending: false, ...(hash ? { txHash: hash } : {}) });
+  // its place in the new vault: without it the note reads as confirming (confirmMovedNotes finds it later)
+  const leafIndex = await newLeafIndex(env, fresh.commitment);
+  await env.update(fresh.id, {
+    status: "open",
+    sweepPending: false,
+    ...(hash ? { txHash: hash } : {}),
+    ...(leafIndex != null ? { leafIndex } : {}),
+  });
   await env.update(note.id, { status: "recovered" });
   for (const other of pendingFreshFor(env, note)) {
     if (other.id !== fresh.id) await env.update(other.id, { status: "recovered", sweepPending: false });
@@ -264,7 +289,7 @@ export async function moveOne(env: MoveEnv, note: LocalNote, feeBps: number, onS
 
     // On disk before anything is sent: if this tab closes, this is the only copy of the new note.
     const fresh: LocalNote = {
-      id: `pqm-${env.now()}-${note.id.slice(-8)}`,
+      id: `${MOVED_NOTE_PREFIX}${env.now()}-${note.id.slice(-8)}`,
       chainId: note.chainId,
       pool: env.net.pool,
       asset: note.asset,
@@ -340,6 +365,46 @@ export async function moveAll(env: MoveEnv, notes: readonly LocalNote[], onItem:
     items.push(done);
   }
   return items;
+}
+
+/**
+ * Moved notes in `net`'s new vault that landed and were counted without their
+ * leaf index: this browser's own, not spent, not still landing (lib/claimSweep
+ * reconcileClaims settles those) and not waiting to show in the vault. A restore
+ * keeps a moved note's id prefix and drops its leaf index, so those are here too.
+ */
+export function movedNotesToConfirm(notes: readonly LocalNote[], net: Pick<GloamNetwork, "chainId" | "pool">): LocalNote[] {
+  return notes.filter(
+    (n) =>
+      n.id.startsWith(MOVED_NOTE_PREFIX) &&
+      n.chainId === net.chainId &&
+      same(n.pool, net.pool) &&
+      holdsSecret(n) &&
+      !n.sweepPending &&
+      !n.unfunded &&
+      n.leafIndex == null
+  );
+}
+
+/**
+ * Gives each moved note that landed without its leaf index (movedNotesToConfirm)
+ * its place in the new vault's tree, read once. Nothing is read when no note
+ * needs it. True when a note changed; a tree that can't be read changes nothing
+ * and the next sync tries again.
+ */
+export async function confirmMovedNotes(env: Pick<MoveEnv, "net" | "notes" | "update" | "newTree">): Promise<boolean> {
+  const todo = movedNotesToConfirm(env.notes(), env.net);
+  if (todo.length === 0) return false;
+  const tree = await env.newTree().catch(() => null);
+  if (!tree) return false;
+  let changed = false;
+  for (const n of todo) {
+    const leafIndex = tree.indexByCommitment.get(n.commitment.toLowerCase());
+    if (leafIndex == null) continue;
+    await env.update(n.id, { leafIndex });
+    changed = true;
+  }
+  return changed;
 }
 
 /** Totals per asset of what is left in the old vault and what moving it lands, for the summary line. */
