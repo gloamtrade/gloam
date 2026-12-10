@@ -22,7 +22,8 @@ const RANGE_ERROR =
 
 export function isRateLimit(e: unknown): boolean {
   const status = (e as { status?: number })?.status;
-  return status === 429 || /429|too many requests|rate ?limit/i.test(errText(e));
+  // 429 as a word: a range refusal names its blocks, and one like 133429067 is not a rate limit
+  return status === 429 || /\b429\b|too many requests|rate ?limit/i.test(errText(e));
 }
 
 /** A log read the node refused as too wide or too big: an answer about the range, which a walk splits on. */
