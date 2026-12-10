@@ -536,8 +536,13 @@ export async function checkChainRateLimit(net: GloamNetwork, requester: string):
 
 // ---------------------------------------------------------------- holds
 
-/** How a send ended, from its receipt. */
-type SendEnd = { status: "success" | "reverted"; gasUsed: bigint; priceWei: bigint; extraWei: bigint };
+/**
+ * How a send ended, from its receipt. `extraWei` and `priorGas`: what the transactions sent
+ * before it cost (a staged proof's parts), in wei on top of its own gas, and in gas. A staged
+ * send whose parts went out and whose own transaction never did ends "reverted" with no gas
+ * of its own: the relay paid for the parts and got nothing done.
+ */
+type SendEnd = { status: "success" | "reverted"; gasUsed: bigint; priceWei: bigint; extraWei: bigint; priorGas: bigint };
 
 /** An amount held against an hourly count while a send is out. `keeps` says what stays counted once it ended. */
 type Hold = { owner: string; bucket: string; at: number; amount: number; keeps: (end: SendEnd) => number };
@@ -976,8 +981,16 @@ type SubmitOpts = {
   watchUntil?: number;
   /** Dropped when the receipt shows a revert. */
   lock?: InflightLock;
-  /** How the send ended, once a receipt shows it. */
+  /**
+   * How the send ended, once a receipt shows it. A staged send whose parts went out and
+   * whose own transaction never did ends "reverted" too, before submit() throws.
+   */
   onEnd?: (status: SendEnd["status"]) => Promise<void>;
+  /**
+   * The last moment (unix seconds) the call can land, as read by now: a swap's deadline. A
+   * staged call is written only with time left for every part's receipt and then the send.
+   */
+  landBy?: () => bigint | undefined;
   /**
    * A transaction went out (with its hash) or may have (without): the relay account and
    * nonce it carried. Awaited before the reply, and nothing it throws reaches the caller.
@@ -1077,12 +1090,23 @@ function l1FeeOf(receipt: unknown): bigint {
  * Follows a sent transaction after the reply: settles its holds and drops its lock by what the
  * receipt shows. If no receipt shows in time the holds stay, so a late landing is still counted.
  */
-/** `priorWei`: what the transactions sent before this one cost (a staged proof's parts), kept with it. */
-function followSend(net: GloamNetwork, hash: Hex, holds: Hold[], opts: Pick<SubmitOpts, "lock" | "onEnd"> & { until: number; priorWei?: bigint }): void {
+/** `prior`: what the transactions sent before this one cost (a staged proof's parts), in wei and in gas, kept with it. */
+function followSend(
+  net: GloamNetwork,
+  hash: Hex,
+  holds: Hold[],
+  opts: Pick<SubmitOpts, "lock" | "onEnd"> & { until: number; prior?: { wei: bigint; gas: bigint } }
+): void {
   if (!opts.lock && !holds.length) return;
   const outcome = async () => {
     const r = await relayPublicClient(net).getTransactionReceipt({ hash });
-    await settleHolds(holds, { status: r.status, gasUsed: r.gasUsed, priceWei: r.effectiveGasPrice ?? 0n, extraWei: l1FeeOf(r) + (opts.priorWei ?? 0n) });
+    await settleHolds(holds, {
+      status: r.status,
+      gasUsed: r.gasUsed,
+      priceWei: r.effectiveGasPrice ?? 0n,
+      extraWei: l1FeeOf(r) + (opts.prior?.wei ?? 0n),
+      priorGas: opts.prior?.gas ?? 0n,
+    });
     await opts.onEnd?.(r.status)?.catch(() => {});
     return r.status;
   };
@@ -1209,6 +1233,17 @@ export function stagedSpend(net: Pick<GloamNetwork, "chainId" | "pool">, call: C
 const STAGE_RECEIPT_MS = 120_000;
 export const STAGE_SLOW_MESSAGE = "This payment is taking longer than usual to prepare. Try again in a minute.";
 
+/**
+ * How long a staged call needs before its deadline (a swap's), in seconds: each part not yet
+ * written, waited for as long as the relay waits for its receipt, then the send's own margin.
+ * A deadline that passed while the parts went out would leave them paid for and the send
+ * reverting, so a swap with less time left is refused before anything is written. On
+ * Ethereum (two writes) that is 5 minutes of the swap's 10.
+ */
+export function stagedLandMarginSeconds(writes: number): number {
+  return SWAP_SEND_MARGIN_SECONDS + writes * Math.ceil(STAGE_RECEIPT_MS / 1000);
+}
+
 async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Promise<Hex> {
   const started = Date.now();
   // Screen before anything else: a blocked call never reaches the chain.
@@ -1327,10 +1362,19 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
     if (writes.some((w) => !fitsTxGasCap(net.chainId, w.gas))) throw new RelayError(GAS_OVER_CAP_MESSAGE, 422, "gas_cap");
   }
   const writeGas = writes.reduce((sum, w) => sum + padGas(w.gas, net.chainId), 0n);
+  // A deadline (a swap's) that could pass while the parts go out: refused before anything is written.
+  const landBy = plan ? opts.landBy?.() : undefined;
+  const nowSec = () => BigInt(Math.floor(Date.now() / 1000));
+  if (landBy !== undefined && writes.length && nowSec() + BigInt(stagedLandMarginSeconds(writes.length)) > landBy) {
+    throw new RelayError(REVERT_MESSAGES.SwapExpired!, 409, "SwapExpired");
+  }
 
   const holds: Hold[] = [];
   let mayBeOut = false;
   let notSent = () => {};
+  // A staged send's parts: whether any went out, what those whose receipts showed cost (in wei
+  // and in gas, a reverted one too), and whether one went out whose receipt never showed.
+  const written = { out: false, wei: 0n, gas: 0n, unseen: false };
   try {
     const budget = await opts.afterDryRun?.(padGas(gas, net.chainId) + writeGas);
     if (budget) holds.push(budget);
@@ -1358,21 +1402,35 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
 
     // A staged send: its parts go out first, each waited for (a later part or the send
     // reads them), then the send is estimated again as forward(). Writing is idempotent:
-    // a part that lands stays for a retry, so a failure here only asks for one.
-    let stagedWei = 0n;
+    // a part that lands stays for a retry, so a failure here only asks for one. Once a
+    // part went out the relay has paid for it: if the send then never goes out (forward()
+    // fails its estimate, a part reverts or is slow, the deadline is too close), the holds
+    // keep what the parts cost and the note and its sender count a revert (below).
     if (plan) {
       for (const w of writes) {
         const out = await inSendLanes(lanes, (i, nonce) =>
           walletFor(net, accounts[i]!).sendTransaction({ to: plan!.stage, data: w.data, gas: padGas(w.gas, net.chainId), nonce, chain: net.chain, account: accounts[i]!, ...fees })
         ).catch((e: unknown) => {
           if (e instanceof LockStoreDown) throw relayOff();
+          // one the node may have taken counts as out, its cost unknown
+          const failure = sendFailure(e);
+          if (failure.code === "maybe_sent" || failure.code === "rpc") written.out = written.unseen = true;
           throw explain(e, "Could not prepare this payment. Try again.");
         });
         if (!out) throw new RelayError(RELAY_BUSY_MESSAGE, 503, "busy");
+        written.out = true;
         const receipt = await pub.waitForTransactionReceipt({ hash: out.value, timeout: STAGE_RECEIPT_MS }).catch(() => null);
-        if (!receipt) throw new RelayError(STAGE_SLOW_MESSAGE, 504, "stage_slow");
+        if (!receipt) {
+          written.unseen = true;
+          throw new RelayError(STAGE_SLOW_MESSAGE, 504, "stage_slow");
+        }
+        written.wei += receipt.gasUsed * (receipt.effectiveGasPrice ?? 0n) + l1FeeOf(receipt);
+        written.gas += receipt.gasUsed;
         if (receipt.status !== "success") throw new RelayError("Could not prepare this payment. Try again.", 502, "stage_failed");
-        stagedWei += receipt.gasUsed * (receipt.effectiveGasPrice ?? 0n) + l1FeeOf(receipt);
+      }
+      // the deadline came closer while the parts went out: a send now could land after it
+      if (landBy !== undefined && nowSec() + BigInt(SWAP_SEND_MARGIN_SECONDS) > landBy) {
+        throw new RelayError(REVERT_MESSAGES.SwapExpired!, 409, "SwapExpired");
       }
       try {
         gas = await pub.estimateGas({ account, to: plan.stage, data: plan.forward });
@@ -1399,7 +1457,7 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
         });
         if (!out) throw new RelayError(RELAY_BUSY_MESSAGE, 503, "busy");
         await noteSent(out.value);
-        followSend(net, out.value, holds, { ...opts, until: opts.watchUntil ?? started + RECEIPT_WATCH_WITHIN_MS, priorWei: stagedWei });
+        followSend(net, out.value, holds, { ...opts, until: opts.watchUntil ?? started + RECEIPT_WATCH_WITHIN_MS, prior: { wei: written.wei, gas: written.gas } });
         return out.value;
       } catch (e) {
         if (e instanceof RelayError) throw e;
@@ -1430,10 +1488,26 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
   } catch (e) {
     if (!mayBeOut) {
       notSent();
-      await dropHolds(holds);
+      if (!written.out) await dropHolds(holds);
+      else await writtenNotSent(holds, written, opts.onEnd);
     }
     throw e;
   }
+}
+
+/**
+ * A staged send whose parts went out and whose own transaction never did: the relay paid for
+ * the parts and got nothing done, so it ends as a revert would. The holds keep what the parts'
+ * receipts show they cost (the hourly cap, the sender's share and revert share, the swap gas
+ * budget), or all of what they held while a part that went out has no receipt yet, and the
+ * note (or escrow) and its sender count a revert. Without this the same note could be
+ * relayed into paid writes again and again with nothing counted (review, 10 December 2026).
+ * Never throws: what failed is the send.
+ */
+async function writtenNotSent(holds: Hold[], written: { wei: bigint; gas: bigint; unseen: boolean }, onEnd: SubmitOpts["onEnd"]): Promise<void> {
+  // a part that may still land keeps every hold, as a send with no receipt does
+  if (!written.unseen) await settleHolds(holds, { status: "reverted", gasUsed: 0n, priceWei: 0n, extraWei: written.wei, priorGas: written.gas });
+  await onEnd?.("reverted")?.catch(() => {});
 }
 
 /** What a send under a gas ceiling may offer per unit of gas. */
@@ -1500,13 +1574,13 @@ function afterReply(task: () => Promise<void>): void {
 async function submitSpend(
   net: GloamNetwork,
   call: Extract<Call, { kind: "transfer" | "unshield" | "swap" | "swapV3" | "swapExit" | "nameClaim" | "montraLaunch" | "montraBuy" | "montraExit" | "move" }>,
-  opts: Pick<SubmitOpts, "afterDryRun" | "returning" | "onEnd" | "sender" | "screened" | "watchUntil" | "beforeBroadcast"> & {
+  opts: Pick<SubmitOpts, "afterDryRun" | "returning" | "onEnd" | "sender" | "screened" | "watchUntil" | "beforeBroadcast" | "landBy"> & {
     precheck?: () => Promise<void>;
     /** What the lock is on, the nullifier unless said. */
     lockOn?: Hex;
   } = {}
 ): Promise<Hex> {
-  const { precheck, lockOn, afterDryRun, returning, sender, screened, watchUntil, beforeBroadcast } = opts;
+  const { precheck, lockOn, afterDryRun, returning, sender, screened, watchUntil, beforeBroadcast, landBy } = opts;
   const isSwap = call.kind === "swap" || call.kind === "swapV3";
   // A send or cash out whose note keeps reverting on chain waits, alone, on every network,
   // so one proof can't be relayed into reverts at the relay's cost (sweep 30 November).
@@ -1552,6 +1626,7 @@ async function submitSpend(
       watchUntil,
       lock,
       beforeBroadcast,
+      landBy,
       onSent: (sent) => recordSent(key, sent),
     });
     keep = true;
@@ -1980,6 +2055,8 @@ export async function relayVaultSwap(moved: GloamNetwork, body: Record<string, u
       precheck,
       lockOn: left ? escrow : undefined,
       returning: () => refunding,
+      // a swap written in parts first needs time for them before its deadline; a refund has none
+      landBy: () => (refunding ? undefined : deadline),
       // a refund holds against its sender's refund budget, never its send share
       sender: () => sender,
       // once its proofs passed the dry run, and before they go out where anyone can read them:
@@ -2447,11 +2524,14 @@ export async function assertSwapWorthSending(
   }
 }
 
-/** Holds a swap's gas limit against the hour's budget where gas is dear. Only what a reverted one burned stays counted. */
+/**
+ * Holds a swap's gas limit against the hour's budget where gas is dear. Only what a reverted one
+ * burned stays counted: its own gas and its written parts' (a swap through a post-quantum router).
+ */
 async function holdSwap(net: GloamNetwork, gasLimit: bigint, pq = false): Promise<Hold | null> {
   if (!hasSwapFloor(net.chainId)) return null;
   const held = await takeHold(`chain:${net.chainId}`, "relay-swap-gas", Number(gasLimit), swapRevertGasHourly(pq), (end) =>
-    end.status === "reverted" ? Number(end.gasUsed) : 0
+    end.status === "reverted" ? Number(end.gasUsed + end.priorGas) : 0
   );
   if (!held) throw new RelayError(SWAPS_PAUSED_MESSAGE, 429, "swaps_paused");
   return held;
@@ -2467,7 +2547,7 @@ async function holdWaiting(net: GloamNetwork, asset: Address, amount: bigint, ga
   const floor = await readFloor(net).catch(() => null);
   const worthIt = floor !== null && noteUsd(net.chainId, asset, amount, floor.ethUsd) >= smallestSwapUsd({ ...floor, hops: 1 });
   const held = await takeHold(`chain:${net.chainId}`, "relay-waiting-gas", Number(gasLimit), worthIt ? null : WAITING_GAS_HOURLY, (end) =>
-    worthIt && end.status === "success" ? 0 : Number(end.gasUsed)
+    worthIt && end.status === "success" ? 0 : Number(end.gasUsed + end.priorGas)
   );
   if (!held) throw new RelayError(SWAPS_PAUSED_MESSAGE, 429, "swaps_paused");
   return held;
