@@ -447,8 +447,10 @@ export default function DocsPrivacyPage() {
       </p>
       <h3>Timelock on rule changes</h3>
       <p>
-        After setup, every change to how proofs, rates or prices are checked is
-        queued on-chain and can only take effect three days later, in public.
+        On mainnet an owner guard holds each vault, so the proof checker can
+        never change. A higher deposit limit, a new asset or a higher fee is
+        queued on-chain and can only take effect three days later, in public;
+        lowering a limit or the fee is instant.
       </p>
       <h3>Relay limits</h3>
       <p>

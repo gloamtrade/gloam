@@ -6,14 +6,13 @@ import { Footer } from "@/components/Footer";
 import { FlowField } from "@/components/ui/FlowField";
 import { SealedField } from "@/components/ui/SealedField";
 import { robinhood } from "@/lib/chain";
-import { joinNames, liveMainnetNames } from "@/lib/mainnet";
+import { liveMainnetNames } from "@/lib/mainnet";
 import { CopyAddress, TokenFilm } from "./TokenClient";
 import { VOTES } from "@/lib/vote/config";
 import { CASH_OUT_FEE_BPS, MAX_CASH_OUT_FEE_BPS, bpsPercent } from "@/lib/cashOutFee";
 import { BURN_ADDRESS, BUYBACKS, GLOAM_TOKEN, TREASURY_ADDRESS, buybackBurnedUnits, toUnits } from "@/lib/buybacks";
 import { readTokenLive, type TokenLive, type VaultFee } from "@/lib/tokenLive";
 import { ELYSIUM } from "@/lib/elysium";
-import { BNB } from "@/lib/bnb";
 import { chainLogoSrc } from "@/lib/chainLogo";
 import { displayAmount } from "@/lib/amountShort";
 import { PQ_EVERY_MAINNET, PQ_MAINNET, PQ_MAINNET_NAMES } from "@/lib/proofSystemCopy";
@@ -515,10 +514,6 @@ function BuybacksSection({ live }: { live: TokenLive }) {
 function SecuritySection({ live }: { live: TokenLive }) {
   const elysiumId = ELYSIUM?.chainId ?? null;
   const elysiumLive = elysiumId !== null && live.fees.some((f) => f.chainId === elysiumId);
-  const bnbId = BNB?.chainId ?? null;
-  const bnbLive = bnbId !== null && live.fees.some((f) => f.chainId === bnbId);
-  // Read 9 November 2026: owner() on these vaults is a wallet, on Elysium (and BNB Chain, born the same way) the guard.
-  const walletOwned = joinNames(live.fees.filter((f) => f.chainId !== elysiumId && f.chainId !== bnbId).map((f) => f.name));
   const items: { title: string; body: ReactNode }[] = [
     {
       title: "Open source",
@@ -534,7 +529,9 @@ function SecuritySection({ live }: { live: TokenLive }) {
       body: (
         <>
           Kann Audits reviewed the vault contracts (report of 1 November 2026) and found no Critical, High or Medium
-          issues. The swap routers, circuits, app and relay were not part of it. Read it on{" "}
+          issues. The swap routers, circuits, app and relay were not part of it
+          {PQ_MAINNET ? ", nor were the post-quantum verifiers, the move routers and GloamProofStage, which have had no outside review yet" : ""}
+          . Read it on{" "}
           <Link href="/security" className={LINK}>
             Security
           </Link>
@@ -573,11 +570,10 @@ function SecuritySection({ live }: { live: TokenLive }) {
       title: "Three days of notice",
       body: (
         <>
-          On every mainnet vault, a new proof checker, a higher fee or higher deposit limits wait three days in a public
-          queue on chain. Lowering a fee or a limit is instant.
-          {elysiumLive && <> The Elysium vault is owned by a guard contract (VaultOwnerGuard), so its proof checkers can never be replaced.</>}
-          {bnbLive && <> So is the BNB Chain vault, with a 2 of 3 multisig running its guard.</>}
-          {walletOwned && <> The {walletOwned} vaults are owned by a team wallet.</>} Follow it on{" "}
+          On every mainnet vault, a higher fee or higher deposit limits wait three days in a public queue on chain.
+          Lowering a fee or a limit is instant. A guard contract (VaultOwnerGuard) owns each vault, so its proof checkers
+          can never be replaced and its owner can never change. The Gloam Owner Safe, 2 of 3, runs the guards
+          {elysiumLive ? "; on Elysium the owner wallet does" : ""}. Follow it on{" "}
           <Link href="/transparency" className={LINK}>
             Transparency
           </Link>

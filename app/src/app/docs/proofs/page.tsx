@@ -213,7 +213,7 @@ export default function DocsProofsPage() {
           The code was
           reviewed internally before launch, and Kann Audits reviewed the vault
           contracts (<Link href="/security">report, 1 November 2026</Link>) and found no Critical, High or Medium
-          issues. The circuits were not part of that review.
+          issues. The circuits were not part of that review{PQ_MAINNET ? ", nor were the post-quantum verifiers" : ""}.
           See the <Link href="/docs/production">production gate</Link>.
         </li>
         <li>

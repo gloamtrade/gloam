@@ -1,39 +1,44 @@
 # @gloamtrade/mcp
 
-Private stablecoin payments for AI agents on Tempo, Robinhood Chain, Base and Ethereum, powered by [`@gloamtrade/sdk`](../packages/sdk). The agent pays x402 and MPP resources, holds a shielded balance and gets paid, within spending limits it cannot lift: off-chain limits this server checks, and on Tempo an access key whose cap the protocol enforces.
+Private stablecoin payments for AI agents on Tempo, Robinhood Chain, Base, Ethereum, Elysium and BNB Chain, powered by [`@gloamtrade/sdk`](../packages/sdk). The agent pays x402 and MPP resources, holds a shielded balance and gets paid, within spending limits it cannot lift: off-chain limits this server checks, and on Tempo an access key whose cap the protocol enforces.
 
-Live on mainnet on Tempo (`4217`) and Robinhood Chain (`4663`) since 21 October 2026, and on Base (`8453`) and Ethereum (`1`) since 26 October 2026 (from 0.6.1), and on Elysium (`99901`) since 9 November 2026 (`elysium-mainnet`, USDC only, gas in HYPE; from 0.9.0). Robinhood gives agents an MCP server for **public** trading. Gloam gives them one for **private** payments, so who an agent pays, and how much, stays off the public chain.
+Live on mainnet on Tempo (`4217`) and Robinhood Chain (`4663`) since 21 October 2026, and on Base (`8453`) and Ethereum (`1`) since 26 October 2026 (from 0.6.1), and on Elysium (`99901`) since 9 November 2026 (`elysium-mainnet`, USDC only, gas in HYPE; from 0.9.0), and on BNB Chain (`56`) since 19 November 2026 (from 0.10.0). Since 9 December 2026 each of these mainnets has a new vault that checks post-quantum proofs (hash-based, no trusted setup); from 0.14.1 deposits and new notes go there, and `gloam_move_to_new_vault` moves notes across from the original vault. Robinhood gives agents an MCP server for **public** trading. Gloam gives them one for **private** payments, so who an agent pays, and how much, stays off the public chain.
 
 ## Mainnet or testnet
 
 Every tool that touches a chain takes a `network`:
 
-| `network` | What it is | Assets | Keys |
+| `network` | What it is | Assets | Proofs |
 | --- | --- | --- | --- |
-| `tempo-mainnet` | Tempo mainnet | USDC.e, pathUSD, USDT0, OUSD | Final ceremony keys |
-| `robinhood-mainnet` | Robinhood Chain mainnet | USDG, GLOAM, PONS, CASHCAT, ETH, AI, ORBIO | Final ceremony keys |
-| `base-mainnet` | Base mainnet | USDC, EURC, USDT, ETH | Final ceremony keys |
-| `ethereum-mainnet` | Ethereum mainnet | USDC, USDT, USDG, PYUSD, EURC, ETH | Final ceremony keys |
-| `tempo` | Tempo testnet (Moderato) | PathUSD and other test stablecoins | Dev keys |
-| `robinhood` | Robinhood Chain testnet | Test ETH, test USDG | Dev keys |
-| `base` | Base Sepolia | Test USDC, EURC, ETH | Final ceremony keys |
-| `ethereum` | Ethereum Sepolia | Test USDC, USDG, PYUSD, EURC, ETH | Final ceremony keys |
+| `tempo-mainnet` | Tempo mainnet | USDC.e, pathUSD, USDT0, OUSD | Post-quantum |
+| `robinhood-mainnet` | Robinhood Chain mainnet | USDG, GLOAM, PONS, CASHCAT, ETH, AI, ORBIO | Post-quantum |
+| `base-mainnet` | Base mainnet | USDC, EURC, USDT, ETH | Post-quantum |
+| `ethereum-mainnet` | Ethereum mainnet | USDC, USDT, USDG, PYUSD, EURC, ETH | Post-quantum |
+| `elysium-mainnet` | Elysium mainnet | USDC | Post-quantum |
+| `bnb-mainnet` | BNB Chain mainnet | USDT, USDC, BNB, BDX | Post-quantum |
+| `tempo` | Tempo testnet (Moderato) | PathUSD and other test stablecoins | Groth16, dev keys |
+| `robinhood` | Robinhood Chain testnet | Test ETH, test USDG | Groth16, dev keys |
+| `base` | Base Sepolia | Test USDC, EURC, ETH | Post-quantum |
+| `ethereum` | Ethereum Sepolia | Test USDC, USDG, PYUSD, EURC, ETH | Groth16, final keys |
+
+Notes made in a mainnet's original vault before 9 December 2026 still prove with Groth16 and the trusted setup's final keys, there, until they move.
 
 `GLOAM_NETWORK` sets the network a tool uses when the agent names none. Unset, it is `robinhood` (testnet), as in earlier versions, so an existing setup never moves to mainnet by itself. For mainnet, set `GLOAM_NETWORK=tempo-mainnet` (or `robinhood-mainnet`, `base-mainnet` or `ethereum-mainnet`) and give the agent mainnet limits (see [Mainnet assets in limits](#mainnet-assets-in-limits)). A price an agent pays names its own network, and the server pays there only if that network is one it has a pool for.
 
 On mainnet:
 
-- **Payments, swaps, deposit limits.** On the mainnet pools this server makes deposits, private payments and sweeps, and private swaps on the mainnets with a swap router (see [Private swaps](#private-swaps)). A deposit is at most 50,000 of a stablecoin (20 ETH on Base and Ethereum, 11 ETH on Robinhood Chain, 2,500,000 GLOAM, 500 USDC on Elysium), checked before anything is proved; private payments are never limited.
+- **Payments, deposit limits.** On the mainnet pools this server makes deposits, private payments and sweeps. Private swaps are paused on every network that moved to its post-quantum vault, since the swap routers run through the original vaults (see [Private swaps](#private-swaps)). A deposit is checked against the vault's live deposit limit before anything is proved (on 10 December 2026: no limit on the stablecoins on Tempo, Base, Ethereum, BNB Chain and Robinhood Chain; 11 ETH per deposit on Robinhood Chain, 500 USDC on Elysium); private payments are never limited.
 - **Fees.** Deposits and private payments are free. Cashing out costs 0.5% (this server does not cash out; use the Gloam app or the SDK).
-- **Final keys.** Proofs for mainnet use the final keys of the 13-contributor trusted setup, downloaded from `https://www.gloam.trade/circuits/final` and checked against the SHA-256 the SDK pins. Testnet proofs use the dev keys. The two are cached apart.
-- **Review status.** The contracts and circuits were reviewed internally before launch with no Critical or High findings open, and an independent review on 23 October found no new exploitable contract flaw (fixes in the app areas it named were merged by 24 October). Kann Audits reviewed the vault contracts (report, 1 November 2026: [gloam.trade/security](https://gloam.trade/security)) and found no Critical, High or Medium issues; the routers, circuits, app, relay, this server and the SDK were not part of it. The mainnet pools are new, so the crowd of notes to hide among is small at first.
+- **Post-quantum proofs.** On a mainnet that moved, deposits, payments and sweeps prove with pq-core's hash-based prover, which needs no trusted setup and no proving keys. Its files (`pq/pq_prover.wasm` and each circuit's `.pqc` blob) download once into the artifacts cache and are checked against the SHA-256 the SDK pins. A payment or sweep proof is about 152 KB, too large for one transaction on most chains, so it goes in parts through `GloamProofStage` (from 0.15.0, from the agent's wallet too).
+- **Final keys.** Notes still in an original vault, Ethereum Sepolia and shareable proofs use the final keys of the 13-contributor trusted setup, downloaded from `https://www.gloam.trade/circuits/final` and checked against the SHA-256 the SDK pins. The Robinhood Chain and Tempo testnets use the dev keys. Each set is cached apart.
+- **Review status.** The contracts and circuits were reviewed internally before launch with no Critical or High findings open, and an independent review on 23 October found no new exploitable contract flaw (fixes in the app areas it named were merged by 24 October). Kann Audits reviewed the original vault contracts (report, 1 November 2026: [gloam.trade/security](https://gloam.trade/security)) and found no Critical, High or Medium issues; the routers, circuits, app, relay, this server and the SDK were not part of it. The post-quantum vaults run the same vault code; their verifiers, the move routers and `GloamProofStage` have had no outside review. The mainnet pools are new, so the crowd of notes to hide among is small at first.
 - **Pools come with the version.** A mainnet appears here once the SDK this package ships with has its pool. If `GLOAM_NETWORK` names a mainnet this version lacks, the server stops at startup and says so.
 - **Your own RPC.** `GLOAM_RPC_URL_4217`, `GLOAM_RPC_URL_4663`, `GLOAM_RPC_URL_8453` and `GLOAM_RPC_URL_1` point Tempo, Robinhood Chain, Base and Ethereum mainnet at another RPC (any chain id works the same way).
 
-**Base.** `GLOAM_NETWORK=base-mainnet` runs on Base mainnet (`8453`: USDC, EURC, USDT and ETH), live since 26 October 2026, and `GLOAM_NETWORK=base` on Base Sepolia (`84532`): test USDC, EURC and ETH on the mainnet pool and final keys. Base mainnet's deposit limits are 50,000 per stablecoin and 20 ETH per deposit, Base Sepolia's are 500 per stablecoin and 0.2 ETH per deposit. Both have a payment-message board.
+**Base.** `GLOAM_NETWORK=base-mainnet` runs on Base mainnet (`8453`: USDC, EURC, USDT and ETH), live since 26 October 2026, and `GLOAM_NETWORK=base` on Base Sepolia (`84532`): test USDC, EURC and ETH on the mainnet pool, which moved to a post-quantum vault like Base mainnet. Base mainnet has no deposit limit on its stablecoins or ETH today; Base Sepolia's limits are 500 per stablecoin and 0.2 ETH per deposit. Both have a payment-message board.
 
-**Ethereum.** `GLOAM_NETWORK=ethereum-mainnet` runs on Ethereum mainnet (`1`: USDC, USDT, USDG, PYUSD, EURC and ETH, 50,000 per stablecoin and 20 ETH per deposit), live since 26 October 2026. Its testnet is Ethereum Sepolia (`ethereum`), below. Gas costs more there: the Gloam relay waits while Ethereum gas is above its ceiling (3 gwei by default) and answers `gas_high`. A USDT shield clears an old USDT approval first, since Tether's token refuses to change one non-zero approval into another. `GLOAM_RPC_URL_1` points it at your own RPC.
-**Ethereum Sepolia.** `GLOAM_NETWORK=ethereum` runs on Ethereum Sepolia (`11155111`: test USDC, USDG, PYUSD, EURC and ETH on the mainnet pool and final keys). `GLOAM_RPC_URL_11155111` points it at your own RPC.
+**Ethereum.** `GLOAM_NETWORK=ethereum-mainnet` runs on Ethereum mainnet (`1`: USDC, USDT, USDG, PYUSD, EURC and ETH, with no deposit limit today), live since 26 October 2026. Its testnet is Ethereum Sepolia (`ethereum`), below. Gas costs more there: the Gloam relay waits while Ethereum gas is above its ceiling (3 gwei by default) and answers `gas_high`. A USDT shield clears an old USDT approval first, since Tether's token refuses to change one non-zero approval into another. `GLOAM_RPC_URL_1` points it at your own RPC.
+**Ethereum Sepolia.** `GLOAM_NETWORK=ethereum` runs on Ethereum Sepolia (`11155111`: test USDC, USDG, PYUSD, EURC and ETH on the mainnet pool, still Groth16 on the final keys). `GLOAM_RPC_URL_11155111` points it at your own RPC.
 **BNB Chain.** `GLOAM_NETWORK=bnb-mainnet` (chain `56`, gas in BNB: USDT and USDC with 18 decimals each, BNB, and BDX) runs on BNB Chain mainnet, live since 19 November 2026, from 0.10.0 (0.9.1 and older refuse it by name). Its public RPCs keep about a day of logs and answer an empty list for anything older, so this server checks an empty answer about old blocks and fails loudly instead of reading it as "no payments". Set `GLOAM_RPC_URL_56` to an RPC that keeps every log. Leave `decimals` out on tools there: a listed asset always counts in its own, and a value that disagrees is refused.
 
 ## Install
@@ -90,7 +95,7 @@ The server reads its environment, then `~/.gloam/agent.env` (or the file in `GLO
 | `gloam_execute_private_swap` | execute | **Real private swap.** Proves locally and sends through the Gloam relay; both new notes are kept first |
 | `gloam_finish_swap` | execute | Settle a swap whose money waits at its escrow: the refund note, or an exit to an address you name |
 | `gloam_plan_shield` | plan | Describe a shield before executing (no signing) |
-| `gloam_execute_shield` | execute | **Real private deposit** on the chosen network. Mints a note, generates the Groth16 proof server-side with that network's keys, broadcasts `shieldBound()`, and returns a note handle |
+| `gloam_execute_shield` | execute | **Real private deposit** on the chosen network. Mints a note, generates the shield proof server-side (post-quantum on a mainnet that moved, Groth16 with that network's keys elsewhere), broadcasts `shieldBound()`, and returns a note handle |
 | `gloam_execute_transfer` | execute | Public transfer of test ETH on Robinhood Chain testnet (funding while practicing). Amount and recipient are visible |
 | `gloam_list_notes` | read | This server's notes as handles (network, asset, amount, status, creating tx) and the private balance per asset. `refresh` checks pending notes on chain |
 | `gloam_move_to_new_vault` | execution | On a network moved to its post-quantum vault: moves this server's notes from the old vault to fresh notes in the new one, one whole note per transaction (the old vault keeps its cash-out fee). Not a payment, so not under the spending limits |
@@ -172,6 +177,8 @@ GLOAM_LIMIT_RECIPIENTS=any
 
 ## Private swaps
 
+Private swaps are paused while balances move to the post-quantum vaults: the live routers are bound to the original vaults, and new routers come later.
+
 A private swap takes one note out of the vault through a one-time escrow, trades it on a public DEX, and puts the result back as a new note, in one transaction the Gloam relay sends. It hides who swapped. The tokens and the amounts are public, like any trade on that DEX. The planning and the proofs are the SDK's, the same as the Gloam app's; the checks are listed below.
 
 | Tool | What it does |
@@ -183,7 +190,7 @@ A private swap takes one note out of the vault through a one-time escrow, trades
 - **One whole note.** A swap spends one note. With an `amount` below a note's value, the server first splits the note with a private send to its own notes (the amount and the change), waits for it, then swaps the note of the right size. Notes are never combined.
 - **What stops a swap, on every network.** Price impact over the owner's cap: 2% unless `GLOAM_SWAP_MAX_IMPACT_BPS` says otherwise (in basis points, 0 to 10000). An agent's `maxImpactBps` can lower it for one swap, never raise it. Two dollar stablecoins more than 2% apart. A refund note the vault couldn't take back, an output the vault doesn't take or has no room for, the relay off or over its gas ceiling, and on Ethereum a swap under the relay's smallest. Not checked: the price against the market, which the Gloam app's swap tab also weighs with prices from outside the chain; this server passes none.
 - **Limits.** A swap goes through the spending limits on the value it spends, and only when the owner lists `swap` in `tools` (`GLOAM_LIMIT_TOOLS=pay,swap`, or `"tools": [..., "swap"]` in the limits file). What it buys is limited too: one of `swapTo` when the owner sets it (`GLOAM_LIMIT_SWAP_TO=GLOAM,ETH`, or `"swapTo": ["GLOAM"]` in the file, symbols or 0x addresses), else one of the agent's own `assets`. An exit pays a public address, so it goes through the limits too, recipients included, but its amount is not counted again: the swap already counted it.
-- **Where.** Only on a network with a swap router: Robinhood Chain and Tempo mainnet today, Base and Ethereum once their routers are switched on. Elsewhere the tools say swaps aren't live there; swaps are not on Elysium yet.
+- **Where.** Paused for now. The live routers (Robinhood Chain and Tempo mainnet) are bound to the original vaults, so from 0.14.0 swaps pause on a network that moved to its post-quantum vault; new routers come later. A swap of a note still in an original vault finishes there. Base and Ethereum get swaps once their routers are switched on; swaps are not on Elysium or BNB Chain yet. Elsewhere the tools say swaps aren't live there.
 - **The relay.** `GLOAM_RELAY_URL` names a relay; unset, it is Gloam's. Swaps always go through a relay, whatever `GLOAM_USE_RELAY` says, so they need the note store (`GLOAM_NOTE_KEY`, or one derived from `GLOAM_AGENT_PRIVATE_KEY`) but no gas in the agent's wallet.
 - **Getting money back.** Before anything is sent, the server keeps both notes the swap makes: the new note, and a refund note that also holds the swap's exit key. One of them lands. If the swapped note's unshield is ever sent on its own, its money waits at the swap's escrow: `gloam_list_notes` with `refresh` says so, and `gloam_finish_swap` brings it back as the refund note. If the refund note can't take it (the vault's fee rose, or the vault has no room for it now), the exit sends it to an address you name (on routers with an exit). A swap the relay refused leaves the note spendable again, and the refund note stays kept until that note is spent. The same holds for the split before a swap and for a payment: once the relay (or the wallet's RPC) has seen a send's proof, the notes it would make are kept, marked dead, and come back if it lands after all. A swap that went out and reverted or ran out of time leaves its proof public and valid until the note is spent, so the server moves the note whole to a fresh note of its own right away (a private send through the relay); until that move lands the note is held, no tool spends it, and `gloam_list_notes` with `refresh` tries the move again.
 
@@ -523,8 +530,8 @@ Then the agent can shield into a private balance, pay for x402 and MPP resources
 
 ## Status
 
-- **Mainnet:** Tempo, Robinhood Chain, Base, Ethereum, Elysium (from 0.9.0) and BNB Chain (from 0.10.0), payments only, deposit limits, the trusted setup's final keys. Reviewed internally before launch and independently on 23 October; Kann Audits reviewed the vault contracts (report, 1 November 2026) and found no Critical, High or Medium issues.
-- **Testnet:** Tempo Moderato and Robinhood Chain testnet on dev keys; Base Sepolia and Ethereum Sepolia on the final keys.
-- **Circuit files** are fetched from `https://www.gloam.trade/circuits` (final keys under `/final`) on first use, checked against pinned SHA-256 and cached locally (`~/.gloam/circuits`, or `GLOAM_ARTIFACTS_DIR`); `GLOAM_ARTIFACTS_SOURCE` fetches them from another base URL with the same layout.
+- **Mainnet:** Tempo, Robinhood Chain, Base, Ethereum, Elysium (from 0.9.0) and BNB Chain (from 0.10.0), payments only, deposit limits, post-quantum vaults since 9 December 2026 (from 0.14.1); notes made before stay in the original vaults, on the trusted setup's final keys, until they move. Reviewed internally before launch and independently on 23 October; Kann Audits reviewed the original vault contracts (report, 1 November 2026) and found no Critical, High or Medium issues. The post-quantum verifiers, the move routers and `GloamProofStage` were not part of that review.
+- **Testnet:** Tempo Moderato and Robinhood Chain testnet on dev keys; Ethereum Sepolia on the final keys; Base Sepolia on a post-quantum vault.
+- **Circuit files** are fetched from `https://www.gloam.trade/circuits` (the post-quantum prover and blobs under `/pq`, final keys under `/final`) on first use, checked against pinned SHA-256 and cached locally (`~/.gloam/circuits`, or `GLOAM_ARTIFACTS_DIR`); `GLOAM_ARTIFACTS_SOURCE` fetches them from another base URL with the same layout.
 - **The vault's tree** is kept for the life of the server, one per chain and vault, so a payment, sweep or swap reads only the blocks since the last one. On a cold start the server fetches the vault's public leaf list from `https://www.gloam.trade/api/vault-leaves` (one request naming only the network, the same for everyone). The list is not trusted: the rebuilt root is checked against the vault, and the server walks the chain itself when it does not match or can't be fetched.
-- **Swaps.** Private swaps run here and in the Gloam app where the network has a swap router: who swapped stays private, the tokens and the amounts are public ([docs](https://gloam.trade/docs/private-swaps)). The old sealed trade is retired, and its planning tools are gone.
+- **Swaps.** Private swaps are paused while balances move to the post-quantum vaults (the live routers are bound to the original vaults). Where they run, who swapped stays private; the tokens and the amounts are public ([docs](https://gloam.trade/docs/private-swaps)). The old sealed trade is retired, and its planning tools are gone.

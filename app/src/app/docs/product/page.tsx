@@ -9,6 +9,7 @@ import { BNB, BNB_LIVE_SINCE } from "@/lib/bnb";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 import { SHOW_TESTNETS } from "@/lib/showTestnets";
 import { PQ_EVERY_MAINNET, PQ_MAINNET, PQ_MAINNET_NAMES } from "@/lib/proofSystemCopy";
+import { swapsPausedForMove } from "@/lib/vaultSwap";
 
 /** Base and Ethereum mainnet show as live once their pools are in (lib/mainnet.ts). */
 const BASE_LIVE = mainnetPool(8453) !== null;
@@ -73,7 +74,7 @@ export default function DocsProductPage() {
           {
             n: "●",
             title: "Mainnet",
-            body: `Live on Robinhood Chain and Tempo since 21 October 2026, 13:00 UTC${LATER ? `, and on ${LATER} since 26 October 2026` : ""}${ELYSIUM ? `, and on Elysium since ${ELYSIUM_LIVE_SINCE}` : ""}${BNB ? `, and on BNB Chain since ${BNB_LIVE_SINCE}` : ""}, on the same vault, the final ceremony keys and deposit limits. Direct deposits and private payments are free; a cash out costs ${CASH_OUT_FEE_PERCENT}.`,
+            body: `Live on Robinhood Chain and Tempo since 21 October 2026, 13:00 UTC${LATER ? `, and on ${LATER} since 26 October 2026` : ""}${ELYSIUM ? `, and on Elysium since ${ELYSIUM_LIVE_SINCE}` : ""}${BNB ? `, and on BNB Chain since ${BNB_LIVE_SINCE}` : ""}, ${PQ_MAINNET ? "on the same vault design, with post-quantum proofs since 9 December 2026," : "on the same vault, the final ceremony keys"} and deposit limits. Direct deposits and private payments are free; a cash out costs ${CASH_OUT_FEE_PERCENT}.`,
           },
           {
             n: "●",
@@ -83,7 +84,7 @@ export default function DocsProductPage() {
           {
             n: "●",
             title: "Shield",
-            body: `Mainnet: USDG, $GLOAM, PONS, CASHCAT, ETH, AI and ORBIO on Robinhood Chain; USDC.e, pathUSD, USDT0 and OUSD on Tempo${BASE_LIVE ? "; USDC, EURC, USDT and ETH on Base" : ""}${ETHEREUM_LIVE ? "; USDC, USDT, USDG, PYUSD, EURC and ETH on Ethereum" : ""}${ELYSIUM ? "; USDC on Elysium" : ""}${BNB ? "; USDT, USDC, BNB and BDX on BNB Chain" : ""}, under deposit limits. Testnet: also test ETH and Robinhood Chain stock tokens.`,
+            body: `Mainnet: USDG, $GLOAM, PONS, CASHCAT, ETH, AI and ORBIO on Robinhood Chain; USDC.e, pathUSD, USDT0 and OUSD on Tempo${BASE_LIVE ? "; USDC, EURC, USDT and ETH on Base" : ""}${ETHEREUM_LIVE ? "; USDC, USDT, USDG, PYUSD, EURC and ETH on Ethereum" : ""}${ELYSIUM ? "; USDC, HYPE, KNTQ and CLOAK on Elysium" : ""}${BNB ? "; USDT, USDC, BNB and BDX on BNB Chain" : ""}, under deposit limits.${SHOW_TESTNETS ? " Testnet: also test ETH and Robinhood Chain stock tokens." : ""}`,
           },
           {
             n: "●",
@@ -100,11 +101,17 @@ export default function DocsProductPage() {
             title: "Stock tokens, privately",
             body: "Hold and send Robinhood Chain stock tokens (TSLA, AMZN, PLTR, NFLX, AMD on testnet) from your private balance today.",
           },
-          {
-            n: "●",
-            title: "Private swaps",
-            body: "Mainnet on Robinhood Chain (USDG, $GLOAM, PONS, CASHCAT, WETH, stock tokens and more) and Tempo (its stablecoins). Swap from your private balance in one relayed transaction. Who swapped stays private; the amounts are public.",
-          },
+          swapsPausedForMove()
+            ? {
+                n: "!",
+                title: "Private swaps (paused)",
+                body: "Paused while balances move to the post-quantum vaults: the swap routers run through the original vaults, and new routers come later. A swap goes from your private balance in one relayed transaction. Who swapped stays private; the amounts are public.",
+              }
+            : {
+                n: "●",
+                title: "Private swaps",
+                body: "Mainnet on Robinhood Chain (USDG, $GLOAM, PONS, CASHCAT, WETH, stock tokens and more) and Tempo (its stablecoins). Swap from your private balance in one relayed transaction. Who swapped stays private; the amounts are public.",
+              },
           {
             n: "●",
             title: "Vault trade adapter (testnet)",
@@ -141,9 +148,9 @@ export default function DocsProductPage() {
             body: `Reviewed internally before launch, with no Critical or High findings open on 20 October. Kann Audits then reviewed the vault contracts (report, 1 November 2026) and found no Critical, High or Medium issues. The swap routers, circuits, app and relay were not part of it${PQ_MAINNET ? ", nor were the post-quantum verifiers and move routers" : ""}.`,
           },
           {
-            n: "○",
-            title: "Multisig owner",
-            body: "The owner moves from one wallet to a multisig.",
+            n: "●",
+            title: "Owner guards",
+            body: `A VaultOwnerGuard holds each mainnet vault${PQ_MAINNET ? ", original and post-quantum alike" : ""}, so its proof checkers and its owner can never change. The Gloam Owner Safe, 2 of 3, runs the guards${ELYSIUM ? "; on Elysium the owner wallet does" : ""}.`,
           },
           {
             n: BASE_LIVE && ETHEREUM_LIVE ? "●" : "○",
@@ -157,7 +164,7 @@ export default function DocsProductPage() {
                   n: ELYSIUM ? "●" : "○",
                   title: "Elysium",
                   body: ELYSIUM
-                    ? `The mainnet vault${KEYS} on Elysium, live since ${ELYSIUM_LIVE_SINCE}: USDC, gas in HYPE, and money brought over from other chains through Relay. Private swaps are not on Elysium yet.`
+                    ? `The mainnet vault${KEYS} on Elysium, live since ${ELYSIUM_LIVE_SINCE}: USDC, HYPE, KNTQ and CLOAK, gas in HYPE, and money brought over from other chains. Private swaps are not on Elysium yet.`
                     : `Coming: the mainnet vault${KEYS} on Elysium, USDC first, gas in HYPE.`,
                 },
               ]
@@ -190,7 +197,7 @@ export default function DocsProductPage() {
         <li>No fake “private success” screens</li>
         <li>No claims past what the contracts actually do</li>
         <li>
-          Mainnet only on the final ceremony keys, under deposit limits, and
+          Mainnet never on development keys, always under deposit limits, and
           with what is still ahead said plainly
         </li>
       </ul>

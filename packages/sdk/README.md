@@ -1,8 +1,8 @@
 # @gloamtrade/sdk
 
-**Private stablecoin payments for apps and agents on Robinhood Chain, Tempo, Base and Ethereum, as a package.**
+**Private stablecoin payments for apps and agents on Robinhood Chain, Tempo, Base, Ethereum, Elysium and BNB Chain, as a package.**
 
-Add shielded balances, private payments, and selective disclosure to any app or agent on Robinhood Chain, Tempo, Base, Ethereum, Elysium or BNB Chain. Live on all six mainnets (Elysium from 0.7.0, BNB Chain from 0.8.0), and since 0.13.1 every mainnet vault checks post-quantum proofs: hash-based, with no trusted setup. Real zero-knowledge proofs, no proving stack to build from scratch.
+Add shielded balances, private payments, and selective disclosure to any app or agent on Robinhood Chain, Tempo, Base, Ethereum, Elysium or BNB Chain. Live on all six mainnets (Elysium from 0.7.0, BNB Chain from 0.8.0), and since 0.13.1 each mainnet's current vault checks post-quantum proofs: hash-based, with no trusted setup. Real zero-knowledge proofs, no proving stack to build from scratch.
 
 [![npm version](https://img.shields.io/npm/v/@gloamtrade/sdk?color=0B0C0E&label=npm)](https://www.npmjs.com/package/@gloamtrade/sdk)
 [![license](https://img.shields.io/npm/l/@gloamtrade/sdk?color=0B0C0E)](https://github.com/gloamtrade/gloam/blob/main/packages/sdk/LICENSE)
@@ -45,7 +45,7 @@ Add shielded balances, private payments, and selective disclosure to any app or 
 
 Public chains are public ledgers. Every balance and every payment is visible on-chain and copyable by anyone. For a business that means payroll and suppliers are exposed. For an agent it means the entire strategy leaks on the first payment.
 
-Gloam is the shielded layer on top of Robinhood Chain, Tempo, Base and Ethereum, and `@gloamtrade/sdk` is that layer as a dependency. Deposit into a private balance, move value with the amount hidden, and prove a holding to one chosen party without revealing anything else. Every private action is backed by a real Groth16 proof verified on-chain. Nothing is a mock. If a path cannot be made private, it stays disabled rather than pretending.
+Gloam is the shielded layer on top of Robinhood Chain, Tempo, Base, Ethereum, Elysium and BNB Chain, and `@gloamtrade/sdk` is that layer as a dependency. Deposit into a private balance, move value with the amount hidden, and prove a holding to one chosen party without revealing anything else. Every private action is backed by a real zero-knowledge proof verified on chain: post-quantum (hash-based) on the mainnet vaults, Groth16 on the original vaults and the dev-key testnets. Nothing is a mock. If a path cannot be made private, it stays disabled rather than pretending.
 
 The Gloam vault app is the reference implementation, not a special case. The same core that powers it is what you install here.
 
@@ -62,10 +62,10 @@ The Gloam vault app is the reference implementation, not a special case. The sam
 
 ```bash
 npm install @gloamtrade/sdk viem
-npm install snarkjs   # optional peer, needed only when you generate proofs
+npm install snarkjs   # optional peer, needed only for Groth16 proofs
 ```
 
-`viem` handles signing and RPC. `snarkjs` is a lazy peer, imported dynamically only inside the prover, so it is required only for paths that generate a proof (shield, unshield, transfer, disclosure).
+`viem` handles signing and RPC. The post-quantum prover needs no peer: `pqWasmBackend` runs the pinned WebAssembly build (`PQ_ARTIFACTS`). `snarkjs` is a lazy peer, imported dynamically only inside the Groth16 prover (`artifactProver`, `proveGroth16`), so it is required only for Groth16 proofs: notes still in the original vaults, the testnets that keep Groth16, and shareable proofs (disclosure, funds, payment, payroll total).
 
 Prefer to start from a working app instead of wiring it yourself:
 
@@ -77,18 +77,20 @@ That scaffolds a Next.js app already wired to the SDK. See [create-gloam-app](ht
 
 ## Networks: mainnet and testnet
 
-Gloam runs on six chains, each with a mainnet and, all but Elysium and BNB Chain, a testnet. They are separate pools of the same design, not a bridge. Robinhood Chain and Tempo mainnet are live since 21 October 2026, Base and Ethereum mainnet since 26 October 2026 (from 0.4.1), Elysium mainnet since 9 November 2026 (from 0.7.0, [Elysium](#elysium)).
+Gloam runs on six chains, each with a mainnet and, all but Elysium and BNB Chain, a testnet. They are separate pools of the same design, not a bridge. Robinhood Chain and Tempo mainnet are live since 21 October 2026, Base and Ethereum mainnet since 26 October 2026 (from 0.4.1), Elysium mainnet since 9 November 2026 (from 0.7.0, [Elysium](#elysium)), BNB Chain mainnet since 19 November 2026 (from 0.8.0).
 
-| Network | Key | Chain id | Pool | Assets (deposit limit per deposit / total) | Keys |
-| --- | --- | --- | --- | --- | --- |
-| Robinhood Chain | `robinhood-mainnet` | `4663` | `0x39e28cde55cab798874746ac52cb4b5cc99a0194` (block `94194599`) | USDG (50,000 / 2,500,000), $GLOAM (2,500,000 / 25,000,000), PONS (390,000 / 9,800,000), CASHCAT (960,000 / 24,000,000), ETH (11 / 110), AI (400,000 / 4,000,000), ORBIO (1,000,000 / 10,000,000); GRIFT (no limit) once its timelocked change lands | Final |
-| Tempo | `tempo-mainnet` | `4217` | `0x39e28cde55cab798874746ac52cb4b5cc99a0194` (block `45172561`) | USDC.e, pathUSD, USDT0, OUSD (50,000 / 2,500,000 each) | Final |
-| Base | `base-mainnet` | `8453` | `0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194` (block `53109632`) | USDC, EURC, USDT (50,000 / 2,500,000 each), ETH (20 / 1,000) | Final |
-| Ethereum | `ethereum-mainnet` | `1` | `0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194` (block `26276183`) | USDC, USDT, USDG, PYUSD, EURC (50,000 / 2,500,000 each), ETH (20 / 1,000) | Final |
-| Elysium | `elysium-mainnet` | `99901` | `0x89d3042390204f57b8b4F8949D3c2203E4002164` (block `3248495`) | USDC (500 / 25,000), HYPE (12 / 600), KNTQ (1,400 / 70,000) | Final |
-| BNB Chain (from 0.8.0) | `bnb-mainnet` | `56` | `0x89d3042390204f57b8b4F8949D3c2203E4002164` (block `134431196`) | USDT, USDC, BNB (no limit), BDX `0x9d10…c633`, Beldex's own BEP-20 (100,000 / 2,000,000, from 0.8.1); USDT and USDC have 18 decimals here | Final |
-| Robinhood Chain testnet | `robinhood` | `46630` | `0x72406D9597807A46f730d8b4fDBC5aC45Dc1d740` | Test ETH, test USDG, stock tokens | Dev |
-| Tempo testnet (Moderato) | `tempo` | `42431` | `0x841DC046Ea3CC842BA3A855731472c6Eb0F2d5eb` | PathUSD and other test stablecoins | Dev |
+Since 9 December 2026 each mainnet has a new, post-quantum vault (from 0.13.1). New deposits go there. `mainnetNetwork()` still returns the original vault; `pqNetwork(mainnetNetwork(...))` points the network at the new one and keeps the original as `legacyPool`. Deposit limits are per asset and are raised only through the vault's timelock, so read them live (`readDepositLimit`, or [gloam.trade/verify#contracts](https://gloam.trade/verify#contracts)); the figures below were read on chain on 10 December 2026.
+
+| Network | Key | Chain id | Vault (`pqNetwork`) | Original vault (`mainnetNetwork`) | Assets (deposit limit per deposit / total) | Proofs |
+| --- | --- | --- | --- | --- | --- | --- |
+| Robinhood Chain | `robinhood-mainnet` | `4663` | `0xc62c2485f9cd4485f506be5f8a897645e7cf387e` (block `133321069`) | `0x39e28cde55cab798874746ac52cb4b5cc99a0194` (block `94194599`) | USDG, $GLOAM, PONS, CASHCAT, GRIFT (no limit), ETH (11 / 110), AI (400,000 / 4,000,000), ORBIO (1,000,000 / 10,000,000) | Post-quantum |
+| Tempo | `tempo-mainnet` | `4217` | `0x9d32c9412d7766d303f33f8188b786d0ab2d1a09` (block `52937341`) | `0x39e28cde55cab798874746ac52cb4b5cc99a0194` (block `45172561`) | USDC.e, pathUSD, USDT0, OUSD (no limit) | Post-quantum |
+| Base | `base-mainnet` | `8453` | `0xecba273cbece6b3b26d8f5c95c52a9685fab45c6` (block `67978015`) | `0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194` (block `53109632`) | USDC, EURC, USDT, ETH (no limit) | Post-quantum |
+| Ethereum | `ethereum-mainnet` | `1` | `0x0754b84232f18f6718cf4b7fc6463863a7dae51d` (block `26589843`) | `0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194` (block `26276183`) | USDC, USDT, USDG, PYUSD, EURC, ETH (no limit) | Post-quantum |
+| Elysium | `elysium-mainnet` | `99901` | `0x10c4b04c78c9d4713877f36f0ded13ac61f487e1` (block `20559329`) | `0x89d3042390204f57b8b4F8949D3c2203E4002164` (block `3248495`) | USDC (500 / 25,000), HYPE (12 / 600), KNTQ (1,400 / 70,000) | Post-quantum |
+| BNB Chain (from 0.8.0) | `bnb-mainnet` | `56` | `0x0fc0f7748907300c7f518ae6d5da4d501b5888a2` (block `138264905`) | `0x89d3042390204f57b8b4F8949D3c2203E4002164` (block `134431196`) | USDT, USDC, BNB (no limit), BDX `0x9d10…c633`, Beldex's own BEP-20 (100,000 / 2,000,000, from 0.8.1); USDT and USDC have 18 decimals here | Post-quantum |
+| Robinhood Chain testnet | `robinhood` | `46630` | `0x72406D9597807A46f730d8b4fDBC5aC45Dc1d740` | (has not moved) | Test ETH, test USDG, stock tokens | Groth16, dev keys |
+| Tempo testnet (Moderato) | `tempo` | `42431` | `0x841DC046Ea3CC842BA3A855731472c6Eb0F2d5eb` | (has not moved) | PathUSD and other test stablecoins | Groth16, dev keys |
 
 ```ts
 import { mainnetNetwork, gloamNetworks, getGloamNetwork, GLOAM_NETWORKS } from "@gloamtrade/sdk";
@@ -105,42 +107,42 @@ What is different on mainnet:
 
 - **Post-quantum vaults.** Since 9 December 2026 every EVM mainnet has a new vault that checks hash-based proofs, with no trusted setup and no proving keys (`PQ_VAULTS`). `pqNetwork(net)` points a network at it (`proofSystem: "pq"`) and keeps the old vault as `legacyPool`, with the move router; prove with `pqProver` and `pqWasmBackend`, from the files pinned in `PQ_ARTIFACTS`. A deposit proof is about 61 KB, a payment or cash-out proof about 152 KB. Steps: [gloam.trade/docs/quickstart](https://gloam.trade/docs/quickstart).
 - **Old vaults and final keys.** Notes made before the move stay in the old vault until their owner moves them (`buildVaultMove`, one note per transaction through the move router; the old vault's cash-out fee comes off). The old vaults check Groth16 proofs made with the final keys of the 13-contributor trusted setup (drand round 6561386, release `ceremony-final`); the Robinhood Chain and Tempo testnets keep the single-party dev keys. For those, prove with `circuitArtifactUrls(circuit, chainId)`, which picks the right key set. Shareable proofs (funds, payment, payroll total) stay Groth16 on the final keys, checked off chain.
-- **Payments only.** The mainnet pools (`ShieldPoolPayments`) take deposits, private payments and cash outs, and have no swap code. Private swaps go through a separate router, on the mainnets listed in the [docs](https://gloam.trade/docs/private-swaps); from 0.5.0 this SDK builds them too ([Private swaps](#private-swaps)). On Robinhood Chain mainnet, stock tokens go in and out of the private balance through those swaps; this SDK does not list them as deposit assets.
-- **Deposit limits.** 50,000 per deposit and 2,500,000 in total for each stablecoin, 20 and 1,000 for ETH on Base and Ethereum, 2,500,000 and 25,000,000 for $GLOAM, 500 and 25,000 for USDC on Elysium, 12 and 600 for HYPE and 1,400 and 70,000 for KNTQ there. On Robinhood Chain, ETH (11 per deposit, 110 in total), AI (400,000 and 4,000,000) and ORBIO (1,000,000 and 10,000,000) opened on 3 November 2026. From 0.4.2 the SDK reads the limits live from the vault (`readDepositLimit`, `assertDepositWithinLiveLimit`); the `depositLimit` on each asset holds the limit read on chain on 2 November 2026. Pass `client` (a viem public client on that chain) to `buildShieldBoundIntent` and it refuses an amount over the vault's live per-deposit limit, or over the room left under its total, before it proves. If the vault can't be read, nothing is refused: the vault enforces its own limits. An unlisted asset is refused either way. Cash outs and private payments are never limited.
+- **Payments only.** The mainnet pools (`ShieldPoolPayments`) take deposits, private payments and cash outs, and have no swap code. Private swaps go through a separate router; from 0.5.0 this SDK builds them too ([Private swaps](#private-swaps)). The live routers are bound to the original vaults, so private swaps are paused while balances move to the new vaults (see the [docs](https://gloam.trade/docs/private-swaps)). On Robinhood Chain mainnet, stock tokens go in and out of the private balance through those swaps; this SDK does not list them as deposit assets.
+- **Deposit limits.** Set per asset in each vault, and raised only through its timelock. Read on chain on 10 December 2026: no limit on the stablecoins and ETH on Ethereum, Base and Tempo, or on USDG, $GLOAM, PONS, CASHCAT and GRIFT on Robinhood Chain; on Robinhood Chain ETH 11 per deposit and 110 in total, AI 400,000 and 4,000,000, ORBIO 1,000,000 and 10,000,000; on Elysium USDC 500 and 25,000, HYPE 12 and 600, KNTQ 1,400 and 70,000; on BNB Chain BDX 100,000 and 2,000,000, with no limit on USDT, USDC and BNB. From 0.4.2 the SDK reads the limits live from the vault (`readDepositLimit`, `assertDepositWithinLiveLimit`); the static `depositLimit` on each asset is older (read on 2 November 2026) and can be stricter than the vault. Pass `client` (a viem public client on that chain) to `buildShieldBoundIntent` and it refuses an amount over the vault's live per-deposit limit, or over the room left under its total, before it proves. If the vault can't be read, nothing is refused: the vault enforces its own limits. An unlisted asset is refused either way. Cash outs and private payments are never limited.
 - **Fees.** Deposits and private payments are free. A cash out costs 0.5% (0.25% until 3 November 2026): the pool keeps `cashOutFee(amount, bps)` and sends the rest. The owner can change the fee through the vault's timelock, so from 0.5.0 `readCashOutFeeBps(client, pool)` reads it live; the swap planner always does, and `buildUnshieldIntent` does when you pass `client`.
 - **Pools come with the SDK version.** Mainnet pool addresses live in `MAINNET_POOLS`. If your SDK version has no pool for a mainnet, `mainnetNetwork()` returns `null` and the builders refuse that chain id rather than guess. Update the SDK, or pass `poolAddress` yourself.
 
-The builders still default to Robinhood Chain testnet when you pass no `chainId`, so code written for 0.0.x keeps working. For mainnet, pass the network explicitly, as below. The vault has the same address on every mainnet, so it can't say which chain you mean: from 0.4.4 a builder given a mainnet vault as `poolAddress` and no `chainId` throws and asks for it, before it proves.
+The builders still default to Robinhood Chain testnet when you pass no `chainId`, so code written for 0.0.x keeps working. For mainnet, pass the network explicitly, as below. The original vault has the same address on four mainnets, so it can't say which chain you mean: from 0.4.4 a builder given a mainnet vault as `poolAddress` and no `chainId` throws and asks for it, before it proves.
 
 ### Base
 
-Base is the third chain. Base mainnet is live since 26 October 2026: from 0.4.1, `mainnetNetwork("base")` returns its vault (`0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194`, deploy block `53109632`). Base Sepolia, the testnet, is in 0.3.0: `testnetNetwork("base")` returns its vault (`0x39e28cde55cab798874746ac52cb4b5cc99a0194`, deploy block `49802958`) and its payment-message board, and it runs the mainnet pool and final keys.
+Base is the third chain. Base mainnet is live since 26 October 2026: from 0.4.1, `mainnetNetwork("base")` returns its original vault (`0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194`, deploy block `53109632`), and from 0.13.1 `pqNetwork` points it at the post-quantum vault (`0xecba273cbece6b3b26d8f5c95c52a9685fab45c6`, block `67978015`). Base Sepolia, the testnet, is in 0.3.0: `testnetNetwork("base")` returns its original vault (`0x39e28cde55cab798874746ac52cb4b5cc99a0194`, deploy block `49802958`) and its payment-message board; it moved to a post-quantum vault too (`0xe5449fdd96072c44fca678bcc5cc3733ba4a8e7c`, block `69176321`).
 
-| Network | Key | Chain id | Assets (deposit limit per deposit / total) | Keys |
+| Network | Key | Chain id | Assets (deposit limit per deposit / total) | Proofs |
 | --- | --- | --- | --- | --- |
-| Base | `base-mainnet` | `8453` | USDC, EURC, USDT (50,000 / 2,500,000 each), ETH (20 / 1,000) | Final |
-| Base testnet (Sepolia) | `base` | `84532` | Test USDC and EURC from Circle's faucet (500 / 25,000 each), test ETH (0.2 / 10) | Final |
+| Base | `base-mainnet` | `8453` | USDC, EURC, USDT, ETH (no limit) | Post-quantum |
+| Base testnet (Sepolia) | `base` | `84532` | Test USDC and EURC from Circle's faucet (500 / 25,000 each), test ETH (0.2 / 10) | Post-quantum |
 
-Base Sepolia is a testnet, but it runs the mainnet pool (`ShieldPoolPayments`) on the final keys, with the same listed assets as Base mainnet, its own deposit limits and a 0.25% cash-out fee (Base mainnet's is 0.5%), so a test there runs the same code as Base mainnet. Both Base pools take native ETH, and both have a payment-message board (`payMemoBoardFor(8453)`, `payMemoBoardFor(84532)`). The bridge (through Relay) brings USDC into Base mainnet since 26 October 2026; private swaps on Base come later.
+Base Sepolia is a testnet, but it runs the mainnet pool (`ShieldPoolPayments`), post-quantum like Base mainnet, with the same listed assets, its own deposit limits and a 0.25% cash-out fee (Base mainnet's is 0.5%), so a test there runs the same code as Base mainnet. Both Base pools take native ETH, and both have a payment-message board (`payMemoBoardFor(8453)`, `payMemoBoardFor(84532)`). The bridge (through Relay) brings USDC into Base mainnet since 26 October 2026; private swaps on Base come later.
 
 ### Ethereum
 
-Ethereum mainnet is the fourth chain, live since 26 October 2026: from 0.4.1, `mainnetNetwork("ethereum")` returns its vault (`0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194`, deploy block `26276183`) and its payment-message board (`payMemoBoardFor(1)`). Its testnet is Ethereum Sepolia (below), `testnetNetwork("ethereum")`.
+Ethereum mainnet is the fourth chain, live since 26 October 2026: from 0.4.1, `mainnetNetwork("ethereum")` returns its original vault (`0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194`, deploy block `26276183`) and its payment-message board (`payMemoBoardFor(1)`), and from 0.13.1 `pqNetwork` points it at the post-quantum vault (`0x0754b84232f18f6718cf4b7fc6463863a7dae51d`, block `26589843`). Its testnet is Ethereum Sepolia (below), `testnetNetwork("ethereum")`.
 
-| Network | Key | Chain id | Assets (deposit limit per deposit / total) | Keys |
+| Network | Key | Chain id | Assets (deposit limit per deposit / total) | Proofs |
 | --- | --- | --- | --- | --- |
-| Ethereum | `ethereum-mainnet` | `1` | USDC, USDT, USDG, PYUSD, EURC (50,000 / 2,500,000 each), ETH (20 / 1,000) | Final |
+| Ethereum | `ethereum-mainnet` | `1` | USDC, USDT, USDG, PYUSD, EURC, ETH (no limit) | Post-quantum |
 
 - **USDT approvals.** Tether's `approve()` refuses to change one non-zero allowance into another. Before a USDT deposit, ask `approvalSteps(chainId, token, allowance, amount)`: it returns the exact `approve(pool, value)` calls to send in order (`[0, amount]` when a stale allowance is in the way, `[]` when the allowance already covers it).
 - **EURC is a euro stablecoin.** Never count it as a dollar.
-- **Gas.** A private send costs about 1.9M gas and a cash out about 0.5M to 0.7M. On Ethereum that adds up, so the Gloam relay stops relaying while gas is above its ceiling (3 gwei by default) and says so; you can still submit yourself.
+- **Gas.** On the post-quantum vault a private send takes about 10M gas, a cash out about 9M and a deposit about 6M (on the original vault, with Groth16: about 1.9M for a send and 0.5M to 0.7M for a cash out). On Ethereum that adds up, so the Gloam relay stops relaying while gas is above its ceiling (3 gwei by default) and says so; you can still submit yourself.
 - **RPC.** `ETHEREUM_MAINNET_CHAIN` reads through MEV Blocker (`rpc.mevblocker.io`), which keeps old state and serves `eth_getLogs` over 10,000-block ranges. Use your own RPC for heavy reads.
 - The bridge (through Relay) brings USDC into Ethereum, as into Base. Private swaps there follow the next router: see the [docs](https://gloam.trade/docs/private-swaps).
 ### Ethereum Sepolia
 
-| Network | Key | Chain id | Assets (deposit limit per deposit / total) | Keys |
+| Network | Key | Chain id | Assets (deposit limit per deposit / total) | Proofs |
 | --- | --- | --- | --- | --- |
-| Ethereum Sepolia | `ethereum` | `11155111` | Test USDC and EURC (Circle), test USDG and PYUSD (Paxos), 500 / 25,000 each; ETH (0.2 / 10) | Final |
+| Ethereum Sepolia | `ethereum` | `11155111` | Test USDC and EURC (Circle), test USDG and PYUSD (Paxos), 500 / 25,000 each; ETH (0.2 / 10) | Groth16, final keys |
 
 - **RPC.** `ETHEREUM_SEPOLIA_CHAIN` reads through publicnode, which is at the chain head but keeps only about the last 10,000 blocks of logs, receipts and state. Older reads go to Tenderly's public gateway (`ETHEREUM_SEPOLIA_HISTORY_RPC`, the network's `historyRpc`), which keeps everything but can trail the head by a minute or two. `gloamReadTransport(network)` splits reads that way for you: build the public client you sync the tree and wait for receipts with on it.
 
@@ -150,7 +152,7 @@ Ethereum mainnet is the fourth chain, live since 26 October 2026: from 0.4.1, `m
 
 Elysium mainnet is live since 9 November 2026. Elysium is Kinetiq's Hyperliquid L2, an Arbitrum Orbit chain with HYPE as its gas coin. The SDK knows it as `elysium-mainnet` (chain id `99901`), with its values in one file, `src/elysium.ts` (`ELYSIUM_MAINNET`, `elysiumMainnetConfig()`). They are in from 0.7.0; 0.6.0 and older return `null` for `mainnetNetwork("elysium")` and refuse its chain id.
 
-- The vault is `ShieldPoolPayments` on the final keys, at its own address (`0x89d3042390204f57b8b4F8949D3c2203E4002164`, deploy block `3248495`), owned from its deploy by a `VaultOwnerGuard`. USDC only (500 per deposit, 25,000 in total), the 0.5% cash-out fee. Gas is paid in HYPE; HYPE itself is not listed as a deposit. Its payment-message board is `0xB99DB19CdEAF3779013a75F2Cb7a13d0eecd075a` (block `6033047`, from 0.7.1, `payMemoBoardFor(99901)`), deployed by Cloak from `GloamPayMemo` unchanged, with the same runtime code as the other boards and no owner.
+- The original vault is `ShieldPoolPayments` at its own address (`0x89d3042390204f57b8b4F8949D3c2203E4002164`, deploy block `3248495`), owned from its deploy by a `VaultOwnerGuard`. Since 9 December 2026 new deposits go to the post-quantum vault (`0x10c4b04c78c9d4713877f36f0ded13ac61f487e1`, block `20559329`, through `pqNetwork`): USDC (500 per deposit, 25,000 in total), HYPE (12 / 600) and KNTQ (1,400 / 70,000), with the 0.5% cash-out fee. Gas is paid in HYPE. Its payment-message board is `0xB99DB19CdEAF3779013a75F2Cb7a13d0eecd075a` (block `6033047`, from 0.7.1, `payMemoBoardFor(99901)`), deployed by Cloak from `GloamPayMemo` unchanged, with the same runtime code as the other boards and no owner.
 - Elysium testnet (`99801`, key `elysium`, `testnetNetwork("elysium")`, test USDC, final keys) stays `null` until its pool is in `ELYSIUM_TESTNET`.
 - Not on Elysium yet: private swaps (`planVaultSwap` refuses with "Private swaps are not on Elysium yet").
 - Assets: USDC, native HYPE (`NATIVE_ASSET`, `nativeShield: true`) and KNTQ (`ELYSIUM_MAINNET_KNTQ`), listed from 0.14.1. With 0.14.0 and older, pass `client` to `buildShieldBoundIntent` for HYPE or KNTQ: it then follows the vault's live limit instead of the static list.
@@ -289,31 +291,56 @@ The pool enforces a proof at deposit, so `buildShieldBoundIntent` mints the note
 ```ts
 import {
   mainnetNetwork,
+  pqNetwork,
+  pqProver,
+  pqWasmBackend,
   buildShieldBoundIntent,
-  artifactProver,
-  circuitArtifactUrls,
+  GLOAM_ARTIFACTS_URL,
+  PQ_ARTIFACTS,
+  CIRCUIT_SHA256,
   TEMPO_USDCE,
   gloamReadTransport,
+  type PqCircuit,
 } from "@gloamtrade/sdk";
 import { createWalletClient, createPublicClient, http, erc20Abi, parseUnits } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
-const net = mainnetNetwork("tempo");          // Tempo mainnet
-if (!net) throw new Error("This SDK version has no Tempo mainnet pool yet.");
+const tempo = mainnetNetwork("tempo");        // Tempo mainnet (the original vault)
+if (!tempo) throw new Error("This SDK version has no Tempo mainnet pool yet.");
+const net = pqNetwork(tempo);                 // the post-quantum vault: net.proofSystem === "pq"
 
 const account = privateKeyToAccount(process.env.PRIVATE_KEY as `0x${string}`);
 const wallet = createWalletClient({ account, chain: net.chain, transport: http(net.rpcUrl) });
 // Reads at the chain head, and old logs from a full-history RPC where the network names one (net.historyRpc).
 const publicClient = createPublicClient({ chain: net.chain, transport: gloamReadTransport(net) });
-const amount = parseUnits("25", 6);           // 25 USDC.e, within the vault's deposit limit (read live below)
+const amount = parseUnits("25", 6);           // 25 USDC.e; the vault's live deposit limit is checked below
 
-// 1. Mint the note and generate the shield proof with the mainnet (final) keys.
+// Fetch a prover file and refuse it unless its SHA-256 is the pinned one.
+async function pinned(file: string, sha256: string): Promise<Uint8Array> {
+  const bytes = new Uint8Array(await (await fetch(`${GLOAM_ARTIFACTS_URL}/${file}`)).arrayBuffer());
+  const hex = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+  if (hex !== sha256) throw new Error(`${file} does not match its pin`);
+  return bytes;
+}
+const backend = await pqWasmBackend(await pinned(PQ_ARTIFACTS.prover.file, PQ_ARTIFACTS.prover.sha256));
+// A prover for one circuit on a post-quantum vault: "shield", "transfer" or "unshield".
+const pqProve = (circuit: PqCircuit) =>
+  pqProver({
+    backend,
+    circuit,
+    load: async () => ({
+      blob: await pinned(PQ_ARTIFACTS.blob[circuit].file, PQ_ARTIFACTS.blob[circuit].sha256),
+      wasm: await pinned(`${circuit}.wasm`, CIRCUIT_SHA256.wasm[circuit]),
+    }),
+  });
+
+// 1. Mint the note and make the post-quantum shield proof (about 61 KB).
 const intent = await buildShieldBoundIntent({
   chainId: net.chainId,
   poolAddress: net.pool,
   asset: TEMPO_USDCE,
   amountWei: amount,
-  prover: artifactProver(circuitArtifactUrls("shield", net.chainId)),
+  prover: pqProve("shield"),
   client: publicClient, // checks the vault's live deposit limits before proving
 });
 
@@ -333,9 +360,9 @@ const hash = await wallet.writeContract({
 saveSecret(intent.note.commitment, intent.note.secret);
 ```
 
-On Robinhood Chain mainnet use `mainnetNetwork("robinhood")` with `RH_MAINNET_USDG` (or `GLOAM_TOKEN`, `RH_MAINNET_PONS`, `RH_MAINNET_CASHCAT`, `RH_MAINNET_AI`, `RH_MAINNET_ORBIO`, or `NATIVE_ASSET` for ETH). Gas is ETH on Robinhood Chain and a USD stablecoin on Tempo.
+On Robinhood Chain mainnet use `pqNetwork(mainnetNetwork("robinhood")!)` with `RH_MAINNET_USDG` (or `GLOAM_TOKEN`, `RH_MAINNET_PONS`, `RH_MAINNET_CASHCAT`, `RH_MAINNET_AI`, `RH_MAINNET_ORBIO`, or `NATIVE_ASSET` for ETH). Gas is ETH on Robinhood Chain and a USD stablecoin on Tempo.
 
-To practice for free first, use a testnet: `GLOAM_NETWORKS.tempo` (test PathUSD from the Tempo faucet) or `GLOAM_NETWORKS.robinhood` (test ETH and test USDG). The same code works with that network's `chainId`, `pool` and assets, and `circuitArtifactUrls` picks the dev keys.
+The Robinhood Chain and Tempo testnets (`GLOAM_NETWORKS.robinhood`, `GLOAM_NETWORKS.tempo`) have not moved: their vaults check Groth16 proofs with the dev keys, so prove there with `artifactProver(circuitArtifactUrls("shield", chainId))`. A note made in an original mainnet vault before the move proves with Groth16 and the final keys the same way.
 
 The minimal ABI fragment for the one call you make:
 
@@ -352,7 +379,7 @@ const shieldBoundAbi = [{
 }] as const;
 ```
 
-Circuit files are served at [www.gloam.trade/circuits](https://www.gloam.trade/circuits): the dev keys at the root, the final keys under `/circuits/final`. `circuitArtifactUrls` returns the right URLs; in the browser pass them straight to `artifactProver`. In node, snarkjs proves from local files, so download them first and check them against `CIRCUIT_SHA256`. The full walkthrough, including confirming the deposit and cashing out, is in the [quickstart](https://gloam.trade/docs/quickstart).
+Circuit files are served at [www.gloam.trade/circuits](https://www.gloam.trade/circuits): the post-quantum prover and circuit blobs under `/circuits/pq` (pinned in `PQ_ARTIFACTS`), the witness generators at the root, and for Groth16 the dev keys at the root and the final keys under `/circuits/final`. For Groth16, `circuitArtifactUrls` returns the right URLs; in the browser pass them straight to `artifactProver`. In node, snarkjs proves from local files, so download them first and check them against `CIRCUIT_SHA256`. The full walkthrough, including confirming the deposit and cashing out, is in the [quickstart](https://gloam.trade/docs/quickstart).
 
 ## How it works
 
@@ -363,7 +390,7 @@ commitment = Poseidon(secret, amount, asset)
 nullifier  = Poseidon(secret, commitment)
 ```
 
-Shielding inserts the `commitment` as a leaf in a depth-20 incremental Merkle tree. The `secret` is the only spend authority and never leaves the client. Spending (send, cash out, trade) proves in zero knowledge that you know the secret for a commitment in the tree, and publishes the `nullifier` so it cannot be spent twice, all without revealing which note. The chain verifies a Groth16 proof, never your identity or size.
+Shielding inserts the `commitment` as a leaf in a depth-20 incremental Merkle tree. The `secret` is the only spend authority and never leaves the client. Spending (send, cash out, trade) proves in zero knowledge that you know the secret for a commitment in the tree, and publishes the `nullifier` so it cannot be spent twice, all without revealing which note. The chain verifies the proof (post-quantum on the new vaults, Groth16 on the original ones), never your identity or size.
 
 The note commitment binds the asset, so one pool holds several assets (stablecoins, $GLOAM, and on testnet ETH and stock tokens) without mixing them up.
 
@@ -393,6 +420,8 @@ interface IntentExec {
 You always sign and broadcast yourself. The SDK never holds a key.
 
 ## Cash out (unshield)
+
+**Which prover.** The spend examples below pass `artifactProver(circuitArtifactUrls(...))`, the Groth16 prover: right for a note in an original mainnet vault (`net.legacyPool`) or on a testnet that keeps Groth16. On a network pointed at its post-quantum vault (`pqNetwork`), pass `pqProve("unshield")` or `pqProve("transfer")` from the [quickstart](#quickstart-shield-your-first-note) instead. A post-quantum cash out or send (about 152 KB) is too large for one transaction on most chains: `stagePlan(chainId, pool, data)` returns the parts to write through `GloamProofStage` first (`writeStagedParts`) and the `forward()` call to send last, or null when the call fits. The Gloam relay does this for you.
 
 A spend needs a membership path, which needs the current tree. `syncTree` rebuilds it from chain (replaying `Shielded`, `Transferred`, and `SealedSwapped` leaves in order, so the root stays correct after any transfer). Then `buildUnshieldIntent` builds the witness and the proof. On exit, the amount, asset, and recipient become public. The source note stays unlinkable via the nullifier.
 
@@ -464,7 +493,7 @@ Private payments are free and have no limit. Every network, mainnet included, ha
 
 From 0.5.0 the SDK quotes, builds and finishes private swaps, with the same planning as the Gloam app (routers, pools, routes, buffers and quote stops; a parity test holds the two together). A swap takes one note out of the vault through a one-time escrow, trades it on a public DEX, and puts the new note back in, in one transaction the Gloam relay sends. **It hides who swapped. The tokens and the amounts are public**, like any trade on that DEX.
 
-Where it runs: Robinhood Chain (router v2) and Tempo today. Base and Ethereum get the next router (GloamVaultSwapV4c); until its address is switched on for a chain, `quoteSwap` and `buildSwapIntent` refuse that chain with `no_swap`. `swapChainIds()` lists the chains where a swap can be made now. Private swaps are not on Elysium yet.
+Where it runs: nowhere for now. The live routers (Robinhood Chain router v2, Tempo) are bound to the original vaults, so private swaps are paused while balances move to the post-quantum vaults: the Gloam app and the MCP server make no new swaps on a network that moved. New routers come later. Base and Ethereum get the next router (GloamVaultSwapV4c); until its address is switched on for a chain, `quoteSwap` and `buildSwapIntent` refuse that chain with `no_swap`. Private swaps are not on Elysium or BNB Chain yet.
 
 ```ts
 import {
@@ -1011,7 +1040,7 @@ PUBLIC_INPUTS.sealedSwap // [root, nullifier, newCommitmentOut, newCommitmentCha
 - **A new pool has a small crowd.** Privacy depends on how many notes you hide among. On a brand new mainnet pool that crowd is thin at first, so do not treat a quick deposit and cash out of the same amount as unlinkable.
 - **Testnet runs on dev keys.** Robinhood Chain testnet (`46630`) and Tempo Moderato (`42431`) keep running with the single-party dev keys. Ethereum Sepolia (`11155111`) is a testnet on the final keys. Base Sepolia (`84532`) moved to a post-quantum vault like the mainnets.
 - **Real privacy only.** No mock successes. If a path cannot be private, the SDK returns a plan rather than a fake result.
-- **The sealed trade is retired** on every pool (the mainnet pools have no swap code at all). Private swaps go through the swap routers instead, in the app and in this SDK (`buildSwapIntent`): they hide who swapped, not the tokens or the amounts. The routers were not part of the external review. Shield, private send, cash out, swaps and disclosure are proof-gated.
+- **The sealed trade is retired** on every pool (the mainnet pools have no swap code at all). Private swaps go through the swap routers instead, in the app and in this SDK (`buildSwapIntent`): they hide who swapped, not the tokens or the amounts, and are paused while balances move to the post-quantum vaults. The routers were not part of the external review. Shield, private send, cash out, swaps and disclosure are proof-gated.
 - **Note secrets are the sole spend authority.** Persist and protect them. `localStorage` is fine for a demo, not for real value. Never hand one to an agent: the `@gloamtrade/mcp` server keeps them in an encrypted store and gives the agent handles.
 - **A received x402 payment is not yours until you sweep it.** The payer knows the payment note's secret. Use `settleGloamPayment` and serve only on `grantAccess`.
 

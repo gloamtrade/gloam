@@ -21,9 +21,10 @@ with options, one getter per `GameFunction`, and `getWorker()`.
 | `elysium` | Elysium testnet (99801), once the SDK has its pool (gas in HYPE) | Test USDC |
 | `bnb-mainnet` | BNB Chain (56), mainnet, live since 19 November 2026, from 0.4.0 (gas in BNB; set `GLOAM_RPC_URL_56` to an RPC that keeps every log) | USDT and USDC (18 decimals each), BNB, BDX |
 
-The same vault address on each, `0x39e28cde55cab798874746ac52cb4b5cc99a0194`, except Elysium and BNB Chain mainnet (`0x89d3042390204f57b8b4F8949D3c2203E4002164`).
+This release works with Gloam's original vaults: the same address on each, `0x39e28cde55cab798874746ac52cb4b5cc99a0194`, except Elysium and BNB Chain mainnet (`0x89d3042390204f57b8b4F8949D3c2203E4002164`). Their proofs are Groth16, on the trusted setup's final keys on mainnet.
+Each mainnet moved to a new, post-quantum vault on 9 December 2026, and the Gloam app puts new deposits there. This plugin does not use the post-quantum vaults yet.
 Tempo (`tempo-mainnet`, `tempo`), Ethereum (`ethereum-mainnet`, `ethereum`) and the Robinhood Chain testnet (`robinhood`) work too.
-Mainnet has deposit limits (50,000 of a stablecoin per deposit).
+Mainnet vaults set deposit limits per asset; the plugin reads them live before it proves.
 
 ## Install
 

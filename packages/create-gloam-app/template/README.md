@@ -24,9 +24,8 @@ http://localhost:3000.
 | Robinhood Chain mainnet | the default, or `NEXT_PUBLIC_GLOAM_NETWORK=robinhood-mainnet` | `4663` | USDG, and a little ETH for gas |
 | Robinhood Chain testnet | `NEXT_PUBLIC_GLOAM_NETWORK=robinhood npm run dev` | `46630` | Test ETH from the [Robinhood faucet](https://faucet.testnet.chain.robinhood.com/), test USDG from the [Paxos faucet](https://faucet.paxos.com/) |
 
-On mainnet, deposit limits apply: at most 50,000 USDG per deposit and 2,500,000 USDG
-across the pool. Direct deposits and private payments are free; cashing out
-costs 0.5%.
+On mainnet, the vault sets deposit limits per asset (USDG had none on 10 December
+2026). Direct deposits and private payments are free; cashing out costs 0.5%.
 
 ## Where to go next
 
@@ -40,8 +39,12 @@ costs 0.5%.
 
 ## Notes
 
-- Mainnet proofs use the final keys from the trusted setup (13 contributors);
-  testnet proofs use the dev keys. `circuitArtifactUrls` picks the right one.
+- This app deposits into Gloam's original Robinhood Chain vault. Its proofs are
+  Groth16: the final keys from the trusted setup (13 contributors) on mainnet,
+  the dev keys on testnet. `circuitArtifactUrls` picks the right one. The Gloam
+  app moved to a post-quantum vault on 9 December 2026; to use it, point the
+  network at it with `pqNetwork` and prove with `pqProver` (see the
+  [quickstart](https://gloam.trade/docs/quickstart)).
 - The note secret is the only spend authority. `localStorage` is per-browser; a
   real app, and anything on mainnet, must back it up.
 - Artifacts are fetched from `https://www.gloam.trade/circuits` by default (the

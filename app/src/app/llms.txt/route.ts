@@ -4,6 +4,7 @@ import { GLOAM_TOKEN } from "@/lib/buybacks";
 import { RINGS_PRIVACY_NOTE, SOLANA_NAME, SOLANA_RINGS_ENABLED } from "@/lib/solanaRings/config";
 import { STARKNET_PRIVACY_NOTE } from "@gloamtrade/sdk";
 import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
+import { swapsPausedForMove } from "@/lib/vaultSwap";
 
 /**
  * /llms.txt (llmstxt.org): what Gloam is and where an agent or a model should
@@ -50,7 +51,7 @@ function body(): string {
   const chains = liveMainnetNames();
   return `# Gloam
 
-> Private money on public chains. Gloam gives people and AI agents a private stablecoin balance on ${chains}: hold, pay, get paid, run payroll and swap, with amounts and payees hidden from the public chain. It is self-custodial: zero-knowledge proofs are made on the user's own device, and nobody, including the Gloam team, can move a user's money.
+> Private money on public chains. Gloam gives people and AI agents a private stablecoin balance on ${chains}: hold, pay, get paid${swapsPausedForMove() ? " and run payroll" : ", run payroll and swap"}, with amounts and payees hidden from the public chain. It is self-custodial: zero-knowledge proofs are made on the user's own device, and nobody, including the Gloam team, can move a user's money.
 
 - Adding money and cashing out are public transfers. Everything in between (balances, private payments, payroll, swaps) stays private.
 - Private payments are free. Cashing out costs ${CASH_OUT_FEE_PERCENT}. The Gloam relay can send private transactions for the user, so their wallet doesn't appear next to them.

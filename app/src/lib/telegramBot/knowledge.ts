@@ -27,7 +27,8 @@ import { ARC, ARC_LIVE_SINCE } from "@/lib/arc";
 import { RINGS_PAYROLL_NOTE, RINGS_PRIVACY_NOTE, SOLANA_CLAIM_LINKS_ENABLED, SOLANA_NAME, SOLANA_RINGS_ENABLED, ringsAssets } from "@/lib/solanaRings/config";
 import { STARKNET_PRIVACY, STARKNET_PRIVACY_NOTE } from "@gloamtrade/sdk";
 import { STARKNET_CASHOUT_SOLANA, STARKNET_ENABLED, STARKNET_NETWORK, starknetConfig } from "@/lib/starknetPrivacy/config";
-import { VAULT_SWAP_V2_ROUTER, swapV3Live } from "@/lib/vaultSwap";
+import { VAULT_SWAP_V2_ROUTER, swapV3Live, swapsPausedForMove } from "@/lib/vaultSwap";
+import { PQ_MAINNET } from "@/lib/proofSystemCopy";
 import { movedToPq } from "@/lib/pqVaults";
 import { voteFacts } from "@/lib/vote/glim";
 import {
@@ -147,8 +148,8 @@ WHAT GLOAM IS
 - Gloam is private money on public chains: private stablecoin payments, payroll and proofs. You add money to a shared vault, pay people privately inside it, and cash out with a real zero-knowledge proof. What you hold and how much you move stays private instead of sitting on a public wallet.
 - The Robinhood Chain and Tempo testnets (any other testnet has its own part above): Tempo Moderato testnet (chain ID 42431), a payments chain where you use test stablecoins such as PathUSD and OUSD and fees are paid in stablecoins, and Robinhood Chain testnet (chain ID 46630), with test ETH, sample stock tokens (TSLA, AMZN, PLTR, NFLX, AMD) and USDG. The network selector in the app header switches between them.
 - Network details, if someone wants to add a chain by hand (the app's Add to wallet button does this for them): Robinhood Chain testnet: RPC https://rpc.testnet.chain.robinhood.com, chain ID 46630, currency ETH, explorer https://explorer.testnet.chain.robinhood.com. Tempo testnet (Moderato): RPC https://rpc.moderato.tempo.xyz, chain ID 42431, currency USD, explorer https://explore.testnet.tempo.xyz. Give these exactly when asked; never make up any other URL.
-- Gloam is live on ${liveMainnetsSummary()}, with the trusted setup's final keys (13 contributors). ${launchNames()} went live first, on Wednesday 21 October 2026 at 13:00 UTC (14:00 WAT)${later ? `; ${later}` : ""}. The Robinhood Chain and Tempo testnets stay open with development proving keys. Never give or guess any other date. News comes in Announcements and on X @gloamtrade.
-- No middlemen: the vaults have no admin withdraw. Money leaves only through a cash out with a valid proof. The owner wallet can change the rules, the proof verifier included, and every change is queued on-chain in public for three days before it applies. Never say nobody can touch the money.
+- Gloam is live on ${liveMainnetsSummary()}, ${PQ_MAINNET ? "on post-quantum vaults (see POST-QUANTUM VAULTS)" : "with the trusted setup's final keys (13 contributors)"}. ${launchNames()} went live first, on Wednesday 21 October 2026 at 13:00 UTC (14:00 WAT)${later ? `; ${later}` : ""}. The Robinhood Chain and Tempo testnets stay open with development proving keys. Never give or guess any other date. News comes in Announcements and on X @gloamtrade.
+- No middlemen: the vaults have no admin withdraw. Money leaves only through a cash out with a valid proof. An owner guard holds each mainnet vault: nobody, the Gloam team included, can replace its proof checker or hand it on. Raising a deposit limit or the fee is queued on-chain in public for three days before it applies; lowering one is instant. Never say nobody can touch the money.
 - Fees on mainnet: adding money directly from a wallet and private payments are free. A cash out has a fee: ${CASH_OUT_FEE_PERCENT} of the amount goes to Gloam, and a private swap pays the same fee (see PRIVATE SWAPS). The app shows what you receive and the fee before you confirm. The contract caps the fee at 1%, and raising it is queued on-chain three days ahead. Gloam currently puts half of its protocol fees toward buying back $GLOAM, a treasury decision that can change or stop (rounds so far are in BUYBACKS; half of each future round burned, half to the treasury); never give a buyback amount in dollars or tokens. Cash outs on testnet have no fee.
 - Proofs are made in your browser and take about 10 to 30 seconds. Keep the tab open. A desktop or laptop is best for first proofs.
 
@@ -657,7 +658,9 @@ function mainnetLiveFacts(): string {
       ? [`- USDC is in the vault: on ${joinNames(usdc)} mainnet as USDC${tempo ? ", and on Tempo as USDC.e (USDC bridged to Tempo)" : ""}. On Robinhood Chain the dollar stablecoin is USDG. Never say Gloam has no USDC.`]
       : []),
     `- Deposit limits on mainnet are set for each asset. Today the stablecoins and $GLOAM have no deposit limit on Robinhood Chain, Tempo, Base and Ethereum, and neither has ETH on Base and Ethereum. The assets with a limit: on Robinhood Chain, ETH (11 per deposit, 110 in total), AI (400,000 and 4,000,000) and ORBIO (1,000,000 and 10,000,000)${ELYSIUM ? "; on Elysium, USDC (500 and 25,000), HYPE (12 and 600), KNTQ (1,400 and 70,000) and CLOAK (10,000,000 and 100,000,000)" : ""}${BNB ? "; on BNB Chain, BDX (100,000 and 2,000,000)" : ""}. Where an asset has a limit, the app shows it before you sign, and the room left when a deposit would pass it.`,
-    "- Mainnet proofs use the trusted setup's final keys (13 contributors). Private stock swaps are live on Robinhood Chain mainnet (see PRIVATE SWAPS); only the sample stock tokens on Robinhood Chain testnet cannot be swapped. The old private trade (sealed swaps) is retired and stays off; private swaps replaced it on mainnet (see PRIVATE SWAPS).",
+    PQ_MAINNET
+      ? "- Mainnet vault proofs are post-quantum (see POST-QUANTUM VAULTS); notes still in the original vaults use the trusted setup's final keys (13 contributors). The old private trade (sealed swaps) is retired and stays off; private swaps replaced it on mainnet (see PRIVATE SWAPS)."
+      : "- Mainnet proofs use the trusted setup's final keys (13 contributors). Private stock swaps are live on Robinhood Chain mainnet (see PRIVATE SWAPS); only the sample stock tokens on Robinhood Chain testnet cannot be swapped. The old private trade (sealed swaps) is retired and stays off; private swaps replaced it on mainnet (see PRIVATE SWAPS).",
     "- In the app, the network selector marks every network Mainnet or Testnet. The testnets stay open for trying things first, and test funds never move to mainnet.",
     "- Passkey sign-in (Tempo Wallet) is on Tempo testnet. On mainnet, connect a browser wallet or a wallet app.",
     "- On mainnet, a plain payment code or claim link works like cash: anyone who sees it can claim it. Send it privately to the one person, or pay their Gloam address so the payment is sealed to them.",
@@ -683,6 +686,9 @@ function mainnetLiveFacts(): string {
     "- Getting onto Robinhood Chain from nothing: bridge from another chain or an exchange with Bring money over. The app's wallet button offers Switch to Robinhood Chain, which adds the chain to the wallet.",
     "",
     "PRIVATE SWAPS (mainnet only, Vault > Swap; overrides any line below that says private trading is off or underway)",
+    ...(swapsPausedForMove()
+      ? ["- Right now private swaps are paused while balances move to the post-quantum vaults, because the swap routers run through the original vaults. Say they will come back, and never give a date. The lines below describe how swaps work when they run."]
+      : []),
     SWAPS_V2
       ? "- Private swaps are live on Robinhood Chain mainnet and Tempo mainnet, in Vault > Swap: swap straight from your private balance. They are not on the testnets (there is no swap router there)."
       : "- Private swaps are live on Robinhood Chain mainnet and Tempo mainnet, in Vault > Swap: swap straight from your private balance. They are not on the testnets (there is no swap router there). Stock tokens can't be swapped yet: swaps into 28 more Robinhood Chain tokens, stock tokens and ETH included, are coming, and the vault limits for them are already queued on-chain behind the public 3-day timelock. Never give a date.",

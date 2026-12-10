@@ -6,6 +6,7 @@ import { FlowDiagram } from "@/components/docs/FlowDiagram";
 import { liveMainnetNames } from "@/lib/mainnet";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 import { PQ_MAINNET } from "@/lib/proofSystemCopy";
+import { SWAPS_PAUSED_SENTENCE, swapsPausedForMove } from "@/lib/vaultSwap";
 import { RINGS_PRIVACY_NOTE, SOLANA_NAME, SOLANA_RINGS_ENABLED, SOLANA_RINGS_NETWORK } from "@/lib/solanaRings/config";
 import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
 import { STARKNET_DOCS_NAME, STARKNET_DOCS_NOTE } from "../starknet/starknetDocs";
@@ -461,6 +462,7 @@ export default function DocsComparePage() {
         with one proof made on your device, trades on a public DEX, and puts
         the output back as a new note. Who swapped stays private. The tokens
         and the amounts are public, like any DEX trade.
+        {swapsPausedForMove() && ` ${SWAPS_PAUSED_SENTENCE}`}
       </p>
 
       <h2 id="short-version">The short version</h2>
@@ -497,8 +499,9 @@ export default function DocsComparePage() {
         </li>
         <li>
           <strong>Rule changes.</strong> There is no admin withdraw, and rule
-          changes are timelocked: the owner can swap verifiers only after a
-          3-day public delay, and not at all on a vault the owner guard holds.
+          changes are timelocked: limits and the fee change only after a 3-day
+          public delay. Each vault is held by an owner guard that cannot
+          replace a proof checker or hand the vault on.
         </li>
       </ul>
       <p>

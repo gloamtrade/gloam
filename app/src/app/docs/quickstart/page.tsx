@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { DocsLayout } from "@/components/DocsLayout";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
+import { swapsPausedForMove } from "@/lib/vaultSwap";
 
 export const metadata: Metadata = {
   title: "Quickstart",
@@ -51,7 +52,8 @@ cd my-private-app && npm install && npm run dev`}</code>
           <strong>For mainnet:</strong> USDG on Robinhood Chain
           (chain id <code>4663</code>) plus a little ETH for gas, or USDC.e,
           pathUSD, USDT0 or OUSD on Tempo (<code>4217</code>), where gas is paid
-          in stablecoins. Deposit limits cap each stablecoin deposit at 50,000. See{" "}
+          in stablecoins. Each vault sets its own deposit limits per asset; those
+          stablecoins have none today. See{" "}
           <Link href="/docs/chain#mainnet">Networks</Link>.
         </li>
         <li>
@@ -168,7 +170,7 @@ const wallet = createWalletClient({ account, chain: net.chain, transport: http(n
 // reads at the chain head, old logs from the network's full-history RPC where it names one
 const publicClient = createPublicClient({ chain: net.chain, transport: gloamReadTransport(net) });
 
-const amount = parseUnits("25", 6);   // 25 USDG (6 decimals); the limit is 50,000 per deposit
+const amount = parseUnits("25", 6);   // 25 USDG (6 decimals); readDepositLimit gives the vault's live limit
 
 // mint the note + make the post-quantum shield proof (pqProve from step 2)
 const intent = await buildShieldBoundIntent({
@@ -374,7 +376,9 @@ await wallet.writeContract({
         Chain and Tempo testnets run on dev-ceremony keys with test funds. Everything here is real: real proofs,
         real on-chain state, no mocks. Private swaps run in the app and the
         SDK (<Link href="/docs/private-swaps">private swaps</Link>), and hide who
-        swapped, not the tokens or the amounts. The old sealed trade is retired. See{" "}
+        swapped, not the tokens or the amounts.
+        {swapsPausedForMove() ? " They are paused while balances move to the post-quantum vaults." : ""} The old
+        sealed trade is retired. See{" "}
         <Link href="/docs/production">the production gate</Link>.
       </p>
     </DocsLayout>

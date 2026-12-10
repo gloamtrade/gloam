@@ -282,8 +282,8 @@ export default function DocsPrivateSwapsPage() {
       </p>
       <p>
         Deposit limits apply to what lands, because the new note is a
-        deposit. One swap brings in at most 50,000 of a stablecoin, or 2,500,000
-        $GLOAM, and only while the vault has room under its total.
+        deposit. One swap brings in no more than the vault&apos;s limit for that
+        token, and only while the vault has room under its total.
         {V2 &&
           " Every other token has its own limits, and a token the vault does not take yet can't be swapped into. A swap also spends no more than its refund could bring back in one deposit, so a larger part of your balance is split first."}
       </p>
@@ -520,7 +520,8 @@ export default function DocsPrivateSwapsPage() {
           </li>
         )}
         <li>
-          <strong>Vault</strong>, the same address on {V3_ELYSIUM ? "the other swap chains" : "every mainnet"},{" "}
+          <strong>{PQ_ROUTERS.length ? "Vault the older routers use" : "Vault the routers use"}</strong>, the original vault, the same address on{" "}
+          {V3_ELYSIUM ? "the other swap chains" : "Robinhood Chain, Tempo, Base and Ethereum"},{" "}
           <code>{VAULT}</code>
         </li>
         {V3_ELYSIUM && (
