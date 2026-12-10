@@ -30,10 +30,10 @@ Mainnet runs `ShieldPoolPayments`: the same surface without `sealedSwap`, plus d
 ## Owner powers
 
 - **No admin withdraw.** No function moves note-backed funds; notes leave only through a proof-gated `unshield()` to the recipient bound in the proof. `sweepStrayNative()` can only take native currency above `deposited[address(0)] + feesOwed[address(0)]`, i.e. ETH sent straight to the contract that backs no note and is no owed fee.
-- **Timelocked rule changes.** Setters that affect proof validity, pricing or asset flows (`setVerifier`, `setSealedSwapVerifier`, `setShieldVerifier`, `setSwapRate`, `setPriceFeed`, `setOracleConfig`, `setOracleRatePair`) run directly only during setup. `setupMode()` is `false` on every live pool, mainnet and testnet, so every change goes `queueChange` → public `CHANGE_DELAY` (3 days) → `executeChange` within a 14-day grace window. The owner wallet can still swap verifiers this way; the delay is what gives users time to see it and cash out.
+- **Timelocked rule changes.** Setters that affect proof validity, pricing or asset flows (`setVerifier`, `setSealedSwapVerifier`, `setShieldVerifier`, `setSwapRate`, `setPriceFeed`, `setOracleConfig`, `setOracleRatePair`) run directly only during setup. `setupMode()` is `false` on every live pool, mainnet and testnet, so every change goes `queueChange` → public `CHANGE_DELAY` (3 days) → `executeChange` within a 14-day grace window. On a vault the owner guard holds (every mainnet vault, below) the verifier setters can never run. On a testnet vault the owner wallet holds directly, the owner can still swap verifiers this way; the delay is what gives users time to see it and cash out.
 - **Setup ends only when the pool is wired.** `endSetup()` on `ShieldPoolPayments` and `ShieldPoolPoseidon` reverts unless both proof verifiers are set and deposit limits are on. `turnOnDepositLimits()` is setup-only and is not a timelocked change, so this is the one point where it can be enforced.
-- **Owner guard** (`src/VaultOwnerGuard.sol`). The contract each mainnet vault's ownership moves to, one way. From the moment it accepts a vault, only `setDepositLimit` and `setWithdrawFee` go through the timelock there, plus `lowerDepositLimit`, `lowerWithdrawFee` and `sweepStrayNative`; `setVerifier`, `setShieldVerifier` and `transferOwnership` can never run again. Until then the bullet above holds. Runbook and trade-off: the owner guard section of [`DEPLOY.md`](../DEPLOY.md). The Elysium vault has been owned by one since its deploy; the other four mainnet vaults are still owned by the wallet below.
-- **Two-step ownership** (`transferOwnership` + `acceptOwnership`). On testnet the owner is a single wallet. On mainnet the owner is one wallet (`0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8`); a multisig is planned. Cash-out fees go to the treasury `0xB3900ac9350903218e4c7597bAb0f008F01B30B8` since 24 October 2026.
+- **Owner guard** (`src/VaultOwnerGuard.sol`). Every mainnet vault, the original and the post-quantum one alike, is owned by a `VaultOwnerGuard`, one way. On a vault it holds, only `setDepositLimit` and `setWithdrawFee` go through the timelock, plus `lowerDepositLimit`, `lowerWithdrawFee` and `sweepStrayNative`; `setVerifier`, `setShieldVerifier` and `transferOwnership` can never run again, so the guard cannot replace a proof checker or hand the vault on. The guard `0x183e915113cbeF42Bc15a342EC48307e184ECEAB` has held the original vaults on Robinhood Chain, Tempo, Base and Ethereum since 12 November 2026. The original vaults on Elysium and BNB Chain, and each post-quantum vault (live since 9 December 2026), have had their own guard since their deploy (`pqGuard` in [`deployments/pq-plan.json`](./deployments/pq-plan.json); every guard is listed at gloam.trade/verify#contracts). Runbook and trade-off: the owner guard section of [`DEPLOY.md`](../DEPLOY.md).
+- **Two-step ownership** (`transferOwnership` + `acceptOwnership`). On testnet the owner is a single wallet (on Base Sepolia's post-quantum vault, through a guard it controls). On mainnet the owner wallet (`0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8`) held the first four vaults at launch and handed them to the guard. The guards are controlled by the Gloam Owner Safe `0x8E74b2b85b40f36771f92392b42BBaeacDC75507` (2 of 3) on Robinhood Chain, Tempo, Base, Ethereum and BNB Chain, and by the owner wallet on Elysium. Cash-out fees go to the treasury `0xB3900ac9350903218e4c7597bAb0f008F01B30B8` since 24 October 2026.
 
 ## Mainnet deploy (from 2026-10-21)
 
@@ -53,7 +53,7 @@ Ethereum runs the same path too: Ethereum Sepolia (`11155111`, a testnet on the 
 | DualProofVerifier, ShieldIVerifier | Final keys (`src/verifiers/final`); read `verifier()` and `shieldVerifier()` on the pool |
 | sealedSwapVerifier | `0x0`, always (no swap code) |
 | Listed assets (per deposit / total) | USDG `0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168` (50,000 / 2,500,000), $GLOAM `0xDcD885F5c60b3aD49F6D58718696417314e8724d` (2,500,000 / 25,000,000), native ETH (11 / 110) and 30 more tokens with their own limits (WETH, USDe, U, cbBTC, PONS, CASHCAT, VIRTUAL, AI, ORBIO and 21 Robinhood stock and ETF tokens): every address and limit in [deployments/mainnet.json](./deployments/mainnet.json) |
-| Owner | `0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8` (one wallet; a multisig is planned) |
+| Owner | `VaultOwnerGuard` `0x183e915113cbeF42Bc15a342EC48307e184ECEAB` since 12 November 2026 (the owner wallet `0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8` before), controller the Gloam Owner Safe `0x8E74b2b85b40f36771f92392b42BBaeacDC75507` (2 of 3) |
 | Fee recipient | `0xB3900ac9350903218e4c7597bAb0f008F01B30B8`, the treasury, since 2026-10-24 (the owner at launch; changed through the 3-day timelock) |
 | Relayer | `0xb1E994586E62994648a0b866BF33F2EDd942512e` (submits proven calls and pays gas; cannot move or redirect money) |
 | GloamPayMemo | `0x01B3172d9900Cb26d57E986429b9b23854c74598` (block `95494392`, deployed 2026-10-23) |
@@ -68,7 +68,7 @@ Ethereum runs the same path too: Ethereum Sepolia (`11155111`, a testnet on the 
 | DualProofVerifier, ShieldIVerifier | Final keys (`src/verifiers/final`); read `verifier()` and `shieldVerifier()` on the pool |
 | sealedSwapVerifier | `0x0`, always (no swap code) |
 | Listed assets (per deposit / total) | USDC.e `0x20c000000000000000000000b9537d11c60e8b50`, pathUSD `0x20c0000000000000000000000000000000000000`, USDT0 `0x20c00000000000000000000014f22ca97301eb73`, OUSD `0x20c0000000000000000000006a37da5c996874be` (TIP-20, 6 decimals, 50,000 / 2,500,000 each) |
-| Owner | `0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8` (one wallet; a multisig is planned) |
+| Owner | `VaultOwnerGuard` `0x183e915113cbeF42Bc15a342EC48307e184ECEAB` since 12 November 2026 (the owner wallet `0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8` before), controller the Gloam Owner Safe `0x8E74b2b85b40f36771f92392b42BBaeacDC75507` (2 of 3) |
 | Fee recipient | `0xB3900ac9350903218e4c7597bAb0f008F01B30B8`, the treasury, since 2026-10-24 (the owner at launch; changed through the 3-day timelock) |
 | Relayer | `0xb1E994586E62994648a0b866BF33F2EDd942512e` (submits proven calls and pays gas; cannot move or redirect money) |
 | GloamPayMemo | `0x342E3745967FDB4223902E196Ceb792c15d8C1c4` (block `45417629`, deployed 2026-10-23) |
@@ -84,7 +84,7 @@ Ethereum runs the same path too: Ethereum Sepolia (`11155111`, a testnet on the 
 | ShieldIVerifier | `0x69Fa6d2De0A66dA718DF022cEe98485AfDb03465` (final keys) |
 | sealedSwapVerifier | `0x0`, always (no swap code) |
 | Listed assets (per deposit / total) | USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, EURC `0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42` and bridged USDT `0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2` (50,000 / 2,500,000 each), ETH (20 / 1,000) |
-| Owner | `0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8` (one wallet; a multisig is planned) |
+| Owner | `VaultOwnerGuard` `0x183e915113cbeF42Bc15a342EC48307e184ECEAB` since 12 November 2026 (the owner wallet `0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8` before), controller the Gloam Owner Safe `0x8E74b2b85b40f36771f92392b42BBaeacDC75507` (2 of 3) |
 | Fee recipient | `0xB3900ac9350903218e4c7597bAb0f008F01B30B8`, the treasury |
 | Relayer | `0xb1E994586E62994648a0b866BF33F2EDd942512e` (submits proven calls and pays gas; cannot move or redirect money) |
 | GloamPayMemo | `0xfCa1887e77f738ef9C5751974b3f3873d029F2DC` (block `53109729`) |
@@ -100,7 +100,7 @@ Ethereum runs the same path too: Ethereum Sepolia (`11155111`, a testnet on the 
 | ShieldIVerifier | `0x69Fa6d2De0A66dA718DF022cEe98485AfDb03465` (final keys) |
 | sealedSwapVerifier | `0x0`, always (no swap code) |
 | Listed assets (per deposit / total) | USDC `0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48`, USDT `0xdAC17F958D2ee523a2206206994597C13D831ec7`, USDG `0xe343167631d89B6Ffc58B88d6b7fB0228795491D`, PYUSD `0x6c3ea9036406852006290770BEdFcAbA0e23A0e8` and EURC `0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c` (50,000 / 2,500,000 each), ETH (20 / 1,000) |
-| Owner | `0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8` (one wallet; a multisig is planned) |
+| Owner | `VaultOwnerGuard` `0x183e915113cbeF42Bc15a342EC48307e184ECEAB` since 12 November 2026 (the owner wallet `0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8` before), controller the Gloam Owner Safe `0x8E74b2b85b40f36771f92392b42BBaeacDC75507` (2 of 3) |
 | Fee recipient | `0xB3900ac9350903218e4c7597bAb0f008F01B30B8`, the treasury |
 | Relayer | `0xb1E994586E62994648a0b866BF33F2EDd942512e` (submits proven calls and pays gas; cannot move or redirect money) |
 | GloamPayMemo | `0x8699D015087dE6D25d55d5ceB63b34b9d773f135` (block `26276234`) |

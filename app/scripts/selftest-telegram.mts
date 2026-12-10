@@ -610,7 +610,9 @@ await test("mainnet live: Glim says so, still never another date, and its facts 
   assert.ok(!/Mainnet is coming|Mainnet goes live|until mainnet|at mainnet|once fees switch on/i.test(after.slice(after.indexOf("\n"))), "no pre-launch line left");
   assert.ok(!after.includes("The app itself is still on testnet"));
   assert.ok(after.includes("gloam.trade/app (the app: mainnet and testnet)"));
-  assert.ok(after.includes("50,000 per deposit and 2,500,000 in total"));
+  assert.ok(after.includes("Deposit limits on mainnet are set for each asset"));
+  assert.ok(after.includes("ETH (11 per deposit, 110 in total)"), "the limits in force");
+  assert.ok(!/50,000 per deposit|2,500,000 in total|25,000,000 in total/.test(after), "no lifted limit is quoted");
   // private swaps on mainnet: what shows, what it costs, and the old sealed trade retired
   assert.ok(after.includes("PRIVATE SWAPS") && after.includes("Vault > Swap"));
   assert.ok(after.includes("Public: the two tokens and the two amounts"), "swap amounts are public");
@@ -686,7 +688,8 @@ await test("facts: live on four mainnets, with USDC, and none of the old two-cha
   assert.ok(!k.includes("Base and Ethereum and Elysium"), "Elysium is never lumped in with Base and Ethereum");
   assert.ok(k.includes("USDC is in the vault: on Base and Ethereum mainnet as USDC"));
   assert.ok(k.includes("Never say Gloam has no USDC."));
-  assert.ok(k.includes("$GLOAM 2,500,000 per deposit and 25,000,000 in total"), "the limits in force");
+  assert.ok(k.includes("Today the stablecoins and $GLOAM have no deposit limit on Robinhood Chain, Tempo, Base and Ethereum"), "the limits in force");
+  assert.ok(!/50,000 per deposit|2,500,000 in total|25,000,000 in total/.test(k), "no lifted limit is quoted");
   assert.ok(
     k.includes(
       BNB && ELYSIUM
