@@ -19,8 +19,11 @@ import {
   SWAP_ESCROW_INIT_CODE,
   SWAP_SEND_MARGIN_SECONDS,
   SwapQuoteRefused,
+  VAULT_SWAP_PQ_ADDRESS,
+  VAULT_SWAP_PQ_LIVE,
   VAULT_SWAP_V3_ADDRESS,
   VAULT_SWAP_V3_LIVE,
+  PQ_VAULTS,
   cashOutFee,
   encodeRoute,
   escrowAddress,
@@ -42,7 +45,9 @@ import {
   swapChecked,
   swapDeadlineSeconds,
   swapExpired,
+  swapFloorGas,
   swapGasUnits,
+  swapPqLive,
   swapRouterFor,
   swapRoutersOn,
   vaultFeeOf,
@@ -101,6 +106,41 @@ assert(swapChecked(8453) && swapChecked(1) && !swapChecked(4663), "Base and Ethe
 assert(swapDeadlineSeconds(8453) === 600 && swapDeadlineSeconds(4663) === 1800, "deadlines: 10 minutes where checked, else 30");
 VAULT_SWAP_V3_LIVE[8453] = null;
 assert(vaultSwapRouter(8453) === null, "switched back off");
+
+// ── the post-quantum routers ──
+for (const id of [4663, 4217, 8453, 1, 99901]) {
+  assert(VAULT_SWAP_PQ_LIVE[id] === null, `the post-quantum router is off on ${id} until Duke deploys it`);
+  assert(!swapPqLive(id), `nothing uses it on ${id}`);
+  assert(!same(VAULT_SWAP_PQ_ADDRESS[id], VAULT_SWAP_V3_ADDRESS[id]), `bound to another vault than v3 on ${id}, so at another address`);
+}
+VAULT_SWAP_PQ_LIVE[4663] = "0x000000000000000000000000000000000000bEEF";
+assert(!swapPqLive(4663) && same(vaultSwapRouter(4663), "0xfCa1887e77f738ef9C5751974b3f3873d029F2DC"), "an unpinned address stays off");
+VAULT_SWAP_PQ_LIVE[4663] = VAULT_SWAP_PQ_ADDRESS[4663];
+{
+  const pq = swapRouterFor(4663);
+  assert(swapPqLive(4663) && same(vaultSwapRouter(4663), VAULT_SWAP_PQ_ADDRESS[4663]), "new swaps go through the post-quantum router once on");
+  assert(pq.pq === true && pq.version === 3 && pq.venue === "v4" && same(pq.weth, RH_WETH), "it is v3's contract, marked post-quantum");
+  assert(vaultSwapAssets(4663).includes(zeroAddress), "its assets are v3's, native ETH included");
+  const on = swapRoutersOn(4663);
+  assert(on.length === 3 && on[0].pq && on[1].version === 2 && on[2].version === 1, "the old vault's routers stay known for their refunds");
+  assert(!swapRouterFor(4663, "0xfCa1887e77f738ef9C5751974b3f3873d029F2DC").pq, "a refund through v2 names v2, on the old vault");
+}
+VAULT_SWAP_PQ_LIVE[4663] = null;
+VAULT_SWAP_PQ_LIVE[8453] = VAULT_SWAP_PQ_ADDRESS[8453];
+assert(swapRouterFor(8453).pq && swapChainIds().includes(8453), "Base turns on through its post-quantum router alone");
+{
+  // no post-quantum vault in the table: the router stays off whatever its switch says
+  const keep = PQ_VAULTS[8453];
+  PQ_VAULTS[8453] = { pool: null, deployBlock: null, router: null };
+  assert(!swapPqLive(8453) && vaultSwapRouter(8453) === null, "no post-quantum vault, no post-quantum router");
+  PQ_VAULTS[8453] = keep;
+}
+VAULT_SWAP_PQ_LIVE[8453] = null;
+assert(vaultSwapRouter(8453) === null, "switched back off");
+// a swap through a post-quantum router is written in parts first: about 21 times the gas on Ethereum
+assert(swapGasUnits(1, true) === 36_500_000n && swapGasUnits(3, true) === 36_620_000n, "post-quantum swap gas");
+assert(swapFloorGas(1, true, true) === 36_500_000n + 16_000_000n, "a post-quantum split costs its staged private send");
+assert(smallestSwapUsd({ gasPriceWei: 10n ** 9n, ethUsd: 3000, feeBps: 50, hops: 1, pq: true }) > 20 * smallestSwapUsd({ gasPriceWei: 10n ** 9n, ethUsd: 3000, feeBps: 50, hops: 1 }), "its floor follows");
 
 // ── routes ──
 const rh = swapRouterFor(4663);

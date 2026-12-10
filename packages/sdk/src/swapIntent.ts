@@ -87,6 +87,8 @@ import {
   type VaultSwapRefundInfo,
 } from "./swap.js";
 import { buildPoseidonUnshieldWitness, type NoteExport } from "./witness.js";
+import { pqVaultFor } from "./pq.js";
+import { swapStagePlan, type StagePlan } from "./proofStage.js";
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -97,6 +99,7 @@ export type SwapStopCode =
   | "no_swap"
   | "wrong_chain"
   | "wrong_vault"
+  | "wrong_prover"
   | "unknown_router"
   | "router_mismatch"
   | "swap_asset"
@@ -192,12 +195,34 @@ const balanceOfAbi = [
   { type: "function", name: "balanceOf", stateMutability: "view", inputs: [{ type: "address" }], outputs: [{ type: "uint256" }] },
 ] as const;
 
-/** The network's vault, or a refusal: an unknown chain, or a `pool` that isn't Gloam's vault there. */
-function vaultFor(chainId: number, pool?: Address): Address {
+/**
+ * Proof bytes and a root the router never reads (64 zero bytes, a zero root), as the app
+ * sends them: the spend's and the new note's on the refund path, and the refund note's
+ * on a post-quantum router's swap.
+ */
+const UNUSED_PROOF = `0x${"00".repeat(64)}` as Hex;
+const UNUSED_ROOT = `0x${"00".repeat(32)}` as Hex;
+/** Smaller than any post-quantum proof (about 59 KB for a shield, 150 KB for an unshield) and larger than any Groth16 one. */
+const PQ_PROOF_MIN_BYTES = 8 * 1024;
+
+/** The wallet path of a call too large for one transaction: the plan to send it in parts. */
+function stagedFor(chainId: number, router: Address, data: Hex): { staged?: StagePlan } {
+  const plan = swapStagePlan(chainId, router, data);
+  return plan ? { staged: plan } : {};
+}
+
+/**
+ * The vault a router is bound to, or a refusal: an unknown chain, or a `pool` that isn't
+ * that vault. A post-quantum router (`pq`) works with the chain's post-quantum vault
+ * (PQ_VAULTS), every other router with the network's vault as the SDK lists it.
+ */
+function vaultFor(chainId: number, pool?: Address, router?: Pick<SwapRouter, "pq"> | null): Address {
   const net = networkForChainId(chainId);
   if (!net) return refuse("no_swap", `Gloam has no vault on chain ${chainId}.`);
-  if (pool && !same(pool, net.pool)) return refuse("wrong_vault", `${pool} is not Gloam's vault on ${networkName(chainId)}. Nothing was quoted.`);
-  return net.pool;
+  const vault = router?.pq ? pqVaultFor(chainId)?.pool : net.pool;
+  if (!vault) return refuse("no_swap", `Gloam has no post-quantum vault on ${networkName(chainId)}.`);
+  if (pool && !same(pool, vault)) return refuse("wrong_vault", `${pool} is not the vault this swap router works with on ${networkName(chainId)}. Nothing was quoted.`);
+  return vault;
 }
 
 /** Refuses a client that reads another chain: the vault has one address on every chain, so its reads would look right. */
@@ -302,7 +327,7 @@ export interface SwapQuote {
 export const SWAP_PUBLIC =
   "A private swap hides who swapped. The tokens and the amounts are public, like any trade on the DEX it goes through.";
 
-async function readFloor(client: PublicClient, chainId: number, feeBps: number, hops: number, nowMs: number) {
+async function readFloor(client: PublicClient, chainId: number, feeBps: number, hops: number, nowMs: number, pq = false) {
   try {
     const [gasPriceWei, round] = await Promise.all([
       client.getGasPrice(),
@@ -313,7 +338,7 @@ async function readFloor(client: PublicClient, chainId: number, feeBps: number, 
     const ethUsd = Number(round[1]) / 1e8;
     const oneHop = smallestSwapUsd({ gasPriceWei, ethUsd, feeBps, hops: 1 });
     // the app's margin over the relay's floor, per hop
-    return { usd: (swapFloorShown(oneHop) * Number(swapFloorGas(hops, false))) / Number(swapGasUnits(1)), ethUsd };
+    return { usd: (swapFloorShown(oneHop) * Number(swapFloorGas(hops, false, pq))) / Number(swapGasUnits(1)), ethUsd };
   } catch {
     return null;
   }
@@ -330,10 +355,10 @@ async function readFloor(client: PublicClient, chainId: number, feeBps: number, 
 export async function quoteSwap(p: SwapQuoteParams): Promise<SwapQuote> {
   const { client, chainId } = p;
   const via = p.via ?? "relay";
-  const pool = vaultFor(chainId, p.pool);
   const router = swapRouterFor(chainId);
   if (!router) refuse("no_swap", "Private swaps are not live on this network yet.");
   const r = router;
+  const pool = vaultFor(chainId, p.pool, r);
   if (p.amountIn <= 0n) refuse("bad_amount", "The amount must be above zero.");
   if (same(p.assetIn, p.assetOut)) refuse("same_asset", "Pick two different assets.");
   if (!isSwapAsset(chainId, p.assetIn, r.address) || !isSwapAsset(chainId, p.assetOut, r.address)) {
@@ -440,7 +465,7 @@ export async function quoteSwap(p: SwapQuoteParams): Promise<SwapQuote> {
     if (status && !status.enabled) halt({ code: "relay_off", message: "The Gloam relay is off on this network right now." });
     else if (status?.gasHigh) halt({ code: "gas_high", message: `${networkName(chainId)} gas is over the relay's ceiling right now. Try again shortly.` });
     if (hasSwapFloor(chainId)) {
-      const floor = await readFloor(client, chainId, feeBps, plan.route.length || 1, nowMs);
+      const floor = await readFloor(client, chainId, feeBps, plan.route.length || 1, nowMs, r.pq === true);
       if (!floor) halt({ code: "floor_unread", message: "Could not read the network fee. Try again shortly." });
       else {
         floorUsd = Number.isFinite(floor.usd) ? floor.usd : null;
@@ -519,6 +544,12 @@ export interface SwapWalletCall {
   to: Address;
   data: Hex;
   value: 0n;
+  /**
+   * Set when the call is too large for one transaction on its chain (a swap through a
+   * post-quantum router, about 210 KB): send `staged.writes` to GloamProofStage first
+   * (writeStagedParts), then `staged.forward` to `staged.stage` in place of `to` and `data`.
+   */
+  staged?: StagePlan;
 }
 
 export interface SwapIntent {
@@ -661,6 +692,9 @@ export async function buildSwapIntent(p: SwapIntentParams): Promise<SwapIntent> 
   if (spent) refuse("note_spent", "This note is already spent.");
   if (!knownRoot) refuse("unknown_root", "This path's root isn't one the vault knows. Sync the tree again and rebuild the path.");
 
+  // the router's vault: the post-quantum one for a post-quantum router
+  vaultFor(chainId, q.pool, r);
+
   // the refund note, sized for the router; then the new note for exactly the planned amount
   const withExit = r.version === 3;
   const refundAmount = refundAmountFor(note.amountWei, withExit ? q.feeBps : undefined);
@@ -691,11 +725,24 @@ export async function buildSwapIntent(p: SwapIntentParams): Promise<SwapIntent> 
 
   const w = await buildPoseidonUnshieldWitness({ secretHex: note.secretHex, amount: note.amountWei, asset: note.asset, to: escrow, path: p.path });
   if (!w.checks.commitmentMatches) refuse("bad_note", w.blocker ?? "This note does not match the vault.");
+  // Through a post-quantum router the refund proof rides as a placeholder: the router reads it
+  // only when refunding, and buildSwapRefund proves it from the refund note's secret then. That
+  // keeps the call small enough to send in parts (swapStagePlan), and saves a proof.
   const [{ proofBytes: unshieldProof }, outProof, backProof] = await Promise.all([
     p.unshieldProver(w.circomInput),
     proveShield(p.shieldProver, out, plan.amountOut, p.assetOut),
-    proveShield(p.shieldProver, back, refundAmount, note.asset),
+    r.pq ? Promise.resolve(UNUSED_PROOF) : proveShield(p.shieldProver, back, refundAmount, note.asset),
   ]);
+  // a Groth16 proof is a few hundred bytes, a post-quantum one about 150 KB: a router takes its vault's kind
+  const pqProof = (unshieldProof.length - 2) / 2 >= PQ_PROOF_MIN_BYTES;
+  if (Boolean(r.pq) !== pqProof) {
+    refuse(
+      "wrong_prover",
+      r.pq
+        ? "This swap router's vault takes post-quantum proofs. Pass post-quantum provers (pqProver)."
+        : "This swap router's vault takes Groth16 proofs. Pass Groth16 provers."
+    );
+  }
 
   const spend = { proof: unshieldProof, root, nullifier, asset: note.asset, amount: note.amountWei };
   const deposit = { proof: outProof, commitment: out.commitment, asset: p.assetOut, amount: plan.amountOut };
@@ -754,7 +801,7 @@ export async function buildSwapIntent(p: SwapIntentParams): Promise<SwapIntent> 
       action: "swap",
       body: { chainId, router: r.address, spend, deposit, refund: refundDep, route: plan.route, ...(exitKey ? { exitKey, deadline } : {}) },
     },
-    wallet: { to: r.address, data, value: 0n },
+    wallet: { to: r.address, data, value: 0n, ...(r.pq ? stagedFor(chainId, r.address, data) : {}) },
     recovery,
     warnings: q.warnings,
   };
@@ -922,16 +969,13 @@ async function paidEscrowTx(client: PublicClient, rec: SwapRecovery, unshieldTx?
 function knownRouter(rec: SwapRecovery): SwapRouter {
   const r = swapRouterFor(rec.chainId, rec.router);
   if (!r || !same(r.address, rec.router)) return refuse("unknown_router", "That is not a Gloam swap router on this network.");
-  vaultFor(rec.chainId, rec.pool);
+  vaultFor(rec.chainId, rec.pool, r);
   // the recovery must still name its own escrow: nothing in it was changed
   const key = refundEscrowKey(rec.info, rec.spent.nullifier, rec.refund.commitment, BigInt(rec.refund.amountWei));
   if (!same(escrowAddress(rec.router, rec.info.assetIn, key), rec.escrow)) refuse("bad_note", "This recovery record doesn't add up to its escrow.");
   return r;
 }
 
-/** Proof bytes and a root the router never reads on the refund path (64 zero bytes, a zero root), as the app sends them. */
-const UNUSED_PROOF = `0x${"00".repeat(64)}` as Hex;
-const UNUSED_ROOT = `0x${"00".repeat(32)}` as Hex;
 
 export interface SwapRefundCall {
   relay: SwapRelayCall;

@@ -8,6 +8,9 @@
  *    inside the proof
  *  - a part's address follows GloamProofStage's CREATE2 rule (checked with viem's getContractAddress)
  *  - parts already written are left out of a retry
+ *  - a private swap through a post-quantum router (swapStagePlan): its call of about 210 KB is
+ *    cut only inside the note's unshield proof (s.proof), forward() names the router and fits
+ *    every chain, and the refund call (placeholders and one shield proof) needs no plan
  * Run after build:  node test/proofStage.selftest.mjs
  */
 import assert from "node:assert/strict";
@@ -23,7 +26,10 @@ import {
   proofStageReady,
   remainingWrites,
   stagePlan,
+  swapProofSpan,
+  swapStagePlan,
   txMaxBytes,
+  vaultSwapV3Abi,
   writtenParts,
 } from "../dist/index.js";
 
@@ -132,6 +138,64 @@ for (const chainId of chains) {
   assert.equal(await proofStageReady(client), false, "no code at GloamProofStage: not ready");
   code.set(PROOF_STAGE_ADDRESS.toLowerCase(), "0x6080");
   assert.equal(await proofStageReady(client), true);
+}
+
+// a private swap through a post-quantum router: the happy path carries a placeholder refund proof
+{
+  const router = "0xc314Ef5beC4EcDB11924DFbe2af21dB856349cEF";
+  const UNUSED = toHex(new Uint8Array(64));
+  const USDG = "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168";
+  const GLOAM = "0xDcD885F5c60b3aD49F6D58718696417314e8724d";
+  const route = "0x1234";
+  const swapCall = (sp, dp, rp, root = w(7n)) =>
+    encodeFunctionData({
+      abi: vaultSwapV3Abi,
+      functionName: "swap",
+      args: [
+        { proof: sp, root, nullifier: w(8n), asset: USDG, amount: 10n ** 8n },
+        { proof: dp, commitment: w(9n), asset: GLOAM, amount: 5n * 10n ** 20n },
+        { proof: rp, commitment: w(10n), asset: USDG, amount: 99n * 10n ** 6n },
+        route,
+        "0x00000000000000000000000000000000000000ee",
+        1_800_000_000n,
+      ],
+    });
+  const unshieldProof = proof("unshield.proof");
+  const shieldProof = proof("shield.proof");
+  const happy = swapCall(unshieldProof, shieldProof, UNUSED);
+  assert.ok(size(happy) > 200_000 && size(happy) < 220_000, `a swap call is about 210 KB (${size(happy)})`);
+
+  // the span is s.proof's bytes, wherever the encoder put them
+  const span = swapProofSpan(happy);
+  assert.equal(toHex(new Uint8Array(Buffer.from(happy.slice(2 + 2 * span.at, 2 + 2 * (span.at + span.len)), "hex"))), unshieldProof);
+  assert.equal(span.len, size(unshieldProof));
+  assert.throws(() => swapProofSpan("0x12345678"), /not a swap call/);
+
+  for (const chainId of [4663, 4217, 8453, 1, 99901]) {
+    const max = txMaxBytes(chainId);
+    const plan = swapStagePlan(chainId, router, happy);
+    assert.ok(plan, `a swap on ${chainId} needs a plan`);
+    assert.equal(joinPlan(plan), happy, "the parts put back give the swap call");
+    assert.equal(plan.at, span.at, "the cut starts at the unshield proof's first byte");
+    const cut = plan.parts.reduce((t, x) => t + size(x), 0);
+    assert.ok(cut <= span.len, "the cut stays inside the unshield proof: the parts are proof bytes alone");
+    assert.equal(concatHex(plan.parts), toHex(new Uint8Array(Buffer.from(unshieldProof.slice(2, 2 + 2 * cut), "hex"))));
+    assert.ok(size(plan.forward) + TX_ENVELOPE_BYTES <= max, `forward fits ${chainId} (${size(plan.forward)})`);
+    for (const wr of plan.writes) assert.ok(size(wr.data) + TX_ENVELOPE_BYTES <= max, `a write fits ${chainId}`);
+    const f = decodeFunctionData({ abi: PROOF_STAGE_ABI, data: plan.forward });
+    assert.equal(f.args[0].toLowerCase(), router.toLowerCase(), "forward calls the router");
+    assert.deepEqual(f.args[3], plan.addresses);
+    // the plan the fork tests sent (contracts/test/fork/PQSwapStageFork.t.sol)
+    const parts = chainId === 4663 || chainId === 99901 ? 5 : 4;
+    assert.equal(plan.parts.length, parts, `${parts} parts on ${chainId}`);
+    if (chainId === 4217) assert.equal(plan.writes.length, 4, "Tempo writes one part per transaction");
+  }
+
+  // the refund: placeholders for the spend and the new note, a zero root, one shield proof
+  const refund = swapCall(UNUSED, UNUSED, shieldProof, w(0n));
+  for (const chainId of [4663, 4217, 8453, 1, 99901]) assert.equal(swapStagePlan(chainId, router, refund), null, `a refund fits one transaction on ${chainId}`);
+  // a call whose own proofs are all post-quantum (the old way, no placeholder) cannot be cut inside s.proof on the 95,000-byte chains
+  assert.throws(() => swapStagePlan(4663, router, swapCall(unshieldProof, shieldProof, shieldProof)), /too large/);
 }
 
 console.log("proofStage selftest: ok");
