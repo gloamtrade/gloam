@@ -307,6 +307,10 @@ if (MODE !== "on") {
   ok(rows.some((r) => r.name === "Guard controller" && same(r.address, SAFE)), "on: the Safe runs the guard");
   ok(!rows.some((r) => same(r.address, "0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8")), "on: no owner-wallet row");
   ok(rows.some((r) => r.role === "deployer" && same(r.address, "0xec9993765e249e8e9DC677B7BCB61F78b31c6b60")), "on: its own deployer");
+  // Born post-quantum: GloamProofStage is listed, and nothing of a move (no original vault, no move router).
+  ok(rows.some((r) => r.role === "proof_stage" && same(r.address, "0x2c00706190Ea23f8c56Fe6f8706e83b5F9D177d2")), "on: /verify lists GloamProofStage");
+  ok(!rows.some((r) => r.role === "original_vault" || r.role === "move_router"), "on: /verify lists no original vault and no move router");
+  ok(!rows.some((r) => same(r.address, ZERO)), "on: /verify lists no address(0)");
   const read = {
     owner: GUARD,
     pendingOwner: ZERO,
@@ -323,6 +327,8 @@ if (MODE !== "on") {
   } as Parameters<typeof vaultChecks>[1];
   const vc = vaultChecks(n, read);
   ok(vc.every((c) => c.ok), `on: a vault as planned passes every check (${vc.filter((c) => !c.ok).map((c) => c.label).join(", ")})`);
+  ok(!vc.some((c) => /original vault/.test(c.detail)), "on: no check speaks of an original vault");
+  ok(!vaultChecks(n, { ...read, owner: "0x268D7CAd645282D1e77461b5B2dd997bd54eFAf5" }).every((c) => c.ok), "on: a vault held by any other guard fails the owner check");
   const checkers = chainRows(n, { ...read, cashOutVerifier: "0x474C66c65878ff4A43070ab0EDa7A6650b3B1871", sendVerifier: "0x2dCF76cB1cD70d3f735958779e2e8266EE7038e6" });
   ok(checkers.filter((r) => /proof_checker/.test(r.role) && r.role !== "proof_checker").every((r) => r.contract?.startsWith("PQInputCheck")), "on: /verify names the post-quantum checkers, never Groth16 keys");
   ok(CSP_CONNECT_SOURCES.includes(PUBLIC_RPC), "on: the CSP allows Arc's public RPC");

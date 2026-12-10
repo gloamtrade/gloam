@@ -281,6 +281,9 @@ function appRows(n: GloamNetwork): DirectoryRow[] {
         source: "app",
       });
     }
+  }
+  // GloamProofStage serves every post-quantum vault: one that moved, or Arc, born post-quantum.
+  if (n.proofSystem === "pq") {
     rows.push({
       role: "proof_stage",
       name: "Proof stage",
@@ -682,8 +685,6 @@ export function chainRows(n: GloamNetwork, r: VaultRead): DirectoryRow[] {
     source: "chain",
   });
   const final = n.ceremony === "production";
-  // A post-quantum vault (lib/pqVaults): each checker is a PQInputCheck in front of pq-core's verifier.
-  const pq = n.proofSystem === "pq";
   const rows: DirectoryRow[] = [];
   if (!n.paymentsPool) {
     rows.push(row("owner", "Owner", null, "This testnet vault's owner, read from the vault.", r.owner));
@@ -694,7 +695,7 @@ export function chainRows(n: GloamNetwork, r: VaultRead): DirectoryRow[] {
       row(
         "deposit_proof_checker",
         "Deposit proof checker",
-        pq ? "PQInputCheck (PQShieldVerifier)" : final ? "ShieldIVerifierFinal" : "ShieldIVerifier",
+        final ? "ShieldIVerifierFinal" : "ShieldIVerifier",
         "Checks that a deposit's note holds exactly the amount sent.",
         r.shieldVerifier
       )
@@ -710,7 +711,7 @@ export function chainRows(n: GloamNetwork, r: VaultRead): DirectoryRow[] {
       row(
         "cash_out_proof_checker",
         "Cash-out proof checker",
-        pq ? "PQInputCheck (PQUnshieldVerifier)" : final ? "UnshieldIVerifierFinal" : "UnshieldIVerifier",
+        final ? "UnshieldIVerifierFinal" : "UnshieldIVerifier",
         "Checks a cash out: the amount and the address it pays are fixed in the proof.",
         r.cashOutVerifier
       )
@@ -721,7 +722,7 @@ export function chainRows(n: GloamNetwork, r: VaultRead): DirectoryRow[] {
       row(
         "send_proof_checker",
         "Private send proof checker",
-        pq ? "PQInputCheck (PQTransferVerifier)" : final ? "TransferIVerifierFinal" : "TransferIVerifier",
+        final ? "TransferIVerifierFinal" : "TransferIVerifier",
         "Checks a private send without seeing its amount or who it is for.",
         r.sendVerifier
       )
@@ -810,7 +811,9 @@ export function vaultChecks(n: GloamNetwork, r: VaultRead): VaultCheck[] {
   if (n.paymentsPool) {
     // A post-quantum vault has a guard of its own (PQ_GUARDS). Otherwise a testnet
     // vault is held by the owner wallet alone, so the guard does not count there.
-    const guard = n.proofSystem === "pq" ? (PQ_GUARDS[n.key]?.guard ?? null) : (own?.guard ?? (n.testnet ? null : GLOAM_OWNER_GUARD));
+    // A vault born post-quantum (Arc, no original vault) is held by its BORN_GUARDED guard.
+    const guard =
+      n.proofSystem === "pq" && n.legacyVault ? (PQ_GUARDS[n.key]?.guard ?? null) : (own?.guard ?? (n.testnet ? null : GLOAM_OWNER_GUARD));
     checks.push(ownerCheck(r.owner, guard));
   }
   checks.push({
@@ -835,7 +838,7 @@ export function vaultChecks(n: GloamNetwork, r: VaultRead): VaultCheck[] {
       label: "Hash library as listed",
       ok: isAddressEqual(r.poseidon, poseidon),
       detail: isAddressEqual(r.poseidon, poseidon)
-        ? n.proofSystem === "pq"
+        ? n.proofSystem === "pq" && n.legacyVault
           ? "PoseidonT3, the same one the original vault uses."
           : own
             ? "PoseidonT3, the same code as on every mainnet vault, made by this vault's own deployer."
