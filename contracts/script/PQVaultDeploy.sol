@@ -49,7 +49,12 @@ interface IPQPins {
  *
  * Settings come from deployments/pq-plan.json (read on chain: the old vault,
  * PoseidonT3, the guard's controller, the fee and every listed asset's limits,
- * mirrored from the old vault). The environment adds:
+ * mirrored from the old vault). A network with no old vault (oldVaultKind
+ * "none", oldVault 0x0: Arc, born post-quantum) gets the same stack without the
+ * move router, and its limits come from the plan alone. The guard is created
+ * through _newGuard, which a chain's own script may override (Arc's
+ * VaultOwnerGuardArc has no sweepStrayNative), at the same point in the run.
+ * The environment adds:
  *   DEPLOYER_PK / DEPLOYER   who sends it (script/DeployerBroadcast.sol)
  *   PQ_SHIELD_VERIFIER       pq/core's shield verifier on this chain (3 inputs)
  *   PQ_UNSHIELD_VERIFIER     pq/core's unshield verifier (5 inputs)
@@ -71,6 +76,7 @@ abstract contract PQVaultDeploy is DeployerBroadcast {
         string key;
         uint256 chainId;
         bool testnet;
+        /// address(0) on a network born post-quantum (oldVaultKind "none"): no old vault, no move router
         address oldVault;
         address poseidon2;
         address controller;
@@ -111,7 +117,9 @@ abstract contract PQVaultDeploy is DeployerBroadcast {
         Plan memory p = _plan(key);
         require(block.chainid == p.chainId, string.concat("wrong chain for ", key));
         _refusePQRedeploy(key);
-        require(p.oldVault.code.length > 0, "the plan's old vault has no code on this chain");
+        require(
+            p.oldVault == address(0) || p.oldVault.code.length > 0, "the plan's old vault has no code on this chain"
+        );
         require(p.poseidon2.code.length > 0, "the plan's PoseidonT3 has no code on this chain");
         require(
             p.controller.code.length > 0 || p.controllerIsEOA,
@@ -149,7 +157,7 @@ abstract contract PQVaultDeploy is DeployerBroadcast {
             d.pool.setWithdrawFee(p.feeBps, p.feeRecipient);
         }
         // The guard comes after the pool, so a fork rehearsal lands where the deploy will.
-        d.guard = new VaultOwnerGuard(address(d.pool), deployer);
+        d.guard = VaultOwnerGuard(_newGuard(address(d.pool), deployer));
         d.pool.transferOwnership(address(d.guard));
         // FINAL STEP of setup: irreversible. The guard refuses a vault still in setup.
         d.pool.endSetup();
@@ -157,7 +165,21 @@ abstract contract PQVaultDeploy is DeployerBroadcast {
         if (p.controller != deployer) {
             d.guard.transferController(p.controller);
         }
-        d.migrator = new GloamVaultMigrate(p.oldVault, address(d.pool), p.treasury);
+        // No old vault (born post-quantum): nothing to move from, so no router.
+        if (p.oldVault != address(0)) {
+            d.migrator = new GloamVaultMigrate(p.oldVault, address(d.pool), p.treasury);
+        }
+    }
+
+    /**
+     * @dev The owner guard the new vault gets, created in the broadcast with the
+     *      deployer as its first controller. VaultOwnerGuard everywhere but Arc, whose
+     *      script returns VaultOwnerGuardArc: the same functions minus
+     *      sweepStrayNative (there the native coin is the USDC behind the notes), so
+     *      the calls made through the VaultOwnerGuard type work on either.
+     */
+    function _newGuard(address pool, address controller) internal virtual returns (address) {
+        return address(new VaultOwnerGuard(pool, controller));
     }
 
     // ───────────────────────────────────────────────────────────── settings
@@ -170,6 +192,8 @@ abstract contract PQVaultDeploy is DeployerBroadcast {
         p.chainId = json.readUint(string.concat(n, ".chainId"));
         p.testnet = json.readBool(string.concat(n, ".testnet"));
         p.oldVault = json.readAddress(string.concat(n, ".oldVault"));
+        bool none = keccak256(bytes(json.readString(string.concat(n, ".oldVaultKind")))) == keccak256("none");
+        require(none == (p.oldVault == address(0)), "oldVaultKind is \"none\" exactly when oldVault is 0x0");
         p.poseidon2 = json.readAddress(string.concat(n, ".poseidon2"));
         p.controller = json.readAddress(string.concat(n, ".controller"));
         p.controllerIsEOA = keccak256(bytes(json.readString(string.concat(n, ".controllerKind")))) == keccak256("EOA");
@@ -315,7 +339,7 @@ abstract contract PQVaultDeploy is DeployerBroadcast {
      *      blob digest and .r1cs digest that verifier pins. Reads only.
      */
     function _requireCircuitCheck(Verifiers memory v) internal view {
-        string memory path = CIRCUIT_CHECK;
+        string memory path = _circuitCheckPath();
         require(
             vm.exists(path),
             string.concat(
@@ -331,6 +355,14 @@ abstract contract PQVaultDeploy is DeployerBroadcast {
         console2.log(
             "Circuit check matches: each verifier pins the blob and the .r1cs check-circuits.sh --recompile passed."
         );
+    }
+
+    /// @dev Where the circuit check is read: contracts/pq-circuits-check.txt for every deploy
+    ///      script. Only a test harness points it elsewhere (test/DeployArc.t.sol reads
+    ///      pq-core's sample output, test/fixtures/pq/check-circuits.sample.txt, so the whole
+    ///      run is exercised in CI, where the gitignored file does not exist).
+    function _circuitCheckPath() internal view virtual returns (string memory) {
+        return CIRCUIT_CHECK;
     }
 
     function _requireCheckNames(string memory out, string memory circuit, IPQPins ver) internal view {
@@ -420,9 +452,13 @@ abstract contract PQVaultDeploy is DeployerBroadcast {
             !d.guard.isAllowedChange(abi.encodeWithSignature("setShieldVerifier(address)", address(1))),
             "guard allows setShieldVerifier"
         );
-        require(address(d.migrator.from()) == p.oldVault, "the router takes from another vault");
-        require(address(d.migrator.to()) == address(pool), "the router puts into another vault");
-        require(d.migrator.treasury() == p.treasury, "the router's treasury differs");
+        if (p.oldVault == address(0)) {
+            require(address(d.migrator) == address(0), "a router with no old vault");
+        } else {
+            require(address(d.migrator.from()) == p.oldVault, "the router takes from another vault");
+            require(address(d.migrator.to()) == address(pool), "the router puts into another vault");
+            require(d.migrator.treasury() == p.treasury, "the router's treasury differs");
+        }
         _checkGateThroughPool(pool);
     }
 
@@ -454,8 +490,12 @@ abstract contract PQVaultDeploy is DeployerBroadcast {
         console2.log("PQInputCheck unshield", address(d.unshieldCheck));
         console2.log("PQInputCheck transfer", address(d.transferCheck));
         console2.log("VaultOwnerGuard", address(d.guard));
-        console2.log("GloamVaultMigrate", address(d.migrator));
-        console2.log("old vault (untouched)", p.oldVault);
+        if (p.oldVault != address(0)) {
+            console2.log("GloamVaultMigrate", address(d.migrator));
+            console2.log("old vault (untouched)", p.oldVault);
+        } else {
+            console2.log("no old vault: born post-quantum, no move router");
+        }
         console2.log(
             string.concat(
                 "All checks passed. Next: the controller ",

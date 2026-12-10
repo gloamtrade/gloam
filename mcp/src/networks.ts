@@ -52,6 +52,7 @@ import {
   type LogCanary,
   type ProofSystem,
   pqVaultFor,
+  isPqOnlyChain,
 } from "@gloamtrade/sdk";
 
 export type NetworkKey =
@@ -127,6 +128,8 @@ export function pqVaultsOn(env: Env = process.env): boolean {
  * old vault is kept for the notes still in it. Otherwise it is as it was, on Groth16.
  */
 export function withPqVault(net: BaseNetwork, env: Env = process.env): McpNetwork {
+  // Born post-quantum (Arc): its one vault proves post-quantum whatever GLOAM_PQ_VAULTS says; nothing older to move from.
+  if (isPqOnlyChain(net.chainId)) return { ...net, proofSystem: "pq", legacyVault: null, moveRouter: null };
   const base: McpNetwork = { ...net, proofSystem: "groth16", legacyVault: null, moveRouter: null };
   if (!pqVaultsOn(env)) return base;
   const pq = pqVaultFor(net.chainId);

@@ -11,10 +11,13 @@
 #
 # <network> is a key of deployments/pq-plan.json: base-sepolia, ethereum-sepolia,
 # robinhood-testnet, tempo-moderato, robinhood-mainnet, tempo-mainnet, base-mainnet,
-# ethereum-mainnet, bnb-mainnet, elysium-mainnet.
+# ethereum-mainnet, bnb-mainnet, elysium-mainnet, arc-mainnet. Arc (DEPLOY-ARC.md) is born
+# post-quantum: no old vault (oldVaultKind none), so its vault step runs
+# script/DeployArcMainnet.s.sol and its limits come from the plan alone. Source it through
+# arc-mainnet-env.sh, which checks what is Arc's own first.
 #
 # It checks the RPC is that chain, step 1's circuit check passed, the verifiers have code, and the plan still matches
-# the live old vault (its fee, its guard's controller, every asset's deposit limit),
+# the live old vault (its fee, its guard's controller, every asset's deposit limit; nothing to match with no old vault),
 # then reads the deployer key hidden, so it lands in no file and no shell history.
 # It sends nothing.
 [ -f foundry.toml ] && [ -f script/DeployPQVault.s.sol ] && [ -f deployments/pq-plan.json ] || { echo "STOP: source this from the contracts/ folder."; return 1 2>/dev/null || exit 1; }
@@ -31,6 +34,7 @@ case "$PQ_NETWORK" in
   ethereum-mainnet) PQ_CONTRACT=DeployPQVaultEthereum ;;
   bnb-mainnet) PQ_CONTRACT=DeployPQVaultBnb ;;
   elysium-mainnet) PQ_CONTRACT=DeployPQVaultElysium ;;
+  arc-mainnet) PQ_CONTRACT=DeployArcMainnet ;;
   *) echo "STOP: name the network: source pq-env.sh <network> (see the top of this file)."; return 1 2>/dev/null || exit 1 ;;
 esac
 if [ -z "${RPC_URL:-}" ]; then
@@ -110,7 +114,7 @@ else
   # The plan against the live old vault: anything that moved since it was read stops here.
   _old=$(_get oldVault)
   _ctl=$(_get controller)
-  if [ "$(_get testnet)" = false ]; then
+  if [ "$(_get testnet)" = false ] && [ "$(_get oldVaultKind)" != none ]; then
     _livefee=$(cast call "$_old" 'withdrawFeeBps()(uint16)' --rpc-url "$RPC_URL" 2>/dev/null)
     [ "$_livefee" = "$(_get fee)" ] || { echo "STOP: the old vault's fee reads '${_livefee:-nothing}' bps, the plan says $(_get fee)."; _stop=1; }
     _liveg=$(cast call "$_old" 'owner()(address)' --rpc-url "$RPC_URL" 2>/dev/null)
@@ -138,7 +142,11 @@ else
     unset _chain _v _a _old _ctl _livefee _liveg _livec _n _drift _live _per _tot _sym
     return 1 2>/dev/null || exit 1
   fi
-  export PQ_NETWORK PQ_CHAIN PQ_SCRIPT="script/DeployPQVault.s.sol:$PQ_CONTRACT"
+  if [ "$PQ_NETWORK" = arc-mainnet ]; then
+    export PQ_NETWORK PQ_CHAIN PQ_SCRIPT="script/DeployArcMainnet.s.sol:$PQ_CONTRACT"
+  else
+    export PQ_NETWORK PQ_CHAIN PQ_SCRIPT="script/DeployPQVault.s.sol:$PQ_CONTRACT"
+  fi
   export PQ_SHIELD_VERIFIER PQ_UNSHIELD_VERIFIER PQ_TRANSFER_VERIFIER
 fi
 
@@ -168,11 +176,19 @@ if [ "$PQ_STEP" = verifiers ]; then
   return 0 2>/dev/null || exit 0
 fi
 _ctl_code=$(cast code "$_ctl" --rpc-url "$RPC_URL" 2>/dev/null)
-echo "old vault:   $_old ($(_get oldVaultKind)), stays as it is"
+if [ "$(_get oldVaultKind)" = none ]; then
+  echo "old vault:   none (born post-quantum: no move router)"
+else
+  echo "old vault:   $_old ($(_get oldVaultKind)), stays as it is"
+fi
 echo "poseidon:    $(_get poseidon)"
 echo "controller:  $_ctl ($(_get controllerKind)$([ "$_ctl_code" = 0x ] && echo ", no code"))   accepts the new guard after the deploy (step 7)"
 echo "fee:         $(_get fee) bps to the treasury"
-echo "assets:      $_n, limits as the old vault's today"
+if [ "$(_get oldVaultKind)" = none ]; then
+  echo "assets:      $_n, limits from the plan"
+else
+  echo "assets:      $_n, limits as the old vault's today"
+fi
 echo "verifiers:   shield $PQ_SHIELD_VERIFIER, unshield $PQ_UNSHIELD_VERIFIER, transfer $PQ_TRANSFER_VERIFIER"
 echo "Ready for step 5: the dry run."
 unset _chain _v _a _old _ctl _livefee _liveg _livec _n _drift _live _per _tot _sym _ctl_code

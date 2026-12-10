@@ -251,6 +251,17 @@ check("what a vault answers becomes the checker rows, marked as read on chain", 
     ]
   );
   for (const r of rows) assert.equal(r.source, "chain");
+  // A post-quantum vault (a network that moved, or Arc, born post-quantum): its checkers are pq-core's, each behind a PQInputCheck.
+  assert.deepEqual(
+    dir.chainRows({ ...n, proofSystem: "pq" }, RH_READ).map((r) => [r.role, r.contract]),
+    [
+      ["deposit_proof_checker", "PQInputCheck (PQShieldVerifier)"],
+      ["proof_checker", "DualProofVerifier"],
+      ["cash_out_proof_checker", "PQInputCheck (PQUnshieldVerifier)"],
+      ["send_proof_checker", "PQInputCheck (PQTransferVerifier)"],
+      ["poseidon", "PoseidonT3"],
+    ]
+  );
   // The older testnet vault: its owner comes from the chain, its checkers hold the dev keys.
   const t = dir.chainRows(nets.getNetwork("robinhood"), RH_TESTNET_READ);
   assert.equal(t[0]!.role, "owner");

@@ -15,6 +15,10 @@
  * in, and the move router next to it. Until a chain has a pool and a block,
  * nothing here offers a new vault there.
  *
+ * A chain born post-quantum (PQ_ONLY_CHAIN_IDS: Arc) never had a Groth16 vault:
+ * its one vault is the post-quantum vault, with no old vault and no move router,
+ * so every vault there proves post-quantum, whatever a switch says.
+ *
  * The prover is injected the same way as Groth16 (Prover): pqProver binds a
  * PqBackend (pqWasmBackend, the hash-based prover's wasm build, in the browser's
  * worker and in node) and the circuit's files to a Prover, and refuses a proof
@@ -23,6 +27,7 @@
  */
 import { bytesToHex, encodeAbiParameters, hexToBytes, isAddress, keccak256, type Address, type Hex } from "viem";
 import type { PoolCircuit } from "./constants.js";
+import { ARC_MAINNET, ARC_MAINNET_CHAIN_ID } from "./arc.js";
 
 /** How a vault's proofs are made: Groth16 on BN254 (the old vaults) or the hash-based post-quantum system (the new ones). */
 export type ProofSystem = "groth16" | "pq";
@@ -35,6 +40,18 @@ export type PqVaultInput = { pool: string | null; deployBlock: number | bigint |
 
 /** A chain's new vault, with its deploy block and the router that moves notes into it from the old vault. */
 export type PqVault = { pool: Address; deployBlock: bigint; router: Address | null };
+
+/**
+ * Chains whose only Gloam vault is a post-quantum one (born post-quantum: no old
+ * vault, no move router, nothing to move). Arc mainnet (5042) launches this way
+ * (DEPLOY-ARC.md). On these chains a vault is never Groth16.
+ */
+export const PQ_ONLY_CHAIN_IDS: ReadonlySet<number> = new Set([ARC_MAINNET_CHAIN_ID]);
+
+/** True on a chain whose only Gloam vault proves post-quantum (PQ_ONLY_CHAIN_IDS). */
+export function isPqOnlyChain(chainId: number): boolean {
+  return PQ_ONLY_CHAIN_IDS.has(chainId);
+}
 
 /**
  * The new (post-quantum) vault per chain id. Empty until each one is deployed
@@ -54,6 +71,9 @@ export const PQ_VAULTS: Record<number, PqVaultInput> = {
   99901: { pool: "0x10c4b04c78c9d4713877f36f0ded13ac61f487e1", deployBlock: 20559329, router: "0xf693e718f0a5608b435a1de9f9935b728cdf7611" },
   // BNB Chain mainnet
   56: { pool: "0x0fc0f7748907300c7f518ae6d5da4d501b5888a2", deployBlock: 138264905, router: "0xd1ac09f16c4a09c6048f4d9cee1322880a868507" },
+  // Arc mainnet, born post-quantum: its one vault, from ARC_MAINNET (src/arc.ts, written by
+  // contracts/arc-mainnet-after-deploy.sh), with no move router since there is no old vault.
+  [ARC_MAINNET_CHAIN_ID]: { pool: ARC_MAINNET.pool, deployBlock: ARC_MAINNET.deployBlock, router: null },
   // Base Sepolia (testnet)
   84532: { pool: "0xe5449fdd96072c44fca678bcc5cc3733ba4a8e7c", deployBlock: 69176321, router: "0x0d717ffed340fec88c3db612c49c830ae9c974ab" },
   // Ethereum Sepolia (testnet)
@@ -78,8 +98,12 @@ export function pqVaultFor(chainId: number, table: Record<number, PqVaultInput> 
   return checkedVault(table[chainId], `PQ_VAULTS[${chainId}]`);
 }
 
-/** The proof system of the vault at `pool` on `chainId`: "pq" only for that chain's new vault. */
+/**
+ * The proof system of the vault at `pool` on `chainId`: "pq" for that chain's new
+ * vault, and for any vault on a chain born post-quantum (isPqOnlyChain), which never had another.
+ */
 export function proofSystemOf(chainId: number, pool: string | null | undefined, table: Record<number, PqVaultInput> = PQ_VAULTS): ProofSystem {
+  if (isPqOnlyChain(chainId) && pool) return "pq";
   const v = pqVaultFor(chainId, table);
   return v && pool && v.pool.toLowerCase() === pool.toLowerCase() ? "pq" : "groth16";
 }
@@ -269,6 +293,10 @@ export function networkVaults(
   net: { chainId: number; pool: Address; deployBlock: bigint },
   table: Record<number, PqVaultInput> = PQ_VAULTS
 ): { current: VaultView; legacy: VaultView | null; router: Address | null } {
+  // Born post-quantum (Arc): the network's own vault is the post-quantum one, with nothing older.
+  if (isPqOnlyChain(net.chainId)) {
+    return { current: { pool: net.pool, deployBlock: net.deployBlock, proofSystem: "pq" }, legacy: null, router: null };
+  }
   const old: VaultView = { pool: net.pool, deployBlock: net.deployBlock, proofSystem: "groth16" };
   const pq = pqVaultFor(net.chainId, table);
   if (!pq || pq.pool.toLowerCase() === net.pool.toLowerCase()) return { current: old, legacy: null, router: null };

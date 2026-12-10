@@ -40,8 +40,24 @@ export const PQ_MAINNET = PQ_MAINNET_NETS.length > 0;
 /** True when every live mainnet vault does. */
 export const PQ_EVERY_MAINNET = PQ_MAINNET && PQ_MAINNET_NETS.length === MAINNETS.length;
 
-/** The mainnets that moved, as words: "Robinhood Chain, Base, BNB Chain, Tempo, Ethereum and Elysium". */
+/** The mainnets whose vault checks post-quantum proofs, as words: "Robinhood Chain, Base, BNB Chain, Tempo, Ethereum and Elysium". */
 export const PQ_MAINNET_NAMES = andList(PQ_MAINNET_NETS.map((n) => n.label));
+
+/**
+ * The mainnets that moved: a post-quantum vault with the old one next to it and a move
+ * router. A network born post-quantum (Arc: one vault, never an old one) is not among them.
+ */
+const PQ_MOVED_NETS = PQ_MAINNET_NETS.filter((n) => n.legacyVault);
+const BORN_PQ_NETS = PQ_MAINNET_NETS.filter((n) => !n.legacyVault);
+
+/** The moved mainnets, as words. */
+export const PQ_MOVED_NAMES = andList(PQ_MOVED_NETS.map((n) => n.label));
+
+/** True when every mainnet that had an old vault moved (the born post-quantum ones never had one). */
+export const PQ_EVERY_MOVED = PQ_MOVED_NETS.length > 0 && PQ_MOVED_NETS.length + BORN_PQ_NETS.length === MAINNETS.length;
+
+/** The mainnets born post-quantum, as words: "Arc" once it is on. "" when none. */
+export const PQ_BORN_NAMES = andList(BORN_PQ_NETS.map((n) => n.label));
 
 /** The testnets that moved, as words: "Base Sepolia". "" when none did. */
 export const PQ_TESTNET_NAMES = andList(NETS.filter((n) => n.testnet && n.proofSystem === "pq").map(testnetName));

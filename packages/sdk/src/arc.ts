@@ -15,10 +15,18 @@
  * which has no sweepStrayNative: on Arc the vault's native balance is the USDC
  * that backs its notes.
  *
+ * Arc is born post-quantum (src/pq.ts isPqOnlyChain): its one vault checks
+ * hash-based proofs (pq-core's verifiers, the same as every other EVM mainnet's
+ * new vault), with no older Groth16 vault and no move router. PQ_VAULTS[5042]
+ * is this file's pool, so pqNetwork() and proofSystemOf() say "pq" for it. A
+ * cash out or private send too large for one transaction goes through
+ * GloamProofStage in parts (src/proofStage.ts: 131,072 bytes, Arc's transaction
+ * pool limit). Shareable proofs (funds, payment, payroll total) stay Groth16 on
+ * the ceremony's final keys, as on every chain.
+ *
  * Until the pool and its deploy block are in, Arc does not exist for the SDK:
  * arcMainnetConfig() returns null, gloamNetworks() leaves it out, and the
- * builders refuse chain 5042 instead of guessing a pool. A proof for chain
- * 5042 is always made with the ceremony's final keys, pool or not.
+ * builders refuse chain 5042 instead of guessing a pool.
  *
  * Logs: https://rpc.mainnet.arc.io keeps every log and takes eth_getLogs over
  * at most 10,000 blocks (a 10,000-block span is refused, 9,999 works; measured
@@ -50,7 +58,7 @@ export interface ArcMainnetInput {
   explorerUrl: string;
   /** USDC through its ERC-20 view, 6 decimals: the only asset the vault lists. */
   usdc: ArcToken;
-  /** ShieldPoolPayments on Arc, from the deploy. */
+  /** ShieldPoolPayments on Arc, its post-quantum vault, from the deploy. */
   pool: Address | null;
   /** Block the pool's deploy transaction landed in. */
   deployBlock: bigint | null;

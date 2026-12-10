@@ -286,6 +286,27 @@ test("the switch: a network with a new vault uses it, keeps the old one, and GLO
   assert.equal(base.legacyVault, null);
 });
 
+test("Arc is born post-quantum: its one vault proves post-quantum whatever GLOAM_PQ_VAULTS says, with no old vault or router", () => {
+  const ARC_POOL = "0xe4AC8ed1B6B0B6a7e74D2182A9B658A771C81210" as Address;
+  const rh = networks.networkByKey("robinhood");
+  const raw = { ...rh, key: "arc-mainnet", family: "arc", chainId: 5042, pool: ARC_POOL, deployBlock: 40_000_000n } as Parameters<typeof networks.withPqVault>[0];
+  for (const env of [{}, { GLOAM_PQ_VAULTS: "0" }, { GLOAM_PQ_VAULTS: "off" }] as Env[]) {
+    const arc = networks.withPqVault(raw, env);
+    assert.equal(arc.pool, ARC_POOL, "its own vault, never another");
+    assert.equal(arc.deployBlock, 40_000_000n);
+    assert.equal(arc.proofSystem, "pq", "post-quantum proofs");
+    assert.equal(arc.legacyVault, null, "no old vault");
+    assert.equal(arc.moveRouter, null, "no move router");
+  }
+  // When the SDK has Arc's pool, the network the server lists is that vault, post-quantum.
+  const listed = networks.MCP_MAINNETS.find((n) => n.chainId === 5042);
+  if (listed) {
+    assert.equal(listed.proofSystem, "pq");
+    assert.equal(listed.legacyVault, null);
+    assert.notEqual(BigInt(listed.defaultAsset), 0n, "USDC through its ERC-20, never the native coin");
+  }
+});
+
 test("the default prover is real: a move's new note carries a hash-based shield proof the wasm verifier accepts", async () => {
   const chain = mockChain();
   const env = agentEnv(tmp());

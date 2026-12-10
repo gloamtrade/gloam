@@ -112,13 +112,13 @@ export const BORN_GUARDED: Partial<
     controller: GLOAM_OWNER,
     controllerIsSafe: false,
   },
-  // Arc, planned (contracts/deployments/arc-mainnet.json): the same deployer at nonce 0, so the
-  // same PoseidonT3 and vault addresses and Elysium's guard address, but VaultOwnerGuardArc's
-  // code (no sweepStrayNative). Shown only while Arc's flag is on.
+  // Arc, planned (contracts/deployments/arc-mainnet.json), born post-quantum: the same deployer
+  // at nonce 0, so the same PoseidonT3; then the post-quantum verifiers, the vault at nonce 22 and
+  // its VaultOwnerGuardArc at nonce 27 (no sweepStrayNative). Shown only while Arc's flag is on.
   "arc-mainnet": {
     deployer: "0xec9993765e249e8e9DC677B7BCB61F78b31c6b60",
     poseidon: "0x62c435CE6886fa91e3b0e91500c6dC9219723457",
-    guard: "0x268D7CAd645282D1e77461b5B2dd997bd54eFAf5",
+    guard: "0xEA326913e4CC1ff1C1d61e766Cc28853d4ecaC14",
     // The Gloam Owner Safe (2 of 3), replayed on Arc at its address on the other chains.
     controller: GLOAM_OWNER_SAFE,
     controllerIsSafe: true,
@@ -682,6 +682,8 @@ export function chainRows(n: GloamNetwork, r: VaultRead): DirectoryRow[] {
     source: "chain",
   });
   const final = n.ceremony === "production";
+  // A post-quantum vault (lib/pqVaults): each checker is a PQInputCheck in front of pq-core's verifier.
+  const pq = n.proofSystem === "pq";
   const rows: DirectoryRow[] = [];
   if (!n.paymentsPool) {
     rows.push(row("owner", "Owner", null, "This testnet vault's owner, read from the vault.", r.owner));
@@ -692,7 +694,7 @@ export function chainRows(n: GloamNetwork, r: VaultRead): DirectoryRow[] {
       row(
         "deposit_proof_checker",
         "Deposit proof checker",
-        final ? "ShieldIVerifierFinal" : "ShieldIVerifier",
+        pq ? "PQInputCheck (PQShieldVerifier)" : final ? "ShieldIVerifierFinal" : "ShieldIVerifier",
         "Checks that a deposit's note holds exactly the amount sent.",
         r.shieldVerifier
       )
@@ -708,7 +710,7 @@ export function chainRows(n: GloamNetwork, r: VaultRead): DirectoryRow[] {
       row(
         "cash_out_proof_checker",
         "Cash-out proof checker",
-        final ? "UnshieldIVerifierFinal" : "UnshieldIVerifier",
+        pq ? "PQInputCheck (PQUnshieldVerifier)" : final ? "UnshieldIVerifierFinal" : "UnshieldIVerifier",
         "Checks a cash out: the amount and the address it pays are fixed in the proof.",
         r.cashOutVerifier
       )
@@ -719,7 +721,7 @@ export function chainRows(n: GloamNetwork, r: VaultRead): DirectoryRow[] {
       row(
         "send_proof_checker",
         "Private send proof checker",
-        final ? "TransferIVerifierFinal" : "TransferIVerifier",
+        pq ? "PQInputCheck (PQTransferVerifier)" : final ? "TransferIVerifierFinal" : "TransferIVerifier",
         "Checks a private send without seeing its amount or who it is for.",
         r.sendVerifier
       )

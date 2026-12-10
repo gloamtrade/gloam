@@ -8,7 +8,7 @@ import { BNB, BNB_LIVE_SINCE } from "@/lib/bnb";
 import { ARC, ARC_LIVE_SINCE } from "@/lib/arc";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 import { swapsPausedForMove } from "@/lib/vaultSwap";
-import { FINAL_KEY_TESTNET_NAMES, MAINNET_PROOFS_SENTENCE, PQ_EVERY_MAINNET, PQ_MAINNET, PQ_MAINNET_NAMES, PQ_TESTNET_NAMES, agree } from "@/lib/proofSystemCopy";
+import { FINAL_KEY_TESTNET_NAMES, MAINNET_PROOFS_SENTENCE, PQ_BORN_NAMES, PQ_EVERY_MOVED, PQ_MAINNET, PQ_MOVED_NAMES, PQ_TESTNET_NAMES, agree } from "@/lib/proofSystemCopy";
 
 /** Base and Ethereum mainnet move from "still ahead" to live once their pools are in (lib/mainnet.ts). */
 const BASE_LIVE = mainnetPool(8453) !== null;
@@ -90,7 +90,7 @@ export default function DocsProductionPage() {
           {
             n: "4",
             title: "Mainnet deploy (done)",
-            body: `New ShieldPoolPayments pools on Robinhood Chain and Tempo mainnet (21 October 2026), then Base and Ethereum mainnet (26 October 2026)${ELYSIUM ? `, then Elysium mainnet (${ELYSIUM_LIVE_SINCE}), owned by a VaultOwnerGuard from its deploy` : ""}${BNB ? `, then BNB Chain mainnet (${BNB_LIVE_SINCE}), owned the same way and run by a 2 of 3 Safe` : ""}${ARC ? `, then Arc mainnet (${ARC_LIVE_SINCE}), owned by VaultOwnerGuardArc, a guard with no sweep, run by the same Safe` : ""}: payments only, no sealed swap. ${PQ_MAINNET ? "Until the move to post-quantum vaults, the app proved with the final keys there." : "The app proves with the final keys there."}`,
+            body: `New ShieldPoolPayments pools on Robinhood Chain and Tempo mainnet (21 October 2026), then Base and Ethereum mainnet (26 October 2026)${ELYSIUM ? `, then Elysium mainnet (${ELYSIUM_LIVE_SINCE}), owned by a VaultOwnerGuard from its deploy` : ""}${BNB ? `, then BNB Chain mainnet (${BNB_LIVE_SINCE}), owned the same way and run by a 2 of 3 Safe` : ""}: payments only, no sealed swap. ${PQ_MAINNET ? "Until the move to post-quantum vaults, the app proved with the final keys there." : "The app proves with the final keys there."}${ARC ? ` Arc mainnet (${ARC_LIVE_SINCE}) launched on a post-quantum vault from the start, with no old vault and no move router, owned by VaultOwnerGuardArc, a guard with no sweep, run by the same Safe.` : ""}`,
           },
           {
             n: "5",
@@ -109,7 +109,7 @@ export default function DocsProductionPage() {
                 {
                   n: "7",
                   title: "Post-quantum vaults (done)",
-                  body: `On 6 December 2026 the Ethereum Foundation said BN254, the curve under Groth16, should be treated as insecure. By 9 December ${PQ_EVERY_MAINNET ? "every EVM mainnet" : PQ_MAINNET_NAMES} had a new vault: the same vault contract code with hash-based verifiers (no trusted setup, no proving keys), and a move router next to it. New deposits go to the new vaults; a note made before moves across in one transaction, which only its owner can start. GloamProofStage sends a cash out or private send that is too large for one transaction in parts. The post-quantum verifiers, the move routers and GloamProofStage were not part of the Kann Audits review, and no outside firm has reviewed them yet; they were tested internally, including fork tests against the live vaults with real proofs.`,
+                  body: `On 6 December 2026 the Ethereum Foundation said BN254, the curve under Groth16, should be treated as insecure. By 9 December ${PQ_EVERY_MOVED ? (PQ_BORN_NAMES ? "every EVM mainnet live then" : "every EVM mainnet") : PQ_MOVED_NAMES} had a new vault: the same vault contract code with hash-based verifiers (no trusted setup, no proving keys), and a move router next to it. New deposits go to the new vaults; a note made before moves across in one transaction, which only its owner can start.${PQ_BORN_NAMES ? ` ${PQ_BORN_NAMES} launched later on the same post-quantum vault directly, with no old vault and no move router.` : ""} GloamProofStage sends a cash out or private send that is too large for one transaction in parts. The post-quantum verifiers, the move routers and GloamProofStage were not part of the Kann Audits review, and no outside firm has reviewed them yet; they were tested internally, including fork tests against the live vaults with real proofs.`,
                 },
               ]
             : []),

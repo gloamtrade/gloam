@@ -4,6 +4,13 @@
  * ways: natively (18 decimals) and through the ERC-20 at 0x3600...0000 (6). The
  * vault lists it once, through the ERC-20, and never as the native coin.
  *
+ * Arc is born post-quantum: its one vault checks hash-based proofs, like every
+ * other EVM mainnet's new vault, with no older Groth16 vault and no move router
+ * (lib/pqVaults withPqVault gives it proofSystem "pq" whatever
+ * NEXT_PUBLIC_PQ_VAULTS says). A cash out or private send too large for one
+ * transaction goes through GloamProofStage in parts (131,072 bytes, Arc's
+ * transaction pool limit). Runbook: DEPLOY-ARC.md.
+ *
  * OFF by default, like BNB Chain before its launch: it shows only when
  * NEXT_PUBLIC_ARC_ENABLED is "1" (or "true", "on", "yes") AND its pool is in
  * (packages/sdk/src/arc.ts, written by contracts/arc-mainnet-after-deploy.sh,
@@ -26,7 +33,7 @@
  *   GLOAM_RPC_URL_5042                 recommended: a keyed Arc RPC for the relay, the leaf list,
  *                                      stats and proofs (lib/serverRpc). Arc's public RPC keeps every
  *                                      log, so the server runs without it, on the public RPC.
- *   GLOAM_RELAY_HOURLY_SPEND_5042      USDC the relay may spend on gas an hour, default 5
+ *   GLOAM_RELAY_HOURLY_SPEND_5042      USDC the relay may spend on gas an hour, default 25
  *   GLOAM_RELAY_MAX_GAS_GWEI_5042      the relay's gas price ceiling, default 100 gwei ("off" for none)
  *
  * NEXT_PUBLIC_ variables are written into the build, so each is named in full
@@ -80,7 +87,7 @@ export const ARC: ArcMainnet | null = ARC_FLAG ? checkArcMainnet(arcInput(), "Ar
 /** Arc is on in this build: the flag and the pool. */
 export const ARC_ENABLED = ARC !== null;
 
-/** Arc's chain id, 5042. A proof for it uses the final keys whether it is on or not. */
+/** Arc's chain id, 5042. Its vault checks post-quantum proofs; a shareable proof for it (funds, payment) uses the final keys. */
 export const ARC_CHAIN_ID = ARC_MAINNET_CHAIN_ID;
 
 /** USDC's ERC-20 view on Arc (6 decimals), the vault's one asset there. */

@@ -62,16 +62,29 @@ export const PROOF_STAGE_ABI = [
 /** The default limit: Ethereum, Base, BNB Chain and Tempo nodes (128 KiB). */
 export const TX_MAX_BYTES_DEFAULT = 131_072;
 
-/** Chains with a lower limit: Arbitrum Nitro's sequencer default (Robinhood Chain, Elysium and their testnets). */
-const TX_MAX_BYTES: Readonly<Record<number, number>> = { 4663: 95_000, 46630: 95_000, 99901: 95_000, 99801: 95_000 };
+/**
+ * Each chain's limit where it is written down: Arbitrum Nitro's sequencer default on
+ * Robinhood Chain, Elysium and their testnets (95,000), and Arc (5042) at the default,
+ * read from its node: arc-node's transaction pool keeps reth's 128 KiB limit on a
+ * transaction's encoded length (no override in its deployment config, checked 10
+ * December 2026), and its gossip frame limit (256 KiB) is above that.
+ */
+const TX_MAX_BYTES: Readonly<Record<number, number>> = { 4663: 95_000, 46630: 95_000, 99901: 95_000, 99801: 95_000, 5042: 131_072 };
 
 /**
  * How many parts one stageMany may write, by the chain's per-transaction gas cap. A full
  * part costs about 5.3M gas to write on most chains; Tempo prices new code about five
- * times higher, so one part each (about 25M of its 30M).
+ * times higher, so one part each (about 25M of its 30M). Arc caps a transaction at
+ * 16,777,216 gas (EIP-7825, read 10 December 2026), so two parts (about 10.6M), as on
+ * Ethereum, Base and BNB Chain.
  */
-const PARTS_PER_TX: Readonly<Record<number, number>> = { 4217: 1, 42431: 1, 4663: 3, 46630: 3, 99901: 3, 99801: 3 };
+const PARTS_PER_TX: Readonly<Record<number, number>> = { 4217: 1, 42431: 1, 4663: 3, 46630: 3, 99901: 3, 99801: 3, 5042: 2 };
 const PARTS_PER_TX_DEFAULT = 2;
+
+/** How many parts one stageMany writes on a chain. */
+export function partsPerTx(chainId: number): number {
+  return PARTS_PER_TX[chainId] ?? PARTS_PER_TX_DEFAULT;
+}
 
 /** Room kept for the signed transaction around its calldata (type, nonce, fees, gas, to, value, signature). */
 export const TX_ENVELOPE_BYTES = 512;
@@ -229,7 +242,7 @@ export function stagePlanWithin(
   const addresses = parts.map((p) => proofPartAddress(p, stage));
 
   // As many parts per write as fit the size limit and the chain's gas cap.
-  const perTx = Math.max(1, opts.partsPerTx ?? PARTS_PER_TX[chainId] ?? PARTS_PER_TX_DEFAULT);
+  const perTx = Math.max(1, opts.partsPerTx ?? partsPerTx(chainId));
   const writes: StagePlan["writes"] = [];
   let i = 0;
   while (i < parts.length) {

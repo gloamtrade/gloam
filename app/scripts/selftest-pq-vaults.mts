@@ -38,7 +38,7 @@ const { callTool } = await import("../src/lib/mcpRemote/tools");
 const { vaultSwapRouter, swapRouterFor } = await import("../src/lib/vaultSwap");
 const { gasFor } = await import("../src/lib/shield");
 const { proofSystemNow } = await import("../src/lib/proveClient");
-const { PQ_VAULTS } = await import("@gloamtrade/sdk");
+const { PQ_VAULTS, isPqOnlyChain } = await import("@gloamtrade/sdk");
 
 let n = 0;
 const ok = (c: unknown, m: string) => {
@@ -72,8 +72,12 @@ const base = { chainId: 4663, pool: OLD, deployBlock: 100n, testnet: false };
   eq(pq.proofSystemFor(on, OLD.toLowerCase()), "groth16", "the old one Groth16, by address");
   eq(pq.proofSystemFor(on, "0x1111111111111111111111111111111111111111"), "groth16", "anything else Groth16");
   ok(
-    Object.values(PQ_VAULTS).every((v) => (v.pool === null && v.router === null) || (v.pool !== null && v.router !== null && v.deployBlock !== null)),
-    "each row of the SDK's own table is empty until its deploy, then whole (vault, block, router)",
+    Object.entries(PQ_VAULTS).every(([id, v]) =>
+      isPqOnlyChain(Number(id))
+        ? v.router === null && (v.pool === null) === (v.deployBlock === null)
+        : (v.pool === null && v.router === null) || (v.pool !== null && v.router !== null && v.deployBlock !== null)
+    ),
+    "each row of the SDK's own table is empty until its deploy, then whole (vault, block, router); a chain born post-quantum (Arc) never has a router",
   );
   const deployed = PQ_VAULTS[4663];
   ok(deployed.pool !== null && deployed.pool.toLowerCase() !== NEW_MAIN.toLowerCase(), "Robinhood Chain mainnet's deployed vault is in the SDK (the development table stands over it below)");

@@ -15,8 +15,12 @@
  *
  * Swaps and private name claims go through routers bound to the old vault, so
  * new ones are off on a network that moved until their routers move too.
+ *
+ * A chain born post-quantum (the SDK's isPqOnlyChain: Arc) never had a Groth16
+ * vault: its `pool` is its post-quantum vault from the start, whatever the
+ * switch says, with no legacy vault and no move router.
  */
-import { PQ_VAULTS, pqVaultFor, type ProofSystem, type PqVaultInput } from "@gloamtrade/sdk";
+import { PQ_VAULTS, isPqOnlyChain, pqVaultFor, type ProofSystem, type PqVaultInput } from "@gloamtrade/sdk";
 import type { Address } from "viem";
 
 export type { ProofSystem };
@@ -79,6 +83,8 @@ export function withPqVault<N extends { chainId: number; pool: Address | null; d
   net: N,
   on: boolean = pqVaultsOn()
 ): N & PqFields {
+  // Born post-quantum (Arc): its one vault proves post-quantum, with nothing older to move from.
+  if (isPqOnlyChain(net.chainId)) return { ...net, proofSystem: "pq", legacyVault: null, moveRouter: null };
   const pq = on && net.pool && net.deployBlock !== null ? pqVaultFor(net.chainId, pqTable()) : null;
   if (!pq || !net.pool || net.deployBlock === null || pq.pool.toLowerCase() === net.pool.toLowerCase()) {
     return { ...net, proofSystem: "groth16", legacyVault: null, moveRouter: null };
@@ -95,10 +101,12 @@ export function withPqVault<N extends { chainId: number; pool: Address | null; d
 
 /**
  * True when `chainId`'s vault is the new one in this build. Lib code keyed by
- * chain id (swap routers, the name registrar) uses it to keep new swaps and
- * claims off the old routers.
+ * chain id (swap routers, the name registrar, the gas a vault call asks for)
+ * uses it to keep new swaps and claims off the old routers. Always true on a
+ * chain born post-quantum (Arc), which has no other vault.
  */
 export function movedToPq(chainId: number, on: boolean = pqVaultsOn()): boolean {
+  if (isPqOnlyChain(chainId)) return true;
   return on && pqVaultFor(chainId, pqTable()) !== null;
 }
 
@@ -139,10 +147,14 @@ export function everyMoveRouter(): Address[] {
     .filter((r): r is string => typeof r === "string" && /^0x[0-9a-fA-F]{40}$/.test(r)) as Address[];
 }
 
-/** The proof system of a vault on a chain, by address: the new vault is post-quantum, any other Groth16. */
+/**
+ * The proof system of a vault on a chain, by address: the new vault is
+ * post-quantum, any other Groth16. Every vault on a chain born post-quantum (Arc) is post-quantum.
+ */
 export function proofSystemFor(net: { chainId: number; pool: string | null; proofSystem?: ProofSystem; legacyVault?: LegacyVault | null }, pool?: string | null): ProofSystem {
   const p = (pool ?? net.pool)?.toLowerCase();
   if (!p) return "groth16";
+  if (isPqOnlyChain(net.chainId)) return "pq";
   if (net.legacyVault && net.legacyVault.pool.toLowerCase() === p) return "groth16";
   if (net.pool && net.pool.toLowerCase() === p) return net.proofSystem ?? "groth16";
   return "groth16";
