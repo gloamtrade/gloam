@@ -13,8 +13,10 @@
  *   public token and amount by design; transfers and trades carry neither.
  *
  * Logs are read in bounded chunks (the network's own getLogs limit, halved on
- * a range error), a few at a time, from public RPCs. Results are cached in
- * memory and sessionStorage, and a refresh only reads the blocks since.
+ * a range error), a few at a time, from public RPCs. On Robinhood Chain a vault
+ * is read by its address alone, which its RPC serves over far wider spans
+ * (ONE_VALUE_PER_POSITION). Results are cached in memory and sessionStorage,
+ * and a refresh only reads the blocks since.
  *
  * A network that moved to its post-quantum vault (lib/pqVaults) has two vaults,
  * and its ledger is both together: the new one is read first, then the old one
@@ -30,6 +32,7 @@ import {
   createPublicClient,
   parseAbi,
   parseAbiItem,
+  parseEventLogs,
   toEventSelector,
   type Address,
   type PublicClient,
@@ -125,11 +128,23 @@ export function logSpan(n: GloamNetwork): bigint {
   return SPAN[n.chainId] ?? n.logRange;
 }
 /**
- * Span per getLogs on the transparency read. Smaller than logSpan: Robinhood
- * Chain makes about 370,000 blocks a day, and one query over the whole history
- * grew slow enough to time out on a phone, failing the page at "50%".
+ * Chains whose RPC serves a wide log read only with one value in each position.
+ * Robinhood Chain's RPC (mainnet and testnet) takes up to 10,000,000 blocks for
+ * a query with one value in each position, but only 100,000 when a position
+ * holds several ("narrow the block range, or send one value per position").
+ * The vault's four events in one position were refused at every span, and each
+ * refusal split the span again, one read after another. There a vault is read
+ * by its address alone, with no topic filter, and its logs decoded here.
  */
-const LEDGER_SPAN: Record<number, bigint> = { 46630: 1_000_000n, 4663: 500_000n };
+const ONE_VALUE_PER_POSITION: ReadonlySet<number> = new Set([4663, 46630]);
+/**
+ * Span per getLogs on the transparency read. On Robinhood Chain, the node's own
+ * limit for a read by address alone (measured live on 10 Dec 2026: 10,000,000
+ * blocks taken, 10,000,001 refused, and a read over the first vault's busiest
+ * 10,000,000 blocks, 831 logs, back in under 3 s). A narrower limit, or more
+ * than 10,000 logs in one read, splits the span (getLogsSafe).
+ */
+const LEDGER_SPAN: Record<number, bigint> = { 46630: 10_000_000n, 4663: 10_000_000n };
 /**
  * Blocks left unread at the head. A balanced RPC can answer getLogs from a
  * node a block behind the one that gave the head, and returns nothing for
@@ -468,17 +483,19 @@ async function readPart(n: GloamNetwork, spec: PartSpec, progress: Progress): Pr
   // kept or marked missing, and what was read is shown while the rest is
   // read again.
   const kept = <T,>(p: Promise<T>): Promise<T | null> => p.then((v) => v, () => null);
+  // The vault's four events in one query, or on Robinhood Chain its address
+  // alone, decoded here as getLogs decodes them (its other events dropped).
+  const readPool = ONE_VALUE_PER_POSITION.has(id)
+    ? (from: bigint, to: bigint) =>
+        gated(id, () => c.getLogs({ address: vault, fromBlock: from, toBlock: to })).then((logs) =>
+          parseEventLogs({ abi: POOL_EVENTS, logs, strict: false })
+        )
+    : (from: bigint, to: bigint) =>
+        gated(id, () => c.getLogs({ address: vault, events: POOL_EVENTS, fromBlock: from, toBlock: to }));
   const [poolParts, memoParts, freshHoldings, startTs] = await Promise.all([
     runAll(poolRanges.length, async (i) => {
       const [a, b] = poolRanges[i];
-      const logs = await kept(
-        getLogsSafe(
-          (from, to) =>
-            gated(id, () => c.getLogs({ address: vault, events: POOL_EVENTS, fromBlock: from, toBlock: to })),
-          a,
-          b
-        )
-      );
+      const logs = await kept(getLogsSafe(readPool, a, b));
       tick();
       return logs;
     }),
