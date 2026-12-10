@@ -7,6 +7,11 @@ page in the browser. No agent, no CI and no script holds a key or sends anything
 **Don't deploy before an outside review.** This router moves user money and has not
 had one. See [What to review first](#what-to-review-first).
 
+**The networks have moved to their post-quantum vaults.** New swaps there go through the
+same two contracts bound to the post-quantum vault instead, deployed from your own terminal
+with a forge script, not the page. See [On the post-quantum vaults](#on-the-post-quantum-vaults).
+Everything else below still holds for them.
+
 ## What this adds
 
 - **Native ETH notes.** A swap can spend a native ETH note or make one, on Robinhood
@@ -364,6 +369,160 @@ leave a gap in that relay account's nonce.
 **Before switching Ethereum on,** top up the relay. It held 0.04 ETH on 26 October. A swap at
 0.04 gwei uses about 0.00007 ETH.
 
+## On the post-quantum vaults
+
+New swaps are paused on every network that moved to its post-quantum vault, because each
+router is bound to one vault and the ones above are bound to the old one. The post-quantum
+routers are `GloamVaultSwapV4c` and `GloamVaultSwapTempo2`, source unchanged, built with the
+post-quantum vault (`contracts/deployments/pq-plan.json`, `pqVault`) and everything else from
+`DeployVaultSwapV4c`: the treasury, the owner (`0x76b7…D4D8`), the PoolManager, WETH (WHYPE on
+Elysium) and every pool list. So every fix and check above carries over: the exit, the
+deadline, `SwapEscrow2`, the escrow key, the pools. The same outside review covers them,
+and **they don't go out before it either.**
+
+### How a swap is sent
+
+A swap's call carries its note's unshield proof (about 150 KB) and the new note's deposit
+proof (about 60 KB). No node on these chains takes a transaction that size, so the relay
+sends it in parts through `GloamProofStage` (`0x2c00…77d2`, on every mainnet): a piece of
+the unshield proof is written on chain first (`stageMany`), then `forward(router, the rest)`
+puts the call back together and makes it. The cut lies wholly inside the unshield proof, so
+the written parts are proof bytes, as a cash out's are. The router checks nothing about who
+calls it, so it needs no change for this.
+
+- **Not front-run, redirected or replayed.** The written parts are public, and anyone can
+  forward them. The escrow key, the route and the new note are in the call that is checked
+  against the unshield proof, so a copy that changes any of them, or forwards to another
+  router, is refused. A copy that is the same call does exactly the swap. The nullifier stops
+  a second one.
+- **Never half done.** The swap lands whole in `forward()` or reverts whole. Parts written
+  for a swap that never lands cost gas and nothing else; the note stays in the vault.
+- **The refund proof is a 64-byte placeholder in the swap call.** The router reads it only on
+  the refund path. A refund goes on its own, in one transaction (about 61 KB): placeholders
+  for the spend and deposit, and the refund note's shield proof, made then.
+- **A forced unshield is possible, as with the routers above.** Anyone with the swap's call
+  and its parts can send the note's unshield alone, at any time. The money waits at the
+  escrow; the refund puts it back as the refund note, or the exit pays the exit key's address.
+  The app and the SDK keep the refund note's secret, which both need.
+
+### What it costs
+
+From the fork tests (`contracts/test/fork/PQSwapStageFork.t.sol`) on each chain's live
+post-quantum vault and live `GloamProofStage`, with real proofs, one hop:
+
+| Chain | Router | Parts | Writes | `forward()` size / limit | `forward()` gas / cap | Refund | Forced unshield | Exit | Deploy |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Robinhood Chain | `0xc314Ef5beC4EcDB11924DFbe2af21dB856349cEF` | 5 | 2 | 94,468 / 95,000 B | 13.7M / 32M | 61 KB, 5.7M | 7.5M to 8.5M | 125k | 5.0M |
+| Base | `0x055C226F058ecffd2EFF4837CA9C621C558ee1CE` | 4 | 2 | 130,532 / 131,072 B | 14.3M / 16.8M | 62 KB, 5.7M | 8.1M to 9.1M | 125k | 3.8M |
+| Ethereum | `0xe21E2296112E1A8ee7c650FD7A07Bef71bB354a3` | 4 | 2 | 130,532 / 131,072 B | 14.4M / 16.8M | 61 KB, 5.7M | 8.1M to 9.1M | 125k | 4.0M |
+| Elysium | `0x308d8d5bf5Dce0e1e0cb46e91f3c9A3612aD3F3B` | 5 | 2 | 94,468 / 95,000 B | 13.8M / 32M | 61 KB, 5.7M | 7.6M to 8.5M | 125k | 3.7M |
+| Tempo | `0xE0E7F1D5e45f33eDd1C8f52641CA5183baf36bcd` | 4 | 4 | 130,532 / 131,072 B | 16.0M / 30M | 61 KB, 6.9M to 7.1M | 8.3M to 9.2M | 610k | 10.2M |
+
+A write of two parts is about 10.8M gas, of three about 16.2M; on Tempo each write is one
+part, about 25.5M. A swap on Base or Ethereum is about 36M gas in all, against about 1.6M
+through the routers above.
+
+- **Base and Ethereum: `forward()` uses 85% to 86% of the 16.8M cap.** That leaves about 2.4M
+  for the route. One hookless hop was tested; a longer route may not fit, and the relay's
+  dry run refuses it before anything is sent.
+- **Robinhood Chain and Elysium: 532 bytes of room** under the 95,000-byte limit. The plan is
+  worked out from the call each time, so a longer route takes another part rather than
+  failing, but it is worth knowing.
+- **The Ethereum floor goes up about 23 times.** At $2,290 ETH, with the 0.50% fee:
+
+  | Gas price | One swap | Smallest swap |
+  | --- | --- | --- |
+  | 0.04 gwei | $3.34 | $669 |
+  | 0.15 gwei | $12.54 | $2,508 |
+  | 1 gwei | $83.59 | $16,717 |
+  | 3 gwei, the relay's ceiling | $250.75 | $50,151 |
+
+  The relay's hourly spend on Ethereum (0.05 ETH by default) covers about one swap an hour at
+  1 gwei. `GLOAM_RELAY_HOURLY_SPEND_1` changes it without a deploy.
+
+### Before you start
+
+From `contracts/`, on the reviewed commit:
+
+```sh
+forge build
+forge test --match-path test/VaultSwapPQDeploy.t.sol
+node launch/router-pq-fixture.mjs   # rewrites nothing if the contracts are unchanged
+git status                          # must show no change to test/fixtures/router-pq.json
+```
+
+Use a plain `forge build`. `--evm-version cancun` builds other bytecode, and the script
+refuses to send a compile that lands anywhere but the pinned address.
+
+The fork tests, if you want them again (they read mainnets and run `pq-cli`; build it with
+`cargo build --release --bin pq-cli` in `pq-core`):
+
+```sh
+PQ_FORK=1 PQ_CLI=<pq-cli> forge test --match-path test/fork/PQSwapStageFork.t.sol --ffi --isolate \
+  --evm-version cancun --gas-limit 8000000000 --match-test 'robinhood|base|ethereum|elysium' -vv
+PQ_FORK=1 PQ_CLI=<pq-cli> forge test --match-path test/fork/PQSwapStageFork.t.sol --ffi --isolate \
+  --match-test tempo --network tempo --gas-limit 8000000000 -vv
+```
+
+### Deploy
+
+Dry run each chain first. With no key set nothing is sent: every check runs and the deploy
+is simulated through the factory.
+
+```sh
+forge script script/DeployVaultSwapPQ.s.sol:DeployVaultSwapPQ --rpc-url https://rpc.mainnet.chain.robinhood.com
+forge script script/DeployVaultSwapPQ.s.sol:DeployVaultSwapPQ --rpc-url https://mainnet.base.org --sender <any address with ETH on Base>
+forge script script/DeployVaultSwapPQ.s.sol:DeployVaultSwapPQ --rpc-url https://ethereum-rpc.publicnode.com
+forge script script/DeployVaultSwapPQ.s.sol:DeployVaultSwapPQ --rpc-url https://rpc.elysium.kinetiq.xyz
+forge script script/DeployVaultSwapPQ.s.sol:DeployVaultSwapPQ --rpc-url https://rpc.tempo.xyz --network tempo
+```
+
+**Don't add `--sig "dryRun()"`.** That function is inherited from `DeployVaultSwapV4c` and
+simulates the router for the old vault. The default `run()` is the post-quantum one.
+
+It refuses when the post-quantum vault has no code or is still in setup, when
+`GloamProofStage` is missing, or when the compile would land away from the pinned address.
+Base needs `--sender` because forge charges Base's L1 data fee to the sender.
+
+Then send, chain by chain, with `DEPLOYER_PK` set in your own shell. Any funded account can
+send: the factory and the salt fix the address, and the constructor fixes the owner.
+
+```sh
+forge script script/DeployVaultSwapPQ.s.sol:DeployVaultSwapPQ --rpc-url <rpc> --broadcast --slow
+```
+
+Add `--network tempo` on Tempo. Afterwards:
+
+1. Run the dry run again, without the key. On a chain where the router is deployed it reads
+   it back and sends nothing: the vault, treasury, venue, owner, every pool and `escrowFor`
+   against `SwapEscrow2`.
+2. Compare the runtime code with the reviewed build: `cast keccak $(cast code <router> --rpc-url <rpc>)`.
+
+### Switch a chain on
+
+Deploying changes nothing. Two switches, both off:
+
+1. **The address.** In `app/src/lib/vaultSwap.ts` and `packages/sdk/src/swap.ts`, set
+   `VAULT_SWAP_PQ_LIVE[<chainId>]` to the router's address. Only the address pinned in
+   `VAULT_SWAP_PQ_ADDRESS` counts, so a typo stays off. With the address alone the relay
+   knows the router, so a refund or exit through it goes, and `/verify` lists it; new swaps
+   still wait.
+2. **New swaps.** Set `NEXT_PUBLIC_PQ_SWAPS=1` on Vercel and redeploy. The swap tab, swap
+   links, the docs, the hosted MCP and Glim follow. In the SDK and the local MCP the address
+   alone turns new swaps on, so publish the SDK and MCP when you want agents to swap.
+
+In the same PR as the address, update the lines that pin what ships:
+`app/scripts/selftest-pq-swap.mts` (`nothing is on by default`) and
+`packages/sdk/test/swap.selftest.mjs` (`the post-quantum router is off`). The parity test
+(`app/scripts/selftest-sdk-swap-parity.mts`) fails if the app and the SDK disagree.
+
+Then make one small swap each way and read it on the explorer: the writes to
+`GloamProofStage`, then `forward()`, and the new note in the vault.
+
+**The address only goes one way,** as above. Once a swap went through a router, keep its
+address in: the relay must know it for that swap's refund and exit. To stop new swaps, turn
+`NEXT_PUBLIC_PQ_SWAPS` off; refunds and exits keep working.
+
 ## What to review first
 
 1. `GloamVaultSwap2.exit` and `exitDigest`: who can take the money, and whether anything
@@ -385,3 +544,7 @@ leave a gap in that relay account's nonce.
 8. The quote stops in `planVaultSwap`: thin pools, the dollar peg, and what a stablecoin swap
    does past them. They are in the app, not the router.
 9. `lib/relay/swapFloor` and `assertSwapWorthSending`: the floor, the budgets and the feed.
+10. For the post-quantum routers: `GloamProofStage.forward` (that it rebuilds only the call
+    the parts and the rest make, and calls only the target named), `stagedSpend` and
+    `swapStagePlan` (the cut inside the unshield proof), and `script/DeployVaultSwapPQ.s.sol`
+    (that it binds each router to the right vault).
