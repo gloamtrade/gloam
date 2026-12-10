@@ -2,8 +2,10 @@
  * Self-test: the admin's view helpers (components/admin). The week's change
  * is only shown when both weeks are really there, daily counts land on the
  * right UTC day, big figures keep their sign and size, a donut never shows
- * more than four slices, and the mainnet/testnet split of product events
- * gives each side only its own events.
+ * more than four slices, the mainnet/testnet split of product events
+ * gives each side only its own events, the overview's money chart adds days
+ * into weeks without losing or making up a dollar, and its table by network
+ * puts the most held first.
  *
  * Run from app/:  ../mcp/node_modules/.bin/tsx scripts/selftest-admin-view.mts
  */
@@ -12,6 +14,7 @@ import { claimSide, splitProduct, weekChange } from "../src/components/admin/dat
 import { fmtUsdBig, fmtUsdShort, lastDays, pctText, utcDay } from "../src/components/admin/format";
 import { countPoints, dayPoints, markDays } from "../src/components/admin/series";
 import { topSegments } from "../src/components/admin/charts";
+import { byHeld, movedBuckets, type NetworkRow } from "../src/components/admin/AdminCharts";
 
 let checks = 0;
 const ok = (cond: unknown, msg: string) => {
@@ -103,5 +106,41 @@ ok(main.dims["app_view|network=robinhood-mainnet"] === 6 && !main.dims["app_view
 // claimSide: a day stored before the split is all testnet
 const before = { day: "2026-10-10", link_created: 3, link_opened: 4, link_claimed: 2, claimer_sent: 1 } as never;
 ok(claimSide(before, "mainnet").link_created === 0 && claimSide(before, "testnet").link_created === 3, "old days are testnet");
+
+// movedBuckets: the last 30 days one a day, or every day by UTC week (Monday to Sunday)
+{
+  // Wed 21 Oct 2026 (launch) to Thu 10 Dec 2026: 51 days
+  const days = Array.from({ length: 51 }, (_, i) => ({ day: utcDay(Date.UTC(2026, 9, 21) + i * 86_400_000), inUsd: i + 1, outUsd: i % 2 ? 0.5 : 0 }));
+  const d30 = movedBuckets(days, "30d");
+  ok(d30.length === 30 && d30[0]!.from === "2026-11-11" && d30.at(-1)!.to === "2026-12-10", "30 days is the last 30, one bar a day");
+  ok(d30.every((b) => b.from === b.to), "a day's bar covers its own day");
+  const weeks = movedBuckets(days, "all");
+  ok(weeks[0]!.from === "2026-10-21" && weeks[0]!.to === "2026-10-25", "the first week starts on launch day and ends on Sunday");
+  ok(weeks[1]!.from === "2026-10-26" && weeks[1]!.to === "2026-11-01", "the next is Monday to Sunday");
+  ok(weeks.at(-1)!.from === "2026-12-07" && weeks.at(-1)!.to === "2026-12-10", "this week runs to today");
+  ok(weeks.length === 8, "51 days from a Wednesday fill 8 weeks, the first and last cut short");
+  const sum = (xs: { inUsd: number; outUsd: number }[]) => xs.reduce((a, x) => a + x.inUsd + x.outUsd, 0);
+  ok(Math.abs(sum(weeks) - sum(days)) < 1e-9, "weeks add up to every day, no dollar lost or added");
+  ok(weeks[0]!.inUsd === 1 + 2 + 3 + 4 + 5, "a week's in is its days' in");
+  ok(movedBuckets([], "all").length === 0 && movedBuckets([], "30d").length === 0, "no days, no bars");
+}
+
+// byHeld: most held first, a pool that can't be read after the rest, then by money moved
+{
+  const row = (key: string, held: number | null, moved: number): NetworkRow => ({
+    key,
+    mark: "solana",
+    name: key,
+    held,
+    inUsd: moved,
+    outUsd: 0,
+    deposits: 0,
+    cashouts: 0,
+    payments: 0,
+    revenue: 0,
+  });
+  const sorted = [row("a", 10, 0), row("sol", null, 900), row("b", 500, 1), row("sn", null, 1000), row("c", 10, 5)].sort(byHeld).map((r) => r.key);
+  ok(sorted.join(",") === "b,c,a,sn,sol", "held first, a tie by money moved, unreadable pools last by money moved");
+}
 
 console.log(`selftest-admin-view: ${checks} checks passed`);

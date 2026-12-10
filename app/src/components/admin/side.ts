@@ -239,7 +239,12 @@ export function useSide(data: MetricsPayload | null, env: Env): Side {
   };
 }
 
-/** Days shown on the money charts: mainnet from its launch day, the testnets as read. */
-export function sideRevenueDays(side: Side) {
+/** Every money day kept: mainnet from its launch day, the testnets as read (lib/onchainMetrics keeps every day since launch). */
+export function sideMoneyDays(side: Side) {
   return (side.rev?.daily ?? []).filter((d) => !side.isMain || d.day >= MAINNET_DAY);
+}
+
+/** Days shown on the money charts and tables: the last 30 of them at most (lib/onchainMetrics REVENUE_DAYS). */
+export function sideRevenueDays(side: Side) {
+  return sideMoneyDays(side).slice(-30);
 }

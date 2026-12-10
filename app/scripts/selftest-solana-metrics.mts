@@ -589,21 +589,20 @@ console.log("The page");
   const charts = src("components/admin/AdminCharts.tsx");
   const overview = src("components/admin/tabs/Overview.tsx");
   const side = src("components/admin/side.ts");
-  const streams = src("components/admin/streams.tsx");
   const client = src("lib/solanaRings/client.ts");
   const report = src("lib/solanaRings/addReport.ts");
-  ok(/const at = solana \? solanaSlot\(nets\.map\(\(m\) => m\.key\)\) : nets\.length;/.test(charts), "Solana's card goes where the network menu puts it");
+  ok(/const solAt = sol \? solanaSlot\(nets\.map\(\(m\) => m\.key\)\) : nets\.length;/.test(overview), "Solana's column in the detail goes where the network menu puts it");
   ok(nets.solanaSlot(["robinhood-mainnet", "base-mainnet", "bnb-mainnet", "tempo-mainnet"]) === 2, "right after Robinhood Chain and Base, before BNB Chain");
-  ok(/\["Net in", money\(sol\.netInUsd\)/.test(charts) && !/\["In the vault", money\(sol/.test(charts), "the card says Net in, never In the vault");
-  ok(/"Fees earned",\s*money\(sol\.revenue\.fees\.all\)/.test(charts), "fees earned shows what the fee brought in, $0.00 while it is off, never hidden");
-  ok(/Relay \{shortAddress\(relay, 4\)\}/.test(charts) && /solscan\.io\/account\//.test(src("lib/solanaRings/metrics.ts")), "the link is the relay, labelled as one");
+  ok(/key: x\.key,\s*mark: x\.key,\s*name: x\.label,\s*held: null,/.test(overview) && /Shared pool/.test(charts), "its row in the table by network says Shared pool, never what the vault holds");
+  ok(/revenue: x\.revenue\.fees\.all,/.test(overview), "its revenue shows what the fee brought in, $0.00 while it is off, never hidden");
+  ok(/`Relay \$\{shortAddress\(x\.relays\[0\], 4\)\}`/.test(overview) && /solscan\.io\/account\//.test(src("lib/solanaRings/metrics.ts")), "the link is the relay, labelled as one");
   ok(/solCell/.test(overview) && /"Accounts opened"/.test(overview) && /Net in \$\{fmtUsd\(x\.netInUsd\)\}/.test(overview), "the by-network table has a Solana column, accounts opened and net in");
   ok(
-    /adds a wallet paid for itself are counted \$\{since \? `since \$\{since\}` : "from the day this shipped"\}, nothing before/.test(overview) && /Adds a wallet paid for itself counted since/.test(charts),
+    /adds a wallet paid for itself are counted \$\{since \? `since \$\{since\}` : "from the day this shipped"\}, nothing before/.test(overview),
     "the page says adds a wallet paid for itself count from the day this shipped"
   );
   ok(/withSolana\(evmAgg, solana\)/.test(side) && /solana\?\.recent/.test(side), "the mainnet totals and the feed have Solana in");
-  ok(/<SideTicks key="solana" net=\{sol\} \/>/.test(streams), "the vault activity card has a Solana row");
+  ok(/solanaName=\{sol\?\.label\}/.test(overview) && /r\.network === "solana"\) return \{ where: solanaName/.test(charts), "recent activity has Solana's rows, linked to their transactions");
   const add = client.slice(client.indexOf("export async function addToPrivate"), client.indexOf("export type SendOptions"));
   ok(/if \(r\.state === "landed"\) \{\n\s*noteWalletAdd\(signature\);/.test(add) && (add.match(/noteWalletAdd/g) ?? []).length === 1, "addToPrivate reports an add once it lands, wallet-paid or relay-paid, and only then");
   ok(/void fetch\([\s\S]{0,300}keepalive: true[\s\S]{0,40}\.catch\(\(\) => \{\}\)/.test(report) && !/await/.test(report), "without waiting on it, and a failure changes nothing");

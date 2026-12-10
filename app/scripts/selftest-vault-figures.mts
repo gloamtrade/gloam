@@ -270,6 +270,9 @@ await test("Robinhood Chain mainnet: both vaults counted together, the move left
   assert.ok(!m.topDepositors.some((d) => d.address === ROUTER), "the router is not a depositor");
   assert.ok(!m.recent.some((r) => r.tx === txh("move-1")), "the move is in no recent row");
   assert.equal(m.recent.length, 5);
+  const depRow = m.recent.find((r) => r.tx === txh("o-dep-a"));
+  assert.ok(depRow && depRow.asset === "USDG" && depRow.usd === 100, "a deposit row names its asset and its dollars");
+  assert.ok(m.recent.filter((r) => r.kind === "transfer").every((r) => r.asset === undefined && r.usd === undefined), "a private payment row carries neither");
   assert.equal(m.memos, 3, "three payment messages, each once");
   assert.equal(m.vaultSince, oldStart, "open since the old vault");
   assert.equal(m.firstActivity, tsOf(X - 5000n));
