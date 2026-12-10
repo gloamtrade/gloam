@@ -50,23 +50,35 @@ export function hasSwapFloor(chainId: number): boolean {
  */
 const SWAP_GAS_FIRST_HOP = 1_700_000n;
 const SWAP_GAS_NEXT_HOP = 60_000n;
+/**
+ * A swap through a post-quantum router on Ethereum, measured on a fork with real proofs
+ * (contracts/test/fork/PQSwapStageFork.t.sol): two writes of two parts each, about 10.8M
+ * gas apiece, then forward() at about 14.4M in one hop. A little over the 36.0M seen.
+ */
+const PQ_SWAP_GAS_FIRST_HOP = 36_500_000n;
 
-export function swapGasUnits(hops: number): bigint {
-  return SWAP_GAS_FIRST_HOP + SWAP_GAS_NEXT_HOP * BigInt(Math.max(0, hops - 1));
+/** Gas one swap costs the relay, by hops; `pq` for one through a post-quantum router (written in parts first). */
+export function swapGasUnits(hops: number, pq = false): bigint {
+  return (pq ? PQ_SWAP_GAS_FIRST_HOP : SWAP_GAS_FIRST_HOP) + SWAP_GAS_NEXT_HOP * BigInt(Math.max(0, hops - 1));
 }
 
 /** The private send that sets part of a note aside before a swap. */
 export const SPLIT_GAS_UNITS = 1_800_000n;
+/**
+ * The same on a post-quantum vault: a private send (about 10.2M on an Ethereum fork,
+ * DEPLOY-PQ.md) with one part written first (about 5.3M).
+ */
+export const PQ_SPLIT_GAS_UNITS = 16_000_000n;
 
 /** What the swap tab weighs against the vault fee: the swap, and the split when there is one. */
-export function swapFloorGas(hops: number, split: boolean): bigint {
-  return swapGasUnits(hops) + (split ? SPLIT_GAS_UNITS : 0n);
+export function swapFloorGas(hops: number, split: boolean, pq = false): bigint {
+  return swapGasUnits(hops, pq) + (split ? (pq ? PQ_SPLIT_GAS_UNITS : SPLIT_GAS_UNITS) : 0n);
 }
 
 /** The smallest swap, in dollars, whose vault fee covers its gas. Infinity while the vault takes no fee. */
-export function smallestSwapUsd(p: { gasPriceWei: bigint; ethUsd: number; feeBps: number; hops: number }): number {
+export function smallestSwapUsd(p: { gasPriceWei: bigint; ethUsd: number; feeBps: number; hops: number; pq?: boolean }): number {
   if (p.feeBps <= 0) return Number.POSITIVE_INFINITY;
-  const gasUsd = (Number(swapGasUnits(p.hops) * p.gasPriceWei) / 1e18) * p.ethUsd;
+  const gasUsd = (Number(swapGasUnits(p.hops, p.pq ?? false) * p.gasPriceWei) / 1e18) * p.ethUsd;
   return (gasUsd * 10_000) / p.feeBps;
 }
 

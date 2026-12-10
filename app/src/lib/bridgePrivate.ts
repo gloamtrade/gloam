@@ -20,16 +20,22 @@ export async function prepareBridgeNote(
   amount: bigint,
   asset: Address,
   network: GloamNetwork,
-  owner: Address
+  owner: Address,
+  opts: { prove?: boolean } = {}
 ): Promise<{ note: LocalNote; proof: Hex }> {
   if (!network.pool) throw new Error("This network has no vault yet.");
   const n = await makeBoundNotePoseidon(amount, asset);
-  const { proofBytes } = await proveShieldInBrowser({
-    commitment: BigInt(n.commitment).toString(),
-    amount: amount.toString(),
-    asset: BigInt(asset).toString(),
-    secret: BigInt(n.secret).toString(),
-  });
+  // `prove: false` (a post-quantum swap's refund note): the note alone, its proof a
+  // placeholder; the proof is made from the note's secret if a refund is ever wanted
+  const { proofBytes } =
+    opts.prove === false
+      ? { proofBytes: `0x${"00".repeat(64)}` as Hex }
+      : await proveShieldInBrowser({
+          commitment: BigInt(n.commitment).toString(),
+          amount: amount.toString(),
+          asset: BigInt(asset).toString(),
+          secret: BigInt(n.secret).toString(),
+        });
   const note: LocalNote = {
     id: `${Date.now()}-${n.commitment.slice(0, 10)}`,
     chainId: network.chainId,

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { AppLink } from "@/components/AppLink";
 import { DocsLayout } from "@/components/DocsLayout";
 import { FlowDiagram } from "@/components/docs/FlowDiagram";
-import { VAULT_SWAP_ROUTERS, VAULT_SWAP_V2_ROUTER, VAULT_SWAP_V3_ADDRESS, swapV3Live, swapsPausedForMove } from "@/lib/vaultSwap";
+import { VAULT_SWAP_PQ_ADDRESS, VAULT_SWAP_ROUTERS, VAULT_SWAP_V2_ROUTER, VAULT_SWAP_V3_ADDRESS, swapPqLive, swapV3Live, swapsPausedForMove } from "@/lib/vaultSwap";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 
 /** Private swaps v3 (lib/vaultSwap VAULT_SWAP_V3_LIVE), chain by chain: the page follows each switch. */
@@ -15,6 +15,16 @@ const V3_BASE = swapV3Live(8453);
 const V3_ETHEREUM = swapV3Live(1);
 /** Elysium: HYPE, USDC and KNTQ. One dollar there, so it joins none of the stablecoin sentences. */
 const V3_ELYSIUM = ELYSIUM_ENABLED && swapV3Live(99901);
+/** The chains whose new swaps go through a router bound to their post-quantum vault. */
+const PQ_ROUTERS = (
+  [
+    [4663, "Robinhood Chain", "GloamVaultSwapV4c"],
+    [4217, "Tempo", "GloamVaultSwapTempo2"],
+    [8453, "Base", "GloamVaultSwapV4c"],
+    [1, "Ethereum", "GloamVaultSwapV4c"],
+    [99901, "Elysium", "GloamVaultSwapV4c"],
+  ] as const
+).filter(([id]) => swapPqLive(id) && (id !== 99901 || ELYSIUM_ENABLED));
 const V3 = V3_RH || V3_TEMPO || V3_BASE || V3_ETHEREUM || V3_ELYSIUM;
 /** The chains that joined with v3, and every chain with swaps, for the sentences that name them. */
 const NEW_CHAINS = [...(V3_BASE ? ["Base"] : []), ...(V3_ETHEREUM ? ["Ethereum"] : [])];
@@ -466,6 +476,12 @@ export default function DocsPrivateSwapsPage() {
 
       <h2 id="contracts">Contracts</h2>
       <ul>
+        {PQ_ROUTERS.map(([id, name, contract]) => (
+          <li key={id}>
+            <strong>{name} router for the post-quantum vault</strong> ({contract}), which new swaps on{" "}
+            {name} go through, <code>{VAULT_SWAP_PQ_ADDRESS[id]}</code>
+          </li>
+        ))}
         <li>
           <strong>Robinhood Chain router</strong> ({V3_RH ? "GloamVaultSwapV4c" : V2 ? "GloamVaultSwapV4b" : "GloamVaultSwapV4"}),{" "}
           <code>{VAULT_SWAP_ROUTERS[4663]}</code>

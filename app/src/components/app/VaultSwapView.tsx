@@ -55,7 +55,7 @@ import {
   SwapQuoteRefused,
   VALUE_STOP_BPS,
   VALUE_WARN_BPS,
-  VAULT_SWAP_ASSETS,
+  vaultSwapAssets,
   livePools,
   offeredSwapAssets,
   type PoolKey,
@@ -245,7 +245,7 @@ export function VaultSwapView() {
   const assets = useMemo(
     () =>
       offeredSwapAssets(
-        VAULT_SWAP_ASSETS[network.chainId] ?? [],
+        vaultSwapAssets(network.chainId),
         swapRouterFor(network.chainId),
         openGated,
         livePool?.chainId === network.chainId ? livePool.is : null
@@ -705,7 +705,7 @@ export function VaultSwapView() {
   const splits = Boolean(note && amount !== null && amount < BigInt(note.amountWei));
   const floorUsd =
     relayNow?.swapFloorUsd != null
-      ? (swapFloorShown(relayNow.swapFloorUsd) * Number(swapFloorGas(hops, splits))) / Number(swapGasUnits(1))
+      ? (swapFloorShown(relayNow.swapFloorUsd) * Number(swapFloorGas(hops, splits, swapRouterFor(network.chainId)?.pq === true))) / Number(swapGasUnits(1))
       : null;
   const paidFace =
     payAsset && typed !== null && typed > 0n

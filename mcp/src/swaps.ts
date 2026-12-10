@@ -190,6 +190,24 @@ function movedNotLive(net: McpNetwork) {
   };
 }
 
+/**
+ * Null when new swaps on `net` go through a router bound to the vault this server uses
+ * there: the post-quantum router (the SDK's VAULT_SWAP_PQ_LIVE) on a network that moved, an
+ * old-vault router on one that did not. Otherwise why not.
+ */
+function routerVaultMismatch(net: McpNetwork) {
+  const pq = swapRouterFor(net.chainId)?.pq === true;
+  if (net.legacyVault && !pq) return movedNotLive(net);
+  if (!net.legacyVault && pq) {
+    return {
+      status: "not_live",
+      network: net.key,
+      message: `Private swaps on ${describeNetwork(net)} go through its post-quantum vault, which this server has off (GLOAM_PQ_VAULTS).`,
+    };
+  }
+  return null;
+}
+
 function notLive(net: McpNetwork) {
   const on = swapChainIds()
     .map((id) => networkByChainId(id))
@@ -471,7 +489,8 @@ export function registerSwapTools(server: McpServer, ctx: SwapToolContext): void
     async ({ network, from, to, amount, note, maxImpactBps }) => {
       const net = networkByKey(network);
       if (!swapRouterFor(net.chainId)) return text(notLive(net));
-      if (net.legacyVault) return text(movedNotLive(net));
+      const mismatch = routerVaultMismatch(net);
+      if (mismatch) return text(mismatch);
       const client = ctx.client(net);
       let amountWei: bigint | null = null;
       let fromInput = from;
@@ -529,7 +548,8 @@ export function registerSwapTools(server: McpServer, ctx: SwapToolContext): void
     async ({ network, from, to, amount, note, maxImpactBps }) => {
       const net = networkByKey(network);
       if (!swapRouterFor(net.chainId)) return text(notLive(net));
-      if (net.legacyVault) return text(movedNotLive(net));
+      const mismatch = routerVaultMismatch(net);
+      if (mismatch) return text(mismatch);
       const client = ctx.client(net);
       const opened = ctx.openStore();
       if (!opened.ok) return text({ status: "error", error: opened.error });

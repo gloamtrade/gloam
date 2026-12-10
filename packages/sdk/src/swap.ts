@@ -29,6 +29,14 @@
  * (DEPLOY-ROUTER.md). Its escrow key has two more fields, so a swap is built for the
  * router it goes through.
  *
+ * The post-quantum routers are v3's contracts, unchanged, bound to each chain's
+ * post-quantum vault (PQ_VAULTS) instead of the old one. A swap through one carries an
+ * unshield proof of about 150 KB, so it goes out through GloamProofStage
+ * (swapStagePlan), and its refund proof rides as a placeholder until a refund needs it.
+ * Off until a router address is filled into VAULT_SWAP_PQ_LIVE, chain by chain
+ * (DEPLOY-ROUTER.md); on a chain where it is on, new swaps go through it, and the routers
+ * on the old vault stay known for their refunds.
+ *
  * The switches here are read on every call, so a test (or a fork) that fills one in
  * sees it at once. A switch only turns on the address pinned for that chain.
  *
@@ -51,6 +59,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { ELYSIUM_TESTNET_CHAIN_ID, elysiumChainId } from "./elysium.js";
 import { BNB_MAINNET_CHAIN_ID } from "./bnb.js";
 import { ARC_MAINNET_CHAIN_ID } from "./arc.js";
+import { pqVaultFor } from "./pq.js";
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -102,6 +111,38 @@ function v3On(chainId: number): boolean {
 }
 
 /**
+ * Where the post-quantum routers land, known before they deploy: v3's contracts with the
+ * chain's post-quantum vault in place of the old one, through the CREATE2 factory with the
+ * salt "gloam.vault-swap.pq.v1" (contracts/test/fixtures/router-pq.json pins these, and
+ * contracts/script/DeployVaultSwapPQ.s.sol refuses a compile that lands elsewhere).
+ */
+export const VAULT_SWAP_PQ_ADDRESS: Record<number, Address> = {
+  4663: "0xc314Ef5beC4EcDB11924DFbe2af21dB856349cEF",
+  4217: "0xE0E7F1D5e45f33eDd1C8f52641CA5183baf36bcd",
+  8453: "0x055C226F058ecffd2EFF4837CA9C621C558ee1CE",
+  1: "0xe21E2296112E1A8ee7c650FD7A07Bef71bB354a3",
+  99901: "0x308d8d5bf5Dce0e1e0cb46e91f3c9A3612aD3F3B",
+};
+
+/**
+ * The switch for the post-quantum routers, chain by chain: null until the router is
+ * deployed and its read-backs passed (DEPLOY-ROUTER.md), then its address. Nothing is
+ * deployed yet, so merging this turns nothing on. An address that isn't the one pinned in
+ * VAULT_SWAP_PQ_ADDRESS counts as off, and so does a chain with no post-quantum vault in
+ * PQ_VAULTS. Like v3's, it only goes one way: back to null, a refund or an exit of a swap
+ * made through it is refused.
+ */
+export const VAULT_SWAP_PQ_LIVE: Record<number, Address | null> = { 4663: null, 4217: null, 8453: null, 1: null, 99901: null };
+
+function pqOn(chainId: number): boolean {
+  const at = VAULT_SWAP_PQ_LIVE[chainId];
+  return Boolean(at) && same(at!, VAULT_SWAP_PQ_ADDRESS[chainId] ?? "") && pqVaultFor(chainId) !== null;
+}
+
+/** Whether new swaps on a chain go through its post-quantum router. */
+export const swapPqLive = pqOn;
+
+/**
  * Every router Gloam has on a chain or will have, whatever the switches say: a router
  * stays Gloam's after the next one replaces it, so its past deposits never read as a
  * person's. New swaps use only VAULT_SWAP_ROUTERS.
@@ -110,6 +151,7 @@ export const EVERY_SWAP_ROUTER: readonly Address[] = [
   RH_ROUTER_V1,
   TEMPO_ROUTER, // also GloamVaultSwapV4b on Robinhood Chain
   ...Object.values(VAULT_SWAP_V3_ADDRESS),
+  ...Object.values(VAULT_SWAP_PQ_ADDRESS),
 ];
 
 /** Whether v3 is what new swaps use on a chain. */
@@ -119,6 +161,7 @@ const v3Address = (chainId: number): Address | null => (v3On(chainId) ? VAULT_SW
 
 /** The router new swaps go through on a chain, or null while swaps are off there (the app's VAULT_SWAP_ROUTERS). */
 export function vaultSwapRouter(chainId: number): Address | null {
+  if (pqOn(chainId)) return VAULT_SWAP_PQ_ADDRESS[chainId]!;
   if (chainId === 4663) return v3Address(4663) ?? VAULT_SWAP_V2_ROUTER[4663] ?? RH_ROUTER_V1;
   if (chainId === 4217) return v3Address(4217) ?? TEMPO_ROUTER;
   if (chainId === 8453 || chainId === 1 || chainId === 99901) return v3Address(chainId);
@@ -440,6 +483,7 @@ const ELYSIUM_SWAP_ASSETS: readonly Address[] = [ELY_USDC, NATIVE, ELY_KNTQ];
 
 /** The assets a new swap can go between on a chain (the current router's list; the app's VAULT_SWAP_ASSETS). */
 export function vaultSwapAssets(chainId: number): readonly Address[] {
+  if (pqOn(chainId)) return routerV3(chainId)?.assets ?? [];
   if (chainId === 4663) {
     return v3On(4663) ? RH_SWAP_ASSETS_V3 : VAULT_SWAP_V2_ROUTER[4663] ? [...RH_SWAP_ASSETS_V2, ...RH_SWAP_ASSETS_V2_QUEUED] : RH_SWAP_ASSETS_V1;
   }
@@ -469,6 +513,12 @@ export type SwapRouter = {
   quoter?: Address | null;
   /** Assets offered only once they open on chain (offeredSwapAssets). */
   gated?: readonly Address[];
+  /**
+   * Set on a router bound to the chain's post-quantum vault: its proofs are post-quantum, a
+   * swap through it goes out through GloamProofStage (swapStagePlan) with a placeholder
+   * refund proof, and its notes, spends and escrows are read on that vault.
+   */
+  pq?: true;
 };
 
 /** v3 on a chain, deployed or not: the switches decide when anything uses it. */
@@ -493,10 +543,18 @@ function routerV3(chainId: number): SwapRouter | null {
   };
 }
 
+/** The post-quantum router on a chain, deployed or not: v3's, bound to the post-quantum vault. */
+function routerPq(chainId: number): SwapRouter | null {
+  const address = VAULT_SWAP_PQ_ADDRESS[chainId];
+  const v3 = routerV3(chainId);
+  return address && v3 ? { ...v3, address, pq: true } : null;
+}
+
 /** Every router on a chain, the newest first. */
 function routerList(chainId: number): SwapRouter[] {
+  const pq = pqOn(chainId) ? [routerPq(chainId)!] : [];
   const v3 = v3On(chainId) ? [routerV3(chainId)!] : [];
-  return [...v3, ...olderRouters(chainId)];
+  return [...pq, ...v3, ...olderRouters(chainId)];
 }
 
 function olderRouters(chainId: number): SwapRouter[] {
@@ -1532,24 +1590,35 @@ export function hasSwapFloor(chainId: number): boolean {
 
 const SWAP_GAS_FIRST_HOP = 1_700_000n;
 const SWAP_GAS_NEXT_HOP = 60_000n;
+/**
+ * A swap through a post-quantum router on Ethereum, measured on a fork with real proofs
+ * (contracts/test/fork/PQSwapStageFork.t.sol): two writes of two parts each, about 10.8M
+ * gas apiece, then forward() at about 14.4M in one hop. A little over the 36.0M seen.
+ */
+const PQ_SWAP_GAS_FIRST_HOP = 36_500_000n;
 
-/** Gas one swap costs the relay, by hops. */
-export function swapGasUnits(hops: number): bigint {
-  return SWAP_GAS_FIRST_HOP + SWAP_GAS_NEXT_HOP * BigInt(Math.max(0, hops - 1));
+/** Gas one swap costs the relay, by hops; `pq` for one through a post-quantum router (written in parts first). */
+export function swapGasUnits(hops: number, pq = false): bigint {
+  return (pq ? PQ_SWAP_GAS_FIRST_HOP : SWAP_GAS_FIRST_HOP) + SWAP_GAS_NEXT_HOP * BigInt(Math.max(0, hops - 1));
 }
 
 /** The private send that sets part of a note aside before a swap. */
 export const SPLIT_GAS_UNITS = 1_800_000n;
+/**
+ * The same on a post-quantum vault: a private send (about 10.2M on an Ethereum fork,
+ * DEPLOY-PQ.md) with one part written first (about 5.3M).
+ */
+export const PQ_SPLIT_GAS_UNITS = 16_000_000n;
 
 /** What a swap's vault fee is weighed against: the swap, and the split when there is one. */
-export function swapFloorGas(hops: number, split: boolean): bigint {
-  return swapGasUnits(hops) + (split ? SPLIT_GAS_UNITS : 0n);
+export function swapFloorGas(hops: number, split: boolean, pq = false): bigint {
+  return swapGasUnits(hops, pq) + (split ? (pq ? PQ_SPLIT_GAS_UNITS : SPLIT_GAS_UNITS) : 0n);
 }
 
 /** The smallest swap, in dollars, whose vault fee covers its gas. Infinity while the vault takes no fee. */
-export function smallestSwapUsd(p: { gasPriceWei: bigint; ethUsd: number; feeBps: number; hops: number }): number {
+export function smallestSwapUsd(p: { gasPriceWei: bigint; ethUsd: number; feeBps: number; hops: number; pq?: boolean }): number {
   if (p.feeBps <= 0) return Number.POSITIVE_INFINITY;
-  const gasUsd = (Number(swapGasUnits(p.hops) * p.gasPriceWei) / 1e18) * p.ethUsd;
+  const gasUsd = (Number(swapGasUnits(p.hops, p.pq ?? false) * p.gasPriceWei) / 1e18) * p.ethUsd;
   return (gasUsd * 10_000) / p.feeBps;
 }
 

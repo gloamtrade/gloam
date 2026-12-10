@@ -134,13 +134,76 @@ export function stagePlan(
   const maxTx = opts.maxTxBytes ?? txMaxBytes(chainId);
   const total = size(call);
   if (total + TX_ENVELOPE_BYTES <= maxTx) return null;
-  const stage = opts.stage ?? PROOF_STAGE_ADDRESS;
   if (total < 4 + 32 + 32) throw new Error("This call has no bytes argument to cut.");
   const head = Number(hexToBigInt(sliceHex(call, 4, 36)));
   const at = 4 + head + 32;
   if (head < 32 || at > total) throw new Error("This call has no bytes argument to cut.");
   const argLen = Number(hexToBigInt(sliceHex(call, at - 32, at)));
   if (at + argLen > total) throw new Error("This call's first bytes argument runs past its end.");
+  return stagePlanWithin(chainId, target, call, at, argLen, opts);
+}
+
+/**
+ * Where a private swap's note proof sits in its call: the bytes of the first field of the
+ * call's first argument, a tuple (GloamVaultSwap2.swap(Spend s, ...): s.proof). Throws on a
+ * call shaped otherwise.
+ */
+export function swapProofSpan(call: Hex): { at: number; len: number } {
+  const total = size(call);
+  const word = (from: number) => {
+    if (from + 32 > total) throw new Error("This is not a swap call.");
+    return hexToBigInt(sliceHex(call, from, from + 32));
+  };
+  const s = 4n + word(4);
+  if (s > BigInt(total)) throw new Error("This is not a swap call.");
+  const field = s + word(Number(s));
+  if (field + 32n > BigInt(total)) throw new Error("This is not a swap call.");
+  const len = word(Number(field));
+  const at = field + 32n;
+  if (at + len > BigInt(total)) throw new Error("This swap's proof runs past the end of its call.");
+  return { at: Number(at), len: Number(len) };
+}
+
+/**
+ * How to send a private swap through a router bound to a post-quantum vault: null when it
+ * fits one transaction (a refund, whose spend and new-note proofs are placeholders), else
+ * the parts and forward(router, ...). The cut is wholly inside the note's unshield proof
+ * (s.proof), so what is written first is proof bytes alone, as for a cash out: nothing in
+ * the parts says which assets or amounts the swap moves. A happy-path swap carries a
+ * placeholder refund proof (the router reads it only when refunding), which keeps the
+ * call near 210 KB, so the cut always fits inside s.proof.
+ */
+export function swapStagePlan(
+  chainId: number,
+  router: Address,
+  call: Hex,
+  opts: { stage?: Address; maxTxBytes?: number; partsPerTx?: number } = {}
+): StagePlan | null {
+  const maxTx = opts.maxTxBytes ?? txMaxBytes(chainId);
+  if (size(call) + TX_ENVELOPE_BYTES <= maxTx) return null;
+  const { at, len } = swapProofSpan(call);
+  return stagePlanWithin(chainId, router, call, at, len, opts);
+}
+
+/**
+ * The plan for `call`, cutting only inside bytes [at, at + len) of it, from `at` on: as
+ * little as keeps forward() within one transaction. Null when the call fits as it is.
+ */
+export function stagePlanWithin(
+  chainId: number,
+  target: Address,
+  call: Hex,
+  at: number,
+  argLen: number,
+  opts: { stage?: Address; maxTxBytes?: number; partsPerTx?: number } = {}
+): StagePlan | null {
+  const maxTx = opts.maxTxBytes ?? txMaxBytes(chainId);
+  const total = size(call);
+  if (total + TX_ENVELOPE_BYTES <= maxTx) return null;
+  const stage = opts.stage ?? PROOF_STAGE_ADDRESS;
+  if (!Number.isInteger(at) || !Number.isInteger(argLen) || at < 4 || argLen < 0 || at + argLen > total) {
+    throw new Error("The part to cut lies outside this call.");
+  }
 
   // forward(target, data, at, parts): selector, four head words, data's length and padded
   // bytes, the parts' length and one word each.

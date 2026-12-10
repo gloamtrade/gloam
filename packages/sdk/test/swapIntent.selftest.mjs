@@ -12,8 +12,13 @@ import {
   GloamApiClient,
   IncrementalMerkleTreePoseidon,
   SwapRefusedError,
+  PQ_VAULTS,
+  VAULT_SWAP_PQ_ADDRESS,
+  VAULT_SWAP_PQ_LIVE,
   VAULT_SWAP_V3_ADDRESS,
   VAULT_SWAP_V3_LIVE,
+  joinPlan,
+  swapProofSpan,
   assertSwapSendable,
   buildSwapExit,
   buildSwapIntent,
@@ -452,6 +457,41 @@ VAULT_SWAP_V3_LIVE[1] = null;
   const { note, path } = await noteWithPath(5_000_000_000n, ETH_USDC, c);
   await refused(buildSwapIntent({ client: c, chainId: 1, note, path, assetOut: ETH_USDT, shieldProver: stubProver, unshieldProver: stubProver }), "no_swap", "Ethereum while its switch is off");
 }
+
+// ── a swap through Robinhood Chain's post-quantum router ──
+VAULT_SWAP_PQ_LIVE[4663] = VAULT_SWAP_PQ_ADDRESS[4663];
+{
+  const c = fakeChain(4663);
+  const PQ_VAULT = PQ_VAULTS[4663].pool;
+  const { note, path } = await noteWithPath(100_000_000n, USDG, c);
+  // post-quantum proofs are about 150 KB (unshield) and 59 KB (shield): stubs of those sizes
+  const pqUnshield = "0x" + "cd".repeat(150_000);
+  const pqShield = "0x" + "ef".repeat(59_000);
+  let shields = 0;
+  const pqShieldProver = async () => (shields++, { proofBytes: pqShield });
+  const pqUnshieldProver = async () => ({ proofBytes: pqUnshield });
+  const p = { client: c, chainId: 4663, pool: PQ_VAULT, note, path, assetOut: GLOAM, shieldProver: pqShieldProver, unshieldProver: pqUnshieldProver };
+  // the quote is priced against the post-quantum vault; the old vault is refused for this router
+  const q = await quoteSwap({ client: c, chainId: 4663, assetIn: USDG, assetOut: GLOAM, amountIn: note.amountWei });
+  assert(same(q.router, VAULT_SWAP_PQ_ADDRESS[4663]) && same(q.pool, PQ_VAULT) && q.routerVersion === 3, "the quote goes through the post-quantum router and its vault");
+  await refused(quoteSwap({ client: c, chainId: 4663, pool: VAULT, assetIn: USDG, assetOut: GLOAM, amountIn: note.amountWei }), "wrong_vault", "the old vault for a post-quantum router");
+  const intent = await buildSwapIntent(p);
+  const b = intent.relay.body;
+  assert(same(b.router, VAULT_SWAP_PQ_ADDRESS[4663]) && b.exitKey && b.deadline, "a v3 swap with an exit key and a deadline");
+  assert(b.spend.proof === pqUnshield && b.deposit.proof === pqShield, "the note's unshield and the new note's shield are proved");
+  assert(b.refund.proof === "0x" + "00".repeat(64) && shields === 1, "the refund proof rides as a placeholder, and is never made");
+  assert(same(intent.recovery.pool, PQ_VAULT), "the recovery reads the post-quantum vault");
+  // the wallet path: the call is cut inside the unshield proof and sent in parts
+  const st = intent.wallet.staged;
+  assert(st && joinPlan(st) === intent.wallet.data && same(st.target, VAULT_SWAP_PQ_ADDRESS[4663]), "the wallet call comes with its plan in parts");
+  const span = swapProofSpan(intent.wallet.data);
+  assert(st.at === span.at && st.parts.reduce((t, x) => t + (x.length - 2) / 2, 0) <= span.len, "the parts are unshield proof bytes alone");
+  // a Groth16 prover for a post-quantum router, and the other way round, is refused
+  await refused(buildSwapIntent({ ...p, shieldProver: stubProver, unshieldProver: stubProver }), "wrong_prover", "Groth16 proofs for the post-quantum router");
+  VAULT_SWAP_PQ_LIVE[4663] = null;
+  await refused(buildSwapIntent({ ...p, pool: undefined, shieldProver: pqShieldProver, unshieldProver: pqUnshieldProver }), "wrong_prover", "post-quantum proofs for an old-vault router");
+}
+VAULT_SWAP_PQ_LIVE[4663] = null;
 
 // ── the partner API client ──
 {

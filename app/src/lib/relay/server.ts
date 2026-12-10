@@ -101,7 +101,7 @@ import { LockStoreDown, RECEIPT_WATCH_MS, forgetNonce, inSendLanes, inflightKey,
 import { jobKeyReady } from "@/lib/relay/jobSeal";
 import { datedOff } from "@/lib/relay/scheduled";
 import { WrongChainRpcError, assertServerRpc, hasServerRpc, serverTransport } from "@/lib/serverRpc";
-import { SWAP_SEND_MARGIN_SECONDS, encodeRoute, escrowAddress, isKnownRoute, isSwapAsset, receiptPaysEscrow, refundAmountFor, swapExpired, swapRouterFor, vaultFeeOf, vaultSwapAbi, vaultSwapRouter, vaultSwapV3Abi, type EscrowKey, type PoolKey } from "@/lib/vaultSwap";
+import { SWAP_SEND_MARGIN_SECONDS, encodeRoute, escrowAddress, isKnownRoute, isSwapAsset, receiptPaysEscrow, refundAmountFor, swapExpired, swapRouterFor, swapRoutersOn, vaultFeeOf, vaultSwapAbi, vaultSwapRouter, vaultSwapV3Abi, type EscrowKey, type PoolKey } from "@/lib/vaultSwap";
 import { knownTokens } from "@/lib/tokens";
 import { NAMES_REGISTRAR_ADDRESS, NAME_CLAIM_CHAIN_ID, claimArgs, claimEscrowKey, nameClaimRefundAmount, nameEscrowAddress, namesRegistrarAbi } from "@/lib/nameClaim";
 import { GLOAM_TOKEN } from "@/lib/buybacks";
@@ -148,8 +148,8 @@ import {
   senderSharePct,
 } from "@/lib/relay/spendCap";
 import { GAS_STATION_CHAIN_ID, GAS_STATION_FACTORY, gasStationAbi, gasStationFactoryAbi, readStationState } from "@/lib/gasStation";
-import { PQ_PROOF_MAX_BYTES, PROOF_STAGE_NOT_READY_MESSAGE, VAULT_MOVE_ROUTER_ABI, proofStageReady, remainingWrites, stagePlan, writtenParts, type MoveDeposit, type MoveSpend, type ProofSystem, type StagePlan } from "@gloamtrade/sdk";
-import { PQ_VERIFY_GAS, movedToPq } from "@/lib/pqVaults";
+import { PQ_PROOF_MAX_BYTES, PROOF_STAGE_NOT_READY_MESSAGE, VAULT_MOVE_ROUTER_ABI, proofStageReady, remainingWrites, stagePlan, swapStagePlan, writtenParts, type MoveDeposit, type MoveSpend, type ProofSystem, type StagePlan } from "@gloamtrade/sdk";
+import { PQ_VERIFY_GAS, movedToPq, oldVaultNetwork } from "@/lib/pqVaults";
 import { GAS_OVER_CAP_MESSAGE, fitsTxGasCap, padGasFor } from "@/lib/relay/txGasCap";
 import {
   STATION_BAD_STEP_MESSAGE,
@@ -474,6 +474,15 @@ const PER_NETWORK_KEY_MEMO_HOURLY_DEAR_GAS = PER_NETWORK_OPEN_MEMO_HOURLY_DEAR_G
  * times an hour before it waits, alone, so it can't use the budget up for everyone.
  */
 const SWAP_REVERT_GAS_HOURLY = 20_000_000;
+/**
+ * The same budget for swaps through a post-quantum router, where one swap holds about 45M
+ * (its written parts and forward(), each padded): room for three in flight. Only what a
+ * reverted one burned stays counted, as for any swap.
+ */
+const SWAP_REVERT_GAS_HOURLY_PQ = 140_000_000;
+function swapRevertGasHourly(pq: boolean): number {
+  return pq ? SWAP_REVERT_GAS_HOURLY_PQ : SWAP_REVERT_GAS_HOURLY;
+}
 const WAITING_GAS_HOURLY = 30_000_000;
 const NOTE_REVERTS_HOURLY = 2;
 export const SWAPS_PAUSED_MESSAGE = "Swaps are paused here for a short while. Your money is safe. Try again in an hour.";
@@ -803,12 +812,21 @@ const SEND_GAS_MOST: Partial<Record<Call["kind"], bigint>> = {
 const GAS_MOST_FACTOR: Readonly<Record<number, bigint>> = { 4663: 4n, 46630: 4n, 99901: 4n, 99801: 4n };
 export const GAS_TOO_MUCH_MESSAGE = "This costs more gas than the relay pays. Send from your wallet.";
 
-export function sendGasMost(chainId: number, kind: Call["kind"]): bigint | null {
+export function sendGasMost(chainId: number, kind: Call["kind"], pqChecks?: number): bigint | null {
   const most = SEND_GAS_MOST[kind];
   if (!most || isTempoChain(chainId)) return null;
-  // A cash out from a post-quantum vault checks a hash-based proof (lib/pqVaults PQ_VERIFY_GAS).
-  const pq = kind === "unshield" && movedToPq(chainId) ? PQ_VERIFY_GAS : 0n;
-  return (most + pq) * (GAS_MOST_FACTOR[chainId] ?? 1n);
+  // A cash out from a post-quantum vault checks a hash-based proof (lib/pqVaults PQ_VERIFY_GAS);
+  // a swap through a post-quantum router checks two (the note's unshield, the new note's
+  // shield), its refund one (the refund note's shield). The caller counts them.
+  const checks = pqChecks ?? (kind === "unshield" && movedToPq(chainId) ? 1 : 0);
+  return (most + PQ_VERIFY_GAS * BigInt(checks)) * (GAS_MOST_FACTOR[chainId] ?? 1n);
+}
+
+/** How many post-quantum proofs a call has the vault check: a swap through a post-quantum router two, or one when refunding. */
+function pqChecksOf(chainId: number, call: Call): number | undefined {
+  if (call.kind !== "swapV3" || !swapRouterFor(chainId, call.router)?.pq) return undefined;
+  // a refund's spend proof is a placeholder: the router checks only the refund note's shield
+  return /^0x0+$/.test(call.args[0].proof) ? 1 : 2;
 }
 
 /** 30% over the estimate, never above the chain's per-transaction cap (lib/relay/txGasCap). */
@@ -1173,6 +1191,14 @@ async function holdSpend(
  * GloamProofStage (@gloamtrade/sdk proofStage). Null for every other send.
  */
 export function stagedSpend(net: Pick<GloamNetwork, "chainId" | "pool">, call: Call): StagePlan | null {
+  // A swap through a post-quantum router: about 210 KB (its note's unshield proof and the
+  // new note's shield proof; the refund proof is a placeholder), cut only inside the
+  // unshield proof, so its written parts are proof bytes alone, as a cash out's are.
+  // Its refund (placeholders and one shield proof, about 61 KB) fits one transaction.
+  if (call.kind === "swapV3" && swapRouterFor(net.chainId, call.router)?.pq) {
+    const tx = callTx(net as GloamNetwork, call);
+    return tx ? swapStagePlan(net.chainId, tx.to, tx.data) : null;
+  }
   if ((call.kind !== "transfer" && call.kind !== "unshield") || !net.pool) return null;
   const tx = callTx(net as GloamNetwork, call);
   return tx ? stagePlan(net.chainId, tx.to, tx.data) : null;
@@ -1246,6 +1272,7 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
       case "swap":
         return wallet.writeContract({ address: call.router, abi: swapCallAbi, functionName: "swap", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
       case "swapV3":
+        if (plan) return wallet.sendTransaction({ to: plan.stage, data: plan.forward, gas, nonce, chain: net.chain, account: from, ...fees });
         return wallet.writeContract({ address: call.router, abi: swapV3CallAbi, functionName: "swap", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
       case "swapExit":
         return wallet.writeContract({ address: call.router, abi: swapV3CallAbi, functionName: "exit", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
@@ -1273,7 +1300,7 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
   if ((call.kind === "make" || call.kind === "pump") && gas > STATION_MAX_ESTIMATE) {
     throw new RelayError(STATION_ESTIMATE_MESSAGE, 422, "station_gas");
   }
-  const most = sendGasMost(net.chainId, call.kind);
+  const most = sendGasMost(net.chainId, call.kind, pqChecksOf(net.chainId, call));
   if (most !== null && gas > most) throw new RelayError(GAS_TOO_MUCH_MESSAGE, 422, "gas_most");
 
   // Too large for one transaction: the dry run above checked the whole call (an estimate has
@@ -1822,10 +1849,10 @@ function asRoute(v: unknown): PoolKey[] {
   });
 }
 
-function asSwapDeposit(v: unknown): SwapDeposit {
+function asSwapDeposit(v: unknown, system: ProofSystem = "groth16"): SwapDeposit {
   const d = (v ?? {}) as Record<string, unknown>;
   return {
-    proof: asProof(d.proof),
+    proof: asProof(d.proof, system),
     commitment: asBytes32(d.commitment, "commitment"),
     asset: asAddress(d.asset, "asset"),
     amount: asAmount(d.amount),
@@ -1857,22 +1884,29 @@ const erc20BalanceAbi = [
  * `sender` as for relayTransfer. A refund holds against no sender's share: on a chain
  * without a swap floor it holds against the sender's own budget for refunds and exits.
  */
-export async function relayVaultSwap(net: GloamNetwork, body: Record<string, unknown>, sender?: Sender, hooks: SendHooks = {}) {
-  if (!swapRouterFor(net.chainId)) throw new RelayError("Private swaps are not live on this network yet.", 400, "no_swap");
+export async function relayVaultSwap(moved: GloamNetwork, body: Record<string, unknown>, sender?: Sender, hooks: SendHooks = {}) {
   const asked = body.router == null ? null : asAddress(body.router, "router");
-  const config = swapRouterFor(net.chainId, asked);
+  // a refund or an exit names its router, which may take no new swaps now; a network with no router at all has none
+  if (!swapRoutersOn(moved.chainId).length || (!asked && !swapRouterFor(moved.chainId)))
+    throw new RelayError("Private swaps are not live on this network yet.", 400, "no_swap");
+  const config = swapRouterFor(moved.chainId, asked);
   if (!config) throw new RelayError("That is not a Gloam swap router on this network.", 400, "swap_router");
   const router = config.address;
+  // Each router is bound to one vault: a post-quantum router to the network's vault now, every
+  // other to the vault it had before it moved (the old one), whose proofs are Groth16.
+  const net = config.pq ? moved : (oldVaultNetwork(moved) ?? moved);
+  if (config.pq && moved.proofSystem !== "pq") throw new RelayError("That is not a Gloam swap router on this network.", 400, "swap_router");
+  const system: ProofSystem = config.pq ? "pq" : "groth16";
   const s = (body.spend ?? {}) as Record<string, unknown>;
   const spend: SwapSpend = {
-    proof: asProof(s.proof),
+    proof: asProof(s.proof, system),
     root: asBytes32(s.root, "root"),
     nullifier: asBytes32(s.nullifier, "nullifier"),
     asset: asAddress(s.asset, "asset"),
     amount: asAmount(s.amount),
   };
-  const deposit = asSwapDeposit(body.deposit);
-  const refund = asSwapDeposit(body.refund);
+  const deposit = asSwapDeposit(body.deposit, system);
+  const refund = asSwapDeposit(body.refund, system);
   if (spend.asset.toLowerCase() === deposit.asset.toLowerCase()) throw new RelayError("Pick two different assets.");
   if (!isSwapAsset(net.chainId, spend.asset, router) || !isSwapAsset(net.chainId, deposit.asset, router)) {
     throw new RelayError("This asset cannot be swapped here.", 400, "swap_asset");
@@ -1926,7 +1960,7 @@ export async function relayVaultSwap(net: GloamNetwork, body: Record<string, unk
         throw new RelayError(REVERT_MESSAGES.SwapExpired!, 409, "SwapExpired");
       }
       await assertNoteMayRetry(net, spend.nullifier);
-      await assertSwapWorthSending(net, spend, route.length);
+      await assertSwapWorthSending(net, spend, route.length, undefined, config.pq === true);
       await assertRefundRoom(pub, net, spend.asset, spend.amount, refund.amount, SWAP_REFUND_ROOM_MESSAGE);
       return;
     }
@@ -1951,7 +1985,7 @@ export async function relayVaultSwap(net: GloamNetwork, body: Record<string, unk
       // from then on a plain cash out to this escrow is refused
       afterDryRun: async (gasLimit) => {
         await keepSwapEscrow(net, escrow);
-        return refunding ? holdWaiting(net, spend.asset, refund.amount, gasLimit) : holdSwap(net, gasLimit);
+        return refunding ? holdWaiting(net, spend.asset, refund.amount, gasLimit) : holdSwap(net, gasLimit, config.pq === true);
       },
       onEnd: async (status) => {
         // each on its own: one that throws never stops the other
@@ -2276,10 +2310,14 @@ async function assertRefundRoom(
   }
 }
 
-/** The vault's cash-out fee, kept a minute per chain. A fee that can't be read refuses the swap: nothing is sent. */
-const feeReads = new Map<number, { at: number; bps: number }>();
+/**
+ * The vault's cash-out fee, kept a minute per chain and vault (a network that moved has
+ * two, each with its own fee). A fee that can't be read refuses the swap: nothing is sent.
+ */
+const feeReads = new Map<string, { at: number; bps: number }>();
 async function vaultFeeBpsNow(net: GloamNetwork): Promise<number> {
-  const hit = feeReads.get(net.chainId);
+  const at = `${net.chainId}:${net.pool!.toLowerCase()}`;
+  const hit = feeReads.get(at);
   if (hit && Date.now() - hit.at < FLOOR_TTL_MS) return hit.bps;
   let bps: number;
   try {
@@ -2287,14 +2325,14 @@ async function vaultFeeBpsNow(net: GloamNetwork): Promise<number> {
   } catch {
     throw new RelayError("Could not read the vault's fee. Try again shortly.", 503, "check_failed");
   }
-  feeReads.set(net.chainId, { at: Date.now(), bps });
+  feeReads.set(at, { at: Date.now(), bps });
   return bps;
 }
 
 /** The floor's inputs, read together and kept a minute, so a status poll and a swap share one read. */
 type FloorRead = { at: number; gasPriceWei: bigint; ethUsd: number; feeBps: number };
 const FLOOR_TTL_MS = 60_000;
-const floorReads = new Map<number, FloorRead>();
+const floorReads = new Map<string, FloorRead>();
 
 /** Test hook: forget the kept reads (the floor's and the vault's fee). */
 export function resetSwapFloorReads(): void {
@@ -2308,7 +2346,9 @@ const withdrawFeeAbi = [{ type: "function", name: "withdrawFeeBps", stateMutabil
 async function readFloor(net: GloamNetwork, pub: Pick<PublicClient, "readContract" | "getGasPrice"> = relayPublicClient(net)): Promise<FloorRead> {
   const now = Date.now();
   const gasPriceWei = await pub.getGasPrice();
-  const hit = floorReads.get(net.chainId);
+  // by chain and vault, as the fee is (vaultFeeBpsNow)
+  const key = `${net.chainId}:${net.pool!.toLowerCase()}`;
+  const hit = floorReads.get(key);
   if (hit && now - hit.at < FLOOR_TTL_MS) return { ...hit, gasPriceWei };
   const [round, feeBps] = await Promise.all([
     pub.readContract({ address: ETH_USD_FEED[net.chainId]!, abi: ethUsdFeedAbi, functionName: "latestRoundData" }),
@@ -2317,7 +2357,7 @@ async function readFloor(net: GloamNetwork, pub: Pick<PublicClient, "readContrac
   const age = Math.floor(now / 1000) - Number(round[3]);
   if (round[1] <= 0n || age > FEED_MAX_AGE_SEC) throw new Error("eth usd feed stale");
   const read = { at: now, gasPriceWei, ethUsd: Number(round[1]) / 1e8, feeBps };
-  floorReads.set(net.chainId, read);
+  floorReads.set(key, read);
   return read;
 }
 
@@ -2386,10 +2426,11 @@ export async function assertSwapWorthSending(
   net: GloamNetwork,
   spend: Pick<SwapSpend, "asset" | "amount">,
   hops: number,
-  pub?: Pick<PublicClient, "readContract" | "getGasPrice">
+  pub?: Pick<PublicClient, "readContract" | "getGasPrice">,
+  pq = false
 ): Promise<void> {
   if (!hasSwapFloor(net.chainId)) return;
-  if ((await sharedCount(`chain:${net.chainId}`, "relay-swap-gas")) >= SWAP_REVERT_GAS_HOURLY) {
+  if ((await sharedCount(`chain:${net.chainId}`, "relay-swap-gas")) >= swapRevertGasHourly(pq)) {
     throw new RelayError(SWAPS_PAUSED_MESSAGE, 429, "swaps_paused");
   }
   let floor: FloorRead;
@@ -2398,16 +2439,17 @@ export async function assertSwapWorthSending(
   } catch {
     throw new RelayError("Could not read the network fee. Try again shortly.", 503, "check_failed");
   }
-  const smallest = smallestSwapUsd({ ...floor, hops });
+  // a swap through a post-quantum router costs about 21 times the gas (written in parts first)
+  const smallest = smallestSwapUsd({ ...floor, hops, pq });
   if (noteUsd(net.chainId, spend.asset, spend.amount, floor.ethUsd) < smallest) {
     throw new RelayError(Number.isFinite(smallest) ? swapFloorMessage(net.label, smallest) : SWAPS_PAUSED_MESSAGE, 422, "swap_small");
   }
 }
 
 /** Holds a swap's gas limit against the hour's budget where gas is dear. Only what a reverted one burned stays counted. */
-async function holdSwap(net: GloamNetwork, gasLimit: bigint): Promise<Hold | null> {
+async function holdSwap(net: GloamNetwork, gasLimit: bigint, pq = false): Promise<Hold | null> {
   if (!hasSwapFloor(net.chainId)) return null;
-  const held = await takeHold(`chain:${net.chainId}`, "relay-swap-gas", Number(gasLimit), SWAP_REVERT_GAS_HOURLY, (end) =>
+  const held = await takeHold(`chain:${net.chainId}`, "relay-swap-gas", Number(gasLimit), swapRevertGasHourly(pq), (end) =>
     end.status === "reverted" ? Number(end.gasUsed) : 0
   );
   if (!held) throw new RelayError(SWAPS_PAUSED_MESSAGE, 429, "swaps_paused");
@@ -2455,10 +2497,14 @@ function heldAt(pub: ReturnType<typeof relayPublicClient>, asset: Address, who: 
  * money is waiting at this swap's escrow, so a call that can only fail costs no gas.
  */
 /** `sender` as for relayVaultSwap's refunds. */
-export async function relayVaultSwapExit(net: GloamNetwork, body: Record<string, unknown>, sender?: Sender) {
-  if (!swapRouterFor(net.chainId)) throw new RelayError("Private swaps are not live on this network yet.", 400, "no_swap");
-  const config = swapRouterFor(net.chainId, asAddress(body.router, "router"));
+export async function relayVaultSwapExit(moved: GloamNetwork, body: Record<string, unknown>, sender?: Sender) {
+  if (!swapRoutersOn(moved.chainId).length) throw new RelayError("Private swaps are not live on this network yet.", 400, "no_swap");
+  // an exit names its router, which may take no new swaps now
+  const config = swapRouterFor(moved.chainId, asAddress(body.router, "router"));
   if (!config) throw new RelayError("That is not a Gloam swap router on this network.", 400, "swap_router");
+  // the vault the router is bound to (relayVaultSwap): the network's own for a post-quantum router, else the old one
+  const net = config.pq ? moved : (oldVaultNetwork(moved) ?? moved);
+  if (config.pq && moved.proofSystem !== "pq") throw new RelayError("That is not a Gloam swap router on this network.", 400, "swap_router");
   if (config.version !== 3) throw new RelayError("A swap through this router has no exit. Its refund lands once the vault has room.", 400, "no_exit");
   const asset = asAddress(body.asset, "asset");
   if (!isSwapAsset(net.chainId, asset, config.address)) throw new RelayError("This asset cannot be swapped here.", 400, "swap_asset");

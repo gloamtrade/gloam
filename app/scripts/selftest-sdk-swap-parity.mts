@@ -6,8 +6,9 @@
  * This holds the two to the same answers:
  *
  *  - every table: routers, the switches, pools, assets, escrow code, ABIs, limits and stops
- *  - the router each chain uses and every router either knows, today and with each chain's
- *    v3 switch turned on, so a switch flipped in one and not the other fails here
+ *  - the router each chain uses and every router either knows, today, with each chain's
+ *    v3 switch turned on, and with the routers bound to the post-quantum vaults live, so a
+ *    switch flipped in one and not the other fails here
  *  - every route between every pair of assets, and the router's rules on each
  *  - escrows, exit digests and exit keys, refund sizes, fees, buffers and the floor
  *  - the same quote from the same chain, on Robinhood Chain, Tempo, Base and Ethereum
@@ -74,6 +75,8 @@ await test("the same tables: routers, switches, pools, assets, escrow code, ABIs
   assert.deepEqual(sdk.VAULT_SWAP_V3_ADDRESS, app.VAULT_SWAP_V3_ADDRESS);
   assert.deepEqual(sdk.VAULT_SWAP_V3_LIVE, app.VAULT_SWAP_V3_LIVE, "the v3 switches: flip both together");
   assert.deepEqual(sdk.EVERY_SWAP_ROUTER, app.EVERY_SWAP_ROUTER);
+  assert.deepEqual(sdk.VAULT_SWAP_PQ_ADDRESS, app.VAULT_SWAP_PQ_ADDRESS);
+  assert.deepEqual(sdk.VAULT_SWAP_PQ_LIVE, app.VAULT_SWAP_PQ_LIVE, "the post-quantum switches: flip both together");
   for (const k of [
     "RH_POOL_MANAGER", "RH_V4_QUOTER", "RH_MULTICALL3", "RH_WETH", "RH_SWAP_POOLS", "RH_SWAP_POOLS_V2", "RH_SWAP_POOLS_V2_QUEUED",
     "RH_SWAP_ASSETS_V2", "RH_SWAP_ASSETS_V2_QUEUED", "BASE_SWAP_POOLS", "ETHEREUM_SWAP_POOLS", "DOLLARS", "TEMPO_STABLE_DEX",
@@ -93,9 +96,13 @@ await test("the same floor where gas is dear (lib/relay/swapFloor)", () => {
   for (const c of CHAINS) assert.equal(sdk.hasSwapFloor(c), floor.hasSwapFloor(c), `floor on ${c}`);
   for (const hops of [0, 1, 2, 3]) {
     assert.equal(sdk.swapGasUnits(hops), floor.swapGasUnits(hops));
-    for (const split of [false, true]) assert.equal(sdk.swapFloorGas(hops, split), floor.swapFloorGas(hops, split));
+    for (const split of [false, true]) {
+      for (const pq of [false, true]) assert.equal(sdk.swapFloorGas(hops, split, pq), floor.swapFloorGas(hops, split, pq));
+    }
     for (const [gasPriceWei, ethUsd, feeBps] of [[1_000_000_000n, 3000, 25], [37_000_000n, 2250.5, 25], [5n * 10n ** 9n, 4000, 0], [1n, 1, 10_000]] as const) {
-      assert.equal(sdk.smallestSwapUsd({ gasPriceWei, ethUsd, feeBps, hops }), floor.smallestSwapUsd({ gasPriceWei, ethUsd, feeBps, hops }));
+      for (const pq of [false, true]) {
+        assert.equal(sdk.smallestSwapUsd({ gasPriceWei, ethUsd, feeBps, hops, pq }), floor.smallestSwapUsd({ gasPriceWei, ethUsd, feeBps, hops, pq }));
+      }
     }
   }
   for (const usd of [0, 12.5, 2040, Infinity]) assert.equal(sdk.swapFloorShown(usd), floor.swapFloorShown(usd));
@@ -118,6 +125,36 @@ for (const c of [8453, 1, 4663, 4217]) {
     }
   });
 }
+
+await test("the same routers through the post-quantum vaults: the address in both, the app's switches on", () => {
+  const vaults = process.env.NEXT_PUBLIC_PQ_VAULTS;
+  const swaps = process.env.NEXT_PUBLIC_PQ_SWAPS;
+  process.env.NEXT_PUBLIC_PQ_VAULTS = "1";
+  process.env.NEXT_PUBLIC_PQ_SWAPS = "1";
+  try {
+    for (const c of [4663, 4217, 8453, 1]) {
+      app.VAULT_SWAP_PQ_LIVE[c] = app.VAULT_SWAP_PQ_ADDRESS[c]!;
+      sdk.VAULT_SWAP_PQ_LIVE[c] = app.VAULT_SWAP_PQ_ADDRESS[c]!;
+    }
+    for (const x of CHAINS) sameRouters(x);
+    for (const c of [4663, 4217, 8453, 1]) {
+      assert.equal(app.swapRouterFor(c)?.pq, true, `the post-quantum router on ${c}`);
+      assert.equal(sdk.swapRouterFor(c)?.pq, true);
+    }
+    let n = 0;
+    for (const c of SWAP_CHAINS) n += sameRoutes(c);
+    assert.ok(n > 100, `routes compared: ${n}`);
+  } finally {
+    for (const c of [4663, 4217, 8453, 1]) {
+      app.VAULT_SWAP_PQ_LIVE[c] = null;
+      sdk.VAULT_SWAP_PQ_LIVE[c] = null;
+    }
+    if (vaults === undefined) delete process.env.NEXT_PUBLIC_PQ_VAULTS;
+    else process.env.NEXT_PUBLIC_PQ_VAULTS = vaults;
+    if (swaps === undefined) delete process.env.NEXT_PUBLIC_PQ_SWAPS;
+    else process.env.NEXT_PUBLIC_PQ_SWAPS = swaps;
+  }
+});
 
 /** Every route between every pair, and each route checked by both routers' rules. */
 function sameRoutes(chainId: number) {
