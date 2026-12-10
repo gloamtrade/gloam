@@ -63,6 +63,26 @@ export function ChainMark({ net, size = 28 }: { net: GloamNetwork | "solana" | "
 
 export type MoneyDay = { day: string; inUsd: number; outUsd: number };
 
+/** Rounds to the cent the way fmtUsd's Intl formatter does (1.005 shows as $1.01; toFixed and v * 100 disagree). */
+const centFmt = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
+
+/** Dollars as whole cents, as fmtUsd shows them, so sums of shown figures add up exactly. */
+function cents(v: number): number {
+  const [whole, frac = "00"] = centFmt.format(Math.abs(v)).split(".");
+  const c = Number(whole) * 100 + Number(frac);
+  return v < 0 ? -c : c;
+}
+
+/**
+ * Money moved: cash in plus cash out, each window added to the cent, so the
+ * figure is always exactly the two figures shown beside it (and the network
+ * table's Total row, which shows the same two).
+ */
+export function movedTotal(cashIn: { all: number; d30: number; d1: number }, cashOut: { all: number; d30: number; d1: number }) {
+  const add = (a: number, b: number) => (cents(a) + cents(b)) / 100;
+  return { all: add(cashIn.all, cashOut.all), d30: add(cashIn.d30, cashOut.d30), d1: add(cashIn.d1, cashOut.d1) };
+}
+
 export type MovedRange = "30d" | "all";
 
 export type MovedBucket = {

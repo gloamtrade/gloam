@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * The overview, top to bottom: cash in and cash out (shielded volume), held
- * now, people and revenue; money moved in against out; one row per network
+ * The overview, top to bottom: money moved, cash in and cash out (shielded
+ * volume), then held now, people and revenue; money moved in against out; one row per network
  * and the latest vault activity. Everything else sits in the other tabs, and
  * the rest of the detail under "More figures", closed.
  */
@@ -14,7 +14,7 @@ import { snAccountUrl, snDeposited, STARKNET_ADMIN_ON, type StarknetMetrics } fr
 import { shortAddress } from "@/lib/chain";
 import { HowItWorks } from "@/components/ui/HowItWorks";
 import { ArrowUpRight } from "@/components/ui/ArrowUpRight";
-import { MovedChart, NetworkTable, RecentActivity, byHeld, movedBuckets, type MovedRange, type NetworkFigures, type NetworkRow } from "../AdminCharts";
+import { MovedChart, NetworkTable, RecentActivity, byHeld, movedBuckets, movedTotal, type MovedRange, type NetworkFigures, type NetworkRow } from "../AdminCharts";
 import { MAINNET_DAY, adminName, flowPricing, type Tab } from "../data";
 import { fmtAmount, fmtDay, fmtUsd, fmtUsdBig, fmtWhen, n } from "../format";
 import { sideMoneyDays, type Side } from "../side";
@@ -29,29 +29,27 @@ type Figure = {
   title?: string;
   /** A small line under the numeral, such as the last 30 days. */
   sub?: string | null;
-  /** The cell's place in the grid: the two volume figures share the first row on a wide screen. */
-  span: string;
 };
 
 /**
  * The headline figures: a small label, a big light numeral, and at most one
- * small line under it. On a phone one a row; from sm two a row (revenue across
- * both); from lg cash in and cash out share the first row and the other three
- * the second.
+ * small line under it. Six of them: one a row on a phone, two a row from sm,
+ * and from xl two even rows of three (money moved, cash in, cash out; held
+ * now, people, revenue).
  */
 function Figures({ items }: { items: Figure[] }) {
   return (
     <section
       aria-label="Headline figures"
-      className="grid grid-cols-1 gap-px overflow-hidden rounded-[18px] border border-line bg-line shadow-card sm:grid-cols-2 lg:grid-cols-6"
+      className="grid grid-cols-1 gap-px overflow-hidden rounded-[18px] border border-line bg-line shadow-card sm:grid-cols-2 xl:grid-cols-3"
     >
       {items.map((f) => (
-        <div key={f.label} className={`min-w-0 bg-panel px-5 py-6 sm:px-6 sm:py-7 ${f.span}`}>
+        <div key={f.label} className="min-w-0 bg-panel px-5 py-6 sm:px-6 sm:py-7">
           <p className="text-[13px] leading-snug text-mute">{f.label}</p>
           {f.value == null ? (
             <span role="status" aria-label={`${f.label}: loading`} className="gl-skeleton mt-4 block h-[40px] w-36" />
           ) : (
-            <p title={f.title} className="tnum mt-3 truncate text-[38px] font-light leading-none tracking-[-0.035em] text-foreground sm:text-[44px]">
+            <p title={f.title} className="tnum mt-3 truncate text-[38px] font-light leading-none tracking-[-0.035em] text-foreground sm:text-[40px] xl:text-[44px]">
               {f.value}
             </p>
           )}
@@ -129,6 +127,8 @@ export function OverviewTab({ side }: { side: Side; go: Go }) {
   // The same numbers as the network table's Total row.
   const cashIn = rev ? rev.depositVolume : null;
   const cashOut = rev ? rev.cashoutVolume : null;
+  // Money moved is the two added to the cent, so it is always exactly what Cash in and Cash out show.
+  const moved = cashIn && cashOut ? movedTotal(cashIn, cashOut) : null;
 
   const moneyDays = sideMoneyDays(side).map((d) => ({ day: d.day, inUsd: d.depositUsd, outUsd: d.cashoutUsd }));
   const buckets = movedBuckets(moneyDays, range);
@@ -185,15 +185,15 @@ export function OverviewTab({ side }: { side: Side; go: Go }) {
 
       <Figures
         items={[
-          { label: `Cash in, ${since}`, value: cashIn ? fmtUsd(cashIn.all) : null, sub: recentLine(cashIn), span: "lg:col-span-3" },
-          { label: `Cash out, ${since}`, value: cashOut ? fmtUsd(cashOut.all) : null, sub: recentLine(cashOut), span: "lg:col-span-3" },
-          { label: "Held now", value: agg ? fmtUsdBig(agg.heldUsd) : null, title: agg ? fmtUsd(agg.heldUsd) : undefined, span: "lg:col-span-2" },
-          { label: "People", value: !data ? null : people ? n(people.all) : "Not counted", span: "lg:col-span-2" },
+          { label: `Money moved, ${since}`, value: moved ? fmtUsd(moved.all) : null, sub: recentLine(moved) },
+          { label: `Cash in, ${since}`, value: cashIn ? fmtUsd(cashIn.all) : null, sub: recentLine(cashIn) },
+          { label: `Cash out, ${since}`, value: cashOut ? fmtUsd(cashOut.all) : null, sub: recentLine(cashOut) },
+          { label: "Held now", value: agg ? fmtUsdBig(agg.heldUsd) : null, title: agg ? fmtUsd(agg.heldUsd) : undefined },
+          { label: "People", value: !data ? null : people ? n(people.all) : "Not counted" },
           {
             label: isMain ? "Revenue, since launch" : "Testnet fees, all time",
             value: revenue ? fmtUsdBig(revenue.total.all) : null,
             title: revenue ? fmtUsd(revenue.total.all) : undefined,
-            span: "sm:col-span-2 lg:col-span-2",
           },
         ]}
       />
