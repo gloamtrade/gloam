@@ -202,7 +202,7 @@ const PROOFS_TEXT = !PQ_MAINNETS.length
       PQ_MAINNETS.length === MAINNET_NETS.length ? "Every mainnet vault checks" : `The vaults on ${andList(PQ_MAINNETS.map((n) => n.label))} check`
     } post-quantum proofs (hash-based, no trusted setup). Notes made before the move stay in the old vaults, which check Groth16 proofs made with the trusted setup's final keys (13 contributors), until their owner moves them (in the app, or with gloam_move_to_new_vault in the local server).`;
 const NOT_REVIEWED = PQ_MAINNETS.length
-  ? "the swap routers, circuits, app and relay were not part of it, nor the post-quantum verifiers and move routers (the new vaults run the same vault code)"
+  ? "the swap routers, circuits, app and relay were not part of it. The post-quantum vaults run the same vault code, so none of its findings is fixed there (I-02 and I-04 no longer apply, because an owner guard holds each vault; each finding's status is on gloam.trade/security). Their verifiers, the move routers and GloamProofStage were not part of the review and have not had an outside review yet"
   : "the swap routers, circuits, app and relay were not part of it";
 const LIVE_SWAPS = liveSwapMainnets();
 const SWAPS_TEXT = LIVE_SWAPS

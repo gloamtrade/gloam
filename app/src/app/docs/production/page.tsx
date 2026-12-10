@@ -32,7 +32,7 @@ export default function DocsProductionPage() {
       glance={[
         { label: "Mainnet", value: "Live since 21 Oct, 13:00 UTC" },
         PQ_MAINNET ? { label: "Proofs", value: "Post-quantum, no setup" } : { label: "Keys", value: "Final, 13 contributors" },
-        { label: "Review", value: "Internal; Kann on the vault" },
+        { label: "Review", value: PQ_MAINNET ? "Internal; Kann on the original vault" : "Internal; Kann on the vault" },
         { label: "Testnet", value: "Test funds" },
       ]}
     >
@@ -99,14 +99,16 @@ export default function DocsProductionPage() {
           {
             n: "6",
             title: "Kann Audits vault review (done)",
-            body: "After launch, Kann Audits reviewed the vault contracts (report, 1 November 2026) and found no Critical, High or Medium issues. Its findings are acknowledged and not fixed: the vault cannot be upgraded, so changes land in the next vault.",
+            body: PQ_MAINNET
+              ? "After launch, Kann Audits reviewed the vault contracts, now the original vaults (report, 1 November 2026), and found no Critical, High or Medium issues. The post-quantum vaults run the same vault code, so none of its findings is fixed in them; some no longer apply because an owner guard holds each vault. Each finding's status is on the security page."
+              : "After launch, Kann Audits reviewed the vault contracts (report, 1 November 2026) and found no Critical, High or Medium issues. Its findings are acknowledged and not fixed: the vault cannot be upgraded, so changes land in the next vault.",
           },
           ...(PQ_MAINNET
             ? [
                 {
                   n: "7",
                   title: "Post-quantum vaults (done)",
-                  body: `On 6 December 2026 the Ethereum Foundation said BN254, the curve under Groth16, should be treated as insecure. By 9 December ${PQ_EVERY_MAINNET ? "every EVM mainnet" : PQ_MAINNET_NAMES} had a new vault: the same vault contract code with hash-based verifiers (no trusted setup, no proving keys), and a move router next to it. New deposits go to the new vaults; a note made before moves across in one transaction, which only its owner can start. The post-quantum verifiers and move routers were not part of the Kann Audits review.`,
+                  body: `On 6 December 2026 the Ethereum Foundation said BN254, the curve under Groth16, should be treated as insecure. By 9 December ${PQ_EVERY_MAINNET ? "every EVM mainnet" : PQ_MAINNET_NAMES} had a new vault: the same vault contract code with hash-based verifiers (no trusted setup, no proving keys), and a move router next to it. New deposits go to the new vaults; a note made before moves across in one transaction, which only its owner can start. GloamProofStage sends a cash out or private send that is too large for one transaction in parts. The post-quantum verifiers, the move routers and GloamProofStage were not part of the Kann Audits review, and no outside firm has reviewed them yet; they were tested internally, including fork tests against the live vaults with real proofs.`,
                 },
               ]
             : []),
@@ -194,22 +196,19 @@ export default function DocsProductionPage() {
           <strong>External review beyond the vault.</strong> The{" "}
           <Link href="/security">Kann Audits report</Link> covers the vault
           contracts only. The swap routers, circuits, app and relay were not
-          part of it{PQ_MAINNET ? ", nor were the post-quantum verifiers and move routers" : ""}. Deposit limits cap how much the pools can hold.
+          part of it{PQ_MAINNET ? ", nor were the post-quantum verifiers, the move routers and GloamProofStage" : ""}. Deposit limits cap how much the pools can hold.
         </li>
         <li>
-          <strong>Multisig owner.</strong> One wallet is the owner (
-          <code>0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8</code>). Cash-out
-          fees go to the treasury (
-          <code>0xB3900ac9350903218e4c7597bAb0f008F01B30B8</code>) since 24
-          October. A multisig is planned.
-        </li>
-        <li>
-          <strong>Owner guard.</strong> Ownership of each mainnet vault moves
-          to VaultOwnerGuard, which forwards deposit limit and fee changes
-          and the sweep of coin sent by mistake, and nothing else. It applies to a vault from the moment the guard accepts it,
-          after outside review: from then on that vault&apos;s proof checkers
-          and ownership can never change. Read <code>owner()</code> on the
-          vault to see whether it has. What that costs is in the{" "}
+          <strong>Owner guard.</strong> A VaultOwnerGuard holds each mainnet
+          vault{PQ_MAINNET ? ", original and post-quantum alike" : ""}. It
+          forwards deposit limit and fee changes and the sweep of coin sent by
+          mistake, and nothing else, so a vault&apos;s proof checkers and
+          ownership can never change. The Gloam Owner Safe, 2 of 3, runs the
+          guards{ELYSIUM ? " (on Elysium, the owner wallet until Safe runs there)" : ""}.
+          The guard has had internal review only. Cash-out fees go to the
+          treasury (<code>0xB3900ac9350903218e4c7597bAb0f008F01B30B8</code>).
+          Read <code>owner()</code> on a vault, or check{" "}
+          <Link href="/verify#contracts">Verify</Link>. What that costs is in the{" "}
           <Link href="/docs/threat-model">threat model</Link>.
         </li>
         <li>

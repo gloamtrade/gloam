@@ -101,7 +101,7 @@ const FACTS: Fact[] = [
   },
   {
     title: "An owner guard, run by a 2 of 3 Safe",
-    body: `${short(GLOAM_OWNER)} owned the first mainnet vaults at launch. Since 12 November 2026 each is held by the owner guard, a contract that forwards only deposit limit and fee changes and the sweep of coin sent by mistake, so it can never get a new proof checker or a new owner. The guard is run by the Gloam Owner Safe, which needs 2 of 3 signatures${ELYSIUM_ENABLED ? " (on Elysium, by the owner wallet until Safe runs there)" : ""}. The checks above show which holds each vault.`,
+    body: `${short(GLOAM_OWNER)} owned the first mainnet vaults at launch. Since 12 November 2026 each is held by the owner guard, a contract that forwards only deposit limit and fee changes and the sweep of coin sent by mistake, so it can never get a new proof checker or a new owner.${PQ_MAINNET ? " Each post-quantum vault has had its own owner guard, on the same terms, since its deploy." : ""} The guards are run by the Gloam Owner Safe, which needs 2 of 3 signatures${ELYSIUM_ENABLED ? " (on Elysium, by the owner wallet until Safe runs there)" : ""}. The checks above show which holds each vault.`,
   },
   PQ_MAINNET
     ? {
@@ -544,7 +544,8 @@ export default function VerifyPage() {
                   report, 1 November 2026
                 </Link>
                 ) and found no Critical, High or Medium issues.
-                {PQ_MAINNET && " The post-quantum verifiers and move routers came later and were not part of it."}
+                {PQ_MAINNET &&
+                  " The post-quantum vaults run the same vault code. Their verifiers, the move routers and GloamProofStage came later, were not part of it and have not had an outside review yet."}
               </p>
             </div>
             <div className="grid grid-cols-1 gap-10 sm:grid-cols-2">

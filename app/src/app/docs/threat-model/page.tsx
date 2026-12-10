@@ -284,18 +284,25 @@ export default function DocsThreatModelPage() {
         adding an asset. A harmful change, such as a bad verifier, gives everyone three
         days to cash out first. On the mainnet vault the owner can also lower deposit
         limits at once, down to zero. That can stop new deposits during an incident,
-        never withdrawals or private sends. The owner is a single wallet (
-        <code>0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8</code>); since 24 October
-        cash-out fees go to a separate treasury wallet. A multisig is planned.
+        never withdrawals or private sends. On mainnet the owner is the owner guard below,
+        run by the Gloam Owner Safe, which needs 2 of 3 signatures
+        {ELYSIUM_ENABLED ? (
+          <>
+            {" "}(on Elysium, by the owner wallet <code>0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8</code> until
+            Safe runs there)
+          </>
+        ) : null}
+        . Since 24 October cash-out fees go to a separate treasury wallet.
       </p>
       <p>
-        <strong>The owner guard.</strong> Each mainnet vault&apos;s ownership moves to
-        VaultOwnerGuard, a small contract with no upgrade path that forwards deposit limit
-        and fee changes and the sweep of coin sent by mistake, and nothing else. On a vault
-        the guard holds, limits and fees work as above, but its proof checkers can never be replaced and its ownership can never
-        move again, by anyone, the team included. The paragraph above describes a vault the
-        guard does not hold yet. To see which applies, read <code>owner()</code> on the
-        vault, or check <Link href="/verify">Verify</Link>.
+        <strong>The owner guard.</strong> A VaultOwnerGuard holds each mainnet vault
+        {PQ_MAINNET ? ", the original and post-quantum vaults alike" : ""}: a small contract
+        with no upgrade path that forwards deposit limit and fee changes and the sweep of coin
+        sent by mistake, and nothing else. On a vault the guard holds, limits and fees work as
+        above, but its proof checkers can never be replaced and its ownership can never move
+        again, by anyone, the team included. A testnet vault can still be held by the owner
+        wallet directly, as the paragraph above describes. To see which applies, read{" "}
+        <code>owner()</code> on the vault, or check <Link href="/verify#contracts">Verify</Link>.
       </p>
       <p>
         That has a cost. A bug in a proof checker could not be patched in place on such a
@@ -381,10 +388,10 @@ export default function DocsThreatModelPage() {
         <li>
           <strong>External review covers the vault only.</strong> Kann Audits reviewed the vault
           contracts (<Link href="/security">report, 1 November 2026</Link>) and found no Critical, High or Medium issues.
-          Its findings are acknowledged and not fixed; changes land in the next vault.
-          The swap routers, circuits, app and relay were not part of it.
-          {PQ_MAINNET &&
-            " The new vaults run the same vault code with new verifiers, but the post-quantum verifiers and the move routers came later and were not part of it either."}{" "}
+          {PQ_MAINNET
+            ? " The new vaults run the same vault code with new verifiers, so none of its findings is fixed in them; some no longer apply because an owner guard holds each vault, and the security page gives each one's status. The post-quantum verifiers, the move routers and GloamProofStage came later and were not part of it, and no outside firm has reviewed them yet."
+            : " Its findings are acknowledged and not fixed; changes land in the next vault."}{" "}
+          The swap routers, circuits, app and relay were not part of it.{" "}
           Before that
           came several internal rounds, with fixes deployed. The pre-mainnet review
           finished on 20 October 2026 with no Critical or High findings open.
@@ -405,9 +412,10 @@ export default function DocsThreatModelPage() {
           goes through a public RPC, which can tie your IP address to that payment.
         </li>
         <li>
-          <strong>Single-wallet owner.</strong> One wallet is the owner. Cash-out
-          fees go to a separate treasury wallet since 24 October. A multisig is
-          planned.
+          <strong>A team-run owner.</strong> The Gloam Owner Safe, 2 of 3, runs the
+          owner guards{ELYSIUM_ENABLED ? ", and the owner wallet on Elysium until Safe runs there" : ""}.
+          Through them it can change deposit limits and the fee, never a proof checker
+          or a balance. Cash-out fees go to a separate treasury wallet since 24 October.
         </li>
         <li>
           <strong>Team-run relayer.</strong> The Gloam team runs the relayer at launch.
