@@ -6,7 +6,7 @@
  *     &chain=robinhood-mainnet&p=<partner link code>
  *
  * `from` and `to` are a token's symbol or address on that network. Only tokens
- * the swap router lists there are filled in (lib/vaultSwap VAULT_SWAP_ASSETS);
+ * the swap router lists there are filled in (lib/vaultSwap vaultSwapAssets);
  * any other is left out and the person is told why. `amount` is in whole
  * tokens of `from` (100 is 100 USDG), not base units. `chain` is a network key,
  * the same keys a payment request link takes (lib/paymentRequest). `ref` is a
@@ -34,7 +34,7 @@ import { REQUEST_NAME_MAX, cleanRequestText, normalizeRequestAmount } from "./pa
 import { isLinkCodeShape, readLinkCode } from "./partnerCode";
 import { looksLikeGloam } from "./paymentNote";
 import { NATIVE_ETH_TOKEN, knownTokens } from "./tokens";
-import { VAULT_SWAP_ASSETS, swapMainnets, vaultSwapRouter, SWAPS_PAUSED_SENTENCE, swapsPausedForMove } from "./vaultSwap";
+import { swapMainnets, vaultSwapAssets, vaultSwapRouter, SWAPS_PAUSED_SENTENCE, swapsPausedForMove } from "./vaultSwap";
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -77,7 +77,7 @@ export type SwapLink = {
 /** Whether new private swaps run on a network now: a router, and tokens it swaps between. */
 export function swapsOn(key: NetworkKey): boolean {
   const chainId = getNetwork(key).chainId;
-  return vaultSwapRouter(chainId) !== null && (VAULT_SWAP_ASSETS[chainId]?.length ?? 0) > 0;
+  return vaultSwapRouter(chainId) !== null && vaultSwapAssets(chainId).length > 0;
 }
 
 /** The networks a swap link can open on now, mainnets first. */
@@ -90,7 +90,7 @@ export function swapLinkTokensFor(key: NetworkKey): SwapLinkToken[] {
   if (!swapsOn(key)) return [];
   const chainId = getNetwork(key).chainId;
   const known = knownTokens(chainId);
-  return (VAULT_SWAP_ASSETS[chainId] ?? []).flatMap((a): SwapLinkToken[] => {
+  return vaultSwapAssets(chainId).flatMap((a): SwapLinkToken[] => {
     const t = same(a, NATIVE_ETH_TOKEN.address) ? NATIVE_ETH_TOKEN : known.find((k) => same(k.address, a));
     return t ? [{ id: t.id, symbol: t.symbol, address: a, decimals: t.decimals }] : [];
   });

@@ -23,6 +23,14 @@
  * (DEPLOY-ROUTER.md). Its escrow key has two more fields, so a swap is built for the
  * router it goes through.
  *
+ * The post-quantum routers are v3's contracts, unchanged, bound to each chain's
+ * post-quantum vault (lib/pqVaults) instead of the old one. A swap through one carries an
+ * unshield proof of about 150 KB, so it goes out through GloamProofStage (the relay's
+ * stagedSpend), and its refund proof rides as a placeholder until a refund needs it. New
+ * swaps go through one only on a chain whose vault moved, with its address in
+ * VAULT_SWAP_PQ_LIVE and NEXT_PUBLIC_PQ_SWAPS on (pqSwapsOn); a refund or an exit through
+ * it needs only the address.
+ *
  * Shared by the app and the relay server: no browser-only imports here.
  */
 import {
@@ -90,6 +98,49 @@ function v3On(chainId: number): boolean {
 }
 
 /**
+ * Where the post-quantum routers land, known before they deploy: v3's contracts with the
+ * chain's post-quantum vault in place of the old one, through the CREATE2 factory with the
+ * salt "gloam.vault-swap.pq.v1" (contracts/test/fixtures/router-pq.json pins these, and
+ * contracts/script/DeployVaultSwapPQ.s.sol refuses a compile that lands elsewhere).
+ */
+export const VAULT_SWAP_PQ_ADDRESS: Record<number, Address> = {
+  4663: "0xc314Ef5beC4EcDB11924DFbe2af21dB856349cEF",
+  4217: "0xE0E7F1D5e45f33eDd1C8f52641CA5183baf36bcd",
+  8453: "0x055C226F058ecffd2EFF4837CA9C621C558ee1CE",
+  1: "0xe21E2296112E1A8ee7c650FD7A07Bef71bB354a3",
+  99901: "0x308d8d5bf5Dce0e1e0cb46e91f3c9A3612aD3F3B",
+};
+
+/**
+ * The post-quantum routers, chain by chain: null until the router is deployed and its
+ * read-backs passed (DEPLOY-ROUTER.md), then its address (the SDK's VAULT_SWAP_PQ_LIVE
+ * holds the same). Nothing is deployed yet, so merging this turns nothing on. An address
+ * that isn't the one pinned in VAULT_SWAP_PQ_ADDRESS counts as off. With an address here,
+ * the relay knows the router for refunds and exits; new swaps go through it only while
+ * NEXT_PUBLIC_PQ_SWAPS is on as well. It only goes one way: back to null, a refund or an
+ * exit of a swap made through it is refused. To stop new swaps, turn NEXT_PUBLIC_PQ_SWAPS off.
+ */
+export const VAULT_SWAP_PQ_LIVE: Record<number, Address | null> = { 4663: null, 4217: null, 8453: null, 1: null, 99901: null };
+
+const ON = new Set(["1", "true", "on", "yes"]);
+
+/** Whether new swaps may go through the post-quantum routers at all: NEXT_PUBLIC_PQ_SWAPS is 1, true, on or yes. Off by default. */
+export function pqSwapsOn(): boolean {
+  return ON.has((process.env.NEXT_PUBLIC_PQ_SWAPS ?? "").trim().toLowerCase());
+}
+
+/** Whether the relay knows the chain's post-quantum router: its vault moved and the pinned address is in VAULT_SWAP_PQ_LIVE. */
+function pqKnown(chainId: number): boolean {
+  const at = VAULT_SWAP_PQ_LIVE[chainId];
+  return Boolean(at) && same(at!, VAULT_SWAP_PQ_ADDRESS[chainId] ?? "") && movedToPq(chainId);
+}
+
+/** Whether new swaps on a chain go through its post-quantum router. */
+export function swapPqLive(chainId: number): boolean {
+  return pqKnown(chainId) && pqSwapsOn();
+}
+
+/**
  * Every router Gloam has on a chain or will have, whatever the switches say: a router
  * stays Gloam's after the next one replaces it, so its past deposits never read as a
  * person's. New swaps use only VAULT_SWAP_ROUTERS.
@@ -98,13 +149,20 @@ export const EVERY_SWAP_ROUTER: readonly Address[] = [
   RH_ROUTER_V1,
   TEMPO_ROUTER, // also GloamVaultSwapV4b on Robinhood Chain
   ...Object.values(VAULT_SWAP_V3_ADDRESS),
+  ...Object.values(VAULT_SWAP_PQ_ADDRESS),
 ];
 
 /** Whether v3 is what new swaps use on a chain. Docs and Glim follow this, so they stay true either side of a switch. */
 export const swapV3Live = v3On;
 
-/** The mainnets with private swaps now, for the sentences that name them: "Robinhood Chain and Tempo". */
+/**
+ * The mainnets with private swaps now, for the sentences that name them: "Robinhood Chain and
+ * Tempo". Once a network moved to its post-quantum vault, the ones where a new swap can start
+ * (liveSwapMainnets), when there is any.
+ */
 export function swapMainnets(): string {
+  const live = liveSwapMainnets();
+  if (live) return live;
   const names = ["Robinhood Chain", "Tempo", ...(v3On(8453) ? ["Base"] : []), ...(v3On(1) ? ["Ethereum"] : []), ...(v3On(99901) ? ["Elysium"] : [])];
   return names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
@@ -164,13 +222,18 @@ export function swapOpenTo(address: string | undefined): boolean {
 
 /**
  * The router NEW swaps go through on a chain, or null while swaps are off there.
- * Off on a chain whose vault moved to the post-quantum one (lib/pqVaults): every
- * router is bound to the old vault. A refund still finds its router by address
- * (swapRouterFor with the swap's router).
+ * On a chain whose vault moved to the post-quantum one (lib/pqVaults), only its
+ * post-quantum router (swapPqLive): every other router is bound to the old vault. A
+ * refund still finds its router by address (swapRouterFor with the swap's router).
  */
 export function vaultSwapRouter(chainId: number): Address | null {
-  if (movedToPq(chainId)) return null;
+  if (movedToPq(chainId)) return swapPqLive(chainId) ? VAULT_SWAP_PQ_ADDRESS[chainId]! : null;
   return VAULT_SWAP_ROUTERS[chainId] ?? null;
+}
+
+/** The assets a new swap can go between on a chain (the current router's list), empty while swaps are off there. */
+export function vaultSwapAssets(chainId: number): readonly Address[] {
+  return swapRouterFor(chainId)?.assets ?? [];
 }
 
 // ---------------------------------------------------------------- Robinhood Chain (Uniswap v4)
@@ -509,6 +572,12 @@ export type SwapRouter = {
   quoter?: Address | null;
   /** Assets offered only once they open on chain (offeredSwapAssets). */
   gated?: readonly Address[];
+  /**
+   * Set on a router bound to the chain's post-quantum vault: its proofs are post-quantum, a
+   * swap through it goes out through GloamProofStage with a placeholder refund proof, and
+   * its notes, spends and escrows are read on that vault.
+   */
+  pq?: true;
 };
 
 /** v3 on a chain, deployed or not: the switches decide when anything uses it. */
@@ -533,10 +602,18 @@ function routerV3(chainId: number): SwapRouter | null {
   };
 }
 
+/** The post-quantum router on a chain, deployed or not: v3's, bound to the post-quantum vault. */
+function routerPq(chainId: number): SwapRouter | null {
+  const address = VAULT_SWAP_PQ_ADDRESS[chainId];
+  const v3 = routerV3(chainId);
+  return address && v3 ? { ...v3, address, pq: true } : null;
+}
+
 /** Every router on a chain, the newest first. */
 function routerList(chainId: number): SwapRouter[] {
+  const pq = pqKnown(chainId) ? [routerPq(chainId)!] : [];
   const v3 = v3On(chainId) ? [routerV3(chainId)!] : [];
-  return [...v3, ...olderRouters(chainId)];
+  return [...pq, ...v3, ...olderRouters(chainId)];
 }
 
 function olderRouters(chainId: number): SwapRouter[] {
@@ -561,11 +638,14 @@ function olderRouters(chainId: number): SwapRouter[] {
  * swap used). null while swaps are off on the chain, or for an unknown address.
  */
 export function swapRouterFor(chainId: number, address?: string | null): SwapRouter | null {
-  const current = VAULT_SWAP_ROUTERS[chainId];
+  const current = VAULT_SWAP_ROUTERS[chainId] ?? null;
+  const pq = pqKnown(chainId) ? routerPq(chainId) : null;
+  // the post-quantum router: by its address, or for new swaps while they are on
+  if (pq && (address ? same(address, pq.address) : swapPqLive(chainId))) return pq;
   if (!current) return null;
-  const all = routerList(chainId);
+  const all = routerList(chainId).filter((r) => !r.pq);
   if (!all.length) return null;
-  // New swaps are off once the chain's vault moved; a refund names its router.
+  // The old vault's routers take no new swaps once the chain's vault moved; a refund names its router.
   if (!address && movedToPq(chainId)) return null;
   if (!address || same(address, current)) return { ...all[0]!, address: current };
   return all.find((r) => same(r.address, address)) ?? null;
@@ -577,10 +657,10 @@ export function swapRouterFor(chainId: number, address?: string | null): SwapRou
  * swaps are off there. For the contract list on /verify.
  */
 export function swapRoutersOn(chainId: number): SwapRouter[] {
-  const current = VAULT_SWAP_ROUTERS[chainId];
-  if (!current) return [];
-  const all = routerList(chainId);
-  return all.map((r, i) => (i === 0 ? { ...r, address: current } : r));
+  const current = VAULT_SWAP_ROUTERS[chainId] ?? null;
+  const pq = pqKnown(chainId) ? routerPq(chainId) : null;
+  const old = current ? routerList(chainId).filter((r) => !r.pq).map((r, i) => (i === 0 ? { ...r, address: current } : r)) : [];
+  return pq ? [pq, ...old] : old;
 }
 
 export function isSwapAsset(chainId: number, asset: string, router?: string | null): boolean {

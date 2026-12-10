@@ -42,6 +42,7 @@ import { publicClientFor } from "./rhClient";
 import { assertNoteOnNetwork, saveLocalNote, shieldPoolAbi, updateLocalNote, type LocalNote } from "./shield";
 import { walkLogs, walkTuning } from "./leafIndex";
 import type { GloamNetwork } from "./networks";
+import { proofSystemFor } from "./pqVaults";
 import {
   UNSHIELDED_EVENT,
   encodeRoute,
@@ -190,7 +191,18 @@ export async function runVaultSwap(args: {
   args.onStatus("Proving privately, this takes 10 to 30 seconds…");
   const swapRouter = swapRouterFor(network.chainId, router);
   const withExit = swapRouter?.version === 3;
-  const back = await prepareBridgeNote(refundAmountFor(targetWei, withExit ? args.feeBps : undefined), target.asset, network, args.owner);
+  // A post-quantum router takes this vault's post-quantum proofs, and an old router the old
+  // vault's Groth16 ones: a quote for the other kind is refused before anything is proved.
+  const pqRouter = swapRouter?.pq === true;
+  if (pqRouter !== (network.proofSystem === "pq")) {
+    throw new Error("This quote was for another swap router. Get a new quote and try again.");
+  }
+  // Through a post-quantum router the refund proof rides as a placeholder: the router reads it
+  // only when refunding, and finishVaultSwapRefund proves it from the note's secret then. That
+  // keeps the swap's call small enough to send in parts, and saves a proof.
+  const back = await prepareBridgeNote(refundAmountFor(targetWei, withExit ? args.feeBps : undefined), target.asset, network, args.owner, {
+    prove: !pqRouter,
+  });
   if (args.plan.router.toLowerCase() !== router.toLowerCase()) {
     throw new Error("This quote was for another swap router. Get a new quote and try again.");
   }
@@ -376,12 +388,17 @@ export async function finishVaultSwapRefund(note: LocalNote): Promise<boolean> {
   const unshieldTx = await unshieldTxOf(note, escrowAddress(info.router, info.assetIn, key)).catch(() => null);
   if (!unshieldTx) return false;
 
-  const { proofBytes } = await proveShieldInBrowser({
-    commitment: BigInt(note.commitment).toString(),
-    amount: note.amountWei,
-    asset: BigInt(note.asset).toString(),
-    secret: BigInt(note.secret).toString(),
-  });
+  // proved for the vault the refund lands in (the note's own), whichever network is open now
+  const net = networkOfNote(note);
+  const { proofBytes } = await proveShieldInBrowser(
+    {
+      commitment: BigInt(note.commitment).toString(),
+      amount: note.amountWei,
+      asset: BigInt(note.asset).toString(),
+      secret: BigInt(note.secret).toString(),
+    },
+    net ? { system: proofSystemFor(net, note.pool) } : undefined
+  );
   const hash = await relayVaultSwap({
     chainId: note.chainId,
     // the router this swap went through, which may not be the one new swaps use now
@@ -394,7 +411,6 @@ export async function finishVaultSwapRefund(note: LocalNote): Promise<boolean> {
     ...(info.exitKey ? { exitKey: info.exitKey, deadline: BigInt(info.deadline ?? "0") } : {}),
   });
   // the receipt is read on the note's own chain, whatever the page shows by now
-  const net = networkOfNote(note);
   await waitForTx(hash, undefined, net ? publicClientFor(net) : undefined).catch(() => null);
   return true;
 }

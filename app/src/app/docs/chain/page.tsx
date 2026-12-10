@@ -6,7 +6,7 @@ import { BASE_MAINNET_TOKENS, BASE_SEPOLIA_TOKENS, BNB_MAINNET_TOKENS, ELYSIUM_M
 import { DEFAULT_MAX_GAS_GWEI } from "@/lib/relay/gasCeiling";
 import { getNetwork, type NetworkKey } from "@/lib/networks";
 import { BASE_SEPOLIA_PQ, MAINNET_PROOFS_SENTENCE, OLD_VAULTS_SENTENCE, PQ_MAINNET } from "@/lib/proofSystemCopy";
-import { VAULT_SWAP_ROUTERS, swapMainnets, swapV3Live, swapsPausedForMove } from "@/lib/vaultSwap";
+import { VAULT_SWAP_ROUTERS, swapMainnets, swapV3Live, swapsPausedForMove, vaultSwapRouter } from "@/lib/vaultSwap";
 import { GLOAM_OWNER, GLOAM_OWNER_SAFE, GLOAM_RELAYERS, GLOAM_TREASURY, MAINNET_POSEIDON_T3 } from "@/lib/contractDirectory";
 import { ELYSIUM, ELYSIUM_FLAG, ELYSIUM_LIVE_SINCE, ELYSIUM_RPC_DISPLAY, ELYSIUM_TESTNET, ELYSIUM_TESTNET_FLAG } from "@/lib/elysium";
 import { BNB, BNB_LIVE_SINCE } from "@/lib/bnb";
@@ -151,7 +151,8 @@ function PqVaultRows() {
 
 /** A mainnet swap router, or "Not deployed" where there is none. */
 function SwapRouterAddress({ chainId }: { chainId: MainnetChainId }) {
-  const r = VAULT_SWAP_ROUTERS[chainId];
+  // the router new swaps use (on a network that moved, its post-quantum one), else the last one it had
+  const r = vaultSwapRouter(chainId) ?? VAULT_SWAP_ROUTERS[chainId];
   return r ? <code>{r}</code> : <>Not deployed</>;
 }
 
@@ -406,7 +407,7 @@ export default function DocsNetworksPage() {
               <td>
                 <SwapRouterAddress chainId={1} />
               </td>
-              {ELYSIUM && <td>{VAULT_SWAP_ROUTERS[99901] ? <code>{VAULT_SWAP_ROUTERS[99901]}</code> : "Not deployed"}</td>}
+              {ELYSIUM && <td>{(vaultSwapRouter(99901) ?? VAULT_SWAP_ROUTERS[99901]) ? <code>{vaultSwapRouter(99901) ?? VAULT_SWAP_ROUTERS[99901]}</code> : "Not deployed"}</td>}
               {BNB && <td>Not deployed</td>}
             </tr>
             <tr>

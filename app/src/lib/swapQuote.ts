@@ -215,7 +215,7 @@ function noteUsd(chainId: number, asset: Address, amount: bigint, ethUsd: number
 }
 
 /** The relay's floor for this swap, as the swap tab shows it (a little above the relay's, per hop). Null when unread. */
-async function floorFor(client: PublicClient, chainId: number, feeBps: number, hops: number, nowMs: number): Promise<{ usd: number; ethUsd: number } | null> {
+async function floorFor(client: PublicClient, chainId: number, feeBps: number, hops: number, nowMs: number, pq = false): Promise<{ usd: number; ethUsd: number } | null> {
   try {
     const [gasPriceWei, round] = await Promise.all([
       client.getGasPrice(),
@@ -225,7 +225,7 @@ async function floorFor(client: PublicClient, chainId: number, feeBps: number, h
     if (round[1] <= 0n || age > FEED_MAX_AGE_SEC) return null;
     const ethUsd = Number(round[1]) / 1e8;
     const oneHop = smallestSwapUsd({ gasPriceWei, ethUsd, feeBps, hops: 1 });
-    const usd = (swapFloorShown(oneHop) * Number(swapFloorGas(hops, false))) / Number(swapGasUnits(1));
+    const usd = (swapFloorShown(oneHop) * Number(swapFloorGas(hops, false, pq))) / Number(swapGasUnits(1));
     return { usd, ethUsd };
   } catch {
     return null;
@@ -355,7 +355,7 @@ export async function quoteSwapServer(net: GloamNetwork, ask: SwapQuoteAsk, deps
       else if (relay?.gasHigh) stop = { code: "gas_high", message: `${net.label} gas is high right now; try again shortly.` };
     }
     if (hasSwapFloor(net.chainId) && plan) {
-      const floor = await floorFor(client, net.chainId, feeBps, plan.route.length || 1, nowMs);
+      const floor = await floorFor(client, net.chainId, feeBps, plan.route.length || 1, nowMs, router.pq === true);
       if (!floor) {
         if (!stop) stop = { code: "floor_unread", message: "Could not read the network fee. Try again shortly." };
       } else {
