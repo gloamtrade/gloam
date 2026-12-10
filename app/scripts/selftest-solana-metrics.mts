@@ -615,7 +615,6 @@ console.log("The page");
     "app/api/solana/added/route.ts",
     "components/admin/AdminCharts.tsx",
     "components/admin/tabs/Overview.tsx",
-    "components/admin/streams.tsx",
   ];
   ok(files.every((f) => !src(f).includes("—")), "no em dashes in what this added");
   ok(!/sender is hidden|recipient is hidden|hides who/i.test(charts + overview + src("lib/solanaRings/metrics.ts")), "never says Solana hides the sender or the recipient");

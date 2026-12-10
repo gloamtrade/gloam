@@ -1,14 +1,13 @@
 "use client";
 
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BusyLabel } from "@/components/ui/Spinner";
 import type { AdminUpdate, SendProgress } from "@/lib/updatesMail";
 import type { DeliveryProblem } from "@/lib/updatesDelivery";
 import { BODY_MAX, SITE, SUBJECT_MAX, checkUpdate, fmtDay, renderUpdateEmail } from "@/lib/updatesMailRender";
-import { TickDonut } from "../charts";
 import { useAdminResource } from "../data";
 import { n } from "../format";
-import { CsvLink, DataTable, Note, Notice, Panel, PanelSkeleton, StatStrip } from "../ui";
+import { BigFigures, CsvLink, DataTable, LoadError, Note, Notice, Panel, PanelSkeleton } from "../ui";
 
 type UpdatesData = { backend: string; count: number; bySource: { "sign-in": number; settings: number; site: number; contest?: number } };
 type ContestImport = { found: number; added: number; already: number; suppressed?: number; skipped: number };
@@ -396,7 +395,7 @@ function Compose({ data, runner }: { data: MailData; runner: ReturnType<typeof u
             title="Email preview"
             sandbox=""
             srcDoc={preview.html}
-            className="h-[640px] w-full rounded-[14px] border border-line bg-white"
+            className="h-[480px] w-full rounded-[14px] border border-line bg-white sm:h-[640px]"
           />
           <details className="mt-3 text-[13px] text-mute">
             <summary className="cursor-pointer py-1.5 hover:text-foreground">Plain text version</summary>
@@ -414,15 +413,32 @@ function statusText(u: AdminUpdate): string {
   return "Not finished";
 }
 
+/** A row's action, as a quiet link in its Status cell. */
+const rowAction = "text-[13px] text-foreground underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-foreground disabled:opacity-50";
+
+/** A cell of prose kept to a readable width, wrapping inside a table that otherwise runs on one line. */
+const prose = (key: string, text: ReactNode, width: string, tone = "") => (
+  <span key={key} className={`block whitespace-normal leading-snug [overflow-wrap:anywhere] ${width} ${tone}`}>
+    {text}
+  </span>
+);
+
+const shortDay = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+
 function SentUpdates({ data, runner }: { data: MailData; runner: ReturnType<typeof useSendRunner> }) {
   const rows = data.updates.map((u) => [
-    fmtDay(u.day),
-    u.published ? (
-      <a key="s" href={`/updates/${u.id}`} target="_blank" rel="noreferrer" className="underline decoration-line-strong underline-offset-4 hover:decoration-foreground">
-        {u.subject}
-      </a>
-    ) : (
-      u.subject
+    shortDay(u.day),
+    prose(
+      "s",
+      u.published ? (
+        <a href={`/updates/${u.id}`} target="_blank" rel="noreferrer" className="underline decoration-line-strong underline-offset-4 hover:decoration-foreground">
+          {u.subject}
+        </a>
+      ) : (
+        u.subject
+      ),
+      "w-[220px]",
+      "text-foreground"
     ),
     n(u.sent),
     data.tracking ? n(u.delivery?.delivered ?? 0) : "Off",
@@ -431,17 +447,15 @@ function SentUpdates({ data, runner }: { data: MailData; runner: ReturnType<type
     n(u.failed),
     n(u.unknown),
     u.done ? "0" : n(u.left + u.pending),
-    <span key="st" title={u.note ?? undefined}>
-      {statusText(u)}
-    </span>,
-    <span key="a" className="flex gap-1.5">
+    <span key="st" className="flex items-center gap-3">
+      <span title={u.note ?? undefined}>{statusText(u)}</span>
       {!u.done && (
-        <button type="button" className="btn btn-ghost btn-sm" disabled={runner.busy || !data.mail.on} onClick={() => void runner.go(u.id, u.subject)}>
+        <button type="button" className={rowAction} disabled={runner.busy || !data.mail.on} onClick={() => void runner.go(u.id, u.subject)}>
           Resume
         </button>
       )}
       {u.failed > 0 && (
-        <button type="button" className="btn btn-quiet btn-sm" disabled={runner.busy || !data.mail.on} onClick={() => void runner.go(u.id, u.subject, "retryFailed")}>
+        <button type="button" className={rowAction} disabled={runner.busy || !data.mail.on} onClick={() => void runner.go(u.id, u.subject, "retryFailed")}>
           Retry failed
         </button>
       )}
@@ -451,11 +465,11 @@ function SentUpdates({ data, runner }: { data: MailData; runner: ReturnType<type
   return (
     <Panel title="Sent updates" sub="Each one is public at gloam.trade/updates once its first batch goes out">
       <DataTable
-        headers={["Day", "Subject", "Sent", "Delivered", "Bounced", "Spam", "Failed", "Unknown", "Left", "Status", ""]}
+        headers={["Day", "Subject", "Sent", "Delivered", "Bounced", "Spam", "Failed", "Unknown", "Left", "Status"]}
         rows={rows}
         empty="No updates sent yet"
         minWidth={980}
-        wrap={[1]}
+        label="Sent updates"
       />
       {stoppedNotes.map((u) => (
         <p key={u.id} className="mt-3 text-[13px] text-mute">
@@ -478,25 +492,21 @@ function DeliveryProblems({ data }: { data: MailData }) {
   const subjectOf = new Map(data.updates.map((u) => [u.id, u.subject]));
   const problems = data.problems ?? [];
   const rows = problems.map((p) => [
-    <span key="e" className="break-all">
-      {p.email}
-    </span>,
+    prose("e", p.email, "w-[200px]"),
     PROBLEM_KIND[p.kind],
-    <span key="d" className="text-mute">
-      {p.detail}
-    </span>,
-    p.updateId ? (subjectOf.get(p.updateId) ?? p.updateId) : "Test or other email",
+    prose("d", p.detail, "w-[200px]", "text-mute"),
+    prose("u", p.updateId ? (subjectOf.get(p.updateId) ?? p.updateId) : "Test or other email", "w-[180px]"),
     new Date(p.at).toISOString().slice(0, 16).replace("T", " "),
     p.removed ? "Taken off" : "Wasn't on it",
   ]);
   return (
     <Panel title="Bounces and spam reports" sub="From Resend after each send. These addresses get no more updates.">
       {data.tracking ? (
-        <DataTable headers={["Email", "What", "Detail", "Update", "When (UTC)", "List"]} rows={rows} empty="None so far" minWidth={860} wrap={[0, 2, 3]} />
+        <DataTable headers={["Email", "What", "Detail", "Update", "When (UTC)", "List"]} rows={rows} empty="None so far" minWidth={860} label="Bounces and spam reports" />
       ) : (
         <p className="text-[14px] leading-relaxed text-soft">
           Off. In Resend, open Webhooks, add https://www.gloam.trade/api/updates/webhook with the events email.delivered, email.bounced,
-          email.complained and email.delivery_delayed, then put its signing secret in Vercel as RESEND_WEBHOOK_SECRET (Production) and redeploy.
+          email.complained and email.delivery_delayed, then set its signing secret as RESEND_WEBHOOK_SECRET (Production) on the server and redeploy.
         </p>
       )}
       <Note>
@@ -520,52 +530,46 @@ export function UpdatesTab() {
     mail.reload();
     res.reload();
   });
-  if (res.err && !res.data) return <Notice tone="danger">{res.err}</Notice>;
+  if (res.err && !res.data) return <LoadError message={res.err} onRetry={res.reload} />;
   const data = res.data;
   if (!data) return <PanelSkeleton label="Loading the updates list" />;
   const src = data.bySource;
+  const sent = mail.data ? mail.data.updates.filter((u) => u.done).length : null;
+  const off = mail.data ? (mail.data.problems ?? []).filter((p) => p.removed).length : null;
   return (
     <>
       {res.err && <Notice tone="danger">{res.err}. Showing the last answer.</Notice>}
-      <StatStrip
+      <BigFigures
         items={[
-          { label: "Subscribed", value: n(data.count), sub: "emails on the list" },
-          { label: "From sign-in", value: n(src["sign-in"]), sub: "Gloam wallet sign-in" },
-          { label: "From Settings", value: n(src.settings), sub: "in the app" },
-          { label: "From the site", value: n(src.site), sub: "footer field" },
-          { label: "From contests", value: n(src.contest ?? 0), sub: "video and writing" },
+          { label: "Subscribed", value: n(data.count) },
+          { label: "Updates sent", value: mail.err && !mail.data ? "Unknown" : sent == null ? null : n(sent) },
+          { label: "Taken off the list", value: mail.err && !mail.data ? "Unknown" : off == null ? null : mail.data?.tracking ? n(off) : "Not tracked" },
         ]}
-        cols={5}
       />
-      {mail.err && !mail.data && <Notice tone="danger">{mail.err}</Notice>}
-      {mail.data && <Compose data={mail.data} runner={runner} />}
+      {mail.err && !mail.data && <LoadError message={mail.err} onRetry={mail.reload} />}
+      {mail.data ? <Compose data={mail.data} runner={runner} /> : !mail.err && <div role="status" aria-label="Loading the mail" className="gl-skeleton h-[420px] rounded-[18px]" />}
       {mail.data && <SentUpdates data={mail.data} runner={runner} />}
       {mail.data && <DeliveryProblems data={mail.data} />}
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
-        <Panel title="Where people joined">
-          <TickDonut
-            label="Email updates list by where people joined"
-            centerLabel="Subscribed"
-            total={n(data.count)}
-            segments={[
-              { key: "sign-in", label: "Sign-in", value: src["sign-in"], display: n(src["sign-in"]) },
-              { key: "settings", label: "Settings", value: src.settings, display: n(src.settings) },
-              { key: "site", label: "Site", value: src.site, display: n(src.site) },
-              { key: "contest", label: "Contests", value: src.contest ?? 0, display: n(src.contest ?? 0) },
-            ].filter((s) => s.value > 0)}
-          />
-        </Panel>
-        <Panel title="Email updates list" action={<CsvLink href="/api/updates?format=csv">Download CSV</CsvLink>}>
-          <p className="text-[14px] leading-relaxed text-soft">
-            The CSV has each email, the day it joined and where, plus its unsubscribe link.
-          </p>
-          <AddContestEmails onDone={res.reload} />
-          <Note>
-            Add contest entrants puts every video and writing contest email on the list, marked Contests; anyone on it already stays as they
-            were. Each gets their own unsubscribe link. Emails are kept alone: no wallet, address or IP is stored with them. Store: {data.backend}.
-          </Note>
-        </Panel>
-      </div>
+      <Panel title="The list" sub="Where people joined" action={<CsvLink href="/api/updates?format=csv">Download CSV</CsvLink>}>
+        <DataTable
+          headers={["Where", "How", "People"]}
+          rows={[
+            ["Sign-in", "Gloam wallet sign-in", n(src["sign-in"])],
+            ["Settings", "In the app", n(src.settings)],
+            ["Site", "The footer field", n(src.site)],
+            ["Contests", "Video and writing contests", n(src.contest ?? 0)],
+            ["Total", "", n(data.count)],
+          ]}
+          minWidth={420}
+          total
+        />
+        <AddContestEmails onDone={res.reload} />
+        <Note>
+          The CSV has each email, the day it joined and where, plus its unsubscribe link. Add contest entrants puts every video and writing contest email on the
+          list, marked Contests; anyone on it already stays as they were. Each gets their own unsubscribe link. Emails are kept alone: no wallet, address or IP
+          is stored with them. Store: {data.backend}.
+        </Note>
+      </Panel>
     </>
   );
 }

@@ -1,10 +1,74 @@
 "use client";
 
 /**
- * The admin's building blocks: panels, a strip of figures, tables, funnel
- * bars, notices and loading states. Tokens only, so light and dark both hold.
+ * The admin's building blocks: panels, a row of big figures, a switch, tables,
+ * funnel bars, notices and loading states. Tokens only, so light and dark both hold.
  */
 import { isValidElement, type ReactNode } from "react";
+
+export type BigFigure = { label: string; value: string | null; title?: string };
+
+/**
+ * A few figures in a row, as on the Overview: a small label and a big light
+ * numeral, nothing else. One a row on a phone, two on a tablet, all of them on
+ * a wide screen. A null value is still loading.
+ */
+export function BigFigures({ items, label = "Headline figures" }: { items: BigFigure[]; label?: string }) {
+  const wide = items.length >= 4 ? "xl:grid-cols-4" : items.length === 3 ? "lg:grid-cols-3" : "";
+  const odd = items.length % 2 === 1;
+  return (
+    <section aria-label={label} className={`grid grid-cols-1 gap-px overflow-hidden rounded-[18px] border border-line bg-line shadow-card sm:grid-cols-2 ${wide}`}>
+      {items.map((f, i) => (
+        <div key={f.label} className={`min-w-0 bg-panel px-5 py-6 sm:px-6 sm:py-7 ${odd && i === items.length - 1 ? "sm:col-span-2 lg:col-span-1" : ""}`}>
+          <p className="truncate text-[13px] leading-snug text-mute">{f.label}</p>
+          {f.value == null ? (
+            <span role="status" aria-label={`${f.label}: loading`} className="gl-skeleton mt-4 block h-[40px] w-36" />
+          ) : (
+            <p title={f.title ?? f.value} className="tnum mt-3 truncate text-[38px] font-light leading-none tracking-[-0.035em] text-foreground sm:text-[44px]">
+              {f.value}
+            </p>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** Two or three choices in a pill, one picked: a range, or mainnet and testnet. */
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+  full = false,
+}: {
+  value: T;
+  options: { id: T; label: string; dot?: string }[];
+  onChange: (v: T) => void;
+  label: string;
+  /** Fill the row, each choice an equal share (the drawer's). */
+  full?: boolean;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className={`${full ? "flex w-full" : "inline-flex shrink-0"} rounded-full bg-surface-2 p-1 text-[13px]`}>
+      {options.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          role="radio"
+          aria-checked={value === o.id}
+          onClick={() => onChange(o.id)}
+          className={`inline-flex h-8 items-center justify-center gap-2 whitespace-nowrap rounded-full px-3.5 transition-colors ${full ? "flex-1" : ""} ${
+            value === o.id ? "bg-panel font-medium text-foreground shadow-card" : "text-mute hover:text-foreground"
+          }`}
+        >
+          {o.dot && <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${o.dot}`} />}
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function Panel({
   title,
@@ -34,68 +98,34 @@ export function Panel({
   );
 }
 
-/** A section heading between groups of cards. */
-export function SectionHead({ title, sub }: { title: string; sub?: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 pt-4">
-      <h2 className="text-[15px] font-medium tracking-[-0.005em] text-foreground">{title}</h2>
-      {sub && <p className="text-[13px] text-mute">{sub}</p>}
-    </div>
-  );
-}
-
-export type StatItem = {
-  label: string;
-  value: string | null;
-  sub?: ReactNode;
-  /** The exact figure, when the value is rounded for size. */
-  title?: string;
-  tone?: "default" | "sealed" | "danger" | "warn";
-};
-
-/**
- * A row of figures in one card, split by hairlines: two across on a phone,
- * up to five on a wide screen. A null value is still loading.
- */
-export function StatStrip({ items, cols = 4 }: { items: StatItem[]; cols?: 2 | 3 | 4 | 5 }) {
-  const lg = { 2: "lg:grid-cols-2", 3: "lg:grid-cols-3", 4: "lg:grid-cols-4", 5: "lg:grid-cols-5" }[cols];
-  return (
-    <section
-      className={`grid grid-cols-2 gap-px overflow-hidden rounded-[18px] border border-line bg-line shadow-card ${lg} [&>*:last-child:nth-child(odd)]:col-span-2 lg:[&>*:last-child:nth-child(odd)]:col-span-1`}
-    >
-      {items.map((s) => (
-        <div key={s.label} className="min-w-0 bg-panel px-4 py-4 sm:px-5 sm:py-5">
-          <p className="text-[13px] leading-snug text-mute">{s.label}</p>
-          {s.value == null ? (
-            <span role="status" aria-label="Loading" className="gl-skeleton mt-3 block h-[26px] w-24" />
-          ) : (
-            <p
-              title={s.title}
-              className={`tnum mt-2.5 truncate text-[24px] font-light leading-none tracking-[-0.025em] sm:text-[28px] ${
-                s.tone === "sealed" ? "text-sealed" : s.tone === "danger" ? "text-danger" : s.tone === "warn" ? "text-warn" : "text-foreground"
-              }`}
-            >
-              {s.value}
-            </p>
-          )}
-          {s.sub && <p className="mt-2 text-[12px] leading-snug text-faint">{s.sub}</p>}
-        </div>
-      ))}
-    </section>
-  );
-}
-
 type Tone = "info" | "warn" | "danger";
 
-/** A one-line state across the page: a warning, an error, or plain information. */
-export function Notice({ tone = "info", children, role }: { tone?: Tone; children: ReactNode; role?: "alert" | "status" }) {
+/** A one-line state across the page: a warning, an error, or plain information, with an optional way out ("Try again"). */
+export function Notice({ tone = "info", children, role, action }: { tone?: Tone; children: ReactNode; role?: "alert" | "status"; action?: ReactNode }) {
   const cls =
     tone === "danger" ? "bg-danger-soft text-danger" : tone === "warn" ? "bg-warn-soft text-warn" : "bg-surface text-soft";
   return (
     <div role={role ?? (tone === "danger" ? "alert" : undefined)} className={`flex gap-3 rounded-[14px] px-4 py-3 text-[14px] leading-relaxed ${cls}`}>
       <span aria-hidden className="mt-[0.55em] h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-80" />
-      <div className="min-w-0">{children}</div>
+      <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">{children}</div>
+      {action && <div className="shrink-0">{action}</div>}
     </div>
+  );
+}
+
+/** A tab whose read failed: what went wrong, and a button that reads it again. */
+export function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <Notice
+      tone="danger"
+      action={
+        <button type="button" onClick={onRetry} className="font-medium underline decoration-current/40 underline-offset-4 hover:decoration-current">
+          Try again
+        </button>
+      }
+    >
+      {message}
+    </Notice>
   );
 }
 
@@ -109,13 +139,13 @@ export function Loading({ label }: { label: string }) {
   );
 }
 
-/** A strip of figures and a panel, held in place while a tab's data loads. */
+/** A row of figures and a panel, held in place while a tab's data loads. */
 export function PanelSkeleton({ label }: { label: string }) {
   return (
-    <div role="status" aria-busy="true" className="space-y-4">
+    <div role="status" aria-busy="true" className="space-y-5">
       <span className="sr-only">{label}</span>
-      <div className="gl-skeleton h-[104px] rounded-[18px] sm:h-[116px]" aria-hidden />
-      <div className="gl-skeleton h-[260px] rounded-[18px]" aria-hidden />
+      <div className="gl-skeleton h-[118px] rounded-[18px] sm:h-[132px]" aria-hidden />
+      <div className="gl-skeleton h-[320px] rounded-[18px]" aria-hidden />
     </div>
   );
 }
@@ -166,9 +196,14 @@ function isNumericCell(cell: ReactNode): boolean | null {
   return false;
 }
 
+/** Rows a table shows before it scrolls inside its own box. */
+const TABLE_FIT = 12;
+
 /**
- * A table that scrolls sideways inside its card on a narrow screen. Columns
- * that hold only figures line up on the right.
+ * A table that scrolls inside its own box: sideways on a narrow screen, and
+ * down once it holds more than a dozen rows, its head staying in view. Columns
+ * that hold only figures line up on the right. A last row of totals (`total`)
+ * sits under a stronger line.
  */
 export function DataTable({
   headers,
@@ -177,6 +212,8 @@ export function DataTable({
   minWidth = 480,
   dense = false,
   wrap = [],
+  total = false,
+  label,
 }: {
   headers: string[];
   rows: ReactNode[][];
@@ -185,6 +222,10 @@ export function DataTable({
   dense?: boolean;
   /** Columns of prose that wrap instead of running on. */
   wrap?: number[];
+  /** The last row is a total. */
+  total?: boolean;
+  /** What the table is, for a screen reader, when its panel's title doesn't say it. */
+  label?: string;
 }) {
   if (rows.length === 0) return <Empty>{empty ?? "No rows"}</Empty>;
   const numeric = headers.map((_, j) => {
@@ -196,13 +237,16 @@ export function DataTable({
     }
     return any && j > 0;
   });
+  const tall = rows.length > TABLE_FIT;
+  // a tall table scrolls on its own, so a keyboard can reach it and a screen reader names it
+  const scroller = tall ? { tabIndex: 0, role: "region", "aria-label": label ?? "Table, scrolls" } : {};
   return (
-    <div className="overflow-x-auto rounded-[14px] border border-line">
-      <table className="tnum w-full text-left text-[13.5px]" style={{ minWidth }}>
-        <thead className="border-b border-line bg-surface">
+    <div {...scroller} className={`overflow-x-auto rounded-[14px] border border-line ${tall ? "max-h-[min(560px,70vh)] overflow-y-auto overscroll-contain" : ""}`}>
+      <table className="tnum w-full text-left text-[13.5px]" style={{ minWidth }} aria-label={label}>
+        <thead className={`border-b border-line bg-surface ${tall ? "sticky top-0 z-[1]" : ""}`}>
           <tr>
             {headers.map((h, i) => (
-              <th key={`${h}-${i}`} scope="col" className={`t-label whitespace-nowrap px-4 py-2.5 font-medium ${numeric[i] ? "text-right" : ""}`}>
+              <th key={`${h}-${i}`} scope="col" className={`t-label whitespace-nowrap bg-surface px-4 py-2.5 font-medium ${numeric[i] ? "text-right" : ""}`}>
                 {h}
               </th>
             ))}
@@ -210,7 +254,10 @@ export function DataTable({
         </thead>
         <tbody>
           {rows.map((row, i) => (
-            <tr key={i} className="border-b border-line transition-colors last:border-0 hover:bg-surface">
+            <tr
+              key={i}
+              className={`border-b border-line transition-colors last:border-0 ${total && i === rows.length - 1 ? "border-t border-t-line-strong bg-surface font-medium [&>td]:text-foreground" : "hover:bg-surface"}`}
+            >
               {row.map((cell, j) => (
                 <td
                   key={j}

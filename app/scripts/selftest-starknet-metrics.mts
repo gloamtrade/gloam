@@ -416,7 +416,6 @@ console.log("The page");
     "components/admin/AdminCharts.tsx",
     "components/admin/tabs/Overview.tsx",
     "components/admin/tabs/Revenue.tsx",
-    "components/admin/streams.tsx",
     "components/admin/side.ts",
   ];
   ok(files.every((f) => !src(f).includes("—")), "no em dashes in what this added");

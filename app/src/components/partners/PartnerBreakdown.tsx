@@ -54,13 +54,16 @@ function fmtDay(day: string): string {
 
 function Table({ headers, rows, empty, minWidth = 560 }: { headers: string[]; rows: ReactNode[][]; empty: string; minWidth?: number }) {
   if (rows.length === 0) return <p className="px-5 py-6 text-[13.5px] text-mute sm:px-6">{empty}</p>;
+  // more than a dozen rows scroll inside the card, the head staying in view
+  const tall = rows.length > 12;
+  const scroller = tall ? { tabIndex: 0, role: "region", "aria-label": "Table, scrolls" } : {};
   return (
-    <div className="overflow-x-auto">
+    <div {...scroller} className={`overflow-x-auto ${tall ? "max-h-[min(600px,72vh)] overflow-y-auto overscroll-contain" : ""}`}>
       <table className="tnum w-full text-left text-[14px]" style={{ minWidth }}>
-        <thead className="border-b border-line">
+        <thead className={`border-b border-line ${tall ? "sticky top-0 z-[1]" : ""}`}>
           <tr>
             {headers.map((h, i) => (
-              <th key={`${h}-${i}`} className="whitespace-nowrap px-4 pb-2.5 pt-3.5 text-[12px] font-normal text-mute first:pl-5 sm:first:pl-6">
+              <th key={`${h}-${i}`} className={`whitespace-nowrap px-4 pb-2.5 pt-3.5 text-[12px] font-normal text-mute first:pl-5 sm:first:pl-6 ${tall ? "bg-panel shadow-[inset_0_-1px_0_var(--line)]" : ""}`}>
                 {h}
               </th>
             ))}
