@@ -279,7 +279,7 @@ export function MovedChart({ buckets, caption, empty }: { buckets: MovedBucket[]
       </div>
       <details className="mt-4 text-[13px]">
         <summary className="w-fit cursor-pointer text-mute transition-colors hover:text-foreground">Show as a table</summary>
-        <div className="mt-3 max-h-[360px] overflow-auto rounded-xl border border-line">
+        <div className="mt-3 max-h-[360px] overflow-x-auto overflow-y-auto rounded-xl border border-line">
           <table className="tnum w-full min-w-[420px] text-left text-[13.5px]">
             <thead className="sticky top-0 border-b border-line bg-surface">
               <tr>
