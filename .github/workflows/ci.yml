@@ -289,6 +289,20 @@ jobs:
           ../mcp/node_modules/.bin/tsx scripts/selftest-share-cards.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-site-links.mts
 
+      # The /transparency ledger: a lagging node's older head never moves the scan back
+      # or counts an event twice. On Robinhood Chain (mainnet and testnet) each vault is
+      # read by its address alone, 10,000,000 blocks at a time, so no read is one the
+      # chain refuses (several values in one position past 100,000 blocks); a read with
+      # more than 10,000 logs splits; a refresh reads only the new blocks; Tempo keeps
+      # the one query with the four events. With the post-quantum vaults off and on
+      # (both vaults read). A stand-in chain, nothing reaches a host.
+      - name: App transparency ledger self-tests
+        working-directory: app
+        run: |
+          ../mcp/node_modules/.bin/tsx scripts/selftest-ledger.mts
+          ../mcp/node_modules/.bin/tsx scripts/selftest-ledger-robinhood.mts
+          NEXT_PUBLIC_PQ_VAULTS=1 ../mcp/node_modules/.bin/tsx scripts/selftest-ledger-robinhood.mts
+
       # Email updates: the list (subscribe, unsubscribe, admin CSV) and sending it
       # (markdown escaping, one message per person, one-click unsubscribe, never
       # twice across a crash). A fake Resend and the in-process store: no email is sent.
