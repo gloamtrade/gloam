@@ -142,7 +142,7 @@ for (const chainId of chains) {
 
 // a private swap through a post-quantum router: the happy path carries a placeholder refund proof
 {
-  const router = "0xc314Ef5beC4EcDB11924DFbe2af21dB856349cEF";
+  const router = "0x48d21225443146A7614978B24fbf29325c6d99A7";
   const UNUSED = toHex(new Uint8Array(64));
   const USDG = "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168";
   const GLOAM = "0xDcD885F5c60b3aD49F6D58718696417314e8724d";

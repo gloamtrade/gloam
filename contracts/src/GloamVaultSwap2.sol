@@ -105,6 +105,10 @@ abstract contract GloamVaultSwap2 is IEscrowPayee {
     /// @dev Keeps an exit signature from meaning anything else.
     bytes32 private constant EXIT_DOMAIN = keccak256("gloam.vault-swap.exit.v1");
 
+    /// @notice GloamProofStage, at this address on every chain (script/DeployProofStage.s.sol).
+    ///         It forwards any call for anyone, so whatever it holds is anyone's: never an exit's recipient.
+    address public constant PROOF_STAGE = 0x2c00706190Ea23f8c56Fe6f8706e83b5F9D177d2;
+
     IGloamVault public immutable vault;
     /// @notice Where the leftover input goes: the input the swap did not need.
     address public immutable treasury;
@@ -247,8 +251,12 @@ abstract contract GloamVaultSwap2 is IEscrowPayee {
         bytes32 salt = keccak256(abi.encode(k));
         address escrow = _escrowAt(salt, assetIn);
         // nowhere the money would stop for good: the escrow itself, this router, the vault,
-        // the token's own contract, or the venue's own contracts
-        if (to == address(0) || to == escrow || to == address(this) || to == address(vault) || to == assetIn || _stopsHere(to)) {
+        // the token's own contract, or the venue's own contracts; nor GloamProofStage, where
+        // anyone could take it
+        if (
+            to == address(0) || to == escrow || to == address(this) || to == address(vault) || to == assetIn
+                || to == PROOF_STAGE || _stopsHere(to)
+        ) {
             revert BadExit();
         }
         // address(0) is what ecrecover answers a bad signature, never a key

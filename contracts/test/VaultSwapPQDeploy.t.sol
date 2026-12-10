@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
+import {stdJson} from "forge-std/StdJson.sol";
 import {PoolKey} from "../src/GloamVaultSwapV4.sol";
 import {GloamVaultSwapV4c} from "../src/GloamVaultSwapV4c.sol";
 import {GloamVaultSwapTempo2} from "../src/GloamVaultSwapTempo2.sol";
@@ -9,8 +10,10 @@ import {DeployVaultSwapV4c} from "../script/DeployVaultSwapV4c.s.sol";
 import {DeployVaultSwapPQ} from "../script/DeployVaultSwapPQ.s.sol";
 
 /// The post-quantum swap routers (script/DeployVaultSwapPQ.s.sol): where they land, and that
-/// each is the next router as reviewed with only its vault changed.
+/// each is the next router as reviewed with only its vault and owner changed.
 contract VaultSwapPQDeployTest is Test {
+    using stdJson for string;
+
     /// The keyless CREATE2 factory's runtime code (0x4e59b448...4956C on every chain).
     bytes constant FACTORY_CODE =
         hex"7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe03601600081602082378035828234f58015156039578182fd5b8082525050506014600cf3";
@@ -37,18 +40,23 @@ contract VaultSwapPQDeployTest is Test {
             assertTrue(want != vm.parseJsonAddress(next, string.concat(at, ".address")), "not the old vault's router");
         }
         assertEq(
-            vm.parseJsonBytes32(fx, ".escrowCodeHash"), vm.parseJsonBytes32(next, ".escrowCodeHash"), "the same escrow code"
+            vm.parseJsonBytes32(fx, ".escrowCodeHash"),
+            vm.parseJsonBytes32(next, ".escrowCodeHash"),
+            "the same escrow code"
         );
     }
 
-    /// Each router's init code is DeployVaultSwapV4c's with the post-quantum vault in place of the old one, nothing else.
+    /// Each router's init code is DeployVaultSwapV4c's with the post-quantum vault in place of the old one and
+    /// pqOwnerOf in place of the owner wallet, nothing else.
     function test_pq_router_is_the_next_router_with_the_new_vault() public {
         for (uint256 c = 0; c < chains.length; c++) {
             uint256 id = chains[c];
             bytes memory a = v3.initCode(id);
             bytes memory b = pq.pqInitCode(id);
             assertEq(a.length, b.length, "same length");
-            uint256 codeLen = id == 4217 ? type(GloamVaultSwapTempo2).creationCode.length : type(GloamVaultSwapV4c).creationCode.length;
+            uint256 codeLen = id == 4217
+                ? type(GloamVaultSwapTempo2).creationCode.length
+                : type(GloamVaultSwapV4c).creationCode.length;
             assertEq(keccak256(_slice(a, 0, codeLen)), keccak256(_slice(b, 0, codeLen)), "the same creation code");
             bytes memory argsA = _slice(a, codeLen, a.length - codeLen);
             bytes memory argsB = _slice(b, codeLen, b.length - codeLen);
@@ -60,7 +68,18 @@ contract VaultSwapPQDeployTest is Test {
             assembly {
                 mstore(add(argsA, 32), newVault)
             }
-            assertEq(keccak256(argsA), keccak256(argsB), "treasury, venue, owner and pools unchanged");
+            if (id != 4217) {
+                // (vault, treasury, poolManager, weth, owner, pools): the owner is the fifth word
+                address newOwner;
+                assembly {
+                    newOwner := mload(add(argsB, 160))
+                }
+                assertEq(newOwner, pq.pqOwnerOf(id), "the owner pqOwnerOf names");
+                assembly {
+                    mstore(add(argsA, 160), newOwner)
+                }
+            }
+            assertEq(keccak256(argsA), keccak256(argsB), "treasury, venue and pools unchanged");
         }
     }
 
@@ -86,11 +105,128 @@ contract VaultSwapPQDeployTest is Test {
         }
     }
 
+    /// The Gloam Owner Safe owns each v4 router where it is deployed; on Elysium, where it is not,
+    /// the owner wallet does. Tempo's router has no owner.
+    function test_pq_owner_is_the_safe_where_it_is_deployed() public view {
+        address safe = 0x8E74b2b85b40f36771f92392b42BBaeacDC75507;
+        assertEq(pq.OWNER_SAFE(), safe);
+        assertEq(pq.pqOwnerOf(4663), safe, "Robinhood Chain");
+        assertEq(pq.pqOwnerOf(8453), safe, "Base");
+        assertEq(pq.pqOwnerOf(1), safe, "Ethereum");
+        assertEq(pq.pqOwnerOf(99901), 0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8, "Elysium: the owner wallet");
+        assertEq(pq.pqOwnerOf(4217), address(0), "Tempo: no owner");
+    }
+
+    /// Stand-ins for a vault's proof checks: the dual verifier, and a PQInputCheck in front of each.
+    address constant DUAL = address(0xD0A1);
+    address constant SHIELD_CHECK = address(0x5C01);
+    address constant UNSHIELD_CHECK = address(0x5C02);
+    address constant TRANSFER_CHECK = address(0x5C03);
+
+    /// A vault at the plan's address that reads as the plan says: out of setup, each proof check
+    /// in front of the plan's post-quantum verifier, the plan's cash-out fee and recipient.
+    function _planVault(uint256 id) internal returns (address vault) {
+        string memory plan = vm.readFile("deployments/pq-plan.json");
+        string memory n = string.concat(".networks.", pq.planKey(id));
+        vault = plan.readAddress(string.concat(n, ".pqVault"));
+        vm.etch(vault, hex"00");
+        vm.mockCall(vault, abi.encodeWithSignature("setupMode()"), abi.encode(false));
+        vm.mockCall(vault, abi.encodeWithSignature("verifier()"), abi.encode(DUAL));
+        vm.mockCall(vault, abi.encodeWithSignature("shieldVerifier()"), abi.encode(SHIELD_CHECK));
+        vm.mockCall(
+            vault,
+            abi.encodeWithSignature("withdrawFeeBps()"),
+            abi.encode(plan.readUint(string.concat(n, ".withdrawFeeBps")))
+        );
+        vm.mockCall(
+            vault,
+            abi.encodeWithSignature("feeRecipient()"),
+            abi.encode(plan.readAddress(string.concat(n, ".feeRecipient")))
+        );
+        vm.etch(DUAL, hex"00");
+        vm.mockCall(DUAL, abi.encodeWithSignature("unshieldVerifier()"), abi.encode(UNSHIELD_CHECK));
+        vm.mockCall(DUAL, abi.encodeWithSignature("transferVerifier()"), abi.encode(TRANSFER_CHECK));
+        _check(SHIELD_CHECK, plan.readAddress(string.concat(n, ".pqVerifiers.shield")));
+        _check(UNSHIELD_CHECK, plan.readAddress(string.concat(n, ".pqVerifiers.unshield")));
+        _check(TRANSFER_CHECK, plan.readAddress(string.concat(n, ".pqVerifiers.transfer")));
+    }
+
+    function _check(address at, address inner) internal {
+        vm.etch(at, hex"00");
+        vm.mockCall(at, abi.encodeWithSignature("inner()"), abi.encode(inner));
+    }
+
+    /// The vault the router is bound to for good is the plan's post-quantum vault, read before
+    /// anything is sent: a vault whose proof checks stand in front of other verifiers, or with
+    /// another cash-out fee or recipient, is refused, on every chain.
+    function test_pq_check_refuses_a_vault_that_is_not_the_plans() public {
+        for (uint256 c = 0; c < chains.length; c++) {
+            uint256 id = chains[c];
+            address vault = _planVault(id);
+            pq.checkVault(id, vault);
+
+            _check(SHIELD_CHECK, address(0xBAD1));
+            vm.expectRevert(bytes("the vault's deposit check is not the plan's post-quantum verifier"));
+            pq.checkVault(id, vault);
+            _planVault(id);
+            _check(UNSHIELD_CHECK, address(0xBAD2));
+            vm.expectRevert(bytes("the vault's cash-out check is not the plan's post-quantum verifier"));
+            pq.checkVault(id, vault);
+            _planVault(id);
+            _check(TRANSFER_CHECK, address(0xBAD3));
+            vm.expectRevert(bytes("the vault's send check is not the plan's post-quantum verifier"));
+            pq.checkVault(id, vault);
+
+            // an old vault's Groth16 check has no inner(): refused all the same
+            _planVault(id);
+            vm.mockCall(vault, abi.encodeWithSignature("shieldVerifier()"), abi.encode(address(new NoInner())));
+            vm.expectRevert();
+            pq.checkVault(id, vault);
+            // a check with no code at all
+            _planVault(id);
+            vm.mockCall(vault, abi.encodeWithSignature("shieldVerifier()"), abi.encode(address(0x5C0DE)));
+            vm.expectRevert(bytes("the vault has a proof check with no code"));
+            pq.checkVault(id, vault);
+
+            _planVault(id);
+            vm.mockCall(vault, abi.encodeWithSignature("withdrawFeeBps()"), abi.encode(uint16(25)));
+            vm.expectRevert(bytes("the vault's cash-out fee is not the plan's"));
+            pq.checkVault(id, vault);
+            _planVault(id);
+            vm.mockCall(vault, abi.encodeWithSignature("feeRecipient()"), abi.encode(address(0xFEE)));
+            vm.expectRevert(bytes("the vault's cash-out fee goes somewhere the plan does not say"));
+            pq.checkVault(id, vault);
+            _planVault(id);
+            vm.etch(DUAL, "");
+            vm.expectRevert(bytes("the vault has no verifier"));
+            pq.checkVault(id, vault);
+            vm.clearMockedCalls();
+        }
+    }
+
+    /// The deploy refuses on a chain the Safe owns when the Safe is not there, or has one signer.
+    function test_pq_check_refuses_without_the_safe() public {
+        vm.chainId(8453);
+        // the vault, GloamProofStage and the factory there; the Safe not
+        _planVault(8453);
+        vm.etch(pq.PROOF_STAGE(), hex"00");
+        vm.etch(pq.factory(), FACTORY_CODE);
+        vm.expectRevert(bytes("the Gloam Owner Safe is not deployed on this chain"));
+        pq.checkChain(8453);
+        address safe = pq.OWNER_SAFE();
+        vm.etch(safe, hex"00");
+        vm.mockCall(safe, abi.encodeWithSignature("getThreshold()"), abi.encode(uint256(1)));
+        vm.expectRevert(bytes("the Gloam Owner Safe needs at least two signers"));
+        pq.checkChain(8453);
+    }
+
     function test_pq_no_router_off_the_swap_chains() public {
         vm.expectRevert(bytes("no post-quantum swap router on this chain"));
         pq.pqVaultOf(56);
         vm.expectRevert(bytes("no post-quantum swap router on this chain"));
         pq.pqVaultOf(84532);
+        vm.expectRevert(bytes("no post-quantum swap router on this chain"));
+        pq.pqOwnerOf(56);
     }
 
     function _slice(bytes memory b, uint256 from, uint256 len) internal pure returns (bytes memory out) {
@@ -100,3 +236,6 @@ contract VaultSwapPQDeployTest is Test {
         }
     }
 }
+
+/// A proof check with no inner(), as the old vaults' Groth16 verifiers are.
+contract NoInner {}

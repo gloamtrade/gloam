@@ -14,6 +14,7 @@ import {PoolKey} from "../src/GloamVaultSwapV4.sol";
 import {GloamVaultSwapV4b} from "../src/GloamVaultSwapV4b.sol";
 import {GloamVaultSwapV4c} from "../src/GloamVaultSwapV4c.sol";
 import {SwapEscrow2} from "../src/SwapEscrow2.sol";
+import {GloamProofStage} from "../src/pq/GloamProofStage.sol";
 import {MockERC20} from "./MockERC20.sol";
 import {MockStableDex} from "./VaultSwap.t.sol";
 import {FreezeToken} from "./VaultSwapReview.t.sol";
@@ -915,6 +916,52 @@ contract VaultSwapV4cTest is VaultSwapV4bTest {
         assertEq(usd.balanceOf(_escrow(k)), ARRIVES);
         _v3().exit(address(usd), key, exitTo, _exitSig(k, exitTo));
         assertEq(usd.balanceOf(exitTo), ARRIVES, "and then where it can go");
+    }
+
+    /// GloamProofStage at its address on every chain, as it is on each mainnet.
+    function _stageAtItsAddress() internal returns (GloamProofStage stage) {
+        stage = GloamProofStage(_v3().PROOF_STAGE());
+        vm.etch(address(stage), address(new GloamProofStage()).code);
+    }
+
+    /// Review, 10 December 2026 (I1): GloamProofStage forwards any call for anyone, so whatever it
+    /// holds is the next caller's. An exit there is refused, and the money keeps waiting for one
+    /// that can land; anything sent to the stage some other way is anyone's, as the review showed.
+    function test_exit_refuses_the_proof_stage() public {
+        GloamProofStage stage = _stageAtItsAddress();
+        assertEq(address(stage), 0x2c00706190Ea23f8c56Fe6f8706e83b5F9D177d2);
+        Call memory k = _call(router, 1170, address(gloam), 39e18, 0x1170, _route1(direct));
+        _leaveAlone(k);
+        GloamVaultSwap2.EscrowKey memory key = _keyOf(k);
+        bytes memory sig = _exitSig(k, address(stage));
+        vm.prank(outsider);
+        vm.expectRevert(GloamVaultSwap2.BadExit.selector);
+        _v3().exit(address(usd), key, address(stage), sig);
+        assertEq(usd.balanceOf(_escrow(k)), ARRIVES, "the money still waits");
+        assertEq(usd.balanceOf(address(stage)), 0);
+
+        // why: money at the stage is taken by whoever calls first
+        usd.mint(address(stage), ARRIVES);
+        address thief = address(0x7A1EF);
+        vm.prank(thief);
+        stage.forward(address(usd), abi.encodeWithSignature("transfer(address,uint256)", thief, ARRIVES), 0, new address[](0));
+        assertEq(usd.balanceOf(thief), ARRIVES, "anyone's");
+
+        // the exit still goes where it can land
+        _v3().exit(address(usd), key, exitTo, _exitSig(k, exitTo));
+        assertEq(usd.balanceOf(exitTo), ARRIVES);
+    }
+
+    /// The same on Tempo's router, whose exit is the same code.
+    function test_tempo_exit_refuses_the_proof_stage() public {
+        GloamProofStage stage = _stageAtItsAddress();
+        (GloamVaultSwapTempo2 t, Call memory k) = _tempoLeftAlone(29, 0xCA);
+        assertEq(t.PROOF_STAGE(), address(stage));
+        bytes memory sig = _sign(EXIT_PK, t.exitDigest(_escrow(k), address(stage)));
+        GloamVaultSwap2.EscrowKey memory key = _keyOf(k);
+        vm.expectRevert(GloamVaultSwap2.BadExit.selector);
+        t.exit(address(usd), key, address(stage), sig);
+        assertEq(usd.balanceOf(_escrow(k)), ARRIVES, "the money still waits");
     }
 
     /// The same for an ETH note: WETH would wrap it for the escrow, and the PoolManager keeps it.

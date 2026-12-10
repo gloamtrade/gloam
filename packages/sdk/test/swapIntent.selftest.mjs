@@ -21,6 +21,7 @@ import {
   swapProofSpan,
   assertSwapSendable,
   buildSwapExit,
+  PROOF_STAGE_ADDRESS,
   buildSwapIntent,
   buildSwapRefund,
   encodeRoute,
@@ -437,6 +438,8 @@ VAULT_SWAP_V3_LIVE[1] = VAULT_SWAP_V3_ADDRESS[1];
   await refused(buildSwapExit(rec, { client: c, to: VAULT, unshieldTx: tx }), "bad_recipient", "never to the vault");
   await refused(buildSwapExit(rec, { client: c, to: rec.router, unshieldTx: tx }), "bad_recipient", "never to the router");
   await refused(buildSwapExit(rec, { client: c, to: ETH_USDC, unshieldTx: tx }), "bad_recipient", "never to a token contract");
+  // GloamProofStage passes on any call for anyone: money there is the next caller's (review I1)
+  await refused(buildSwapExit(rec, { client: c, to: PROOF_STAGE_ADDRESS, unshieldTx: tx }), "bad_recipient", "never to GloamProofStage");
   const exit = await buildSwapExit(rec, { client: c, to: TO, unshieldTx: tx });
   const eb = exit.relay.body;
   assert(exit.relay.action === "swapExit" && same(eb.to, TO) && eb.unshieldTx === tx && same(eb.asset, ETH_USDC), "exit call");

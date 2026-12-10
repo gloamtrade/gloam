@@ -5,6 +5,7 @@ import { base, baseSepolia, bsc, mainnet as ethereum, sepolia } from "viem/chain
 import { baseSepoliaPool, ethereumSepoliaPayMemo, ethereumSepoliaPool, mainnetPoolFor, type MainnetChainId } from "./mainnet.js";
 import type { HistoryRpc, LogCanary } from "./rpc.js";
 import { pqVaultFor } from "./pq.js";
+import { PROOF_STAGE_ADDRESS } from "./proofStage.js";
 import {
   ELYSIUM_MAINNET_KNTQ,
   ELYSIUM_NATIVE_CURRENCY,
@@ -1076,6 +1077,8 @@ export const CASH_OUT_TO_TOKEN_MESSAGE =
 export const CASH_OUT_TO_ROUTER_MESSAGE =
   "That address is Gloam's swap router, not a wallet. Money sent there goes to the treasury. Cash out to a wallet you control.";
 export const CASH_OUT_TO_ZERO_MESSAGE = "That is the zero address, which nobody controls. Cash out to a wallet you control.";
+export const CASH_OUT_TO_STAGE_MESSAGE =
+  "That address is GloamProofStage, which passes on any call for anyone: money sent there can be taken by whoever calls next. Cash out to a wallet you control.";
 
 /**
  * Gloam's swap routers, by chain, the newest first. GloamVaultSwapV4c on Robinhood
@@ -1086,11 +1089,11 @@ export const CASH_OUT_TO_ZERO_MESSAGE = "That is the zero address, which nobody 
  * GloamVaultSwapTempo on Tempo. How swaps run is the app's (app/src/lib/vaultSwap.ts).
  */
 const VAULT_SWAP_ROUTERS: Record<number, readonly Address[]> = {
-  [RH_MAINNET_CHAIN_ID]: ["0x9CdA89fA6E6f796a1623C2086b2C710DCa64486d", "0xfCa1887e77f738ef9C5751974b3f3873d029F2DC", "0x34AB06208586A737Bf1607fa996Bc9162271c52d"],
-  [TEMPO_MAINNET_CHAIN_ID]: ["0x991efFC6cA44BD578000d32C1351d78298BdBC0a", "0xfCa1887e77f738ef9C5751974b3f3873d029F2DC"],
-  [BASE_MAINNET_CHAIN_ID]: ["0x3A99f461bdbfc86fbd4e84ee80Bfb2fd73f3576a"],
-  [ETHEREUM_MAINNET_CHAIN_ID]: ["0x2E0c06Ac42Cc6f0ecC3eDc86bC0d67F3c2DC7E6A"],
-  99901: ["0x06B8b9F610257CF19FdD9Cdbb5663A194B4824B8"], // Elysium mainnet
+  [RH_MAINNET_CHAIN_ID]: ["0xfB347F6Fc7f9069E8B1463E5543beCF0c61A7f3a", "0xfCa1887e77f738ef9C5751974b3f3873d029F2DC", "0x34AB06208586A737Bf1607fa996Bc9162271c52d"],
+  [TEMPO_MAINNET_CHAIN_ID]: ["0x7D5F25A78757F15E86CEF14D7b244c8d9C4d87f7", "0xfCa1887e77f738ef9C5751974b3f3873d029F2DC"],
+  [BASE_MAINNET_CHAIN_ID]: ["0xFb899A696cc4B82D6fDCE2387e0C8B98A864BA42"],
+  [ETHEREUM_MAINNET_CHAIN_ID]: ["0xe2d8A6f4A64B8Bd204DBDeD1887671686a63D634"],
+  99901: ["0x48a5bc3A0B8195Fc5495642A636cb410999AeBD1"], // Elysium mainnet
 };
 
 /**
@@ -1161,8 +1164,10 @@ export interface CashOutTargetNetwork {
  *
  * Refused: the vault, where the money stays put and its books go down; the
  * payment-message board and a token contract, which can never pay it out; a swap
- * router, which sends what it holds to the treasury; and the zero address. Only
- * the note's owner picks the address, so this guards against a slip, not an attack.
+ * router, which sends what it holds to the treasury; GloamProofStage, which passes
+ * on any call for anyone, so whatever it holds is the next caller's (one address on
+ * every chain, so refused on every chain); and the zero address. Only the note's
+ * owner picks the address, so this guards against a slip, not an attack.
  *
  * Each list is matched on its own chain only, because the same address can be
  * a wallet somewhere else: 0xfCa1...F2DC is a router on Robinhood Chain and
@@ -1176,6 +1181,7 @@ export function cashOutTargetProblem(to: string, net: CashOutTargetNetwork): str
   if ([net.pool, known?.pool, pq?.pool].some(isTarget)) return CASH_OUT_TO_VAULT_MESSAGE;
   if ([net.payMemo, known?.payMemo].some(isTarget)) return CASH_OUT_TO_BOARD_MESSAGE;
   if (isTarget(zeroAddress)) return CASH_OUT_TO_ZERO_MESSAGE;
+  if (isTarget(PROOF_STAGE_ADDRESS)) return CASH_OUT_TO_STAGE_MESSAGE;
   const routers = [...(VAULT_SWAP_ROUTERS[net.chainId] ?? []), ...(pq?.router ? [pq.router] : []), ...(net.routers ?? [])];
   if (routers.some(isTarget)) return CASH_OUT_TO_ROUTER_MESSAGE;
   const tokens = [...(known?.assets ?? []).map((a) => a.address), ...(UNLISTED_TOKENS[net.chainId] ?? []), ...(net.tokens ?? [])];

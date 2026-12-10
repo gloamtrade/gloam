@@ -29,6 +29,7 @@
  * (SWAP_UNSEEN_MS).
  */
 import { keccak256, type Address, type Hex } from "viem";
+import { PROOF_STAGE_ADDRESS } from "@gloamtrade/sdk";
 import { buildPoseidonUnshieldWitness } from "./proverPoseidon";
 import { fieldToBytes32, proveShieldInBrowser, proveUnshieldInBrowser } from "./proveClient";
 import { noteNullifierPoseidon } from "./notePoseidon";
@@ -429,8 +430,9 @@ export async function exitVaultSwap(note: LocalNote, to: Address): Promise<Hex> 
   const account = exitAccount(note.secret);
   if (account.address.toLowerCase() !== info.exitKey.toLowerCase()) throw new Error("This note doesn't hold this swap's exit key.");
   const escrow = escrowAddress(info.router, info.assetIn, key);
-  // the router refuses these (BadExit): the money would stop there for good
-  const stops = [escrow, info.router, networkOfNote(note)?.pool ?? null, info.assetIn].filter(Boolean) as Address[];
+  // the router refuses these (BadExit): the money would stop there for good, or, at
+  // GloamProofStage, which forwards any call for anyone, be the next caller's
+  const stops = [escrow, info.router, networkOfNote(note)?.pool ?? null, info.assetIn, PROOF_STAGE_ADDRESS].filter(Boolean) as Address[];
   if (stops.some((a) => a.toLowerCase() === to.toLowerCase())) throw new Error("An exit can't go to that address. Pick a wallet address.");
   const unshieldTx = await unshieldTxOf(note, escrow).catch(() => null);
   if (!unshieldTx) throw new Error("The vault's payment to this swap can't be read yet. Try again in a minute.");

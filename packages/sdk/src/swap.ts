@@ -87,11 +87,11 @@ export const VAULT_SWAP_V2_ROUTER: Record<number, Address | null> = {
  * and contracts/launch/router-fixture.mjs writes it). Any edit to the contracts moves them.
  */
 export const VAULT_SWAP_V3_ADDRESS: Record<number, Address> = {
-  4663: "0x9CdA89fA6E6f796a1623C2086b2C710DCa64486d",
-  8453: "0x3A99f461bdbfc86fbd4e84ee80Bfb2fd73f3576a",
-  1: "0x2E0c06Ac42Cc6f0ecC3eDc86bC0d67F3c2DC7E6A",
-  4217: "0x991efFC6cA44BD578000d32C1351d78298BdBC0a",
-  99901: "0x06B8b9F610257CF19FdD9Cdbb5663A194B4824B8",
+  4663: "0xfB347F6Fc7f9069E8B1463E5543beCF0c61A7f3a",
+  8453: "0xFb899A696cc4B82D6fDCE2387e0C8B98A864BA42",
+  1: "0xe2d8A6f4A64B8Bd204DBDeD1887671686a63D634",
+  4217: "0x7D5F25A78757F15E86CEF14D7b244c8d9C4d87f7",
+  99901: "0x48a5bc3A0B8195Fc5495642A636cb410999AeBD1",
 };
 
 /**
@@ -112,16 +112,17 @@ function v3On(chainId: number): boolean {
 
 /**
  * Where the post-quantum routers land, known before they deploy: v3's contracts with the
- * chain's post-quantum vault in place of the old one, through the CREATE2 factory with the
- * salt "gloam.vault-swap.pq.v1" (contracts/test/fixtures/router-pq.json pins these, and
+ * chain's post-quantum vault in place of the old one, owned by the Gloam Owner Safe (the
+ * owner wallet on Elysium, where that Safe is not deployed; none on Tempo), through the
+ * CREATE2 factory with the salt "gloam.vault-swap.pq.v1" (contracts/test/fixtures/router-pq.json pins these, and
  * contracts/script/DeployVaultSwapPQ.s.sol refuses a compile that lands elsewhere).
  */
 export const VAULT_SWAP_PQ_ADDRESS: Record<number, Address> = {
-  4663: "0xc314Ef5beC4EcDB11924DFbe2af21dB856349cEF",
-  4217: "0xE0E7F1D5e45f33eDd1C8f52641CA5183baf36bcd",
-  8453: "0x055C226F058ecffd2EFF4837CA9C621C558ee1CE",
-  1: "0xe21E2296112E1A8ee7c650FD7A07Bef71bB354a3",
-  99901: "0x308d8d5bf5Dce0e1e0cb46e91f3c9A3612aD3F3B",
+  4663: "0x48d21225443146A7614978B24fbf29325c6d99A7",
+  4217: "0x743396D7961c58a142cCC8454F2e00423338c1c3",
+  8453: "0x5a247cA472021d3C1DB876795072C71F459053f0",
+  1: "0x14508a97617Fd9b0ac8909F5d09cB98A12911935",
+  99901: "0x1983Ae1eF9310C0E75E75f6cDcaEd68AC286189c",
 };
 
 /**
