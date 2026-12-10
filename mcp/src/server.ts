@@ -136,7 +136,7 @@ import {
 import { guardedFetch } from "./safeFetch.js";
 import { readTextCapped } from "./guardCall.js";
 import { keptPoolTrees, poolTreeParams, type PoolTree } from "./poolTree.js";
-import { WalletSendUnclear, walletSend } from "./walletSend.js";
+import { WalletSendUnclear, walletSend, walletTransfer } from "./walletSend.js";
 import { checkBeforePay } from "./wormholeGuard.js";
 import { checkVeyaBudget } from "./veyaGuard.js";
 import { plannedReceipt, settleReceiptInTime, settleReceiptLater, type ReceiptContext, type ReceiptOutcome } from "./veyaReceipt.js";
@@ -1551,14 +1551,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
       sending = true;
       hash = relay
         ? await deps.relay(payment.intent, { url: relay })
-        : await walletSend(signer, (wallet) =>
-            wallet.writeContract({
-              address: payment.intent.exec.poolAddress,
-              abi: POOL_TRANSFER_ABI,
-              functionName: "transfer",
-              args: transferCallArgs(payment.intent),
-            })
-          );
+        : await walletTransfer(signer, payment.intent.exec.poolAddress, transferCallArgs(payment.intent));
       const sentHash = hash;
       const storeWarnings = noteSent(sentHash);
       const receipt = await signer.publicClient.waitForTransactionReceipt({ hash });
@@ -2515,14 +2508,7 @@ export function createGloamServer(overrides: Partial<ServerDeps> = {}): McpServe
     const submit = (intent: GloamIntent) =>
       relay
         ? deps.relay(intent, { url: relay })
-        : walletSend(signer!, (wallet) =>
-            wallet.writeContract({
-              address: net.pool,
-              abi: POOL_TRANSFER_ABI,
-              functionName: "transfer",
-              args: transferCallArgs(intent as Parameters<typeof transferCallArgs>[0]),
-            })
-          );
+        : walletTransfer(signer!, net.pool, transferCallArgs(intent as Parameters<typeof transferCallArgs>[0]));
 
     // MPP pull: the payer handed over its proven transfer; it has to land before the note can be swept.
     let paymentHash: Hex | null = null;

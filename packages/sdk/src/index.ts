@@ -29,6 +29,8 @@
  *             the hash-based prover adapter (pqProver), its wasm backend
  *             (pqWasmBackend) and its test stub
  *   vaultMove move a note from the old vault to the new one (buildVaultMove)
+ *   proofStage send a call too large for one transaction (a post-quantum
+ *             cash out or send): stagePlan, then stageMany and forward
  *   rates     sealed-rate math + size-privacy policy (pure)
  *   builders  shieldBound | unshield | privateSend | privateTrade intents
  *   swap      private swaps: the routers, pools, routes and quotes, the same
@@ -91,6 +93,7 @@ export * from "./prove.js";
 export * from "./pq.js";
 export * from "./pqWasm.js";
 export * from "./vaultMove.js";
+export * from "./proofStage.js";
 export * from "./builders.js";
 export * from "./limits.js";
 export * from "./fee.js";

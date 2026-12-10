@@ -148,7 +148,7 @@ import {
   senderSharePct,
 } from "@/lib/relay/spendCap";
 import { GAS_STATION_CHAIN_ID, GAS_STATION_FACTORY, gasStationAbi, gasStationFactoryAbi, readStationState } from "@/lib/gasStation";
-import { PQ_PROOF_MAX_BYTES, VAULT_MOVE_ROUTER_ABI, type MoveDeposit, type MoveSpend, type ProofSystem } from "@gloamtrade/sdk";
+import { PQ_PROOF_MAX_BYTES, PROOF_STAGE_NOT_READY_MESSAGE, VAULT_MOVE_ROUTER_ABI, proofStageReady, remainingWrites, stagePlan, writtenParts, type MoveDeposit, type MoveSpend, type ProofSystem, type StagePlan } from "@gloamtrade/sdk";
 import { PQ_VERIFY_GAS, movedToPq } from "@/lib/pqVaults";
 import { GAS_OVER_CAP_MESSAGE, fitsTxGasCap, padGasFor } from "@/lib/relay/txGasCap";
 import {
@@ -1058,11 +1058,12 @@ function l1FeeOf(receipt: unknown): bigint {
  * Follows a sent transaction after the reply: settles its holds and drops its lock by what the
  * receipt shows. If no receipt shows in time the holds stay, so a late landing is still counted.
  */
-function followSend(net: GloamNetwork, hash: Hex, holds: Hold[], opts: Pick<SubmitOpts, "lock" | "onEnd"> & { until: number }): void {
+/** `priorWei`: what the transactions sent before this one cost (a staged proof's parts), kept with it. */
+function followSend(net: GloamNetwork, hash: Hex, holds: Hold[], opts: Pick<SubmitOpts, "lock" | "onEnd"> & { until: number; priorWei?: bigint }): void {
   if (!opts.lock && !holds.length) return;
   const outcome = async () => {
     const r = await relayPublicClient(net).getTransactionReceipt({ hash });
-    await settleHolds(holds, { status: r.status, gasUsed: r.gasUsed, priceWei: r.effectiveGasPrice ?? 0n, extraWei: l1FeeOf(r) });
+    await settleHolds(holds, { status: r.status, gasUsed: r.gasUsed, priceWei: r.effectiveGasPrice ?? 0n, extraWei: l1FeeOf(r) + (opts.priorWei ?? 0n) });
     await opts.onEnd?.(r.status)?.catch(() => {});
     return r.status;
   };
@@ -1087,11 +1088,12 @@ async function holdSpend(
   pub: Pick<PublicClient, "getGasPrice">,
   dryRunGas: bigint,
   fees: FeeCap | undefined,
-  opts: { tier: SpendTier; memo?: MemoBudget; senders: readonly string[] }
+  opts: { tier: SpendTier; memo?: MemoBudget; senders: readonly string[]; extraGas?: bigint }
 ): Promise<Hold[]> {
   const cap = hourlySpendWei(net.chainId);
   if (cap === null) return [];
-  const gasLimit = padGas(dryRunGas, net.chainId);
+  // extraGas: the gas limits of the transactions sent before this one (a staged proof's parts)
+  const gasLimit = padGas(dryRunGas, net.chainId) + (opts.extraGas ?? 0n);
   let price: bigint;
   // the network's gas price now, unpadded: what a send like this one will cost once it lands
   let now: bigint;
@@ -1164,6 +1166,22 @@ async function holdSpend(
   return holds;
 }
 
+/**
+ * A post-quantum cash out or send whose proof makes it too large for one transaction on
+ * its chain (about 150 KB against 128 KiB, or 95,000 bytes on Robinhood Chain and
+ * Elysium): the plan to write part of it first and forward() the rest through
+ * GloamProofStage (@gloamtrade/sdk proofStage). Null for every other send.
+ */
+export function stagedSpend(net: Pick<GloamNetwork, "chainId" | "pool">, call: Call): StagePlan | null {
+  if ((call.kind !== "transfer" && call.kind !== "unshield") || !net.pool) return null;
+  const tx = callTx(net as GloamNetwork, call);
+  return tx ? stagePlan(net.chainId, tx.to, tx.data) : null;
+}
+
+/** How long the relay waits for a staged part's receipt before asking for a retry (parts that land are kept). */
+const STAGE_RECEIPT_MS = 120_000;
+export const STAGE_SLOW_MESSAGE = "This payment is taking longer than usual to prepare. Try again in a minute.";
+
 async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Promise<Hex> {
   const started = Date.now();
   // Screen before anything else: a blocked call never reaches the chain.
@@ -1207,12 +1225,17 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
     }
   };
   let fees: FeeCap | undefined;
+  // set after the dry run when the send must be staged (stagedSpend)
+  let plan: StagePlan | null = null;
+  let writes: { data: Hex; gas: bigint }[] = [];
   const send = (gas: bigint, nonce: number, from: PrivateKeyAccount): Promise<Hex> => {
     const wallet = walletFor(net, from);
     switch (call.kind) {
       case "transfer":
+        if (plan) return wallet.sendTransaction({ to: plan.stage, data: plan.forward, gas, nonce, chain: net.chain, account: from, ...fees });
         return wallet.writeContract({ address: pool, abi: relayPoolAbi, functionName: "transfer", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
       case "unshield":
+        if (plan) return wallet.sendTransaction({ to: plan.stage, data: plan.forward, gas, nonce, chain: net.chain, account: from, ...fees });
         return wallet.writeContract({ address: pool, abi: relayPoolAbi, functionName: "unshield", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
       case "make":
         return wallet.writeContract({ address: GAS_STATION_FACTORY, abi: gasStationFactoryAbi, functionName: "make", args: call.args, gas, nonce, chain: net.chain, account: from, ...fees });
@@ -1252,13 +1275,36 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
   }
   const most = sendGasMost(net.chainId, call.kind);
   if (most !== null && gas > most) throw new RelayError(GAS_TOO_MUCH_MESSAGE, 422, "gas_most");
-  if (!fitsTxGasCap(net.chainId, gas)) throw new RelayError(GAS_OVER_CAP_MESSAGE, 422, "gas_cap");
+
+  // Too large for one transaction: the dry run above checked the whole call (an estimate has
+  // no size limit); the parts not written yet are checked here, sent first below, and the
+  // send itself becomes forward() on GloamProofStage. The whole call is never sent as it is,
+  // so the chain's cap applies to the writes and to forward(), estimated once they land.
+  try {
+    plan = stagedSpend(net, call);
+  } catch {
+    throw new RelayError(GAS_OVER_CAP_MESSAGE, 422, "too_large");
+  }
+  if (!plan && !fitsTxGasCap(net.chainId, gas)) throw new RelayError(GAS_OVER_CAP_MESSAGE, 422, "gas_cap");
+  if (plan) {
+    const stage = plan;
+    try {
+      if (!(await proofStageReady(pub, stage.stage))) throw new RelayError(PROOF_STAGE_NOT_READY_MESSAGE, 503, "stage_missing");
+      const left = remainingWrites(stage, await writtenParts(pub, stage));
+      writes = await Promise.all(left.map(async (w) => ({ data: w.data, gas: await pub.estimateGas({ account, to: stage.stage, data: w.data }) })));
+    } catch (e) {
+      if (e instanceof RelayError) throw e;
+      throw explain(e, "Could not check this payment. Try again.", "check_failed");
+    }
+    if (writes.some((w) => !fitsTxGasCap(net.chainId, w.gas))) throw new RelayError(GAS_OVER_CAP_MESSAGE, 422, "gas_cap");
+  }
+  const writeGas = writes.reduce((sum, w) => sum + padGas(w.gas, net.chainId), 0n);
 
   const holds: Hold[] = [];
   let mayBeOut = false;
   let notSent = () => {};
   try {
-    const budget = await opts.afterDryRun?.(padGas(gas, net.chainId));
+    const budget = await opts.afterDryRun?.(padGas(gas, net.chainId) + writeGas);
     if (budget) holds.push(budget);
     if (ceiling !== null) fees = await feeCap(net, pub, ceiling);
     // The gas first, then the network's slot: a send the cap turns away takes no slot,
@@ -1268,6 +1314,7 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
         tier: opts.returning?.() === true ? "back" : call.kind === "unshield" ? "cashout" : "new",
         memo: call.kind === "memo" ? call.budget : undefined,
         senders: sendersOf(opts.sender?.()),
+        extraGas: writeGas,
       }))
     );
     holds.push(await (call.kind === "memo" ? holdMemoSlot(net, call.budget) : holdNetworkSlot(net)));
@@ -1280,6 +1327,32 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
       chainNonce: () => pub.getTransactionCount({ address: a.address, blockTag: "pending" }),
     }));
     let usedLane: string | null = null;
+
+    // A staged send: its parts go out first, each waited for (a later part or the send
+    // reads them), then the send is estimated again as forward(). Writing is idempotent:
+    // a part that lands stays for a retry, so a failure here only asks for one.
+    let stagedWei = 0n;
+    if (plan) {
+      for (const w of writes) {
+        const out = await inSendLanes(lanes, (i, nonce) =>
+          walletFor(net, accounts[i]!).sendTransaction({ to: plan!.stage, data: w.data, gas: padGas(w.gas, net.chainId), nonce, chain: net.chain, account: accounts[i]!, ...fees })
+        ).catch((e: unknown) => {
+          if (e instanceof LockStoreDown) throw relayOff();
+          throw explain(e, "Could not prepare this payment. Try again.");
+        });
+        if (!out) throw new RelayError(RELAY_BUSY_MESSAGE, 503, "busy");
+        const receipt = await pub.waitForTransactionReceipt({ hash: out.value, timeout: STAGE_RECEIPT_MS }).catch(() => null);
+        if (!receipt) throw new RelayError(STAGE_SLOW_MESSAGE, 504, "stage_slow");
+        if (receipt.status !== "success") throw new RelayError("Could not prepare this payment. Try again.", 502, "stage_failed");
+        stagedWei += receipt.gasUsed * (receipt.effectiveGasPrice ?? 0n) + l1FeeOf(receipt);
+      }
+      try {
+        gas = await pub.estimateGas({ account, to: plan.stage, data: plan.forward });
+      } catch (e) {
+        throw explain(e, "Could not check this payment. Try again.", "check_failed");
+      }
+      if (!fitsTxGasCap(net.chainId, gas)) throw new RelayError(GAS_OVER_CAP_MESSAGE, 422, "gas_cap");
+    }
     // the account and nonce the send carried, for the spend's record (R4)
     let carried: { from: Address; nonce: number } | null = null;
     const noteSent = async (hash?: Hex) => {
@@ -1298,7 +1371,7 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
         });
         if (!out) throw new RelayError(RELAY_BUSY_MESSAGE, 503, "busy");
         await noteSent(out.value);
-        followSend(net, out.value, holds, { ...opts, until: opts.watchUntil ?? started + RECEIPT_WATCH_WITHIN_MS });
+        followSend(net, out.value, holds, { ...opts, until: opts.watchUntil ?? started + RECEIPT_WATCH_WITHIN_MS, priorWei: stagedWei });
         return out.value;
       } catch (e) {
         if (e instanceof RelayError) throw e;

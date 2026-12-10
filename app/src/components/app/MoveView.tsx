@@ -16,6 +16,7 @@ import { useWalletState } from "@/hooks/useWalletState";
 import { usePoolDeposited } from "@/hooks/usePoolDeposited";
 import { useShieldTree } from "@/hooks/useShieldTree";
 import { getRhPublicClient, publicClientFor } from "@/lib/rhClient";
+import { stageWalletSpend } from "@/lib/stagedWallet";
 import { HASH_SCHEME, dropUnsentNote, gasFor, noteNetworkProblem, SHIELD_GAS_LIMIT, TRANSFER_GAS_LIMIT, type LocalNote, assetDecimals, assetLabel, formatAssetAmount, formatAssetAmountExact, formatAssetLabel, formatFeePercent, isNativeAsset, isShieldDeployed, loadLocalNotes, parseAssetAmount, saveLocalNote, SIGNED_OUT_BALANCE_MESSAGE, shieldPoolAbi, updateLocalNote, withdrawFeeOf } from "@/lib/shield";
 import {
   claimNoteId,
@@ -1478,15 +1479,25 @@ export function MoveView() {
           owner: address as Address,
           relayOn,
           allowWhole: plan === "move",
-          sendWithWallet: (t) =>
-            writeContractNow(wagmiConfig, {
+          sendWithWallet: async (t) => {
+            const staged = await stageWalletSpend(wagmiConfig, {
+              chainId: network.chainId,
+              pool: network.pool!,
+              spend: { functionName: "transfer", args: [t.proof, t.root, t.nullifier, [t.commitments[0], t.commitments[1]]] },
+              account: address as Address,
+              client: publicClientFor(network),
+              onStatus: setStatus,
+            });
+            if (staged) return writeContractNow(wagmiConfig, { ...staged, chainId: network.chainId as never });
+            return writeContractNow(wagmiConfig, {
               address: network.pool!,
               abi: shieldPoolAbi,
               functionName: "transfer",
               args: [t.proof, t.root, t.nullifier, [t.commitments[0], t.commitments[1]]],
               gas: gasFor(network.chainId, TRANSFER_GAS_LIMIT),
               chainId: network.chainId as never,
-            }),
+            });
+          },
           onStatus: setStatus,
         });
         splitDone = true;
@@ -1578,14 +1589,25 @@ export function MoveView() {
       // from the wallet: registered under the code now, before the wallet is asked, bound to this cash out's proof
       if (fromLink) registerLinkSpend({ code: fromLink.code, chainId: network.chainId, nullifier: call.nullifier, proof: call.proof });
       setStatus("Confirm the cash out in your wallet…");
-      writeContract({
-        address: network.pool,
-        abi: shieldPoolAbi,
-        functionName: "unshield",
-        args: [call.proof, call.root, call.nullifier, call.asset, call.to, call.amount],
-        gas: gasFor(network.chainId, SHIELD_GAS_LIMIT),
+      // a post-quantum proof too large for one transaction: part of it first (lib/stagedWallet)
+      const stagedCashOut = await stageWalletSpend(wagmiConfig, {
         chainId: network.chainId,
+        pool: network.pool,
+        spend: { functionName: "unshield", args: [call.proof, call.root, call.nullifier, call.asset, call.to, call.amount] },
+        account: address as Address,
+        client: publicClientFor(network),
+        onStatus: setStatus,
       });
+      if (stagedCashOut) writeContract({ ...stagedCashOut, chainId: network.chainId });
+      else
+        writeContract({
+          address: network.pool,
+          abi: shieldPoolAbi,
+          functionName: "unshield",
+          args: [call.proof, call.root, call.nullifier, call.asset, call.to, call.amount],
+          gas: gasFor(network.chainId, SHIELD_GAS_LIMIT),
+          chainId: network.chainId,
+        });
       if (xOrder) setXSent(xOrder);
       else setCashedOut({ to, asset: target.asset as Address });
       setSuccessTitle("Cashed out");
@@ -2152,22 +2174,31 @@ export function MoveView() {
         return;
       }
       setStatus("Confirm the payment in your wallet…");
-      writeContract({
-        address: network.pool,
-        abi: shieldPoolAbi,
-        functionName: "transfer",
-        args: [
-          proofBytes,
-          fieldToBytes32(w.publicInputs.root),
-          fieldToBytes32(w.publicInputs.nullifier),
-          [
-            fieldToBytes32(w.publicInputs.newCommitment0),
-            fieldToBytes32(w.publicInputs.newCommitment1),
-          ],
-        ],
-        gas: gasFor(network.chainId, TRANSFER_GAS_LIMIT),
+      const sendArgs = [
+        proofBytes,
+        fieldToBytes32(w.publicInputs.root),
+        fieldToBytes32(w.publicInputs.nullifier),
+        [fieldToBytes32(w.publicInputs.newCommitment0), fieldToBytes32(w.publicInputs.newCommitment1)],
+      ] as const;
+      // a post-quantum proof too large for one transaction: part of it first (lib/stagedWallet)
+      const stagedSend = await stageWalletSpend(wagmiConfig, {
         chainId: network.chainId,
+        pool: network.pool,
+        spend: { functionName: "transfer", args: sendArgs },
+        account: address as Address,
+        client: publicClientFor(network),
+        onStatus: setStatus,
       });
+      if (stagedSend) writeContract({ ...stagedSend, chainId: network.chainId });
+      else
+        writeContract({
+          address: network.pool,
+          abi: shieldPoolAbi,
+          functionName: "transfer",
+          args: sendArgs,
+          gas: gasFor(network.chainId, TRANSFER_GAS_LIMIT),
+          chainId: network.chainId,
+        });
       setSuccessTitle(
         payStyle === "direct" && isPayMemoLive()
           ? "Paid. Confirm the heads-up next"
@@ -2308,15 +2339,25 @@ export function MoveView() {
       const r = await secureClaim({
         note,
         relay: relayOn,
-        sendWithWallet: ({ pool, args }) =>
-          writeContractAsync({
+        sendWithWallet: async ({ pool, args }) => {
+          const staged = await stageWalletSpend(wagmiConfig, {
+            chainId: network.chainId,
+            pool,
+            spend: { functionName: "transfer", args: [args[0], args[1], args[2], [args[3][0], args[3][1]]] },
+            account: address as Address,
+            client: publicClientFor(network),
+            onStatus: setStatus,
+          });
+          if (staged) return writeContractAsync({ ...staged, chainId: network.chainId });
+          return writeContractAsync({
             address: pool,
             abi: shieldPoolAbi,
             functionName: "transfer",
             args: [args[0], args[1], args[2], [args[3][0], args[3][1]]],
             gas: gasFor(network.chainId, TRANSFER_GAS_LIMIT),
             chainId: network.chainId,
-          }),
+          });
+        },
         onStage: setStatus,
       });
       void import("@/lib/track").then(({ track }) => {
