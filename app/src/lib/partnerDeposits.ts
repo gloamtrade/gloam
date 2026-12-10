@@ -1,11 +1,13 @@
 /**
  * What a partner may count as its deposit (POST /api/v1/deposits): the vault's
- * Shielded logs in a transaction, less any whose `from` is a Gloam swap router.
- * A swap puts its new note in through the router, and a refund its refund note,
- * so neither is anyone's deposit, whoever reports it. Pure, for the route and its test.
+ * Shielded logs in a transaction, less any whose `from` is a Gloam swap router
+ * or move router. A swap puts its new note in through the router, a refund its
+ * refund note, and a move (lib/pqVaults) a note from the network's old vault, so
+ * none is anyone's deposit, whoever reports it. Pure, for the route and its test.
  */
 import { parseEventLogs, type Address, type Log } from "viem";
 import { EVERY_SWAP_ROUTER } from "./vaultSwap";
+import { everyMoveRouter } from "./pqVaults";
 
 export const SHIELDED_EVENT = [
   {
@@ -21,7 +23,7 @@ export const SHIELDED_EVENT = [
   },
 ] as const;
 
-const ROUTERS = new Set(EVERY_SWAP_ROUTER.map((r) => r.toLowerCase()));
+const ROUTERS = new Set([...EVERY_SWAP_ROUTER, ...everyMoveRouter()].map((r) => r.toLowerCase()));
 
 /** The deposit in a receipt's logs, or null when it holds none: its asset, and the amount of that asset shielded. */
 export function depositIn(logs: readonly Log[], pool: Address): { asset: Address; amount: bigint } | null {

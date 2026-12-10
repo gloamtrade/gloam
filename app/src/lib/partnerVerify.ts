@@ -12,7 +12,8 @@
  *                    same nullifier) and whose new note came back in through that
  *                    router (Shielded, same commitment, from the router)
  * Anything else (a deposit, a refund, a swap's exit, two actions packed into one
- * transaction, logs from some other contract) is refused: attribution fails closed.
+ * transaction, a note moved from a network's old vault into its new one, logs
+ * from some other contract) is refused: attribution fails closed.
  *
  * What comes out is only what the chain already shows: the kind, the spend's
  * nullifier, and for a cash out or a swap the asset and amount that left the
@@ -190,6 +191,23 @@ export function classifyVaultTx(
     return { ok: true, kind: "private_payment", nullifier: t.nullifier, paymentCommitment: t.newCommitments[0] };
   }
   return { ok: false, reason: unshielded.length || transferred.length ? "mixed" : "not_vault" };
+}
+
+/**
+ * The same read for a network with more than one vault (lib/pqVaults vaultsOf:
+ * its new vault and the old one a move left behind): the receipt is read
+ * against the one vault its logs came from. One that touched two vaults (a note
+ * moved from the old vault into the new one) is two actions: refused as mixed.
+ */
+export function classifyVaultTxOn(
+  logs: readonly ReceiptLog[],
+  ctx: { pools: readonly string[]; routers: readonly string[]; anyRouter?: readonly string[] }
+): VaultTxFacts {
+  const touched = ctx.pools.filter((p) => logs.some((l) => same(l.address, p) && VAULT_TOPICS.has(l.topics[0] ?? "")));
+  if (touched.length > 1) return { ok: false, reason: "mixed" };
+  const pool = touched[0] ?? ctx.pools[0];
+  if (!pool) return { ok: false, reason: "not_vault" };
+  return classifyVaultTx(logs, { pool, routers: ctx.routers, anyRouter: ctx.anyRouter });
 }
 
 /** The flows a link opens, and what each may count as. */

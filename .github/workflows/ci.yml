@@ -73,6 +73,25 @@ jobs:
           ../mcp/node_modules/.bin/tsx scripts/selftest-sweep-web.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-montra.mts
 
+      # Partners: accounts, keys, fees, link codes, attribution bound before the send, the
+      # on-chain match, swaps, removal and the admin's batched reads, against the in-process
+      # store and fake chains. The networks the dashboard asks for fee addresses on follow the
+      # app's own list (Elysium on, as production builds it, and off; BNB Chain and the testnets
+      # shown), and partner counts read both vaults of a network that moved to its
+      # post-quantum one. No network.
+      - name: App partner self-tests
+        working-directory: app
+        run: |
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partners.mts
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-attribution.mts
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-fees.mts
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-swaps.mts
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-remove.mts
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-admin-batch.mts
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-networks.mts
+          NEXT_PUBLIC_ELYSIUM_ENABLED=0 ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-networks.mts
+          NEXT_PUBLIC_SHOW_TESTNETS=1 NEXT_PUBLIC_BNB_ENABLED=1 NEXT_PUBLIC_BNB_POOL=0x89d3042390204f57b8b4F8949D3c2203E4002164 NEXT_PUBLIC_BNB_DEPLOY_BLOCK=134431196 NEXT_PUBLIC_BNB_LIVE_SINCE="19 November 2026" ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-networks.mts
+
       # Moving notes to the post-quantum vault (lib/vaultMove) against an in-memory chain and
       # store: which notes move, the fresh note on disk before the send, nothing left behind,
       # held and failed moves, a move whose unshield landed alone, and each moved note's place

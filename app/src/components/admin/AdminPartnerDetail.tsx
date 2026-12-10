@@ -521,7 +521,7 @@ export function AdminBackfill({ onDone }: { onDone: () => void }) {
       <HowItWorks
         title="How the match works"
         items={[
-          "Reads every mainnet vault's cash outs.",
+          "Reads the cash outs of every mainnet vault, the old one too where a network moved to its new vault.",
           "A cash out to a proven address counts as matched on chain. One a link counted elsewhere moves to that partner.",
           "Also counts link cash outs whose tie is still kept: a wallet registration for an hour, the relay's tie for a week.",
           "A transaction is never counted twice.",
@@ -573,8 +573,9 @@ export function AdminBackfill({ onDone }: { onDone: () => void }) {
           )}
           <ul className="tnum space-y-0.5">
             {r.chains.map((c) => (
-              <li key={c.chainId}>
-                {c.network}: blocks {c.from} to {c.scannedTo} of {c.to}, {c.queries} queries, {c.logs} cash outs, {c.matches} matched,{" "}
+              <li key={`${c.chainId}-${c.vault}`}>
+                {c.network}
+                {c.oldVault ? " (old vault)" : ""}: blocks {c.from} to {c.scannedTo} of {c.to}, {c.queries} queries, {c.logs} cash outs, {c.matches} matched,{" "}
                 {(c.ms / 1000).toFixed(1)}s{c.error ? `, failed: ${c.error}` : c.done ? "" : ", not finished"}
               </li>
             ))}

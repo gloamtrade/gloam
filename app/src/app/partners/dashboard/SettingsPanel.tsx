@@ -1,8 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { getNetwork } from "@/lib/networks";
-import { FEE_CHAINS } from "@/lib/partnerFeeMath";
+import { partnerFeeChains } from "@/lib/partnerNetworks";
 import { isValidReceiveTag } from "@/lib/receiveTag";
 import { portal, PortalError, type PartnerAccount } from "./client";
 import { Card, Field, fmtUsd, Notice } from "./ui";
@@ -18,7 +17,10 @@ function toHundredths(raw: string, max: number): number | null {
 
 const hundredths = (n: number) => (n / 100).toFixed(2);
 
-const feeToOf = (p: PartnerAccount) => Object.fromEntries(FEE_CHAINS.map((c) => [c, p.feeTo?.[c] ?? ""])) as Record<string, string>;
+/** Every chain a fee address can be set on, from the app's own network list (Elysium, BNB Chain and the rest as they go live). */
+const FEE_CHAINS = partnerFeeChains();
+
+const feeToOf = (p: PartnerAccount) => Object.fromEntries(FEE_CHAINS.map((c) => [c.key, p.feeTo?.[c.key] ?? ""])) as Record<string, string>;
 
 export function SettingsPanel({ partner, onSaved }: { partner: PartnerAccount; onSaved: (p: PartnerAccount) => void }) {
   const [name, setName] = useState(partner.name);
@@ -36,7 +38,8 @@ export function SettingsPanel({ partner, onSaved }: { partner: PartnerAccount; o
   const dBps = toHundredths(deposit, 100);
   const badTag = (v: string) => v.trim() !== "" && !isValidReceiveTag(v.trim());
   const anyFee = (cents ?? 0) > 0 || (cBps ?? 0) > 0 || (dBps ?? 0) > 0;
-  const noAddress = anyFee && FEE_CHAINS.every((c) => !feeTo[c]?.trim());
+  // an address kept under a network key (set with the API) counts too
+  const noAddress = anyFee && FEE_CHAINS.every((c) => !feeTo[c.key]?.trim() && c.networks.every((k) => !partner.feeTo?.[k]));
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -115,12 +118,12 @@ export function SettingsPanel({ partner, onSaved }: { partner: PartnerAccount; o
           </div>
         )}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          {FEE_CHAINS.map((key) => {
+          {FEE_CHAINS.map(({ key, label }) => {
             const value = feeTo[key] ?? "";
             return (
               <Field
                 key={key}
-                label={getNetwork(key).label}
+                label={label}
                 htmlFor={`fee-to-${key}`}
                 hint={badTag(value) ? <span className="text-danger">Not a Gloam address.</span> : "Starts with gloamr1."}
               >
