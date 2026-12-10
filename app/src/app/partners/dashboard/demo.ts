@@ -67,15 +67,40 @@ function codes(fresh: boolean): LinkCodeView[] {
   ];
 }
 
-function stats(fresh: boolean, tier: "mainnet" | "testnet"): Stats {
+/** A steady sample pattern for day `i` days ago: busier lately, quieter at weekends. */
+function sampleCount(i: number, base: number[], fresh: boolean): number {
+  if (fresh || i > 75) return 0;
+  const v = base[i % base.length]! * (i < 30 ? 1 : i < 55 ? 0.6 : 0.3);
+  return Math.round(v);
+}
+
+/** Every sample fee, whatever days were asked: the all-time total, as the real endpoint gives it. */
+function allTimeFees(fresh: boolean, testnet: boolean, tier: "mainnet" | "testnet"): Stats["feesCharged"] {
+  let count = 0;
+  let usd = 0;
+  for (let i = 1; i < 120; i++) {
+    const pp = sampleCount(i, [10, 14, 9, 12, 7, 11, 4, 8, 12, 9, 14, 11, 6, 5], fresh);
+    const co = sampleCount(i, [1, 2, 3, 2, 4, 1, 0, 2, 1, 3, 2, 1, 0, 2], fresh);
+    count += pp + co;
+    usd += pp * 0.05 + co * 410 * 0.0025;
+  }
+  return { tier, reported: true, count, usd: testnet ? 0 : Math.round(usd * 100) / 100, byToken: [] };
+}
+
+function stats(fresh: boolean, tier: "mainnet" | "testnet", n = 14): Stats {
   const now = Date.now();
   const testnet = tier === "testnet";
   const days: DayTotals[] = [];
-  for (let i = 13; i >= 0; i--) {
+  const feeDays: { day: string; count: number; usd: number }[] = [];
+  // every kept day, so the totals are all time like the real ones; `daily` is the last n
+  for (let i = 119; i >= 0; i--) {
     const day = new Date(now - i * DAY).toISOString().slice(0, 10);
-    const pp = fresh ? 0 : [3, 5, 2, 8, 6, 9, 4, 11, 7, 12, 9, 14, 10, 0][13 - i]!;
-    const co = fresh ? 0 : [1, 0, 2, 1, 3, 1, 0, 2, 4, 1, 2, 3, 2, 1][13 - i]!;
-    const dep = fresh ? 0 : [2, 1, 1, 3, 2, 2, 1, 3, 2, 4, 3, 2, 4, 2][13 - i]!;
+    // today's private payments wait for the day to close, as on the real portal
+    const pp = i === 0 ? 0 : sampleCount(i, [10, 14, 9, 12, 7, 11, 4, 8, 12, 9, 14, 11, 6, 5], fresh);
+    const co = sampleCount(i, [1, 2, 3, 2, 4, 1, 0, 2, 1, 3, 2, 1, 0, 2], fresh);
+    const dep = sampleCount(i, [2, 4, 2, 3, 2, 4, 1, 3, 2, 4, 3, 2, 1, 2], fresh);
+    const fees = pp + co;
+    feeDays.push({ day, count: fees, usd: testnet ? 0 : Math.round((pp * 0.05 + co * 410 * 0.0025) * 100) / 100 });
     const vol = testnet ? 0 : co * 410 + dep * 260;
     days.push({
       day,
@@ -152,11 +177,13 @@ function stats(fresh: boolean, tier: "mainnet" | "testnet"): Stats {
           { network: "robinhood", chainId: 4663, asset: "0x0000000000000000000000000000000000000001", symbol: "USDG", volume: "9840.5", commission: "14.92", swapVolume: "0", vaultFee: "29.52", byKind: { cash_out: "5904.3", deposit: "3936.2", private_swap: "0" } },
           { network: "base", chainId: 8453, asset: "0x0000000000000000000000000000000000000002", symbol: "USDC", volume: "4120", commission: "6.15", swapVolume: "0", vaultFee: "12.3", byKind: { cash_out: "2460", deposit: "1660", private_swap: "0" } },
         ],
-    daily: days,
+    daily: days.slice(-n),
     lastActivity: fresh ? null : now - 9 * 60_000,
     recent,
-    days: 14,
+    days: n,
     charged: false,
+    feesCharged: allTimeFees(fresh, testnet, tier),
+    feesDaily: { daily: feeDays.slice(-n), complete: true },
   } as Stats;
 }
 
@@ -167,7 +194,11 @@ export async function demoPortal<T>(path: string, init: { method?: string; body?
   await new Promise((r) => setTimeout(r, 250));
   const p = path.split("?")[0];
   if (p === "/session") return { wallet: WALLET, partner: account() } as T;
-  if (p === "/stats") return stats(fresh, new URLSearchParams(path.split("?")[1] ?? "").get("tier") === "testnet" ? "testnet" : "mainnet") as T;
+  if (p === "/stats") {
+    const q = new URLSearchParams(path.split("?")[1] ?? "");
+    const n = Number(q.get("days"));
+    return stats(fresh, q.get("tier") === "testnet" ? "testnet" : "mainnet", Number.isInteger(n) && n >= 1 && n <= 120 ? n : 14) as T;
+  }
   if (p === "/keys" && method === "GET") return { keys: keys(fresh), maxActive: 10, liveKeys: true } as T;
   if (p === "/keys" && method === "POST") {
     const body = (init.body ?? {}) as { name?: string; env?: "live" | "test" };

@@ -761,7 +761,7 @@ https://gloam.trade/app/vault?tab=swap#from=0x5fc5360D0400a0Fd4f2af552ADD042D716
       </p>
       <ul>
         <li>
-          <strong>Get one</strong> in the portal under Link codes, or ask us and we
+          <strong>Get one</strong> in the portal under Links, or ask us and we
           issue one to your account. One code can go in every link you make. Label
           it, and revoke it any time: links with a revoked or expired code still
           open, but nothing from them counts from then on. What they counted stays.

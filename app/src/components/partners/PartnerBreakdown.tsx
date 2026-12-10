@@ -102,6 +102,7 @@ export function PartnerBreakdown({
   csv,
   notMatched,
   days,
+  dayTitle,
 }: {
   stats: BreakdownStats;
   /** Download links for this partner's CSV files. */
@@ -109,6 +110,8 @@ export function PartnerBreakdown({
   /** Why past private payments and swaps can't be matched on chain, from the server. */
   notMatched?: { privatePayments: string; swaps: string };
   days: number;
+  /** The By day table's title, when its days are not simply the last `days` (the portal's Reports range). */
+  dayTitle?: string;
 }) {
   const t = stats.totals;
   const testnet = stats.tier === "testnet";
@@ -180,7 +183,7 @@ export function PartnerBreakdown({
       </Section>
 
       <Section
-        title={`By day, last ${days} days (UTC)`}
+        title={dayTitle ?? `By day, last ${days} days (UTC)`}
         foot="Days with no activity are left out. API, link and chain are counts by source. A partner's own view counts private payments only once their day has ended."
       >
         <Table
@@ -199,7 +202,7 @@ export function PartnerBreakdown({
               `${by("api")} · ${by("link")} · ${by("chain")}`,
             ];
           })}
-          empty={`No activity in the last ${days} days.`}
+          empty={dayTitle ? "No activity on these days." : `No activity in the last ${days} days.`}
           minWidth={900}
         />
       </Section>
