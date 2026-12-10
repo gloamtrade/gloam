@@ -5,8 +5,8 @@
  * RPC, explorer, USDC, pool and deploy block). This file checks that state,
  * then runs itself again in a child process with placeholder values put in
  * before the SDK loads, so the rest of the SDK can be checked against them: the
- * final keys, payments only, USDC alone with the launch limits, HYPE as the gas
- * coin and not listed, no testnet, and the memo board only once it is in. Bad
+ * final keys, payments only, USDC with the launch limits, native HYPE (the gas
+ * coin) and KNTQ listed, no testnet, and the memo board only once it is in. Bad
  * values (the testnet's id, another Gloam chain's id, a plain http RPC, a pool
  * that is not an address) throw instead of hiding the chain.
  *
@@ -203,8 +203,14 @@ if (MODE === "testnet") {
   assert(sdk.getGloamNetwork("elysium-mainnet") === net, "filled: found by key");
   assert(sdk.poolForChainId(id).toLowerCase() === net.pool.toLowerCase(), "filled: the builders find its pool");
   assert(net.chain.nativeCurrency.symbol === "HYPE", "filled: gas in HYPE");
-  assert(net.nativeShield === false, "filled: HYPE is not listed");
-  assert(net.assets.length === 1 && net.assets[0].symbol === "USDC", "filled: USDC only");
+  assert(net.nativeShield === true, "filled: native HYPE is listed");
+  assert(net.assets.map((a) => a.symbol).join(",") === "USDC,HYPE,KNTQ", "filled: USDC, HYPE and KNTQ");
+  const hype = net.assets[1];
+  const kntq = net.assets[2];
+  assert(hype.address === sdk.NATIVE_ASSET && hype.decimals === 18, "filled: HYPE is the native coin");
+  assert(hype.depositLimit.perDeposit === 12n * 10n ** 18n && hype.depositLimit.total === 600n * 10n ** 18n, "filled: 12 / 600 HYPE");
+  assert(kntq.address === sdk.ELYSIUM_MAINNET_KNTQ && kntq.decimals === 18, "filled: KNTQ, 18 decimals");
+  assert(kntq.depositLimit.perDeposit === 1_400n * 10n ** 18n && kntq.depositLimit.total === 70_000n * 10n ** 18n, "filled: 1,400 / 70,000 KNTQ");
   if (!LIVE) {
     assert(net.assets[0].depositLimit.perDeposit === 500_000_000n && net.assets[0].depositLimit.total === 25_000_000_000n, "filled: 500 / 25,000 USDC");
     assert(net.explorerUrl === "https://explorer.elysium.example", "filled: explorer without the slash");
@@ -215,7 +221,8 @@ if (MODE === "testnet") {
   const afterElysium = sdk.getGloamNetwork("bnb-mainnet") ? 1 : 0;
   assert(mains.at(-1 - afterElysium) === net, "filled: listed after the other mainnets");
   if (afterElysium) assert(mains.at(-1).key === "bnb-mainnet", "filled: only BNB Chain comes after it");
-  throws(() => sdk.assertDepositAllowed(id, sdk.NATIVE_ASSET, 1n), /no native deposits/, "filled: a HYPE deposit is refused");
+  sdk.assertDepositAllowed(id, sdk.NATIVE_ASSET, 1n);
+  sdk.assertDepositAllowed(id, sdk.ELYSIUM_MAINNET_KNTQ, 1n);
   throws(() => sdk.assertDepositAllowed(id, "0x00000000000000000000000000000000000000aa", 1n), /does not list/, "filled: an unlisted token is refused");
   sdk.assertDepositAllowed(id, net.assets[0].address, 1n);
   assert(sdk.cashOutTargetProblem(net.pool, { chainId: id }) === sdk.CASH_OUT_TO_VAULT_MESSAGE, "filled: cash out to the vault refused");

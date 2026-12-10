@@ -103,6 +103,13 @@ export const ELYSIUM_TESTNET_RPC_FALLBACK = "https://rpc-elysium-testnet.t.condu
 /** HYPE, Elysium's gas coin. */
 export const ELYSIUM_NATIVE_CURRENCY = { name: "HYPE", symbol: "HYPE", decimals: 18 } as const;
 
+/**
+ * KNTQ (Kinetiq Governance Token) on Elysium mainnet, 18 decimals, checked on
+ * chain on 10 December 2026. Listed by the vault through its guard since
+ * 12 November 2026, next to native HYPE.
+ */
+export const ELYSIUM_MAINNET_KNTQ: Address = "0xe45a355d9e9cAd2aD85F2d03E3eE3102A036acF0";
+
 /** Chain ids Gloam already runs on, mainnet and testnet: none of them can be Elysium. */
 const OTHER_GLOAM_CHAIN_IDS = new Set([1, 4663, 4217, 8453, 5042, 46630, 42431, 84532, 11155111]);
 

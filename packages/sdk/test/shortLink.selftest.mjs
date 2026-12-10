@@ -53,6 +53,7 @@ const {
   seedToSecret,
   shortClaimLink,
   toBase62,
+  NATIVE_ASSET,
 } = await import("../dist/index.js");
 
 let n = 0;
@@ -95,12 +96,15 @@ n += 6;
 
 // every network and token, seed and 32-byte secret forms
 const NO_IDS_YET = new Set([56]);
+// Single places with no id yet: native HYPE on Elysium mainnet (listed in the SDK from 0.14.1).
+const NO_ID_PLACES = new Set([`99901:${NATIVE_ASSET.toLowerCase()}`]);
 for (const net of gloamNetworks()) {
   for (const [i, asset] of net.assets.entries()) {
     const hasId = SHORT_LINK_WHERE.some((x) => x.chainId === net.chainId && x.pool.toLowerCase() === net.pool.toLowerCase() && x.asset.toLowerCase() === asset.address.toLowerCase());
-    // BNB Chain has no table ids yet (DEPLOY-BNB.md): its links are written out in full (id 0) and
-    // must still read back below. Ids are forever, so they are given in a later release, once.
-    if (NO_IDS_YET.has(net.chainId)) assert.ok(!hasId, `${net.key} ${asset.symbol}: no id yet, written out in full`);
+    // BNB Chain has no table ids yet (DEPLOY-BNB.md), nor does Elysium's HYPE: their links are written
+    // out in full (id 0) and must still read back below. Ids are forever, so they are given in a later
+    // release, once.
+    if (NO_IDS_YET.has(net.chainId) || NO_ID_PLACES.has(`${net.chainId}:${asset.address.toLowerCase()}`)) assert.ok(!hasId, `${net.key} ${asset.symbol}: no id yet, written out in full`);
     else assert.ok(hasId, `${net.key} ${asset.symbol} has an id`);
     for (const useSeed of [true, false]) {
       const s = useSeed ? randomNoteSeed() : { seed: undefined, secret: BigInt(`0x${(i + 1).toString(16).repeat(62)}`) };

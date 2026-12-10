@@ -117,7 +117,7 @@ if (TESTNET) {
   });
 } else {
   const id = LIVE?.chainId ?? CHAIN_ID;
-  test("Elysium is a mainnet with gas in HYPE and USDC only", () => {
+  test("Elysium is a mainnet with gas in HYPE, listing USDC, HYPE and KNTQ", () => {
     const n = nets.networkByKey("elysium-mainnet");
     assert.equal(n.chainId, id);
     assert.equal(n.family, "elysium");
@@ -125,7 +125,8 @@ if (TESTNET) {
     assert.equal(n.ceremony, "production");
     assert.equal(n.name, "Elysium Mainnet");
     assert.equal(n.nativeCurrency.symbol, "HYPE");
-    assert.equal(n.nativeShield, false);
+    assert.equal(n.nativeShield, true, "the vault lists native HYPE");
+    assert.deepEqual(sdk.mainnetNetwork("elysium")!.assets.map((a) => a.symbol), ["USDC", "HYPE", "KNTQ"]);
     assert.equal(n.defaultAssetSymbol, "USDC");
     assert.equal(nets.describeNetwork(n), "Elysium mainnet");
     assert.equal(nets.networkByChainId(id)?.key, "elysium-mainnet");
