@@ -84,17 +84,15 @@ function tabTitle(t: Tab, isMain: boolean): string {
 function tabLine(t: Tab, isMain: boolean): string {
   switch (t) {
     case "overview":
-      return isMain
-        ? `${chainsOn("mainnet")} mainnet: money people really moved, what it earned, and who used it.`
-        : `${chainsOn("testnet")} testnets: activity from testing. None of it counts toward mainnet.`;
+      return isMain ? "Money people moved on mainnet, what it earned and who used it." : "Activity from testing. None of it counts toward mainnet.";
     case "revenue":
       return isMain ? "Cash-out fees kept by the mainnet vaults, by day, source and asset." : "Testnet cash-out fees from testing. Not revenue.";
     case "relay":
-      return "Money bridged in from other chains, and same-chain swaps of the gas coin.";
+      return "Money bridged in from other chains, and swaps of the gas coin.";
     case "users":
-      return "Different wallets using Gloam, counted one way, and the depositors read from the chain.";
+      return "Different wallets using Gloam, and the depositors read from the chain.";
     case "events":
-      return "What the app records, for visitors who accepted analytics. Never amounts, names or addresses.";
+      return "What the app records for visitors who accepted analytics. Never amounts or addresses.";
     case "partners":
       return "Every partner, what they brought in, and their link codes and addresses.";
     case "testers":
@@ -102,8 +100,15 @@ function tabLine(t: Tab, isMain: boolean): string {
     case "updates":
       return "People who asked for Gloam updates by email, and the updates sent to them.";
     case "names":
-      return "Every Gloam name claimed, who holds it and what it paid the treasury.";
+      return "Every Gloam name claimed, who holds it and what it paid.";
   }
+}
+
+/** The Overview's line on a wide screen, naming the chains; narrow screens get tabLine's short one. */
+function overviewLineWide(isMain: boolean): string {
+  return isMain
+    ? `${chainsOn("mainnet")} mainnet: money people really moved, what it earned, and who used it.`
+    : `${chainsOn("testnet")} testnets: activity from testing. None of it counts toward mainnet.`;
 }
 
 /** The sidebar's two groups. Bridge and swaps run on mainnet only. */
@@ -490,6 +495,23 @@ export function AdminDashboard() {
 
   const readLine = loading ? "Reading…" : data?.generatedAt ? `Read ${agoMs(Date.parse(data.generatedAt))}` : "Not read yet";
 
+  /** Mainnet or testnet: in the page head on a wide screen, in the drawer (full width, closing it) below that. */
+  const envSwitch = (inDrawer: boolean) => (
+    <Segmented<Env>
+      label="Network"
+      value={env}
+      onChange={(next) => {
+        setEnv(next);
+        if (inDrawer) setDrawer(false);
+      }}
+      full={inDrawer}
+      options={[
+        { id: "mainnet", label: "Mainnet", dot: "bg-sealed" },
+        { id: "testnet", label: "Testnet", dot: "bg-warn" },
+      ]}
+    />
+  );
+
   return (
     <div className="gloam-app flex min-h-dvh flex-col bg-background text-foreground">
       {/* desktop: a sidebar the height of the page */}
@@ -523,7 +545,17 @@ export function AdminDashboard() {
         <div className="flex h-14 items-center justify-between gap-2 px-4">
           <span className="flex min-w-0 items-center gap-2.5">
             <Mark size={28} />
-            <span className="truncate text-[14px] font-medium text-foreground">Admin</span>
+            <span className="min-w-0 leading-tight">
+              <span className="block truncate text-[14px] font-medium text-foreground">{tabTitle(shown, isMain)}</span>
+              {sided ? (
+                <span className="flex items-center gap-1.5 text-[12px] text-mute">
+                  <span className={`h-1.5 w-1.5 rounded-full ${isMain ? "bg-sealed" : "bg-warn"}`} aria-hidden />
+                  {isMain ? "Mainnet" : "Testnet"}
+                </span>
+              ) : (
+                <span className="block text-[12px] text-mute">Admin</span>
+              )}
+            </span>
           </span>
           <button
             type="button"
@@ -557,6 +589,12 @@ export function AdminDashboard() {
                 </svg>
               </button>
             )}
+            {sided && (
+              <div className="mb-5 px-1">
+                <p className="mb-2 px-2 text-[12px] text-faint">Network</p>
+                {envSwitch(true)}
+              </div>
+            )}
             {navBody(false)}
           </div>
         </div>
@@ -567,9 +605,18 @@ export function AdminDashboard() {
           <div className="mb-7 flex flex-col gap-4 border-b border-line pb-6 sm:mb-8 sm:flex-row sm:items-end sm:justify-between">
             <div className="min-w-0">
               <h1 className="t-display-m text-foreground">{shown === "overview" && !isMain ? "Testnet overview" : tabTitle(shown, isMain)}</h1>
-              <p className="mt-2 max-w-[62ch] text-[15px] leading-relaxed text-mute">{tabLine(shown, isMain)}</p>
+              <p className="mt-2 max-w-[62ch] text-[14px] leading-relaxed text-mute sm:text-[15px]">
+                {shown === "overview" ? (
+                  <>
+                    <span className="hidden lg:inline">{overviewLineWide(isMain)}</span>
+                    <span className="lg:hidden">{tabLine(shown, isMain)}</span>
+                  </>
+                ) : (
+                  tabLine(shown, isMain)
+                )}
+              </p>
               {traction && (
-                <p className="tnum mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-faint" role="status">
+                <div className="tnum mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-faint" role="status">
                   <span>{readLine}</span>
                   <span aria-hidden>·</span>
                   <button
@@ -582,31 +629,25 @@ export function AdminDashboard() {
                     Refresh
                   </button>
                   {shown === "overview" && (
-                    <>
-                      <span aria-hidden>·</span>
-                      <span>Last activity {fmtWhen(side.agg?.lastActivity)}</span>
-                      <span aria-hidden>·</span>
-                      <span>Chain read {oc ? `${fmtAge(oc.ageSec)}, ${oc.source === "fresh" ? "just now" : `cached in ${oc.source}`}` : "not yet"}</span>
-                    </>
+                    // its own line on a phone, kept to one line; beside the read time on a wider screen
+                    <span className="flex w-full min-w-0 items-center gap-1.5 sm:w-auto">
+                      <span aria-hidden className="hidden sm:inline">
+                        ·
+                      </span>
+                      <span className="truncate">
+                        Last activity {fmtWhen(side.agg?.lastActivity)} · Chain read {oc ? fmtAge(oc.ageSec) : "not yet"}
+                        {oc && <span className="hidden sm:inline">, {oc.source === "fresh" ? "just now" : `cached in ${oc.source}`}</span>}
+                      </span>
+                    </span>
                   )}
-                </p>
+                </div>
               )}
             </div>
-            {sided && (
-              <Segmented<Env>
-                label="Network"
-                value={env}
-                onChange={setEnv}
-                options={[
-                  { id: "mainnet", label: "Mainnet", dot: "bg-sealed" },
-                  { id: "testnet", label: "Testnet", dot: "bg-warn" },
-                ]}
-              />
-            )}
+            {sided && <div className="hidden shrink-0 lg:block">{envSwitch(false)}</div>}
           </div>
 
           <div className="min-w-0 space-y-5">
-            {sided && !isMain && <Notice tone="warn">Testnets. Everything here is from testing; switch to Mainnet for the mainnet numbers.</Notice>}
+            {sided && !isMain && <Notice tone="warn">Testnets. Everything here is from testing; switch to Mainnet for the mainnet figures.</Notice>}
 
             {loadErr && traction && (
               <Notice

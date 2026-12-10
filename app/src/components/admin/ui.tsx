@@ -40,14 +40,17 @@ export function Segmented<T extends string>({
   options,
   onChange,
   label,
+  full = false,
 }: {
   value: T;
   options: { id: T; label: string; dot?: string }[];
   onChange: (v: T) => void;
   label: string;
+  /** Fill the row, each choice an equal share (the drawer's). */
+  full?: boolean;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex shrink-0 rounded-full bg-surface-2 p-1 text-[13px]">
+    <div role="radiogroup" aria-label={label} className={`${full ? "flex w-full" : "inline-flex shrink-0"} rounded-full bg-surface-2 p-1 text-[13px]`}>
       {options.map((o) => (
         <button
           key={o.id}
@@ -55,7 +58,7 @@ export function Segmented<T extends string>({
           role="radio"
           aria-checked={value === o.id}
           onClick={() => onChange(o.id)}
-          className={`inline-flex h-8 items-center justify-center gap-2 whitespace-nowrap rounded-full px-3.5 transition-colors ${
+          className={`inline-flex h-8 items-center justify-center gap-2 whitespace-nowrap rounded-full px-3.5 transition-colors ${full ? "flex-1" : ""} ${
             value === o.id ? "bg-panel font-medium text-foreground shadow-card" : "text-mute hover:text-foreground"
           }`}
         >
