@@ -85,6 +85,19 @@ jobs:
         run: |
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-vault-move.mts
 
+      # A network's figures (admin, /stats, /api/v1/stats, the MCP's vault stats and
+      # /transparency) count its old and new vault together: deposits, cash-outs, volume,
+      # fees and holdings from both, a wallet in both once, a move from the old vault to the
+      # new one in no count, and a network with no old vault read as before. Stubbed chain
+      # and Redis; no network.
+      - name: App vault figures self-tests
+        working-directory: app
+        run: |
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-vault-figures.mts
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-vault-holdings.mts
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-public-stats.mts
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-admin-pricing.mts
+
       # Restoring a notes backup file (lib/shield importNotesBackup): made-up notes left out,
       # one the vault has not seen kept out of the balance, each rebuilt under a new id with
       # nothing the file says about its state, and the leaf index the restore drops found

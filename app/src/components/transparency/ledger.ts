@@ -15,6 +15,15 @@
  * Logs are read in bounded chunks (the network's own getLogs limit, halved on
  * a range error), a few at a time, from public RPCs. Results are cached in
  * memory and sessionStorage, and a refresh only reads the blocks since.
+ *
+ * A network that moved to its post-quantum vault (lib/pqVaults) has two vaults,
+ * and its ledger is both together: the new one is read first, then the old one
+ * (with the payment-message board, which is the network's) up to the same
+ * block, each kept and resumed on its own, and the two are added up
+ * (mergeParts). A move (lib/vaultMove) unshields a note from the old vault to an
+ * escrow and shields it into the new one in one transaction: not money in or
+ * out, so neither leg is counted or listed. The leg in names the move router as
+ * `from`; the leg out is the old vault's Unshielded in that transaction.
  */
 
 import {
@@ -67,7 +76,12 @@ export type VaultHolding = {
 
 export type Ledger = {
   network: NetworkKey;
+  /** The vault in use now. */
   pool: Address;
+  /** A network that moved to its post-quantum vault: the vault before it, read and counted together with `pool`. */
+  legacyPool?: Address;
+  /** Moves from the old vault into the new one: neither leg is in the counts or the recent rows. */
+  moves?: number;
   memo: Address | null;
   fromBlock: string;
   scannedTo: string;
@@ -139,7 +153,7 @@ export function headLag(chainId: number): bigint {
   return HEAD_LAG[chainId] ?? 2n;
 }
 const FRESH_MS = 30_000;
-const CACHE_PREFIX = "gloam_transparency_v1";
+const CACHE_PREFIX = "gloam_transparency_v2";
 
 const POOL_EVENTS = [
   parseAbiItem(
@@ -240,37 +254,112 @@ function hexTs(v: unknown): number {
 
 // ------------------------------------------------------------------ cache
 
-const memory = new Map<NetworkKey, Ledger>();
+/** One vault's part of a network's ledger, kept and resumed on its own. */
+type VaultPart = Ledger & {
+  /** The new vault: each move's leg in (shielded by the move router), by transaction and block. */
+  moveIns?: { tx: string; block: string }[];
+  /** The old vault: each move's leg out (its Unshielded in a move's transaction), by transaction. */
+  moveOuts?: string[];
+};
 
-function cacheKey(n: GloamNetwork) {
-  return `${CACHE_PREFIX}:${n.key}:${(n.pool ?? "").toLowerCase()}`;
+/** By cacheKey: a network that moved keeps a part per vault. */
+const memory = new Map<string, VaultPart>();
+
+function cacheKey(key: NetworkKey, pool: string) {
+  return `${CACHE_PREFIX}:${key}:${pool.toLowerCase()}`;
 }
 
-/** The last ledger read in this tab, if any (memory first, then sessionStorage). */
-export function cachedLedger(key: NetworkKey): Ledger | null {
-  const n = getNetwork(key);
-  const m = memory.get(key);
-  if (m && m.pool.toLowerCase() === n.pool?.toLowerCase()) return m;
+function cachedPart(key: NetworkKey, pool: Address): VaultPart | null {
+  const ck = cacheKey(key, pool);
+  const m = memory.get(ck);
+  if (m) return m;
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.sessionStorage.getItem(cacheKey(n));
+    const raw = window.sessionStorage.getItem(ck);
     if (!raw) return null;
-    const l = JSON.parse(raw) as Ledger;
-    if (l?.network !== key || !Array.isArray(l.recent) || !l.counts) return null;
-    memory.set(key, l);
+    const l = JSON.parse(raw) as VaultPart;
+    if (l?.network !== key || l.pool?.toLowerCase() !== pool.toLowerCase() || !Array.isArray(l.recent) || !l.counts) return null;
+    memory.set(ck, l);
     return l;
   } catch {
     return null;
   }
 }
 
-function saveLedger(n: GloamNetwork, l: Ledger) {
-  memory.set(n.key, l);
+function savePart(l: VaultPart) {
+  const ck = cacheKey(l.network, l.pool);
+  memory.set(ck, l);
   try {
-    window.sessionStorage.setItem(cacheKey(n), JSON.stringify(l));
+    window.sessionStorage.setItem(ck, JSON.stringify(l));
   } catch {
     /* storage full or blocked: memory still has it */
   }
+}
+
+/** The last ledger read in this tab, if any (memory first, then sessionStorage). */
+export function cachedLedger(key: NetworkKey): Ledger | null {
+  const n = getNetwork(key);
+  if (!n.pool) return null;
+  const cur = cachedPart(key, n.pool);
+  if (!cur) return null;
+  if (!n.legacyVault) return cur;
+  const old = cachedPart(key, n.legacyVault.pool);
+  return old ? mergeParts(cur, old) : null;
+}
+
+const newestFirst = (a: PublicEvent, b: PublicEvent) => {
+  const d = BigInt(b.block) - BigInt(a.block);
+  return d !== 0n ? (d > 0n ? 1 : -1) : b.logIndex - a.logIndex;
+};
+
+/**
+ * A network's ledger from its new vault's part (`cur`) and its old vault's
+ * (`old`): counts and balances added up, the newest rows of both. The old part
+ * is read up to where the new one is, so every move's leg out it read was
+ * known to be one. A move whose unshield was sent alone (the proof is public
+ * once sent) landed before the router opened its escrow, in a transaction of its
+ * own, and was counted as a cash-out then: it comes off the cash-outs here.
+ * Exported for scripts/selftest-vault-figures.
+ */
+export function mergeParts(cur: VaultPart, old: VaultPart): Ledger {
+  const outs = new Set(old.moveOuts ?? []);
+  const oldTo = BigInt(old.scannedTo);
+  const ins = cur.moveIns ?? [];
+  const alone = ins.filter((m) => BigInt(m.block) <= oldTo && !outs.has(m.tx)).length;
+  const counts = {
+    deposits: cur.counts.deposits + old.counts.deposits,
+    transfers: cur.counts.transfers + old.counts.transfers,
+    cashouts: Math.max(0, cur.counts.cashouts + old.counts.cashouts - alone),
+    trades: cur.counts.trades + old.counts.trades,
+    memos: cur.counts.memos + old.counts.memos,
+  };
+  const byId = new Map<string, VaultHolding>(cur.holdings.map((h) => [h.id, h]));
+  for (const h of old.holdings) {
+    const x = byId.get(h.id);
+    byId.set(h.id, x ? { ...x, raw: String(BigInt(x.raw) + BigInt(h.raw)) } : h);
+  }
+  const logsFrom = [cur.incomplete?.logsFrom, old.incomplete?.logsFrom]
+    .filter((x): x is string => Boolean(x))
+    .sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1))[0];
+  const holdingsStale = Boolean(cur.incomplete?.holdings || old.incomplete?.holdings);
+  const scannedTo = BigInt(cur.scannedTo) < oldTo ? cur.scannedTo : old.scannedTo;
+  return {
+    network: cur.network,
+    pool: cur.pool,
+    legacyPool: old.pool,
+    moves: ins.length,
+    memo: old.memo ?? cur.memo,
+    fromBlock: old.fromBlock,
+    scannedTo,
+    startTs: old.startTs || cur.startTs,
+    counts,
+    recent: [...cur.recent, ...old.recent].sort(newestFirst).slice(0, RECENT_KEEP),
+    holdings: [...byId.values()],
+    checkedAt: Math.max(cur.checkedAt, old.checkedAt),
+    tookMs: cur.tookMs + old.tookMs,
+    blocksRead: String(BigInt(cur.blocksRead) + BigInt(old.blocksRead)),
+    ...(logsFrom || holdingsStale ? { incomplete: { logsFrom: logsFrom ?? null, holdings: holdingsStale } } : {}),
+  };
 }
 
 // ------------------------------------------------------------------ read
@@ -298,31 +387,72 @@ export function loadLedger(
     return Promise.resolve(prev);
   }
   const listeners = new Set<Progress>(opts.onProgress ? [opts.onProgress] : []);
-  const promise = readLedger(key, prev, (f) => listeners.forEach((l) => l(f))).finally(() => {
+  const promise = readLedger(key, (f) => listeners.forEach((l) => l(f))).finally(() => {
     inflight.delete(key);
   });
   inflight.set(key, { promise, listeners });
   return promise;
 }
 
-async function readLedger(key: NetworkKey, prev: Ledger | null, progress: Progress): Promise<Ledger> {
+async function readLedger(key: NetworkKey, progress: Progress): Promise<Ledger> {
   const n = getNetwork(key);
   if (!n.pool || n.deployBlock == null) throw new Error(`${n.label} has no vault yet.`);
-  const vault = n.pool;
+  const old = n.legacyVault;
+  if (!old) {
+    const part = await readPart(n, { pool: n.pool, fromBlock: n.deployBlock, memo: true }, progress);
+    progress(1);
+    return part;
+  }
+  // The new vault first (days of blocks), then the old one up to the same block.
+  const cur = await readPart(n, { pool: n.pool, fromBlock: n.deployBlock, memo: false, moveRouter: n.moveRouter }, (f) => progress(f * 0.1));
+  const prior = await readPart(
+    n,
+    {
+      pool: old.pool,
+      fromBlock: old.deployBlock,
+      memo: true,
+      capTo: BigInt(cur.scannedTo),
+      moveTxs: new Set((cur.moveIns ?? []).map((m) => m.tx)),
+    },
+    (f) => progress(0.1 + f * 0.9)
+  );
+  progress(1);
+  return mergeParts(cur, prior);
+}
+
+/** What one vault's read covers. */
+type PartSpec = {
+  pool: Address;
+  fromBlock: bigint;
+  /** Read the network's payment-message board with this vault (one vault per network does). */
+  memo: boolean;
+  /** The new vault: deposits from this router are moves, not counted. */
+  moveRouter?: Address | null;
+  /** The old vault: read no further than this block (where the new vault's read is). */
+  capTo?: bigint;
+  /** The old vault: unshields in these transactions are moves, not counted. */
+  moveTxs?: Set<string>;
+};
+
+async function readPart(n: GloamNetwork, spec: PartSpec, progress: Progress): Promise<VaultPart> {
+  const key = n.key;
+  const prev = cachedPart(key, spec.pool);
+  const vault = spec.pool;
   const started = performance.now();
   const c = clientFor(n);
 
   const id = n.chainId;
   const head = await gated(id, () => c.getBlockNumber());
   const lag = headLag(id);
-  const fromBlock = n.deployBlock;
+  const fromBlock = spec.fromBlock;
   const resume = prev && BigInt(prev.scannedTo) >= fromBlock ? BigInt(prev.scannedTo) + 1n : fromBlock;
   // A lagging node behind the balancer can answer an older head. The scan never
   // ends below where the last pass stopped, or those blocks would be read (and
   // counted) twice.
   const tip = head > lag ? head - lag : head;
-  const latest = tip > resume - 1n ? tip : resume - 1n;
-  const memo = n.payMemo;
+  const atHead = tip > resume - 1n ? tip : resume - 1n;
+  const latest = spec.capTo !== undefined && spec.capTo < atHead ? (spec.capTo > resume - 1n ? spec.capTo : resume - 1n) : atHead;
+  const memo = spec.memo ? n.payMemo : null;
   const memoFrom = memo ? (memo.deployBlock > fromBlock ? memo.deployBlock : fromBlock) : 0n;
   const memoResume = resume > memoFrom ? resume : memoFrom;
 
@@ -401,6 +531,9 @@ async function readLedger(key: NetworkKey, prev: Ledger | null, progress: Progre
   counts.memos += upTo(memoParts).filter((l) => l.topics[0] && MEMO_TOPICS.has(l.topics[0])).length;
   const holdings = freshHoldings ?? prev?.holdings ?? [];
   const logsFrom = scannedTo < latest ? String(scannedTo + 1n) : null;
+  const router = spec.moveRouter?.toLowerCase() ?? null;
+  const moveIns = [...(prev?.moveIns ?? [])];
+  const moveOuts = [...(prev?.moveOuts ?? [])];
 
   const fresh: PublicEvent[] = [];
   for (const log of poolLogs) {
@@ -412,10 +545,18 @@ async function readLedger(key: NetworkKey, prev: Ledger | null, progress: Progre
     };
     switch (log.eventName) {
       case "Shielded":
+        if (router && String(log.args.from).toLowerCase() === router) {
+          moveIns.push({ tx: base.tx, block: base.block });
+          break;
+        }
         counts.deposits++;
         fresh.push({ ...base, kind: "deposit", asset: log.args.asset, amount: String(log.args.amount ?? 0n) });
         break;
       case "Unshielded":
+        if (spec.moveTxs?.has(base.tx)) {
+          moveOuts.push(base.tx);
+          break;
+        }
         counts.cashouts++;
         fresh.push({ ...base, kind: "cashout", asset: log.args.asset, amount: String(log.args.amount ?? 0n) });
         break;
@@ -430,12 +571,7 @@ async function readLedger(key: NetworkKey, prev: Ledger | null, progress: Progre
     }
   }
 
-  const recent = [...fresh, ...(prev?.recent ?? [])]
-    .sort((a, b) => {
-      const d = BigInt(b.block) - BigInt(a.block);
-      return d !== 0n ? (d > 0n ? 1 : -1) : b.logIndex - a.logIndex;
-    })
-    .slice(0, RECENT_KEEP);
+  const recent = [...fresh, ...(prev?.recent ?? [])].sort(newestFirst).slice(0, RECENT_KEEP);
 
   // Times for the rows shown. Tempo puts them on the log; Robinhood needs the block.
   const missing = [...new Set(recent.filter((e) => !e.ts).map((e) => e.block))];
@@ -450,7 +586,7 @@ async function readLedger(key: NetworkKey, prev: Ledger | null, progress: Progre
   });
   const timed = recent.map((e) => (e.ts ? e : { ...e, ts: times.get(e.block) ?? 0 }));
 
-  const ledger: Ledger = {
+  const part: VaultPart = {
     network: key,
     pool: vault,
     memo: memo?.address ?? null,
@@ -464,10 +600,11 @@ async function readLedger(key: NetworkKey, prev: Ledger | null, progress: Progre
     tookMs: Math.round(performance.now() - started),
     blocksRead: String(scannedTo >= resume ? scannedTo - resume + 1n : 0n),
     ...(logsFrom || freshHoldings === null ? { incomplete: { logsFrom, holdings: freshHoldings === null } } : {}),
+    ...(router ? { moveIns } : {}),
+    ...(spec.moveTxs ? { moveOuts } : {}),
   };
-  saveLedger(n, ledger);
-  progress(1);
-  return ledger;
+  savePart(part);
+  return part;
 }
 
 const UI_MULTIPLIER_ABI = parseAbi(["function uiMultiplier() view returns (uint256)"]);

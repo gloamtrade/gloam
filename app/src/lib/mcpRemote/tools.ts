@@ -576,6 +576,8 @@ async function vaultStats(args: Args, ctx: ToolContext): Promise<CallToolResult>
       testnet: n.testnet ?? getNetwork(n.key).testnet,
       chainId: n.chainId,
       pool: n.pool,
+      // a network that moved to its post-quantum vault: the vault before it, counted together with pool
+      ...(n.legacyPool ? { oldPool: n.legacyPool } : {}),
       vaultSince: n.vaultSince ? new Date(n.vaultSince * 1000).toISOString() : null,
       // Mainnet counts start at the public launch; balances are always live.
       countedSince: (n.testnet ?? getNetwork(n.key).testnet)
@@ -622,7 +624,7 @@ async function vaultStats(args: Args, ctx: ToolContext): Promise<CallToolResult>
           },
         }),
     about:
-      "Vault-level totals anyone can read from public nodes. `mainnet` is the mainnets; `allNetworksIncludingTestnets` adds the testnets and is not a measure of mainnet deposits, so quote `mainnet` for how much is in Gloam, and name its `unpriced` assets beside it (they are held but not in heldUsd). Deposits, private transfers and cash outs are counted since countedSince: on mainnet that is the public launch, 21 Oct 2026 13:00 UTC, so the team's own checks before launch are not counted, while holdings are the live balance. That is why a vault can hold money with no deposit counted. Amounts of private transfers and who holds what inside a vault are not public, and are not here.",
+      "Vault-level totals anyone can read from public nodes. `mainnet` is the mainnets; `allNetworksIncludingTestnets` adds the testnets and is not a measure of mainnet deposits, so quote `mainnet` for how much is in Gloam, and name its `unpriced` assets beside it (they are held but not in heldUsd). Deposits, private transfers and cash outs are counted since countedSince: on mainnet that is the public launch, 21 Oct 2026 13:00 UTC, so the team's own checks before launch are not counted, while holdings are the live balance. That is why a vault can hold money with no deposit counted. A network with an `oldPool` moved to a new post-quantum vault: its figures are both vaults together, and a note moved from the old vault to the new one is not counted as a deposit or a cash out. Amounts of private transfers and who holds what inside a vault are not public, and are not here.",
     transparency: `${ctx.origin}/transparency`,
   });
 }
