@@ -221,8 +221,8 @@ export function OverviewTab({ side }: { side: Side; go: Go }) {
           <div role="status" aria-label="Reading the chains" className="gl-skeleton h-[240px] rounded-[14px]" />
         )}
         <Note>
-          Held now is at today&apos;s prices{heldNoPrice ? `; ${heldNoPrice} have no dollar price and are left out` : ""}. Cash in, cash out and revenue are {since},
-          priced as in the chart; revenue is the vaults&apos; cash-out fees
+          Held now is at today&apos;s prices{heldNoPrice ? `; ${heldNoPrice} have no dollar price and are left out` : ""}. Money moved, cash in, cash out and revenue are{" "}
+          {since}, priced as in the chart. Money moved is cash in plus cash out; revenue is the vaults&apos; cash-out fees
           {sn ? ` and what ${sn.label}'s relay was paid` : ""}. A network that moved to its post-quantum vault counts its old vault with it
           {moves ? `; the ${n(moves)} ${moves === 1 ? "move" : "moves"} from old to new are not deposits or cash-outs` : ""}.
           {sol || sn ? ` ${[sol?.label, sn?.label].filter(Boolean).join(" and ")} keep money in a pool shared with other apps, so what Gloam's users hold there can't be read.` : ""}

@@ -15,7 +15,7 @@ import { claimSide, splitProduct, weekChange } from "../src/components/admin/dat
 import { fmtUsd, fmtUsdBig, fmtUsdShort, lastDays, pctText, utcDay } from "../src/components/admin/format";
 import { countPoints, dayPoints, markDays } from "../src/components/admin/series";
 import { topSegments } from "../src/components/admin/charts";
-import { byHeld, movedBuckets, movedTotal, type NetworkRow } from "../src/components/admin/AdminCharts";
+import { addCents, byHeld, movedBuckets, movedTotal, rowMoved, type NetworkRow } from "../src/components/admin/AdminCharts";
 
 let checks = 0;
 const ok = (cond: unknown, msg: string) => {
@@ -157,7 +157,9 @@ ok(claimSide(before, "mainnet").link_created === 0 && claimSide(before, "testnet
   const order = ["Money moved", "Cash in", "Cash out", "Held now", "People"].map((l) => src.indexOf(`label: ${l === "Held now" || l === "People" ? `"${l}"` : `\`${l}, `}`));
   ok(order.every((i, k) => i > 0 && (k === 0 || i > order[k - 1]!)), "money moved, cash in, cash out, then held now and people");
   const charts = readFileSync(new URL("../src/components/admin/AdminCharts.tsx", import.meta.url), "utf8");
-  ok(/"Held now", "Cash in", "Cash out", "Deposits"/.test(charts), "the table's columns say Cash in and Cash out");
+  ok(/"Held now", "Money moved", "Cash in", "Cash out", "Deposits"/.test(charts), "the table: Money moved, then Cash in and Cash out");
+  ok(/<td className=\{cell\}>\{usd\(rowMoved\(f\)\)\}<\/td>\s*<td className=\{cell\}>\{usd\(f\.inUsd\)\}<\/td>\s*<td className=\{cell\}>\{usd\(f\.outUsd\)\}<\/td>/.test(charts), "each row and the total show money moved before cash in and cash out");
+  ok(/fmtUsd\(addCents\(h\.inUsd, h\.outUsd\)\)/.test(charts) && /fmtUsd\(addCents\(b\.inUsd, b\.outUsd\)\)/.test(charts), "the chart's tooltip and table add Moved the same way");
   ok(/Cash in, deposits<\/Key>/.test(charts) && /Cash out, cash-outs<\/Key>/.test(charts), "the chart's legend matches");
 }
 
@@ -186,6 +188,35 @@ ok(claimSide(before, "mainnet").link_created === 0 && claimSide(before, "testnet
     ok(cents(usd(m.d1)) === cents(usd(a / 3)) + cents(usd(b / 7)), `24 hours: ${usd(a / 3)} + ${usd(b / 7)}`);
   }
   ok(movedTotal({ all: 17052.86, d30: 1, d1: 0 }, { all: 17211.64, d30: 2, d1: 0 }).all === 34264.5, "the fixture's figures: $34,264.50");
+}
+
+// rowMoved: each network row's money moved, and the Total row's, which is exactly the top figure
+{
+  const cents = (txt: string) => Math.round(Number(txt.replace(/[$,]/g, "")) * 100);
+  const fig = (inUsd: number | null, outUsd: number | null) => ({ inUsd, outUsd });
+  ok(rowMoved(fig(null, 5)) === null && rowMoved(fig(5, null)) === null, "a row with no dollar price has none");
+  ok(rowMoved(fig(0, 0)) === 0, "nothing moved is $0");
+  const rows: [number, number][] = [
+    [2046.34, 1376.93],
+    [12278.064999, 12736.614999],
+    [1534.76, 1721.16],
+    [852.645, 1032.705],
+    [341.06, 344.23],
+    [1.005, 1.115],
+  ];
+  for (let i = 0; i < 300; i++) rows.push([Math.round(Math.random() * 1e8) / 1000, Math.round(Math.random() * 1e8) / 1000]);
+  for (const [a, b] of rows) {
+    const m = rowMoved(fig(a, b))!;
+    ok(cents(fmtUsd(m)) === cents(fmtUsd(a)) + cents(fmtUsd(b)), `row: ${fmtUsd(a)} + ${fmtUsd(b)} shows as ${fmtUsd(m)}`);
+  }
+  // the Total row reads the same two totals as the top figures, so its money moved is the top figure, to the cent
+  for (const [a, b] of rows) {
+    const top = movedTotal({ all: a, d30: 0, d1: 0 }, { all: b, d30: 0, d1: 0 }).all;
+    ok(rowMoved(fig(a, b)) === top && fmtUsd(rowMoved(fig(a, b))!) === fmtUsd(top), `Total row ${fmtUsd(top)} is the top Money moved`);
+  }
+  ok(addCents(17052.86, 17211.64) === 34264.5, "the fixture's total: $34,264.50");
+  const src = readFileSync(new URL("../src/components/admin/tabs/Overview.tsx", import.meta.url), "utf8");
+  ok(/inUsd: rev \? rev\.depositVolume\.all : null,\s*outUsd: rev \? rev\.cashoutVolume\.all : null,/.test(src) && /const cashIn = rev \? rev\.depositVolume : null;/.test(src), "the Total row and the top figures read the same two totals");
 }
 
 console.log(`selftest-admin-view: ${checks} checks passed`);

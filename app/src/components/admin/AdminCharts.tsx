@@ -73,14 +73,18 @@ function cents(v: number): number {
   return v < 0 ? -c : c;
 }
 
+/** Two dollar amounts added as they are shown, to the cent: fmtUsd of the sum is fmtUsd(a) plus fmtUsd(b). */
+export function addCents(a: number, b: number): number {
+  return (cents(a) + cents(b)) / 100;
+}
+
 /**
  * Money moved: cash in plus cash out, each window added to the cent, so the
  * figure is always exactly the two figures shown beside it (and the network
  * table's Total row, which shows the same two).
  */
 export function movedTotal(cashIn: { all: number; d30: number; d1: number }, cashOut: { all: number; d30: number; d1: number }) {
-  const add = (a: number, b: number) => (cents(a) + cents(b)) / 100;
-  return { all: add(cashIn.all, cashOut.all), d30: add(cashIn.d30, cashOut.d30), d1: add(cashIn.d1, cashOut.d1) };
+  return { all: addCents(cashIn.all, cashOut.all), d30: addCents(cashIn.d30, cashOut.d30), d1: addCents(cashIn.d1, cashOut.d1) };
 }
 
 export type MovedRange = "30d" | "all";
@@ -291,7 +295,7 @@ export function MovedChart({ buckets, caption, empty }: { buckets: MovedBucket[]
               </div>
               <div className="flex items-center justify-between gap-4 border-t border-line pt-2">
                 <dt className="text-mute">Moved</dt>
-                <dd className="font-medium text-foreground">{fmtUsd(h.inUsd + h.outUsd)}</dd>
+                <dd className="font-medium text-foreground">{fmtUsd(addCents(h.inUsd, h.outUsd))}</dd>
               </div>
             </dl>
           </div>
@@ -316,7 +320,7 @@ export function MovedChart({ buckets, caption, empty }: { buckets: MovedBucket[]
                   <td className="px-4 py-2.5 text-soft">{bucketLabel(b)}</td>
                   <td className="px-4 py-2.5 text-right text-soft">{fmtUsd(b.inUsd)}</td>
                   <td className="px-4 py-2.5 text-right text-soft">{fmtUsd(b.outUsd)}</td>
-                  <td className="px-4 py-2.5 text-right text-foreground">{fmtUsd(b.inUsd + b.outUsd)}</td>
+                  <td className="px-4 py-2.5 text-right text-foreground">{fmtUsd(addCents(b.inUsd, b.outUsd))}</td>
                 </tr>
               ))}
             </tbody>
@@ -346,6 +350,15 @@ export type NetworkRow = NetworkFigures & {
   name: string;
 };
 
+/**
+ * A row's money moved: its cash in plus its cash out, added to the cent like
+ * the top figure, so the Total row's is exactly "Money moved, since launch".
+ * Null when either part has no dollar price.
+ */
+export function rowMoved(f: Pick<NetworkFigures, "inUsd" | "outUsd">): number | null {
+  return f.inUsd == null || f.outUsd == null ? null : addCents(f.inUsd, f.outUsd);
+}
+
 /** Most held first; a network whose holdings can't be read after the rest, by money moved. */
 export function byHeld(a: NetworkRow, b: NetworkRow): number {
   if (a.held != null && b.held != null && a.held !== b.held) return b.held - a.held;
@@ -353,7 +366,7 @@ export function byHeld(a: NetworkRow, b: NetworkRow): number {
   return (b.inUsd ?? 0) + (b.outUsd ?? 0) - ((a.inUsd ?? 0) + (a.outUsd ?? 0));
 }
 
-const NET_COLS = ["Held now", "Cash in", "Cash out", "Deposits", "Cash-outs", "Private payments", "Revenue"] as const;
+const NET_COLS = ["Held now", "Money moved", "Cash in", "Cash out", "Deposits", "Cash-outs", "Private payments", "Revenue"] as const;
 
 function figureCells(f: NetworkFigures, strong: boolean) {
   const cell = `h-12 whitespace-nowrap px-4 text-right ${strong ? "text-foreground" : "text-soft"}`;
@@ -369,6 +382,7 @@ function figureCells(f: NetworkFigures, strong: boolean) {
           fmtUsd(f.held)
         )}
       </td>
+      <td className={cell}>{usd(rowMoved(f))}</td>
       <td className={cell}>{usd(f.inUsd)}</td>
       <td className={cell}>{usd(f.outUsd)}</td>
       <td className={cell}>{n(f.deposits)}</td>
@@ -384,7 +398,7 @@ export function NetworkTable({ rows, total, empty }: { rows: NetworkRow[]; total
   if (!rows.length) return <Empty>{empty}</Empty>;
   return (
     <div className="overflow-x-auto rounded-[14px] border border-line">
-      <table className="tnum w-full min-w-[880px] text-[13.5px]">
+      <table className="tnum w-full min-w-[1000px] text-[13.5px]">
         <thead className="border-b border-line bg-surface">
           <tr>
             <th scope="col" className="t-label sticky left-0 bg-surface px-4 py-2.5 text-left font-medium">
