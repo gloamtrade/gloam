@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.14.0 (unreleased)
+## 0.14.1 (10 December 2026)
+
+**Elysium lists HYPE and KNTQ.** The Elysium mainnet vault has taken native HYPE (12 per deposit, 600 in total) and KNTQ (1,400 / 70,000) since 12 November 2026, but the SDK's Elysium config still listed USDC alone with `nativeShield: false`, so a HYPE or KNTQ deposit built without a `client` was refused before it reached the chain. `elysiumMainnetAssets` now lists USDC, HYPE (`NATIVE_ASSET`) and KNTQ (`ELYSIUM_MAINNET_KNTQ`, 18 decimals), and Elysium mainnet has `nativeShield: true`. The same holds for `pqNetwork(mainnetNetwork("elysium"))`. Elysium testnet is unchanged.
+
+The intent builders' `plan.asset` for a native deposit, cash out or send now names the chain's own coin (`HYPE` on Elysium, `BNB` on BNB Chain) instead of always `ETH`, and the execution text says "the native coin".
+
+HYPE on Elysium has no short-link id yet, so its claim links are written out in full, like BNB Chain's.
+
+## 0.14.0 (10 December 2026)
 
 **Post-quantum cash outs and private sends in parts.** A post-quantum unshield or transfer carries a proof of about 152 KB, over the 131,072 bytes most nodes take in one transaction (95,000 on Robinhood Chain and Elysium). The new `proofStage` module sends it through `GloamProofStage` (`PROOF_STAGE_ADDRESS`, `0x2c00706190Ea23f8c56Fe6f8706e83b5F9D177d2`, the same address on every chain): the start of the call is written as data contracts first, then `forward()` rebuilds the call and sends it to the vault.
 

@@ -81,7 +81,7 @@ test("networks: older testnets always; a mainnet or Base Sepolia only once the S
     assert.equal(n.ceremony, n.testnet && older ? "dev" : "production", `${n.key} proves with the right keys`);
     if (!n.testnet) {
       // Elysium opened with USDC only; HYPE joins once its deposit limit lands through the guard.
-      assert.equal(n.nativeShield, n.family !== "tempo" && n.family !== "elysium", `${n.key}: native deposits everywhere but Tempo and Elysium`);
+      assert.equal(n.nativeShield, n.family !== "tempo" && !(n.family === "elysium" && n.testnet), `${n.key}: native deposits everywhere but Tempo and Elysium testnet`);
       assert.notEqual(n.defaultAsset, "0x0000000000000000000000000000000000000000");
     }
   }

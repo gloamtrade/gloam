@@ -222,6 +222,41 @@ saveSecret(intent.note.commitment, intent.note.secret);`}</code>
         on Ethereum, send the approvals <code>approvalSteps</code> gives you:
         Tether&apos;s token clears an old approval to zero first.
       </p>
+      <p id="native-hype">
+        <strong>A native coin: HYPE on Elysium.</strong> Pass{" "}
+        <code>NATIVE_ASSET</code> as the asset, skip the approval, and send the
+        amount as <code>value</code> (<code>intent.exec.valueWei</code>). Pass a{" "}
+        <code>client</code> too: the SDK then reads the vault&apos;s live limit for
+        the asset, so it follows a limit change without a new release. HYPE takes
+        up to 12 per deposit; KNTQ (<code>ELYSIUM_MAINNET_KNTQ</code>) goes in like
+        any token. With a <code>client</code> this works from 0.14.0; from 0.14.1
+        the SDK also lists HYPE and KNTQ for Elysium without one.
+      </p>
+      <pre>
+        <code>{`import { mainnetNetwork, pqNetwork, buildShieldBoundIntent, NATIVE_ASSET } from "@gloamtrade/sdk";
+import { parseEther } from "viem";
+
+const net = pqNetwork(mainnetNetwork("elysium")!);   // the new vault, gas in HYPE
+// wallet and publicClient as above, on net.chain
+
+const intent = await buildShieldBoundIntent({
+  chainId: net.chainId,
+  poolAddress: net.pool,
+  client: publicClient,          // reads the live HYPE limit
+  asset: NATIVE_ASSET,
+  amountWei: parseEther("1"),    // 1 HYPE
+  prover: pqProve("shield"),
+});
+
+const hash = await wallet.writeContract({
+  address: intent.exec.poolAddress,
+  abi: SHIELD_BOUND_ABI,
+  functionName: intent.exec.fn,
+  args: intent.exec.args,
+  value: intent.exec.valueWei,   // the HYPE goes in here
+});
+saveSecret(intent.note.commitment, intent.note.secret);`}</code>
+      </pre>
       <p>
         <strong>Practice on testnet.</strong> On Base Sepolia, use{" "}
         <code>pqNetwork(testnetNetwork(&quot;base&quot;)!)</code> with{" "}

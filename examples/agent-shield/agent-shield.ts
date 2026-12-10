@@ -71,7 +71,7 @@ const shieldBoundAbi = [
 // ── network ──────────────────────────────────────────────────────────────────
 
 // Base ("base-mainnet", and "base" for Base Sepolia) and Ethereum ("ethereum-mainnet") work once the SDK has their pools;
-// Elysium ("elysium-mainnet") takes USDC, with gas in HYPE.
+// Elysium ("elysium-mainnet") takes USDC, native HYPE (GLOAM_ASSET=HYPE) and KNTQ, with gas in HYPE.
 // BNB Chain ("bnb-mainnet", gas in BNB) takes USDT and USDC (18 decimals each), BNB and BDX once the SDK has its pool.
 // Its public RPCs keep about a day of logs, so point GLOAM_RPC at one that keeps them all; a pruned read fails loudly.
 const NETWORK_KEYS: GloamNetworkKey[] = ["robinhood-mainnet", "tempo-mainnet", "base-mainnet", "ethereum-mainnet", "elysium-mainnet", "bnb-mainnet", "robinhood", "tempo", "base"];
@@ -189,6 +189,7 @@ async function main() {
     poolAddress: net.pool,
     asset: asset.address,
     amountWei,
+    client: pub, // the vault's live limit for this asset, read before any proof is made
     prover: await proverFor("shield", net),
   });
 

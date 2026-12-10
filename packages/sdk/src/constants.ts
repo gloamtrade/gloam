@@ -6,6 +6,7 @@ import { baseSepoliaPool, ethereumSepoliaPayMemo, ethereumSepoliaPool, mainnetPo
 import type { HistoryRpc, LogCanary } from "./rpc.js";
 import { pqVaultFor } from "./pq.js";
 import {
+  ELYSIUM_MAINNET_KNTQ,
   ELYSIUM_NATIVE_CURRENCY,
   ELYSIUM_TESTNET_CHAIN_ID,
   elysiumChainId,
@@ -484,13 +485,18 @@ export function elysiumMainnetChain(cfg: ElysiumMainnet | null = elysiumMainnetC
 }
 
 /**
- * Elysium mainnet pool assets: USDC only at launch, with the launch limits every
- * mainnet started on (500 per deposit, 25,000 in total), in USDC's own decimals.
- * HYPE is not listed. readDepositLimit reads the live value.
+ * Elysium mainnet pool assets: USDC (500 per deposit, 25,000 in total, in USDC's
+ * own decimals), native HYPE (12 / 600) and KNTQ (1,400 / 70,000), the limits
+ * the vault has held since 12 November 2026 (old vault and post-quantum vault
+ * alike). readDepositLimit reads the live value.
  */
 export function elysiumMainnetAssets(cfg: ElysiumMainnet | null = elysiumMainnetConfig()): GloamAsset[] {
   if (!cfg) return [];
-  return [{ symbol: "USDC", address: cfg.usdc, decimals: cfg.usdcDecimals, depositLimit: { perDeposit: units(500n, cfg.usdcDecimals), total: units(25_000n, cfg.usdcDecimals) } }];
+  return [
+    { symbol: "USDC", address: cfg.usdc, decimals: cfg.usdcDecimals, depositLimit: { perDeposit: units(500n, cfg.usdcDecimals), total: units(25_000n, cfg.usdcDecimals) } },
+    { symbol: "HYPE", address: NATIVE_ASSET, decimals: 18, depositLimit: { perDeposit: units(12n, 18), total: units(600n, 18) } },
+    { symbol: "KNTQ", address: ELYSIUM_MAINNET_KNTQ, decimals: 18, depositLimit: { perDeposit: units(1_400n, 18), total: units(70_000n, 18) } },
+  ];
 }
 
 /**
@@ -741,7 +747,7 @@ function buildMainnet(family: GloamChainFamily): GloamNetwork | null {
 /**
  * Elysium mainnet, or null until every value in src/elysium.ts is in. Its pool
  * is owned by a VaultOwnerGuard from the deploy, so its proof checkers can never
- * be replaced. Native HYPE is not listed, so nativeShield is off.
+ * be replaced. The vault lists native HYPE, so nativeShield is on.
  */
 function buildElysium(): GloamNetwork | null {
   const cfg = elysiumMainnetConfig();
@@ -754,7 +760,7 @@ function buildElysium(): GloamNetwork | null {
     pool: cfg.pool,
     deployBlock: cfg.deployBlock,
     payMemo: cfg.payMemo?.address ?? null,
-    nativeShield: false,
+    nativeShield: true,
     family: "elysium",
     testnet: false,
     ceremony: "production",
