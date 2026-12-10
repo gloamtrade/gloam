@@ -11,15 +11,11 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Logo } from "@/components/Logo";
 import { SealedField } from "@/components/ui/SealedField";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { VotesPanel } from "./AdminVotes";
 import { ADMIN_REFRESH_MS, chainsOn, type Env, type MetricsPayload, type Tab } from "./data";
 import { agoMs, fmtAge, fmtWhen } from "./format";
 import { useSide } from "./side";
 import { Loading, Notice } from "./ui";
-import { BugsTab } from "./tabs/Bugs";
-import { ContestTab } from "./tabs/Contest";
 import { EventsTab } from "./tabs/Events";
-import { HuntTab } from "./tabs/Hunt";
 import { NamesTab } from "./tabs/Names";
 import { OverviewTab } from "./tabs/Overview";
 import { PartnersTab } from "./tabs/Partners";
@@ -43,7 +39,7 @@ function readEnv(): Env {
   }
 }
 
-const TABS: Tab[] = ["overview", "revenue", "relay", "users", "events", "partners", "testers", "contest", "updates", "bugs", "votes", "hunt", "names"];
+const TABS: Tab[] = ["overview", "revenue", "relay", "users", "events", "partners", "testers", "updates", "names"];
 
 /** The section to open: ?tab= in the address, else the overview. */
 function readTab(): Tab {
@@ -64,11 +60,7 @@ function tabTitle(t: Tab, isMain: boolean): string {
     events: "Product events",
     partners: "Partners",
     testers: "Testers",
-    contest: "Contest",
     updates: "Email updates",
-    bugs: "Bug reports",
-    votes: "Votes",
-    hunt: "Hunt",
     names: "Names",
   }[t];
 }
@@ -91,16 +83,8 @@ function tabLine(t: Tab, isMain: boolean): string {
       return "Every partner, what they brought in by source, and their link codes and addresses.";
     case "testers":
       return "Tester applications, paid spots and volunteers.";
-    case "contest":
-      return "Writing and video contest entries, with the flags to check before judging.";
     case "updates":
       return "People who asked for Gloam updates by email, and where they joined.";
-    case "bugs":
-      return "Reports the Telegram helper saved from Testers, Feedback and /bug.";
-    case "votes":
-      return "Every vote's tallies and ballots, the holders who connected, and private feedback.";
-    case "hunt":
-      return "The treasure hunt: how far people got, and whether the prize is claimed.";
     case "names":
       return "Every Gloam name claimed, who holds it and what it paid the treasury.";
   }
@@ -329,7 +313,7 @@ export function AdminDashboard() {
   const sided = SIDED.includes(shown);
   const groups: { title: string; tabs: Tab[] }[] = [
     { title: "Traction", tabs: ["overview", "revenue", ...(isMain ? (["relay"] as Tab[]) : []), "users", "events"] },
-    { title: "Operations", tabs: ["partners", "testers", "contest", "updates", "bugs", "votes", "hunt", "names"] },
+    { title: "Operations", tabs: ["partners", "testers", "updates", "names"] },
   ];
   const backend = data?.product?.backend;
   const oc = side.oc;
@@ -464,11 +448,7 @@ export function AdminDashboard() {
           {shown === "events" && <EventsTab side={side} />}
           {shown === "partners" && <PartnersTab tier={env} />}
           {shown === "testers" && <TestersTab />}
-          {shown === "contest" && <ContestTab />}
           {shown === "updates" && <UpdatesTab />}
-          {shown === "bugs" && <BugsTab />}
-          {shown === "votes" && <VotesPanel />}
-          {shown === "hunt" && <HuntTab />}
           {shown === "names" && <NamesTab />}
 
           <p className="tnum border-t border-line pt-5 text-[12px] text-mute">

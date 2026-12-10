@@ -13,7 +13,7 @@
  * may use the video for marketing with credit. No IP address is kept with it;
  * the rate limit holds a hashed IP for up to two hours.
  */
-import { CONTEST_NETWORK_LABEL, type ContestInput } from "./contest";
+import type { ContestInput } from "./contest";
 import { jsonOf, kv } from "./partnersKv";
 
 const PREFIX = "gloam:contest:v1:";
@@ -86,46 +86,4 @@ export async function listContestEntries(): Promise<ContestEntry[]> {
 /** The post's account isn't the handle that entered it. */
 export function postUserDiffers(e: Pick<ContestEntry, "handle" | "postUser">): boolean {
   return e.postUser.toLowerCase() !== e.handle.toLowerCase();
-}
-
-const utc = (ms: number) => new Date(ms).toISOString().replace("T", " ").slice(0, 16);
-
-/** A spreadsheet of entries. Cells that start like a formula are quoted as text. */
-export function contestCsv(entries: ContestEntry[]): string {
-  const cell = (v: string | number | null) => {
-    let s = v === null ? "" : String(v);
-    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-    return `"${s.replace(/"/g, '""')}"`;
-  };
-  const header = [
-    "Submitted (UTC)",
-    "Updated (UTC)",
-    "Name",
-    "X handle",
-    "Video post",
-    "Post account differs",
-    "Network",
-    "What it shows",
-    "Email",
-    "Marketing consent (UTC)",
-    "Times updated",
-    "Earlier posts",
-  ];
-  const rows = entries.map((e) =>
-    [
-      utc(e.submittedAt),
-      utc(e.updatedAt),
-      e.name,
-      e.handle,
-      e.postUrl,
-      postUserDiffers(e) ? `Yes (@${e.postUser})` : "No",
-      CONTEST_NETWORK_LABEL[e.network] ?? e.network,
-      e.note,
-      e.email,
-      e.marketingConsentAt ? utc(e.marketingConsentAt) : null,
-      e.revisions ?? 0,
-      (e.previousPosts ?? []).join(" "),
-    ].map(cell),
-  );
-  return [header.map(cell), ...rows].map((r) => r.join(",")).join("\r\n") + "\r\n";
 }

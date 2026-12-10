@@ -298,6 +298,7 @@ jobs:
         run: |
           ../mcp/node_modules/.bin/tsx scripts/selftest-updates-list.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-updates-mail.mts
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-team-mail.mts
 
   sdk:
     name: SDK and mppx-gloam

@@ -22,7 +22,7 @@
  *    every action is in /modlog, and /unban undoes one
  *  - it answers questions, in any topic but Announcements (a tag with nothing
  *    to answer, like "haha thanks", gets nothing), plus bug reports in Testers
- *    and Feedback, which it also saves for the admin dashboard
+ *    and Feedback, which it also saves for the team and emails to hello@gloam.trade
  *  - tagged on someone else's message, it answers that message, as a reply to
  *    its author
  *  - it reads pictures: a screenshot with a question, one it is tagged on,
@@ -157,6 +157,7 @@ import {
   rememberDm,
   rememberOwnerChat,
   saveBugReport,
+  type BugReport,
   takeImageSlot,
   takeWelcomeBatch,
   recentThreads,
@@ -755,8 +756,9 @@ function messageLink(msg: TgMessage): string | null {
 
 async function saveBug(msg: TgMessage, from: TgUser, text: string, thread: string): Promise<boolean> {
   if (!(await hitRateLimit(`tg:${from.id}`, "tg-bug", BUGS_PER_MIN)).allowed) return false;
+  let report: BugReport;
   try {
-    await saveBugReport({
+    report = await saveBugReport({
       userId: from.id,
       username: from.username ?? null,
       firstName: cleanName(from.first_name, ""),
@@ -764,9 +766,24 @@ async function saveBug(msg: TgMessage, from: TgUser, text: string, thread: strin
       text,
       link: messageLink(msg),
     });
-    return true;
   } catch {
     return false;
+  }
+  await mailBug(report);
+  return true;
+}
+
+/**
+ * Emails a saved report to the team inbox (lib/teamMail), loaded only when a
+ * report comes in. Mail off or refused only means no email: the report stays
+ * saved and in /report.
+ */
+async function mailBug(report: BugReport): Promise<void> {
+  try {
+    const { mailBugReport } = await import("@/lib/teamMail");
+    await mailBugReport(report);
+  } catch {
+    /* no email this time */
   }
 }
 

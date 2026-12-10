@@ -100,15 +100,6 @@ export function fmtAmount(text: string): string {
   return displayAmountText(text);
 }
 
-/**
- * "12.345678 USDG" from the metrics, its leading amount to two places ("12.34
- * USDG"). Text that doesn't start with an amount ("Private transfer") is kept.
- */
-export function fmtAmountLabel(text: string): string {
-  const m = /^(\S+)(\s[\s\S]*)?$/.exec(text);
-  return m ? `${displayAmountText(m[1]!)}${m[2] ?? ""}` : text;
-}
-
 /** A share as "42%", or "<1%" for a sliver that is not zero. */
 export function pctText(part: number, whole: number): string {
   if (!(whole > 0) || !(part > 0)) return "0%";
