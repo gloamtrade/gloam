@@ -1,42 +1,22 @@
 "use client";
 
 /**
- * The overview's detail pieces: the daily in/out chart, one card per chain and
- * the activity feed. Only what the chain already shows publicly is counted:
- * deposits and cash-outs carry amounts, private payments are counted, never
- * summed, because their amounts are hidden by design.
+ * The overview's pieces: money moved in against out, one row per network and
+ * the latest vault activity. Only what the chain already shows publicly is
+ * counted: deposits and cash-outs carry amounts, private payments are counted,
+ * never summed, because their amounts are hidden by design.
  */
-import { useEffect, useId, useState } from "react";
-import { shortAddress } from "@/lib/chain";
-import { getNetwork, isNetworkKey, solanaSlot, type GloamNetwork } from "@/lib/networks";
+import { useId, useState, type KeyboardEvent } from "react";
+import { getNetwork, isNetworkKey, type GloamNetwork } from "@/lib/networks";
 import { ELYSIUM_LOGO } from "@/lib/chainLogo";
-import type { NetworkMetrics } from "@/lib/onchainMetrics";
-import { ringsExplorerTx, SOLANA_RINGS_ENABLED } from "@/lib/solanaRings/config";
-import { bpsPercent } from "@/lib/cashOutFee";
-import { solAccountUrl, solTokensMoved, type SolanaMetrics } from "@/lib/solanaRings/metrics";
-import { snAccountUrl, snTxUrl, STARKNET_ADMIN_ON, type AdminFeedRow, type StarknetMetrics } from "@/lib/starknetPrivacy/metrics";
-import { fmtAmount, fmtAmountLabel } from "./format";
+import { ringsExplorerTx } from "@/lib/solanaRings/config";
+import { snTxUrl, type AdminFeedRow } from "@/lib/starknetPrivacy/metrics";
 import { ArrowUpRight } from "@/components/ui/ArrowUpRight";
-
-const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
-const usdCompact = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 });
-
-export function money(v: number | null | undefined): string {
-  if (v == null) return "Not priced";
-  if (v > 0 && v < 0.01) return "<$0.01";
-  return usd.format(v);
-}
-
-function count(v: number | undefined): string {
-  return (v ?? 0).toLocaleString("en-US");
-}
-
-function dayLabel(day: string): string {
-  return new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-}
+import { useWidth } from "./charts";
+import { fmtDay, fmtUsd, fmtUsdShort, fmtWhen, n } from "./format";
+import { Empty } from "./ui";
 
 function ago(ts: number): string {
-  if (!ts) return "";
   const s = Math.max(0, Math.round(Date.now() / 1000 - ts));
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.round(s / 60)}m ago`;
@@ -65,7 +45,7 @@ function LogoPair({ id, size, dark }: { id: number; size: number; dark: boolean 
 const STARKNET_MARK = "/brand/networks/starknet.svg";
 
 /** The chain's own logo, by family, so a testnet shows its mainnet's mark; "solana" and "starknet" for theirs. */
-function ChainMark({ net, size = 28 }: { net: GloamNetwork | "solana" | "starknet"; size?: number }) {
+export function ChainMark({ net, size = 28 }: { net: GloamNetwork | "solana" | "starknet"; size?: number }) {
   if (net === "solana") return <LogoPair id={SOLANA_MARK_ID} size={size} dark />;
   if (net === "starknet" || net.family === "elysium") {
     return (
@@ -79,196 +59,244 @@ function ChainMark({ net, size = 28 }: { net: GloamNetwork | "solana" | "starkne
   return <LogoPair id={id} size={size} dark={id !== 4217} />;
 }
 
-/** A short key in the series color: identity never rides on text color. */
-function Key({ series }: { series: "in" | "out" }) {
-  return (
-    <span
-      aria-hidden
-      className="inline-block h-2.5 w-2.5 shrink-0 rounded-[3px]"
-      style={{ background: series === "in" ? "var(--chart-in)" : "var(--chart-out)" }}
-    />
-  );
-}
+/* ------------------------------------------------------------ money moved */
 
-export type VolumeDay = { day: string; inUsd: number; outUsd: number; txs: number };
+export type MoneyDay = { day: string; inUsd: number; outUsd: number };
 
-/** A round top for the axis: 1, 2, 2.5 or 5 times a power of ten. */
-function niceMax(v: number): number {
-  if (v <= 0) return 1;
-  const p = 10 ** Math.floor(Math.log10(v));
-  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p;
-  return 10 * p;
-}
+export type MovedRange = "30d" | "all";
 
-/** A bar from the baseline, 4px round at its data end, square where it meets the baseline. */
-function barPath(x: number, base: number, h: number, w: number, up: boolean): string {
-  const r = Math.min(4, h, w / 2);
-  if (up) {
-    const t = base - h;
-    return `M${x},${base}V${t + r}Q${x},${t} ${x + r},${t}H${x + w - r}Q${x + w},${t} ${x + w},${t + r}V${base}Z`;
-  }
-  const b = base + h;
-  return `M${x},${base}V${b - r}Q${x},${b} ${x + r},${b}H${x + w - r}Q${x + w},${b} ${x + w},${b - r}V${base}Z`;
+export type MovedBucket = {
+  /** The first day in the bucket. */
+  from: string;
+  /** The last day in the bucket; the same day for a day's bucket. */
+  to: string;
+  inUsd: number;
+  outUsd: number;
+};
+
+/** The Monday a UTC day's week starts on. */
+function weekOf(day: string): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  const back = (d.getUTCDay() + 6) % 7;
+  return new Date(d.getTime() - back * 86_400_000).toISOString().slice(0, 10);
 }
 
 /**
- * Money in above the line, money out below it, one pair of bars a day. The
- * direction carries which is which as much as the color does; the legend, the
- * tooltip and the table carry the values.
+ * The bars to draw: the last 30 days one a day, or every day kept added up by
+ * week (Monday to Sunday, UTC). A week cut short by the first day kept or by
+ * today covers only its own days, and its label says which.
  */
-export function VolumeChart({ days, caption }: { days: VolumeDay[]; caption: string }) {
-  // A callback ref: the plot mounts only once there are days, after the first render.
-  const [wrap, setWrap] = useState<HTMLDivElement | null>(null);
-  const [width, setWidth] = useState(640);
-  const [hover, setHover] = useState<number | null>(null);
+export function movedBuckets(days: MoneyDay[], range: MovedRange): MovedBucket[] {
+  if (range === "30d") return days.slice(-30).map((d) => ({ from: d.day, to: d.day, inUsd: d.inUsd, outUsd: d.outUsd }));
+  const out: (MovedBucket & { week: string })[] = [];
+  for (const d of days) {
+    const week = weekOf(d.day);
+    const last = out.at(-1);
+    if (last && last.week === week) {
+      last.to = d.day;
+      last.inUsd += d.inUsd;
+      last.outUsd += d.outUsd;
+    } else {
+      out.push({ week, from: d.day, to: d.day, inUsd: d.inUsd, outUsd: d.outUsd });
+    }
+  }
+  return out.map(({ from, to, inUsd, outUsd }) => ({ from, to, inUsd, outUsd }));
+}
+
+function bucketLabel(b: MovedBucket): string {
+  return b.from === b.to ? fmtDay(b.from) : `${fmtDay(b.from)} to ${fmtDay(b.to)}`;
+}
+
+/** A round step for about `parts` gridlines: 1, 2 or 5 times a power of ten. */
+function niceStep(max: number, parts: number): number {
+  const raw = max / parts;
+  if (!(raw > 0)) return 1;
+  const p = 10 ** Math.floor(Math.log10(raw));
+  for (const m of [1, 2, 5, 10]) if (m * p >= raw) return m * p;
+  return 10 * p;
+}
+
+/** A bar from the baseline up, its top corners rounded. */
+function barPath(x: number, base: number, h: number, w: number): string {
+  const r = Math.min(3, h, w / 2);
+  const t = base - h;
+  return `M${x},${base}V${t + r}Q${x},${t} ${x + r},${t}H${x + w - r}Q${x + w},${t} ${x + w},${t + r}V${base}Z`;
+}
+
+/** A short key in the series color: identity never rides on text color alone. */
+function Key({ series, children }: { series: "in" | "out"; children: string }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: series === "in" ? "var(--chart-in)" : "var(--chart-out)" }} />
+      {children}
+    </span>
+  );
+}
+
+const CHART_H = 260;
+const PAD_T = 12;
+const PAD_B = 28;
+const PAD_R = 4;
+
+/**
+ * Money in against money out: two bars side by side for each day or week,
+ * drawn to scale from $0 on a straight axis, so a quiet day looks quiet and a
+ * big one looks big. The tooltip and the table under it carry the values.
+ */
+export function MovedChart({ buckets, caption, empty }: { buckets: MovedBucket[]; caption: string; empty: string }) {
+  const [setWrap, width] = useWidth(640);
+  const [pick, setPick] = useState<number | null>(null);
   const titleId = useId();
-  useEffect(() => {
-    if (!wrap) return;
-    const ro = new ResizeObserver(([e]) => setWidth(Math.max(260, e!.contentRect.width)));
-    ro.observe(wrap);
-    return () => ro.disconnect();
-  }, [wrap]);
 
-  const H = 320;
-  const padL = 56;
-  const padR = 8;
-  const padT = 10;
-  const padB = 30;
-  const plotW = width - padL - padR;
-  const half = (H - padT - padB) / 2;
-  const mid = padT + half;
-  const top = niceMax(Math.max(0, ...days.map((d) => Math.max(d.inUsd, d.outUsd))));
-  const band = days.length ? plotW / days.length : plotW;
-  const bw = Math.max(3, Math.min(24, band * 0.56));
-  // Square-root scale: a record day still fits under the top tick, and quiet days stay visible
-  // instead of flattening into the baseline. Ticks are labelled with their real values.
-  const y = (v: number) => Math.sqrt(Math.max(0, v) / top) * (half - 1);
-  const ticks = [top, top / 4, 0, top / 4, top];
-  const every = Math.max(1, Math.ceil(days.length / Math.max(1, Math.floor(plotW / 64))));
-  const h = hover != null ? days[hover] : null;
+  const max = Math.max(0, ...buckets.map((b) => Math.max(b.inUsd, b.outUsd)));
+  const step = niceStep(max, 4);
+  const top = max > 0 ? Math.ceil(max / step) * step : step * 4;
+  const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
+  const padL = Math.max(36, 10 + 6.6 * Math.max(...ticks.map((t) => fmtUsdShort(t).length)));
+  const plotW = Math.max(60, width - padL - PAD_R);
+  const plotH = CHART_H - PAD_T - PAD_B;
+  const base = PAD_T + plotH;
+  const y = (v: number) => (Math.max(0, v) / top) * plotH;
+  const band = buckets.length ? plotW / buckets.length : plotW;
+  const gap = band > 10 ? 2 : 1;
+  const bw = Math.max(1.5, Math.min(18, (band * 0.72 - gap) / 2));
+  const last = buckets.length - 1;
+  const every = Math.max(1, Math.ceil(buckets.length / Math.max(1, Math.floor(plotW / 60))));
+  const labelled = (i: number) => i === last || (i % every === 0 && last - i >= Math.ceil(every * 0.75));
 
-  if (!days.length) return <p className="text-[14px] text-mute">No days yet</p>;
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      const d = e.key === "ArrowRight" ? 1 : -1;
+      setPick((p) => Math.max(0, Math.min(last, (p ?? last) + d)));
+    } else if (e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      setPick(e.key === "Home" ? 0 : last);
+    } else if (e.key === "Escape") {
+      setPick(null);
+    }
+  };
+
+  if (!buckets.length || max === 0) {
+    return (
+      <div className="grid place-items-center rounded-[12px] border border-dashed border-line-strong text-center text-[13px] text-mute" style={{ height: CHART_H }}>
+        <span className="px-4">{empty}</span>
+      </div>
+    );
+  }
+
+  const h = pick != null ? buckets[pick] : null;
+  // beside the picked bars, never over them: to their right, or to their left near the right edge
+  const TIP_W = 200;
+  const right = pick != null ? padL + band * (pick + 1) + 8 : 0;
+  const tipLeft = pick == null ? 0 : right + TIP_W <= width ? right : Math.max(0, padL + band * pick - 8 - TIP_W);
 
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-mute">
-        <span className="inline-flex items-center gap-2">
-          <Key series="in" />
-          Money in, deposits
-        </span>
-        <span className="inline-flex items-center gap-2">
-          <Key series="out" />
-          Money out, cash-outs
-        </span>
+        <Key series="in">In, deposits</Key>
+        <Key series="out">Out, cash-outs</Key>
       </div>
-      <div ref={setWrap} className="relative" onPointerLeave={() => setHover(null)}>
-        {/* The viewBox lets the plot scale down on a phone narrower than its 260px floor instead of clipping. */}
+      <div ref={setWrap} className="relative" onPointerLeave={() => setPick(null)}>
         <svg
-          viewBox={`0 0 ${width} ${H}`}
+          viewBox={`0 0 ${width} ${CHART_H}`}
           width={width}
-          height={H}
+          height={CHART_H}
           role="img"
           aria-labelledby={titleId}
-          className="block h-auto max-w-full"
+          tabIndex={0}
+          onKeyDown={onKey}
+          onBlur={() => setPick(null)}
+          className="block h-auto max-w-full rounded-[6px] outline-none focus-visible:ring-2 focus-visible:ring-line-strong"
         >
           <title id={titleId}>{caption}</title>
-          {ticks.map((t, i) => {
-            const yy = i < 2 ? mid - y(t) : i === 2 ? mid : mid + y(t);
+          {ticks.map((t) => {
+            const yy = base - y(t);
             return (
-              <g key={i}>
-                <line x1={padL} x2={width - padR} y1={yy} y2={yy} stroke={i === 2 ? "var(--line-strong)" : "var(--line)"} strokeWidth={1} />
+              <g key={t}>
+                <line x1={padL} x2={width - PAD_R} y1={yy} y2={yy} stroke={t === 0 ? "var(--line-strong)" : "var(--line)"} strokeWidth={1} />
                 <text x={padL - 10} y={yy} dy="0.32em" textAnchor="end" className="tnum" fontSize={11} fill="var(--faint)">
-                  {t === 0 ? "$0" : usdCompact.format(t)}
+                  {t === 0 ? "$0" : fmtUsdShort(t)}
                 </text>
               </g>
             );
           })}
-          {days.map((d, i) => {
+          {buckets.map((b, i) => {
             const cx = padL + band * i + band / 2;
-            const x = cx - bw / 2;
-            const hi = y(d.inUsd);
-            const ho = y(d.outUsd);
-            const dim = hover != null && hover !== i;
+            const hi = b.inUsd > 0 ? Math.max(1, y(b.inUsd)) : 0;
+            const ho = b.outUsd > 0 ? Math.max(1, y(b.outUsd)) : 0;
             return (
-              <g key={d.day} opacity={dim ? 0.45 : 1}>
-                {hi > 0 && <path d={barPath(x, mid - 1, Math.max(1.5, hi), bw, true)} fill="var(--chart-in)" />}
-                {ho > 0 && <path d={barPath(x, mid + 1, Math.max(1.5, ho), bw, false)} fill="var(--chart-out)" />}
-                {i % every === 0 && (
-                  <text x={cx} y={H - 8} textAnchor="middle" fontSize={11} fill="var(--faint)">
-                    {dayLabel(d.day)}
+              <g key={b.from} opacity={pick != null && pick !== i ? 0.4 : 1} className="transition-opacity duration-150 motion-reduce:transition-none">
+                {hi > 0 && <path d={barPath(cx - gap / 2 - bw, base - 0.5, hi, bw)} fill="var(--chart-in)" />}
+                {ho > 0 && <path d={barPath(cx + gap / 2, base - 0.5, ho, bw)} fill="var(--chart-out)" />}
+                {labelled(i) && (
+                  <text x={cx} y={CHART_H - 8} textAnchor={i === last && i > 0 ? "end" : "middle"} fontSize={11} fill="var(--faint)">
+                    {fmtDay(b.from)}
                   </text>
                 )}
                 <rect
                   x={padL + band * i}
-                  y={padT}
+                  y={PAD_T}
                   width={band}
-                  height={H - padT - padB}
+                  height={plotH}
                   fill="transparent"
-                  tabIndex={0}
-                  aria-label={`${dayLabel(d.day)}: ${money(d.inUsd)} in, ${money(d.outUsd)} out`}
-                  onPointerEnter={() => setHover(i)}
-                  onFocus={() => setHover(i)}
-                  onBlur={() => setHover(null)}
-                  className="outline-none"
+                  onPointerEnter={() => setPick(i)}
+                  onPointerDown={() => setPick(i)}
                 />
               </g>
             );
           })}
         </svg>
-        {h && hover != null && (
+        {h && (
           <div
-            className="pointer-events-none absolute top-1 z-10 min-w-[180px] rounded-xl border border-line bg-panel px-3.5 py-3 text-[12.5px] shadow-pop"
-            style={{
-              left: Math.min(Math.max(0, padL + band * hover + band / 2 - 90), Math.max(0, width - 190)),
-            }}
+            role="status"
+            className="pointer-events-none absolute top-2 z-10 w-[200px] rounded-xl border border-line bg-panel px-3.5 py-3 text-[12.5px] shadow-pop"
+            style={{ left: tipLeft }}
           >
-            <p className="text-mute">{dayLabel(h.day)}</p>
-            <p className="mt-2 flex items-center justify-between gap-4">
-              <span className="inline-flex items-center gap-2 text-mute">
-                <span aria-hidden className="h-0.5 w-3 rounded-full" style={{ background: "var(--chart-in)" }} />
-                In
-              </span>
-              <span className="tnum font-medium text-foreground">{money(h.inUsd)}</span>
-            </p>
-            <p className="mt-1 flex items-center justify-between gap-4">
-              <span className="inline-flex items-center gap-2 text-mute">
-                <span aria-hidden className="h-0.5 w-3 rounded-full" style={{ background: "var(--chart-out)" }} />
-                Out
-              </span>
-              <span className="tnum font-medium text-foreground">{money(h.outUsd)}</span>
-            </p>
-            <p className="mt-2 flex items-center justify-between gap-4 border-t border-line pt-2">
-              <span className="text-mute">Moved</span>
-              <span className="tnum font-medium text-foreground">{money(h.inUsd + h.outUsd)}</span>
-            </p>
-            <p className="mt-1 flex items-center justify-between gap-4">
-              <span className="text-mute">Transactions</span>
-              <span className="tnum text-foreground">{count(h.txs)}</span>
-            </p>
+            <p className="text-mute">{bucketLabel(h)}</p>
+            <dl className="tnum mt-2 space-y-1">
+              <div className="flex items-center justify-between gap-4">
+                <dt className="inline-flex items-center gap-2 text-mute">
+                  <span aria-hidden className="h-2 w-2 rounded-[2px]" style={{ background: "var(--chart-in)" }} />
+                  In
+                </dt>
+                <dd className="text-foreground">{fmtUsd(h.inUsd)}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <dt className="inline-flex items-center gap-2 text-mute">
+                  <span aria-hidden className="h-2 w-2 rounded-[2px]" style={{ background: "var(--chart-out)" }} />
+                  Out
+                </dt>
+                <dd className="text-foreground">{fmtUsd(h.outUsd)}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-4 border-t border-line pt-2">
+                <dt className="text-mute">Moved</dt>
+                <dd className="font-medium text-foreground">{fmtUsd(h.inUsd + h.outUsd)}</dd>
+              </div>
+            </dl>
           </div>
         )}
       </div>
       <details className="mt-4 text-[13px]">
-        <summary className="cursor-pointer text-mute transition-colors hover:text-foreground">Show as a table</summary>
-        <div className="mt-3 overflow-x-auto rounded-xl border border-line">
-          <table className="tnum w-full min-w-[440px] text-left text-[13.5px]">
-            <thead className="border-b border-line bg-surface">
+        <summary className="w-fit cursor-pointer text-mute transition-colors hover:text-foreground">Show as a table</summary>
+        <div className="mt-3 max-h-[360px] overflow-x-auto overflow-y-auto rounded-xl border border-line">
+          <table className="tnum w-full min-w-[420px] text-left text-[13.5px]">
+            <thead className="sticky top-0 border-b border-line bg-surface">
               <tr>
-                {["Day", "In", "Out", "Moved", "Transactions"].map((t) => (
-                  <th key={t} className="t-label px-4 py-2.5 font-medium">
+                {["When", "In", "Out", "Moved"].map((t, i) => (
+                  <th key={t} scope="col" className={`t-label px-4 py-2.5 font-medium ${i ? "text-right" : ""}`}>
                     {t}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {[...days].reverse().map((d) => (
-                <tr key={d.day} className="border-b border-line last:border-0">
-                  <td className="px-4 py-2.5 text-soft">{dayLabel(d.day)}</td>
-                  <td className="px-4 py-2.5 text-soft">{money(d.inUsd)}</td>
-                  <td className="px-4 py-2.5 text-soft">{money(d.outUsd)}</td>
-                  <td className="px-4 py-2.5 text-foreground">{money(d.inUsd + d.outUsd)}</td>
-                  <td className="px-4 py-2.5 text-soft">{count(d.txs)}</td>
+              {[...buckets].reverse().map((b) => (
+                <tr key={b.from} className="border-b border-line last:border-0">
+                  <td className="px-4 py-2.5 text-soft">{bucketLabel(b)}</td>
+                  <td className="px-4 py-2.5 text-right text-soft">{fmtUsd(b.inUsd)}</td>
+                  <td className="px-4 py-2.5 text-right text-soft">{fmtUsd(b.outUsd)}</td>
+                  <td className="px-4 py-2.5 text-right text-foreground">{fmtUsd(b.inUsd + b.outUsd)}</td>
                 </tr>
               ))}
             </tbody>
@@ -279,258 +307,113 @@ export function VolumeChart({ days, caption }: { days: VolumeDay[]; caption: str
   );
 }
 
-/**
- * "0.065 ETH, 433.48 GLOAM in; 0.065 ETH out": what moved that is not a
- * dollar stablecoin, in its own units, so a dollar figure priced at the time
- * can be checked against the chain. Null when only stablecoins moved.
- */
-function tokensMoved(m: NetworkMetrics): string | null {
-  const side = (pick: (a: NetworkMetrics["assets"][number]) => string) =>
-    m.assets
-      .filter((a) => !a.stable && Number(pick(a)) > 0)
-      .map((a) => `${fmtAmount(pick(a))} ${a.symbol}`)
-      .join(", ");
-  const inS = side((a) => a.deposited);
-  const outS = side((a) => a.cashedOut);
-  if (!inS && !outS) return null;
-  return [inS && `${inS} in`, outS && `${outS} out`].filter(Boolean).join("; ");
+/* ------------------------------------------------------------- by network */
+
+export type NetworkFigures = {
+  /** Dollars held now; null where it can't be read (a pool shared with other apps). */
+  held: number | null;
+  inUsd: number | null;
+  outUsd: number | null;
+  deposits: number;
+  cashouts: number;
+  payments: number;
+  revenue: number | null;
+};
+
+export type NetworkRow = NetworkFigures & {
+  key: string;
+  mark: GloamNetwork | "solana" | "starknet";
+  name: string;
+};
+
+/** Most held first; a network whose holdings can't be read after the rest, by money moved. */
+export function byHeld(a: NetworkRow, b: NetworkRow): number {
+  if (a.held != null && b.held != null && a.held !== b.held) return b.held - a.held;
+  if ((a.held == null) !== (b.held == null)) return a.held == null ? 1 : -1;
+  return (b.inUsd ?? 0) + (b.outUsd ?? 0) - ((a.inUsd ?? 0) + (a.outUsd ?? 0));
 }
 
-/** The four small figures at the foot of a chain card. */
-function CardFigures({ rows }: { rows: readonly (readonly [string, string, string?])[] }) {
-  return (
-    <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 text-[13px] sm:grid-cols-4">
-      {rows.map(([k, v, hint]) => (
-        <div key={k} className="min-w-0" title={hint}>
-          <dt className="text-mute">{k}</dt>
-          <dd className="tnum mt-1 truncate text-[15px] text-foreground">{v}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
+const NET_COLS = ["Held now", "In", "Out", "Deposits", "Cash-outs", "Private payments", "Revenue"] as const;
 
-/** A chain card's money moved, its share of all, and its bar. */
-function MovedFigure({ moved, totalMoved }: { moved: number | null; totalMoved: number }) {
-  const share = moved != null && totalMoved > 0 ? (moved / totalMoved) * 100 : 0;
+function figureCells(f: NetworkFigures, strong: boolean) {
+  const cell = `h-12 whitespace-nowrap px-4 text-right ${strong ? "text-foreground" : "text-soft"}`;
+  const usd = (v: number | null) => (v == null ? <span className="text-faint">Not priced</span> : fmtUsd(v));
   return (
     <>
-      <p className="t-label mt-6">Money moved</p>
-      <div className="mt-2 flex items-baseline justify-between gap-3">
-        <p className="text-[30px] font-light leading-none tracking-[-0.025em] text-foreground">{money(moved)}</p>
-        <p className="tnum text-[13px] text-mute">{totalMoved > 0 ? `${Math.round(share)}% of all` : ""}</p>
-      </div>
-      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface" aria-hidden>
-        <div className="h-full rounded-full" style={{ width: `${Math.max(share, moved ? 2 : 0)}%`, background: "var(--chart-in)" }} />
-      </div>
+      <td className={cell}>
+        {f.held == null ? (
+          <span className="text-faint" title="Held in a pool every app on this chain shares, so Gloam's part can't be read">
+            Shared pool
+          </span>
+        ) : (
+          fmtUsd(f.held)
+        )}
+      </td>
+      <td className={cell}>{usd(f.inUsd)}</td>
+      <td className={cell}>{usd(f.outUsd)}</td>
+      <td className={cell}>{n(f.deposits)}</td>
+      <td className={cell}>{n(f.cashouts)}</td>
+      <td className={cell}>{n(f.payments)}</td>
+      <td className={cell}>{usd(f.revenue)}</td>
     </>
   );
 }
 
-function plural(v: number, one: string, many: string): string {
-  return `${count(v)} ${v === 1 ? one : many}`;
-}
-
-/**
- * Solana's card, shaped like the others. Two figures differ, and say so: what
- * Gloam's users hold sits in a pool every Privacy Rings app shares, so it can't
- * be read (Net in: added and brought in, less cashed out); and Gloam charges no
- * fee there yet ($0.00, shown, not hidden). The link is Gloam's relay, the fee
- * payer on every private account's transaction.
- */
-function SolanaCard({ sol, totalMoved }: { sol: SolanaMetrics; totalMoved: number }) {
-  if (!SOLANA_RINGS_ENABLED) return null;
-  const moved = sol.revenue.depositVolume.all + sol.revenue.cashoutVolume.all;
-  const relay = sol.relays[0] ?? "";
-  const tokens = solTokensMoved(sol, fmtAmount);
-  const opened = plural(sol.accountsOpened, "account opened", "accounts opened");
-  const line = [tokens, opened, sol.bringIns ? `${count(sol.bringIns)} brought in from another chain` : null]
-    .filter(Boolean)
-    .join("; ");
-  const since = sol.addsSince ? new Date(sol.addsSince * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }) : null;
+/** One row per network, figures right-aligned, the total last. Scrolls sideways inside its own box on a narrow screen. */
+export function NetworkTable({ rows, total, empty }: { rows: NetworkRow[]; total: NetworkFigures | null; empty: string }) {
+  if (!rows.length) return <Empty>{empty}</Empty>;
   return (
-    <section className="gl-card min-w-0 p-5 sm:p-6">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <ChainMark net="solana" />
-          <h3 className="truncate text-[16px] tracking-[-0.01em] text-foreground">{sol.label}</h3>
-        </div>
-        {relay && (
-          <a href={solAccountUrl(relay)} target="_blank" rel="noreferrer" className="shrink-0 text-[12.5px] text-mute transition-colors hover:text-foreground">
-            Relay {shortAddress(relay, 4)} <ArrowUpRight />
-          </a>
+    <div className="overflow-x-auto rounded-[14px] border border-line">
+      <table className="tnum w-full min-w-[880px] text-[13.5px]">
+        <thead className="border-b border-line bg-surface">
+          <tr>
+            <th scope="col" className="t-label sticky left-0 bg-surface px-4 py-2.5 text-left font-medium">
+              Network
+            </th>
+            {NET_COLS.map((c) => (
+              <th key={c} scope="col" className="t-label whitespace-nowrap px-4 py-2.5 text-right font-medium">
+                {c}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.key} className="border-b border-line last:border-0">
+              <th scope="row" className="sticky left-0 h-12 whitespace-nowrap bg-panel px-4 text-left font-normal text-foreground">
+                <span className="inline-flex items-center gap-2.5">
+                  <ChainMark net={r.mark} size={20} />
+                  {r.name}
+                </span>
+              </th>
+              {figureCells(r, false)}
+            </tr>
+          ))}
+        </tbody>
+        {total && (
+          <tfoot className="border-t border-line-strong bg-surface">
+            <tr className="font-medium">
+              <th scope="row" className="sticky left-0 h-12 bg-surface px-4 text-left font-medium text-foreground">
+                Total
+              </th>
+              {figureCells(total, true)}
+            </tr>
+          </tfoot>
         )}
-      </div>
-      <MovedFigure moved={moved} totalMoved={totalMoved} />
-      <p className="mt-2.5 truncate text-[12.5px] text-mute" title={line}>
-        {line}
-      </p>
-      <CardFigures
-        rows={[
-          ["Net in", money(sol.netInUsd), "Added and brought in, less cashed out. What Gloam's users hold sits in a pool shared with other apps, so it can't be read."],
-          ["Private payments", count(sol.transfers)],
-          [
-            "Fees earned",
-            money(sol.revenue.fees.all),
-            sol.revenue.feeRecipient ? `${bpsPercent(sol.revenue.feeBps ?? 0)} of each cash out in the app, sent to Gloam's Solana fee address.` : "Gloam charges no fee on Solana yet.",
-          ],
-          ["Depositors", count(sol.depositors)],
-        ]}
-      />
-      <p className="mt-4 text-[12px] text-faint">
-        {sol.error ? `${sol.error} ` : ""}
-        {since ? `Adds a wallet paid for itself counted since ${since}.` : "Adds a wallet paid for itself count from the day this shipped."}
-      </p>
-    </section>
+      </table>
+    </div>
   );
 }
 
-/**
- * Starknet's card, shaped like the others. Net in stands where the others show
- * what the vault holds: Gloam's users' money sits in Starknet's canonical pool,
- * which every app shares, so it can't be read. Fees earned are what Gloam's
- * relay was paid, as charged. The link is that relay, which sends every pool
- * transaction.
- */
-function StarknetCard({ sn, totalMoved }: { sn: StarknetMetrics; totalMoved: number }) {
-  if (!STARKNET_ADMIN_ON) return null;
-  const moved = sn.revenue.depositVolume.all + sn.revenue.cashoutVolume.all;
-  const relay = sn.relays[0] ?? "";
-  const line = [
-    plural(sn.accountsOpened, "account opened", "accounts opened"),
-    sn.bringIns ? `${count(sn.bringIns)} brought in from another chain` : null,
-    sn.cctpCashouts ? `${count(sn.cctpCashouts)} cashed out to another chain` : null,
-  ]
-    .filter(Boolean)
-    .join("; ");
-  return (
-    <section className="gl-card min-w-0 p-5 sm:p-6">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <ChainMark net="starknet" />
-          <h3 className="truncate text-[16px] tracking-[-0.01em] text-foreground">{sn.label}</h3>
-        </div>
-        {relay && (
-          <a href={snAccountUrl(relay)} target="_blank" rel="noreferrer" className="shrink-0 text-[12.5px] text-mute transition-colors hover:text-foreground">
-            Relay {shortAddress(relay, 4)} <ArrowUpRight />
-          </a>
-        )}
-      </div>
-      <MovedFigure moved={moved} totalMoved={totalMoved} />
-      <p className="mt-2.5 truncate text-[12.5px] text-mute" title={line}>
-        {line}
-      </p>
-      <CardFigures
-        rows={[
-          ["Net in", money(sn.netInUsd), "Put in, less taken out (cash-outs and the fees inside the proofs). What Gloam's users hold sits in a pool every Starknet app shares, so it can't be read."],
-          ["Private payments", count(sn.transfers)],
-          ["Fees earned", money(sn.revenue.fees.all), "What Gloam's relay was paid, as charged: its fee on each add, payment and cash-out, and the fees on moving money in or out through Circle."],
-          ["Depositors", count(sn.depositors)],
-        ]}
-      />
-      {sn.error && <p className="mt-4 text-[12px] text-faint">{sn.error}</p>}
-    </section>
-  );
-}
+/* ------------------------------------------------------- recent activity */
 
-/**
- * One card per chain: what moved there, its share, and what it holds. Solana's
- * sits right after Base and Starknet's right after Solana's place, as in the
- * network menu.
- */
-export function ChainCards({
-  nets,
-  solana,
-  starknet,
-  totalMoved,
-  name,
-}: {
-  nets: NetworkMetrics[];
-  solana?: SolanaMetrics | null;
-  starknet?: StarknetMetrics | null;
-  totalMoved: number;
-  name: (m: NetworkMetrics) => string;
-}) {
-  const total = nets.length + (solana ? 1 : 0) + (starknet ? 1 : 0);
-  if (!total) return null;
-  const at = solana ? solanaSlot(nets.map((m) => m.key)) : nets.length;
-  const cards = [
-    ...nets.slice(0, at).map((m) => <EvmCard key={m.key} m={m} totalMoved={totalMoved} name={name} />),
-    ...(solana ? [<SolanaCard key="solana" sol={solana} totalMoved={totalMoved} />] : []),
-    ...(starknet ? [<StarknetCard key="starknet" sn={starknet} totalMoved={totalMoved} />] : []),
-    ...nets.slice(at).map((m) => <EvmCard key={m.key} m={m} totalMoved={totalMoved} name={name} />),
-  ];
-  return <div className={`grid grid-cols-1 gap-3 ${total > 1 ? "lg:grid-cols-2" : ""}`}>{cards}</div>;
-}
-
-function EvmCard({ m, totalMoved, name }: { m: NetworkMetrics; totalMoved: number; name: (m: NetworkMetrics) => string }) {
-  const net = getNetwork(m.key);
-  const moved = m.revenue ? m.revenue.depositVolume.all + m.revenue.cashoutVolume.all : null;
-  const tokens = tokensMoved(m);
-  return (
-    <section className="gl-card min-w-0 p-5 sm:p-6">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <ChainMark net={net} />
-          <h3 className="truncate text-[16px] tracking-[-0.01em] text-foreground">{name(m)}</h3>
-        </div>
-        <a
-          href={net.explorerAddress(m.pool)}
-          target="_blank"
-          rel="noreferrer"
-          className="shrink-0 text-[12.5px] text-mute transition-colors hover:text-foreground"
-        >
-          Vault {shortAddress(m.pool, 4)} <ArrowUpRight />
-        </a>
-      </div>
-      <MovedFigure moved={moved} totalMoved={totalMoved} />
-      {tokens && <p className="mt-2.5 truncate text-[12.5px] text-mute" title={tokens}>{tokens}</p>}
-      <CardFigures
-        rows={[
-          ["In the vault", money(m.heldUsd)],
-          ["Private payments", count(m.transfers)],
-          ["Fees earned", m.revenue ? money(m.revenue.fees.all) : "Unknown"],
-          ["Depositors", count(m.depositors)],
-        ]}
-      />
-    </section>
-  );
-}
-
-type FeedIconKind = "in" | "out" | "lock" | "new";
-
-const FEED_KIND: Record<AdminFeedRow["kind"], { title: string; icon: FeedIconKind }> = {
-  deposit: { title: "Deposit", icon: "in" },
-  cashout: { title: "Cash-out", icon: "out" },
-  transfer: { title: "Private payment", icon: "lock" },
-  trade: { title: "Private trade", icon: "lock" },
-  opened: { title: "Account opened", icon: "new" },
+const FEED_KIND: Record<AdminFeedRow["kind"], string> = {
+  deposit: "Deposit",
+  cashout: "Cash-out",
+  transfer: "Private payment",
+  trade: "Private swap",
+  opened: "Account opened",
 };
-
-function FeedIcon({ kind }: { kind: FeedIconKind }) {
-  return (
-    <span aria-hidden className={`grid h-9 w-6 shrink-0 place-items-center ${kind === "lock" ? "text-sealed" : "text-mute"}`}>
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-        {kind === "new" ? (
-          <path d="M8 3.5v9M3.5 8h9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-        ) : kind === "lock" ? (
-          <>
-            <rect x="3.5" y="7" width="9" height="6.5" rx="1.6" stroke="currentColor" strokeWidth="1.5" />
-            <path d="M5.5 7V5.4a2.5 2.5 0 0 1 5 0V7" stroke="currentColor" strokeWidth="1.5" />
-          </>
-        ) : (
-          <path
-            d={kind === "in" ? "M8 3v10M4 9l4 4 4-4" : "M8 13V3M4 7l4-4 4 4"}
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        )}
-      </svg>
-    </span>
-  );
-}
 
 /** Where a feed row happened: its network's name and its transaction on an explorer. */
 function feedPlace(r: AdminFeedRow, name: (n: GloamNetwork) => string, solanaName: string, starknetName: string): { where: string; txUrl: string } {
@@ -540,61 +423,76 @@ function feedPlace(r: AdminFeedRow, name: (n: GloamNetwork) => string, solanaNam
   return { where: name(net), txUrl: net.explorerTx(r.tx) };
 }
 
-/** The latest vault activity: public edges with their amount, private payments without one. */
-export function ActivityFeed({
+/** The asset a public row moved: from the row, or the symbol after the amount on a snapshot read before rows carried it. */
+function rowAsset(r: AdminFeedRow): string {
+  if (r.asset) return r.asset;
+  if (r.kind !== "deposit" && r.kind !== "cashout") return "";
+  return /^[\d.,<>]+\s(.+)$/.exec(r.detail)?.[1] ?? "";
+}
+
+/** The newest vault transactions: when, what, where, the asset and its dollars. Private payments show neither. */
+export function RecentActivity({
   rows,
   name,
   solanaName = "Solana",
   starknetName = "Starknet",
+  limit = 8,
 }: {
   rows: AdminFeedRow[];
   name: (n: GloamNetwork) => string;
   solanaName?: string;
   starknetName?: string;
+  limit?: number;
 }) {
-  if (!rows.length) return <p className="text-[14px] text-mute">No on-chain activity yet</p>;
+  if (!rows.length) return <Empty>No vault activity yet</Empty>;
+  const head = "t-label whitespace-nowrap px-4 py-2.5 font-medium";
   return (
-    <ul className="-my-1 divide-y divide-line">
-      {rows.slice(0, 12).map((r) => {
-        const { where, txUrl } = feedPlace(r, name, solanaName, starknetName);
-        const k = FEED_KIND[r.kind];
-        const hidden = r.kind === "transfer" || r.kind === "trade";
-        const amountless = r.kind === "opened";
-        return (
-          <li key={`${r.network}-${r.tx}-${r.block}-${r.kind}`} className="flex items-center gap-3 py-3">
-            <FeedIcon kind={k.icon} />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[14px] text-foreground">{"title" in r ? r.title : k.title}</p>
-              <p className="truncate text-[12.5px] text-mute">
-                {where}
-                {r.wallet ? ` · ${shortAddress(r.wallet, 4)}` : ""}
-                {r.ts ? ` · ${ago(r.ts)}` : ` · ${r.network === "solana" ? "slot" : "block"} ${r.block}`}
-              </p>
-            </div>
-            <div className="shrink-0 text-right">
-              <p className={`tnum text-[14px] ${hidden || amountless ? "text-faint" : "text-foreground"}`}>{hidden ? (
-                  <>
-                    <span className="sm:hidden">Hidden</span>
-                    <span className="hidden sm:inline">Amount hidden</span>
-                  </>
-                ) : amountless ? (
-                  "No amount"
-                ) : (
-                  fmtAmountLabel(r.detail)
-                )}
-              </p>
-              <a
-                href={txUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="text-[12px] text-mute transition-colors hover:text-foreground"
-              >
-                View <ArrowUpRight />
-              </a>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+    <div className="overflow-x-auto rounded-[14px] border border-line">
+      <table className="tnum w-full min-w-[600px] text-[13.5px]">
+        <thead className="border-b border-line bg-surface">
+          <tr>
+            <th scope="col" className={`${head} text-left`}>When</th>
+            <th scope="col" className={`${head} text-left`}>What</th>
+            <th scope="col" className={`${head} text-left`}>Network</th>
+            <th scope="col" className={`${head} text-left`}>Asset</th>
+            <th scope="col" className={`${head} text-right`}>USD</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.slice(0, limit).map((r) => {
+            const { where, txUrl } = feedPlace(r, name, solanaName, starknetName);
+            const hidden = r.kind === "transfer" || r.kind === "trade";
+            const what = "title" in r ? r.title : FEED_KIND[r.kind];
+            return (
+              <tr key={`${r.network}-${r.tx}-${r.block}-${r.kind}`} className="border-b border-line last:border-0">
+                <td className="h-11 whitespace-nowrap px-4 text-mute" title={r.ts ? fmtWhen(r.ts) : undefined}>
+                  {r.ts ? ago(r.ts) : `${r.network === "solana" ? "Slot" : "Block"} ${r.block}`}
+                </td>
+                <td className="whitespace-nowrap px-4">
+                  <a href={txUrl} target="_blank" rel="noreferrer" className="text-foreground transition-colors hover:text-mute">
+                    {what} <ArrowUpRight />
+                  </a>
+                </td>
+                <td className="whitespace-nowrap px-4 text-soft">{where}</td>
+                <td className="whitespace-nowrap px-4 text-soft">{hidden ? <span className="text-faint">Hidden</span> : rowAsset(r)}</td>
+                <td className="whitespace-nowrap px-4 text-right text-foreground">
+                  {hidden ? (
+                    <span className="text-faint">Hidden</span>
+                  ) : r.kind === "opened" ? (
+                    ""
+                  ) : r.usd != null ? (
+                    fmtUsd(r.usd)
+                  ) : r.usd === null ? (
+                    <span className="text-faint">Not priced</span>
+                  ) : (
+                    ""
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }

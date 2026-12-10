@@ -42,12 +42,19 @@ limits, on Robinhood Chain (`4663`) and Tempo (`4217`). Base (`8453`) and Ethere
 - [x] Emergency path: `lowerDepositLimit(asset, 0, 0)` closes deposits at once
       (no timelock); withdrawals and private transfers keep working. Raising a
       limit or listing an asset takes the 3-day timelock
-- [x] Transfer ownership to a multisig (`NEW_OWNER`, then `acceptOwnership()`). The
+- [x] Transfer ownership (`NEW_OWNER`, then `acceptOwnership()`). The
       script refuses a `NEW_OWNER` with no code unless `NEW_OWNER_EOA=1`. At launch the
       owner and fee recipient was one wallet (`0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8`);
       fees go to the treasury `0xB3900ac9350903218e4c7597bAb0f008F01B30B8` since 24 Oct 2026
-      (through the timelock), and the multisig is planned. Deployed 21 Oct 2026 on both chains (pool
-      `0x39e28cde55cab798874746ac52cb4b5cc99a0194`); that wallet accepted ownership on both the same morning
+      (through the timelock). Deployed 21 Oct 2026 on both chains (pool
+      `0x39e28cde55cab798874746ac52cb4b5cc99a0194`); that wallet accepted ownership on both the same morning.
+      Today every mainnet vault, the original and the post-quantum one alike, is owned by a
+      `VaultOwnerGuard` that cannot replace a proof checker or hand the vault on: the guard
+      `0x183e915113cbeF42Bc15a342EC48307e184ECEAB` holds the first four since 12 Nov 2026, and the
+      Elysium and BNB Chain vaults and each post-quantum vault have had their own guard since
+      their deploy (`deployments/pq-plan.json`). The Gloam Owner Safe
+      `0x8E74b2b85b40f36771f92392b42BBaeacDC75507` (2 of 3) controls the guards on Robinhood
+      Chain, Tempo, Base, Ethereum and BNB Chain; the owner wallet controls Elysium's
 - [x] After the broadcast the script reads every setting back and fails on a mismatch:
       deposit limits on, setup ended, shield verifier and spend verifier as deployed, fee
       at most 1%, and the key gate again on the pool's own verifiers. If it fails, do
@@ -120,9 +127,10 @@ Runbook: [`DEPLOY-ELYSIUM.md`](../DEPLOY-ELYSIUM.md).
 - [ ] Independent external review of pool, verifiers, circuits
 - [x] Fix critical/high findings from the internal review
 - [ ] Threat model sign-off (anonymity set, owner keys, note custody)
-- [ ] Outside review of `src/VaultOwnerGuard.sol`, then the handover on all four
-      chains (the owner guard section of [`DEPLOY.md`](../DEPLOY.md)). It is one-way.
-      The Elysium vault was born guarded on 9 Nov 2026, before that review
+- [ ] Outside review of `src/VaultOwnerGuard.sol`. The handover did not wait for it: it is
+      one-way, done on the first four chains on 12 Nov 2026 (the owner guard section of
+      [`DEPLOY.md`](../DEPLOY.md)), and the Elysium, BNB Chain and post-quantum vaults were
+      born guarded
 
 ## 4. Ops
 
@@ -133,10 +141,10 @@ Runbook: [`DEPLOY-ELYSIUM.md`](../DEPLOY-ELYSIUM.md).
 ## Explicit non-claims
 
 - No full external audit: Kann Audits reviewed the vault contracts only (report, 1 November 2026). The swap routers, circuits, app and relay were not part of it
-- Mainnet runs with deposit limits on and one owner wallet until the multisig (on Elysium the
-  wallet is the guard's controller)
-- Until the owner guard holds a vault, its owner can replace a proof checker through
-  the 3-day timelock: read `owner()`. After that a proof checker cannot be patched,
-  only left behind for a new vault
+- Mainnet runs with deposit limits on. Every mainnet vault is owned by a `VaultOwnerGuard`,
+  controlled by the Gloam Owner Safe (2 of 3), or on Elysium by the owner wallet
+- No one can replace a proof checker on a vault the owner guard holds: read `owner()`. A
+  proof checker cannot be patched, only left behind for a new vault, as the post-quantum
+  move did
 - Private trading is not on mainnet (`ShieldPoolPayments` has no swap code)
 - Dev zkeys must not be used on mainnet

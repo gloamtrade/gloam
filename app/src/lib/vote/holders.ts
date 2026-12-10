@@ -161,13 +161,3 @@ export async function listHolders(): Promise<HolderRecord[]> {
   return out.sort((a, b) => b.lastSeen - a.lastSeen);
 }
 
-/** The admin export: one row per connected wallet. `voted` is the votes it has a ballot in now. */
-export function holdersCsv(rows: (HolderRecord & { voted: string[] })[]): string {
-  const cell = (s: string) => `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
-  const iso = (t: number | null) => (t ? new Date(t).toISOString() : "");
-  const header = ["wallet", "first_seen_utc", "last_seen_utc", "visits", "snapshot_gloam_wei", "current_gloam_wei", "current_read_utc", "eligible", "excluded", "voted"];
-  const lines = rows.map((h) =>
-    [h.address, iso(h.firstSeen), iso(h.lastSeen), String(h.visits), h.snapshot, h.current ?? "", iso(h.currentAt), h.eligible ? "yes" : "no", h.excluded ?? "", h.voted.join(" ")].map(cell),
-  );
-  return [header.map(cell), ...lines].map((r) => r.join(",")).join("\r\n") + "\r\n";
-}

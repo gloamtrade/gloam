@@ -56,10 +56,12 @@ export function feeLabel(kind: FeeKind, fees: FeeSetting): string {
   return `${(bps / 100).toFixed(2)}% of each ${kind === "cash_out" ? "cash out" : "deposit"}`;
 }
 
-/** Where a partner's fees arrive, by chain ("robinhood", "tempo", "base", "ethereum") or network key. */
+/**
+ * Where a partner's fees arrive, by chain ("robinhood", "elysium", "bnb": every
+ * network of that chain) or network key ("elysium-mainnet": that network only).
+ * Which chains the dashboard asks about: lib/partnerNetworks partnerFeeChains.
+ */
 export type FeeAddresses = Partial<Record<string, string>>;
-
-export const FEE_CHAINS = ["robinhood", "tempo", "base", "ethereum"] as const;
 
 /** The partner's Gloam address for fees on a network, or null. */
 export function feeAddressFor(feeTo: FeeAddresses | null | undefined, net: Pick<GloamNetwork, "key" | "family">): string | null {

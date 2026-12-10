@@ -122,8 +122,6 @@ export function MetricCard({
   );
 }
 
-export type StreamRow = { key: string; node: ReactNode };
-
 export function StreamCard({
   icon,
   title,

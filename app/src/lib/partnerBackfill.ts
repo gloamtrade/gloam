@@ -3,9 +3,11 @@
  * receiving addresses (lib/partnerAddresses), counted to that partner with
  * source "chain". Admin-started, server side, read-only on chain. Server only.
  *
- * On every mainnet with a vault it reads the vault's Unshielded logs from the
+ * On every mainnet with a vault it reads each vault's Unshielded logs from that
  * vault's deploy block (lib/networks, the same blocks as contracts/deployments)
- * up to the chain's head, one address and one topic per query (Robinhood Chain's
+ * up to the chain's head: a network that moved to its post-quantum vault has two
+ * (lib/pqVaults vaultsOf), the new one and the old one whose notes still pay
+ * out, and both are read, one address and one topic per query (Robinhood Chain's
  * RPC allows no more over a wide range), in spans each chain's RPC accepts; a
  * span the node calls too wide is halved (lib/logRange). For each cash out:
  *  - it paid a partner's proven address: the receipt is read and checked like a
@@ -29,9 +31,11 @@
  * Nothing about who sent the money is read into storage: not the transaction's
  * sender, not the relay, not the paying wallet.
  *
- * A pass stops starting new spans when its time budget runs out; each chain's
- * cursor (backfill:cursor:<chainId>) keeps where it got to, and the next pass picks
- * up there. A span where a receipt could not be read is not passed: the cursor
+ * A pass stops starting new spans when its time budget runs out; each vault's
+ * cursor (backfill:cursor:<chainId>:<vault>) keeps where it got to, and the next
+ * pass picks up there. A vault with no cursor of its own yet (the one-per-chain
+ * cursors before the move) is read from its deploy block: reading a span again
+ * counts nothing twice, while picking up from another vault's cursor could skip one. A span where a receipt could not be read is not passed: the cursor
  * stays before it. A dry run reads the same and writes nothing.
  */
 import { createHash } from "crypto";
@@ -45,6 +49,7 @@ import { linkNullifierHash } from "./partnerCode";
 import { classify, settleLinkTx, type AttributionReceipt } from "./partnerAttribution";
 import { relayPublicClient } from "./relay/server";
 import type { GloamNetwork, NetworkKey } from "./networks";
+import { oldVaultNetwork, vaultsOf } from "./pqVaults";
 
 /** First span per query; a range error halves it. Robinhood Chain takes wide spans for one address and one topic. */
 export const BACKFILL_SPAN: Record<number, bigint> = { 4663: 5_000_000n };
@@ -57,7 +62,7 @@ export type UnshieldLog = { txHash: Hex; blockNumber: bigint; nullifier: Hex; as
 
 export type BackfillDeps = {
   head: (net: GloamNetwork) => Promise<bigint>;
-  /** The vault's Unshielded logs in [from, to]: one address, one topic. */
+  /** The Unshielded logs of the vault `net.pool` in [from, to]: one address, one topic. */
   unshielded: (net: GloamNetwork, from: bigint, to: bigint) => Promise<UnshieldLog[]>;
   receipt: (net: GloamNetwork, hash: Hex) => Promise<AttributionReceipt | null>;
   blockTime: (net: GloamNetwork, block: bigint) => Promise<number>;
@@ -70,8 +75,9 @@ export type BackfillDeps = {
   registered: (chainId: number, logs: { txHash: Hex; nullifier: Hex }[]) => Promise<boolean[]>;
   /** Counts a registered transaction to its link (lib/partnerAttribution settleLinkTx). */
   settle: (net: GloamNetwork, hash: Hex) => Promise<void>;
-  readCursor: (chainId: number) => Promise<bigint | null>;
-  writeCursor: (chainId: number, block: bigint) => Promise<void>;
+  /** Where the last pass over this vault got to. */
+  readCursor: (chainId: number, vault: Address) => Promise<bigint | null>;
+  writeCursor: (chainId: number, block: bigint, vault: Address) => Promise<void>;
   now: () => number;
 };
 
@@ -127,12 +133,12 @@ export const backfillDeps: BackfillDeps = {
   settle: async (net, hash) => {
     await settleLinkTx({ chainId: net.chainId, txHash: hash });
   },
-  readCursor: async (chainId) => {
-    const v = await kv1(["GET", k("backfill", "cursor", chainId)]);
+  readCursor: async (chainId, vault) => {
+    const v = await kv1(["GET", k("backfill", "cursor", chainId, vault.toLowerCase())]);
     return typeof v === "string" && /^\d+$/.test(v) ? BigInt(v) : null;
   },
-  writeCursor: async (chainId, block) => {
-    await kv1(["SET", k("backfill", "cursor", chainId), block.toString()]);
+  writeCursor: async (chainId, block, vault) => {
+    await kv1(["SET", k("backfill", "cursor", chainId, vault.toLowerCase()), block.toString()]);
   },
   now: () => Date.now(),
 };
@@ -175,6 +181,10 @@ export type BackfillMatch = {
 export type ChainScan = {
   network: NetworkKey;
   chainId: number;
+  /** The vault read. */
+  vault: Address;
+  /** The old vault of a network that moved to its post-quantum one. */
+  oldVault: boolean;
   from: string;
   to: string;
   /** The last block read; `to` when `done`. */
@@ -221,8 +231,9 @@ export function bookFingerprint(book: Map<number, Map<string, string>>): string 
 class ReceiptUnread extends Error {}
 
 /**
- * One pass over every mainnet (or `chains`). `book`: chainId to (lowercase
- * address to partner id), proven addresses only. Stops starting new spans after `budgetMs`.
+ * One pass over every vault of every mainnet (or of `chains`). `book`: chainId to
+ * (lowercase address to partner id), proven addresses only. Stops starting new
+ * spans after `budgetMs`.
  */
 export async function runBackfill(
   opts: { dryRun: boolean; from: "deploy" | "cursor"; book: Map<number, Map<string, string>>; budgetMs: number; chains?: number[] },
@@ -231,18 +242,36 @@ export async function runBackfill(
   const started = deps.now();
   const deadline = started + opts.budgetMs;
   const nets = addressChains().filter((n) => !opts.chains || opts.chains.includes(n.chainId));
+  // each vault of each network: the network as that vault (`pool`) for reading its logs, the
+  // whole network (every vault) for reading a receipt, counting and settling
+  const units = nets.flatMap((net) =>
+    vaultsOf(net).map((v) => ({ net, view: v.legacy ? oldVaultNetwork(net)! : net, vault: v }))
+  );
   const matches: BackfillMatch[] = [];
   const addresses = [...opts.book.values()].reduce((s, m) => s + m.size, 0);
 
   const chains = await Promise.all(
-    nets.map(async (net): Promise<ChainScan> => {
+    units.map(async ({ net, view, vault }): Promise<ChainScan> => {
       const t0 = deps.now();
-      const scan: ChainScan = { network: net.key, chainId: net.chainId, from: "", to: "", scannedTo: "", done: false, queries: 0, logs: 0, matches: 0, ms: 0 };
+      const scan: ChainScan = {
+        network: net.key,
+        chainId: net.chainId,
+        vault: vault.pool,
+        oldVault: vault.legacy,
+        from: "",
+        to: "",
+        scannedTo: "",
+        done: false,
+        queries: 0,
+        logs: 0,
+        matches: 0,
+        ms: 0,
+      };
       try {
-        const deploy = net.deployBlock!;
-        const cursor = opts.from === "cursor" ? await deps.readCursor(net.chainId) : null;
+        const deploy = vault.deployBlock;
+        const cursor = opts.from === "cursor" ? await deps.readCursor(net.chainId, vault.pool) : null;
         const from = cursor != null && cursor >= deploy ? cursor + 1n : deploy;
-        const head = await deps.head(net);
+        const head = await deps.head(view);
         scan.from = from.toString();
         scan.to = head.toString();
         scan.scannedTo = (from - 1n).toString();
@@ -251,7 +280,7 @@ export async function runBackfill(
         for (let a = from; a <= head; a += span) {
           if (deps.now() > deadline) break;
           const b = a + span - 1n > head ? head : a + span - 1n;
-          const logs = await deps.unshielded(net, a, b);
+          const logs = await deps.unshielded(view, a, b);
           scan.queries++;
           scan.logs += logs.length;
           const others = logs.filter((l) => !mine.has(l.to.toLowerCase()));
@@ -268,7 +297,7 @@ export async function runBackfill(
           }
           // every receipt of this span was read: it is passed
           scan.scannedTo = b.toString();
-          if (!opts.dryRun) await deps.writeCursor(net.chainId, b);
+          if (!opts.dryRun) await deps.writeCursor(net.chainId, b, vault.pool);
         }
         scan.done = BigInt(scan.scannedTo) >= head;
       } catch (e) {

@@ -62,11 +62,13 @@ import { hashNumbers, jsonOf, k, kv, kv1, type KvCommand } from "./partnersKv";
 import { randomId } from "./apiKeys";
 import { isDollarStable, shieldTokensFor, supportsNativeShield } from "./tokens";
 import { isValidReceiveTag } from "./receiveTag";
-import { FEE_CHAINS, type FeeAddresses } from "./partnerFeeMath";
+import type { FeeAddresses } from "./partnerFeeMath";
 import { ringsAssets, RINGS_SOL_MINT } from "./solanaRings/config";
 import {
+  isPartnerFeeKey,
   isPartnerNetworkKey,
   isSolanaPartnerKey,
+  partnerFeeKeyLabel,
   partnerNet,
   partnerNetForChain,
   PARTNER_NETWORK_KEYS,
@@ -255,8 +257,8 @@ export type Partner = {
   fees: PartnerFees;
   /**
    * The partner's Gloam address (gloamr1.…) where its fees arrive, by chain
-   * ("robinhood", "tempo", "base", "ethereum") or network key. No address on a
-   * network: no fee is added there.
+   * ("robinhood", "elysium", "bnb") or network key (lib/partnerNetworks
+   * isPartnerFeeKey). No address on a network: no fee is added there.
    */
   feeTo?: FeeAddresses;
   /**
@@ -350,16 +352,14 @@ export function validateFeeTo(input: unknown, base: FeeAddresses = {}): FeeAddre
   if (typeof input !== "object") throw new PartnerError("Fee addresses must be an object.", 400, "bad_fee_to");
   const out: FeeAddresses = { ...base };
   for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
-    if (!isNetworkKey(key) && !(FEE_CHAINS as readonly string[]).includes(key)) {
-      throw new PartnerError(`Unknown network "${key.slice(0, 24)}".`, 400, "bad_fee_to");
-    }
+    if (!isPartnerFeeKey(key)) throw new PartnerError(`Unknown network "${key.slice(0, 24)}".`, 400, "bad_fee_to");
     if (value === null || value === "") {
       delete out[key];
       continue;
     }
     if (typeof value !== "string" || !isValidReceiveTag(value)) {
       throw new PartnerError(
-        `The ${getNetwork(key as NetworkKey).label} fee address must be a Gloam address (gloamr1.…). Copy it from Receive in the Gloam app.`,
+        `The ${partnerFeeKeyLabel(key)} fee address must be a Gloam address (gloamr1.…). Copy it from Receive in the Gloam app.`,
         400,
         "bad_fee_to"
       );

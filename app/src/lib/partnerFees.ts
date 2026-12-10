@@ -22,11 +22,12 @@
  * Never the user's note, wallet or IP, and never the payment the fee went with.
  */
 import { getAddress, isAddress, type Address, type Hex } from "viem";
-import { assetInfo, priceMicrosFor, toMicroUnits, tierOf, type Partner, type Tier } from "./partners";
+import { assetInfo, priceMicrosFor, toMicroUnits, tierOf, utcDay, type Partner, type Tier } from "./partners";
 import { hashNumbers, jsonOf, k, kv, kv1, type KvCommand } from "./partnersKv";
 import { feeAddressFor, feeDue, FEE_KINDS, type FeeKind } from "./partnerFeeMath";
 import { getNetwork, NETWORK_KEYS, type GloamNetwork } from "./networks";
-import { classifyVaultTx, type ReceiptLog } from "./partnerVerify";
+import { classifyVaultTxOn, type ReceiptLog } from "./partnerVerify";
+import { vaultsOf } from "./pqVaults";
 import { EVERY_SWAP_ROUTER, swapRoutersOn } from "./vaultSwap";
 import { randomId } from "./apiKeys";
 import { logSafe } from "./logSafe";
@@ -220,6 +221,36 @@ export async function readAllFeesCharged(ids: string[], tier: Tier = "mainnet"):
   return Object.fromEntries(ids.map((id, i) => [id, summarizeFees(hashNumbers(res[i]), tier)]));
 }
 
+/** One UTC day's fees charged on a tier: how many landed, and the USD of the priced ones (0 on testnet). */
+export type FeeDay = { day: string; count: number; usd: number };
+
+/**
+ * Fees charged per UTC day over `days` (oldest first), from the fee log, one tier
+ * only: each fee on the day it landed, with the amount the client reported, like
+ * the totals in readFeesCharged. The log keeps the latest FEELOG_MAX fees of every
+ * tier: `complete` is false when it no longer reaches back to the first day, so
+ * the earliest days may be missing some. Pure.
+ */
+export function feesByDay(log: FeeRecord[], tier: Tier, days: string[]): { daily: FeeDay[]; complete: boolean } {
+  const byDay = new Map<string, FeeDay>(days.map((day) => [day, { day, count: 0, usd: 0 }]));
+  for (const r of log) {
+    if (tierOf(r.network as never) !== tier) continue;
+    const cell = byDay.get(utcDay(r.ts));
+    if (!cell) continue;
+    cell.count += 1;
+    if (tier !== "testnet" && typeof r.usd === "number" && Number.isFinite(r.usd)) cell.usd = Math.round((cell.usd + r.usd) * 1e6) / 1e6;
+  }
+  const start = days[0] ? Date.parse(`${days[0]}T00:00:00Z`) : 0;
+  return { daily: [...byDay.values()], complete: log.length < FEELOG_MAX || log.some((r) => r.ts < start) };
+}
+
+/** feesByDay from this partner's fee log. */
+export async function readFeesDaily(partnerId: string, tier: Tier, days: string[]): Promise<{ daily: FeeDay[]; complete: boolean }> {
+  const raw = await kv1(["LRANGE", k("feelog", partnerId), 0, FEELOG_MAX - 1]);
+  const log = (Array.isArray(raw) ? raw : []).map((r) => jsonOf<FeeRecord>(r)).filter((r): r is FeeRecord => Boolean(r));
+  return feesByDay(log, tier, days);
+}
+
 export async function readFeeLog(partnerId: string, tier: Tier = "mainnet", n = 50): Promise<FeeRecord[]> {
   const raw = await kv1(["LRANGE", k("feelog", partnerId), 0, FEELOG_MAX - 1]);
   return (Array.isArray(raw) ? raw : [])
@@ -260,7 +291,8 @@ export async function settleFeeAfterSend(
   try {
     const r = await deps.receipt(args.net, args.hash);
     if (!r || r.status !== "success") return null;
-    const facts = classifyVaultTx(r.logs, { pool: args.net.pool!, routers: swapRoutersOn(args.net.chainId).map((x) => x.address), anyRouter: EVERY_SWAP_ROUTER });
+    // in either vault of a network that moved (lib/pqVaults): a fee paid from a note left in the old one counts too
+    const facts = classifyVaultTxOn(r.logs, { pools: vaultsOf(args.net).map((v) => v.pool), routers: swapRoutersOn(args.net.chainId).map((x) => x.address), anyRouter: EVERY_SWAP_ROUTER });
     if (!facts.ok || facts.kind !== "private_payment") return null;
     return await recordFeeCharged({ ...args, txHash: args.hash, ts: deps.now() });
   } catch (e) {

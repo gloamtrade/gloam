@@ -557,8 +557,15 @@ function ActivityCard({ ledger }: { ledger: Ledger }) {
 function ContractsCard({ ledger }: { ledger: Ledger }) {
   const n = getNetwork(ledger.network);
   const router = vaultSwapRouter(n.chainId);
+  const moved = ledger.legacyPool ? n.moveRouter : null;
   const rows = [
     { name: "Vault", what: "Holds every private balance", address: ledger.pool },
+    ...(ledger.legacyPool
+      ? [{ name: "Old vault", what: "Balances not moved to the new vault yet. Counted together with it", address: ledger.legacyPool }]
+      : []),
+    ...(moved
+      ? [{ name: "Move router", what: "Moves a balance from the old vault to the new one. A move is not counted as a deposit or a cash-out", address: moved }]
+      : []),
     ...(ledger.memo ? [{ name: "Payment messages", what: "Encrypted heads-ups for recipients", address: ledger.memo }] : []),
     ...(router
       ? [{ name: "Swap router", what: "Private swaps. Each one counts here as a cash-out and a deposit", address: router }]
@@ -596,7 +603,9 @@ function ContractsCard({ ledger }: { ledger: Ledger }) {
         ))}
       </ul>
       <p className="border-t border-line px-5 py-3 text-[12.5px] leading-relaxed text-mute sm:px-6">
-        Counted from block {intFmt.format(Number(ledger.fromBlock))}, when this vault went live.
+        {ledger.legacyPool
+          ? `Counted from block ${intFmt.format(Number(ledger.fromBlock))}, when the old vault went live, with both vaults added together.`
+          : `Counted from block ${intFmt.format(Number(ledger.fromBlock))}, when this vault went live.`}
       </p>
     </div>
   );

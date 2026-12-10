@@ -39,32 +39,38 @@ export default function DisclosuresPage() {
         {ARC ? `, and since ${ARC_LIVE_SINCE} the pool on Arc` : ""}.
         The contracts were reviewed internally before launch. Kann Audits then
         reviewed the vault contracts (<Link href="/security">report, 1 November
-        2026</Link>) and found no Critical, High or Medium issues. Its findings
-        are acknowledged and not fixed; changes land in the next vault. The
-        swap routers, circuits, app and relay were not part of that review
-        {PQ_MAINNET ? ", nor were the post-quantum verifiers and move routers" : ""}.
+        2026</Link>) and found no Critical, High or Medium issues.
+        {PQ_MAINNET
+          ? " The post-quantum vaults run the same vault code, so none of its findings is fixed in them; the security page gives each finding's status."
+          : " Its findings are acknowledged and not fixed; changes land in the next vault."}{" "}
+        The swap routers, circuits, app and relay were not part of that review
+        {PQ_MAINNET ? ", nor were the post-quantum verifiers, the move routers and GloamProofStage, which have not had an outside review yet" : ""}.
       </p>
       <p>
-        Deposits have limits: 50,000 per deposit and 2,500,000
-        in total for each stablecoin, 20 per deposit and 1,000 in total for ETH
-        on Base and Ethereum, and 2,500,000 per deposit and 25,000,000 in total
-        for $GLOAM{ELYSIUM ? ", and 500 per deposit and 25,000 in total for USDC on Elysium" : ""}
-        {BNB ? ". On BNB Chain, USDT, USDC and BNB have no deposit limit, and BDX is capped at 100,000 per deposit and 2,000,000 in total" : ""}
-        {ARC ? ". On Arc the vault takes USDC only; the app shows its limit before you sign" : ""}. Cash outs and
+        Deposits have limits, set for each asset. On Robinhood Chain, Tempo,
+        Base and Ethereum the stablecoins, $GLOAM and ETH have no deposit limit
+        today, except ETH on Robinhood Chain, capped at 11 per deposit and 110
+        in total; AI there is capped at 400,000 per deposit and 4,000,000 in
+        total, and ORBIO at 1,000,000 and 10,000,000.
+        {ELYSIUM ? " On Elysium, USDC is capped at 500 per deposit and 25,000 in total, HYPE at 12 and 600, KNTQ at 1,400 and 70,000, and CLOAK at 10,000,000 and 100,000,000." : ""}
+        {BNB ? " On BNB Chain, USDT, USDC and BNB have no deposit limit, and BDX is capped at 100,000 per deposit and 2,000,000 in total." : ""}
+        {ARC ? " On Arc the vault takes USDC only; the app shows its limit before you sign." : ""} Cash outs and
         private payments are never limited.
         Direct deposits and private payments are free; a cash out costs {CASH_OUT_FEE_PERCENT} of
         its amount. Money bridged in from another chain pays the bridge&apos;s
         fees, shown before you send.
       </p>
       <p>
-        The owner is a single wallet (a multisig is planned), cash-out fees go
+        Each mainnet vault{PQ_MAINNET ? ", the original and the post-quantum vault alike," : ""} is
+        owned by a guard contract run by a 2 of 3 multisig
+        {ELYSIUM ? " (on Elysium, by a single wallet)" : ""}, cash-out fees go
         to a separate treasury wallet since 24 October 2026, and the Gloam team
         runs the relay. The relay only submits
         transactions that are already proven and pays their network fee; it
         cannot move or redirect money. No function lets the team take pooled
-        funds. Raising limits, adding assets or changing verifiers waits a
-        public three-day timelock; the owner can lower limits or close
-        deposits at once.
+        funds. Raising limits or adding assets waits a public three-day
+        timelock, and the guard cannot change a vault&apos;s verifiers or hand
+        the vault on; the owner can lower limits or close deposits at once.
         {ELYSIUM &&
           " Elysium's vault is owned by a guard contract from its deploy: its verifiers can never be changed, and its limits and fee change only through the same three-day timelock."}
         {BNB &&

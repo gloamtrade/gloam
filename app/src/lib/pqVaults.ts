@@ -113,6 +113,32 @@ export function oldVaultNetwork<N extends { pool: Address | null; deployBlock: b
   return { ...net, pool: old.pool, deployBlock: old.deployBlock, proofSystem: "groth16", legacyVault: null, moveRouter: null };
 }
 
+/** One vault a network serves: its address, the block it was deployed at, and whether it is the old one a move left behind. */
+export type ServedVault = { pool: Address; deployBlock: bigint; legacy: boolean };
+
+/**
+ * Every vault a network serves, the current one first: its own (`pool`), then,
+ * once it moved, the old one (`legacyVault`), whose notes can still be paid out
+ * or sent. Whatever reads what happened on a network (partner counts, the
+ * on-chain match) reads both.
+ */
+export function vaultsOf(net: { pool: Address | null; deployBlock: bigint | null; legacyVault?: LegacyVault | null }): ServedVault[] {
+  const out: ServedVault[] = [];
+  if (net.pool && net.deployBlock !== null) out.push({ pool: net.pool, deployBlock: net.deployBlock, legacy: false });
+  if (net.legacyVault) out.push({ pool: net.legacyVault.pool, deployBlock: net.legacyVault.deployBlock, legacy: true });
+  return out;
+}
+
+/**
+ * Every move router this build knows (the SDK's PQ_VAULTS): a note one of them
+ * puts into a new vault is a moved note, never anyone's deposit.
+ */
+export function everyMoveRouter(): Address[] {
+  return Object.values(pqTable())
+    .map((v) => v?.router)
+    .filter((r): r is string => typeof r === "string" && /^0x[0-9a-fA-F]{40}$/.test(r)) as Address[];
+}
+
 /** The proof system of a vault on a chain, by address: the new vault is post-quantum, any other Groth16. */
 export function proofSystemFor(net: { chainId: number; pool: string | null; proofSystem?: ProofSystem; legacyVault?: LegacyVault | null }, pool?: string | null): ProofSystem {
   const p = (pool ?? net.pool)?.toLowerCase();

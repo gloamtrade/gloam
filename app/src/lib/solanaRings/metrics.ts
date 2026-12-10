@@ -418,7 +418,7 @@ export function solanaFigures(input: SolanaInput): SolanaMetrics {
     sinceLaunch: dayRows(launch, input.launchDays),
     users: { d1: users.d1.size, d7: users.d7.size, d30: users.d30.size, all: users.all.size },
     revenue,
-    recent: feedRows(counted),
+    recent: feedRows(counted, input.price),
     addsSince: input.addsSince,
     lastSlot: input.lastSlot,
     readMs: input.readMs,
@@ -444,7 +444,7 @@ const FEED: Partial<Record<SolKind, { kind: SolanaFeedRow["kind"]; title: string
 };
 
 /** The newest rows for the latest-activity feed: amounts on adds, bring-ins and cash-outs only. */
-function feedRows(events: SolEvent[]): SolanaFeedRow[] {
+function feedRows(events: SolEvent[], price: SolUnitPrice): SolanaFeedRow[] {
   return events
     .filter((e) => FEED[e.k])
     .slice(-RECENT_KEEP)
@@ -452,9 +452,17 @@ function feedRows(events: SolEvent[]): SolanaFeedRow[] {
     .map((e) => {
       const f = FEED[e.k]!;
       const info = e.m ? solAsset(e.m, e.d) : null;
-      const detail = info && e.k !== "pay" && e.k !== "open" ? `${solUnits(big(e.v), info.decimals)} ${info.symbol}` : f.title;
+      const moved = info && e.k !== "pay" && e.k !== "open" ? info : null;
+      const detail = moved ? `${solUnits(big(e.v), moved.decimals)} ${moved.symbol}` : f.title;
       const wallet = e.k === "add" || e.k === "cashout" ? (e.w ?? null) : e.k === "bring" || e.k === "open" ? (e.acct ?? null) : null;
-      return { network: "solana", kind: f.kind, title: f.title, tx: e.sig, block: String(e.slot), ts: e.ts, wallet, detail };
+      const row: SolanaFeedRow = { network: "solana", kind: f.kind, title: f.title, tx: e.sig, block: String(e.slot), ts: e.ts, wallet, detail };
+      if (moved && e.m) {
+        const units = Number(formatUnits(big(e.v), moved.decimals));
+        const p = moved.stable ? 1 : price(e.m, e.ts).usd;
+        row.asset = moved.symbol;
+        row.usd = p == null ? null : units * p;
+      }
+      return row;
     });
 }
 

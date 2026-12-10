@@ -11,6 +11,10 @@ export const maxDuration = 60;
  * Public vault figures per network, as /transparency shows them: what each
  * vault holds, and counts of deposits, private transfers, cash outs and payment
  * messages. Aggregates only; no wallet lists. Cached about a minute.
+ *
+ * A network that moved to its post-quantum vault counts both vaults together:
+ * `pool` is the vault in use, `oldPool` the one before it, where notes not moved
+ * yet still sit. A note's move between them is not counted (lib/onchainMetrics).
  */
 export async function GET(req: Request) {
   return withApiKey(req, async () => {
@@ -31,6 +35,7 @@ export async function GET(req: Request) {
           testnet: n.testnet ?? getNetwork(n.key).testnet,
           chainId: n.chainId,
           pool: n.pool,
+          ...(n.legacyPool ? { oldPool: n.legacyPool } : {}),
           vaultSince: n.vaultSince,
           // Counts start here: the public launch on mainnet, the vault's deploy on a testnet. Holdings are live.
           countedSince: (n.testnet ?? getNetwork(n.key).testnet) ? n.vaultSince : Math.floor(Date.parse(MAINNET_LAUNCH_ISO) / 1000),

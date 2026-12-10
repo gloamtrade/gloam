@@ -65,6 +65,7 @@ const tb = relayBodyFor(transfer);
 assert(tb.action === "transfer" && tb.chainId === 46630 && tb.commitments.length === 2 && tb.nullifier === H(2), "transfer body");
 const ub = relayBodyFor(unshield);
 assert(ub.action === "unshield" && ub.amount === "250000000" && ub.to === "0x1111111111111111111111111111111111111111", "unshield body");
+assert(tb.pool === transfer.exec.poolAddress && ub.pool === unshield.exec.poolAddress, "relay bodies name the vault they spend from (a moved chain's old vault included)");
 for (const fn of ["shieldBound", "sealedSwap"]) {
   let code = null;
   try {

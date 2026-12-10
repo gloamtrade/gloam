@@ -7,7 +7,7 @@
  *  - the last few messages of each topic (first name and text, never anything
  *    that looks like a secret), for about six hours, so follow-ups make sense
  *  - new members waiting for the next batched welcome
- *  - bug reports, for the admin dashboard
+ *  - bug reports, for the owner's report (each one is also emailed to the team)
  *  - counters for the owner's report: hourly buckets kept three days, the
  *    people active, joining and leaving each hour, escalations, questions it
  *    did not answer, and the question texts (48 hours, about 100 a day, never
@@ -190,7 +190,7 @@ export type BugReport = {
   createdAt: number;
 };
 
-/** Saves a bug report for the admin dashboard. */
+/** Saves a bug report for the owner's report and the team context. */
 export async function saveBugReport(input: Omit<BugReport, "id" | "createdAt">): Promise<BugReport> {
   const report: BugReport = { ...input, id: randomUUID(), text: input.text.slice(0, 2_000), createdAt: Date.now() };
   await kv([

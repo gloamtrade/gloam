@@ -346,7 +346,8 @@ export default function PrivacyPage() {
         few messages of each topic (first name and text) for about six hours,
         so follow-ups make sense. It keeps bug reports for the team: your
         Telegram user ID, username, first name, the topic, the text and a link
-        to the message (the latest 500 are kept). It keeps the text of the
+        to the message (the latest 500 are kept), and emails each one to the
+        team&apos;s inbox. It keeps the text of the
         questions it answered, without names, for about two days, and Anthropic
         turns them into a daily summary for the team. It keeps questions it
         handed to an admin (first name, topic, text and link) for about three

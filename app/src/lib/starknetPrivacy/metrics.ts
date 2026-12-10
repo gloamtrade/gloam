@@ -433,9 +433,16 @@ function feedRows(events: SnEvent[]): StarknetFeedRow[] {
       const f = FEED[e.k]!;
       const title = e.k === "cashout" && e.cctp ? "Cash-out to another chain" : f.title;
       const info = e.t ? snAsset(e.t) : null;
-      const detail = info && (e.k === "add" || e.k === "bring" || e.k === "cashout") ? `${formatUnits(big(e.v), info.decimals)} ${info.symbol}` : title;
+      const moved = info && (e.k === "add" || e.k === "bring" || e.k === "cashout") ? info : null;
+      const detail = moved ? `${formatUnits(big(e.v), moved.decimals)} ${moved.symbol}` : title;
       const wallet = e.k === "cashout" ? (e.w ?? null) : e.k === "add" || e.k === "bring" || e.k === "open" ? (e.acct ?? null) : null;
-      return { network: "starknet", kind: f.kind, title, tx: e.tx, block: String(e.block), ts: e.ts, wallet, detail };
+      const row: StarknetFeedRow = { network: "starknet", kind: f.kind, title, tx: e.tx, block: String(e.block), ts: e.ts, wallet, detail };
+      if (moved) {
+        // only dollar stablecoins are priced on Starknet, as in its money figures
+        row.asset = moved.symbol;
+        row.usd = moved.stable ? Number(formatUnits(big(e.v), moved.decimals)) : null;
+      }
+      return row;
     });
 }
 
