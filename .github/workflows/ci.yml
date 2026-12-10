@@ -73,6 +73,17 @@ jobs:
           ../mcp/node_modules/.bin/tsx scripts/selftest-sweep-web.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-montra.mts
 
+      # Private swaps through the routers bound to the post-quantum vaults (lib/vaultSwap
+      # VAULT_SWAP_PQ_*, lib/relay/server): off unless the pinned address is in and
+      # NEXT_PUBLIC_PQ_SWAPS is on; a swap written in parts inside its unshield proof, then
+      # forward() to GloamProofStage, every transaction under the chain's size limit; its
+      # refund and exit in one transaction, the flag off or on; the old routers still bound
+      # to the old vault. Real proof fixtures, a fake chain, no network.
+      - name: App post-quantum swap self-tests
+        working-directory: app
+        run: |
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-pq-swap.mts
+
       # Moving notes to the post-quantum vault (lib/vaultMove) against an in-memory chain and
       # store: which notes move, the fresh note on disk before the send, nothing left behind,
       # held and failed moves, a move whose unshield landed alone, and each moved note's place
