@@ -80,12 +80,48 @@ export class StarknetRelayError extends Error {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/**
+ * How long one read (the relay's settings, a receipt) is waited on. A
+ * connection that stalls can hold a request for minutes with no answer and no
+ * error; past this the read is asked again (a receipt) or the move stops
+ * before its proof (the relay's settings), instead of the page waiting on it.
+ */
+export const READ_MS = 15_000;
+
+/** A read that got no answer within READ_MS: nothing is known from it, so it is asked again. */
+export class ReadTimeout extends Error {
+  override readonly name = "ReadTimeout";
+  constructor() {
+    super("Starknet is slow to answer. Try again.");
+  }
+}
+
+/** `p`, or a ReadTimeout once `ms` pass first (the request itself is left to finish or fail on its own). */
+export function withinMs<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new ReadTimeout()), ms);
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+}
+
+/** `read()` within READ_MS, asked again up to `tries` times when it gets no answer; any other failure is passed on as before. */
+export async function readAgainOnStall<T>(read: () => Promise<T>, tries = 3, ms = READ_MS): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await withinMs(read(), ms);
+    } catch (e) {
+      if (!(e instanceof ReadTimeout) || i >= tries) throw e;
+    }
+  }
+}
+
 /** Gloam's relay, as the page sees it. */
 export async function readRelayInfo(base = "", account?: string): Promise<StarknetRelayInfo> {
   // the account rides in a header, never the URL, so it stays out of request logs
   const headers: Record<string, string> = account ? { "x-gloam-account": num.toHex(BigInt(account)) } : {};
-  const res = await fetch(`${base}${STARKNET_PROXY_PATHS.relay}`, { cache: "no-store", headers });
-  if (!res.ok) throw new StarknetRelayError("relay_unavailable", "Gloam's Starknet relay can't be reached.");
+  const res = await fetch(`${base}${STARKNET_PROXY_PATHS.relay}`, { cache: "no-store", headers, signal: AbortSignal.timeout(READ_MS) }).catch(() => null);
+  if (!res?.ok) throw new StarknetRelayError("relay_unavailable", "Gloam's Starknet relay can't be reached.");
   return (await res.json()) as StarknetRelayInfo;
 }
 
@@ -104,7 +140,9 @@ export class StarknetSession {
     /** The page's origin ("https://www.gloam.trade"); routes are called on it. */
     private readonly origin: string,
     /** Wait between polls. Mainnet makes a block about every 1.7 seconds (read 2026-11-27). Tests pass a short one. */
-    private readonly pollMs = 1_000
+    private readonly pollMs = 1_000,
+    /** How long one node read is waited on before it is asked again (READ_MS). Tests pass a short one. */
+    private readonly readMs = READ_MS
   ) {
     this.relayNow = relayInfo;
     if (!cfg.pool) throw new Error(`No Starknet privacy pool is set for ${cfg.network}.`);
@@ -242,7 +280,8 @@ export class StarknetSession {
       if (tries) await sleep(this.pollMs);
       let r: Receipt | null = null;
       try {
-        r = (await this.provider.getTransactionReceipt(txHash)) as unknown as Receipt;
+        // A read that hangs (a stalled connection) is asked again rather than waited on.
+        r = (await withinMs(this.provider.getTransactionReceipt(txHash), this.readMs)) as unknown as Receipt;
       } catch {
         // Not in a block yet, or the node didn't answer: ask again.
       }
@@ -269,10 +308,12 @@ export class StarknetSession {
    * discovery service (mainnet) reads at the proof's block.
    */
   async settle(onWait?: (left: number) => void, spend = false, until?: (at: number) => Promise<boolean>): Promise<number> {
-    if (spend && this.cfg.discovery.kind === "contract") this.lastBlock = Math.max(this.lastBlock, await this.provider.getBlockNumber());
+    // Reads that hang are asked again (readAgainOnStall); a node that answers with an error still stops the wait.
+    const headNow = () => readAgainOnStall(() => this.provider.getBlockNumber(), 3, this.readMs);
+    if (spend && this.cfg.discovery.kind === "contract") this.lastBlock = Math.max(this.lastBlock, await headNow());
     const started = Date.now();
     for (;;) {
-      const head = await this.provider.getBlockNumber();
+      const head = await headNow();
       const left = this.lastBlock + PROOF_DEPTH + 1 - head;
       if (left <= 0 && (!until || (await until(head - PROOF_DEPTH)))) return head - PROOF_DEPTH;
       // A count when it is known; 0 when the wait is for a block it can't name (`until`).
@@ -289,10 +330,12 @@ export class StarknetSession {
    */
   async spentSince(at: number, token: StarknetToken): Promise<boolean> {
     const tokens = [BigInt(token.address)];
-    const [then, now] = await Promise.all([
-      this.transfers.discoverNotes({ tokens, blockIdentifier: at }),
-      this.transfers.discoverNotes({ tokens, blockIdentifier: "latest" }),
-    ]);
+    // Two note reads, each a few pages for a busy account: a longer window than one node read.
+    const [then, now] = await readAgainOnStall(
+      () => Promise.all([this.transfers.discoverNotes({ tokens, blockIdentifier: at }), this.transfers.discoverNotes({ tokens, blockIdentifier: "latest" })]),
+      3,
+      2 * this.readMs
+    );
     const ids = (r: { notes: { get(k: string): { id: unknown }[] | undefined } }) => (r.notes.get(token.address) ?? []).map((n) => BigInt(n.id as bigint | string));
     const live = new Set(ids(now as never));
     return ids(then as never).some((id) => !live.has(id));
@@ -437,20 +480,25 @@ export class StarknetSession {
    * 1 cashing out. `send` hands the proven call to another of Gloam's relay
    * routes and returns its transaction hash (a cash out to another chain sends
    * it with the burn that follows it, lib/starknetPrivacy/cctpOut); the session
-   * waits for it either way.
+   * waits for it either way. `to` may still be on its way (a cash out to
+   * another chain looks up its one-time account while the relay and the block
+   * are read): it is needed only once the proof is about to be made.
    */
   async cashOut(
-    to: string,
+    to: string | Promise<string>,
     token: StarknetToken,
     amount: bigint,
     step: StepReporter,
     opts: { send?: (proven: { call: Call; proof: { proofFacts: readonly string[]; data: string } }) => Promise<string> } = {}
   ): Promise<string> {
+    // A lookup that fails while the relay check or the wait fails first is reported by those, not left unhandled.
+    if (typeof to !== "string") to.catch(() => {});
     step(0);
     await this.checkRelay(token);
     const at = await this.settleSpend(token, (left) => step(0, waitText(left)));
+    const recipient = await to;
     step(1);
-    const r = await cashOutAction(this.transfers, { token: token.address, self: this.keys.address, to, amount, fee: this.feeFor(token), provingBlockId: at });
+    const r = await cashOutAction(this.transfers, { token: token.address, self: this.keys.address, to: recipient, amount, fee: this.feeFor(token), provingBlockId: at });
     if (!opts.send) return this.sendProven(r);
     const hash = await opts.send(r.callAndProof);
     await this.confirm(hash);

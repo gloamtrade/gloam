@@ -15,7 +15,7 @@ import type { CctpInfo } from "./cctpClient";
 import { cashOutToChainCosts, forwardHook, oneTimeCalls, oneTimeKeys, type ForwardFee, type OneTimeKeys } from "./cctpOut";
 import type { SolanaRecipientState } from "./cctpOutSolana";
 import type { StarknetToken } from "./config";
-import { StarknetRelayError, type StarknetSession, type StepReporter } from "./session";
+import { StarknetRelayError, readAgainOnStall, type StarknetSession, type StepReporter } from "./session";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -60,23 +60,55 @@ export async function solanaBurnRecipient(text: string, origin = ""): Promise<{ 
 /** The node's "contract not found" (starknet.js RpcError code 20). */
 const notFound = (e: unknown) => (e as { code?: unknown } | null)?.code === 20;
 
+/** One-time accounts looked up at once: an account with many cash outs behind it waits for a few rounds, not one read each. */
+const PROBE_BATCH = 8;
+
+/**
+ * How many one-time accounts of a private account were seen deployed, this
+ * visit (keyed by its account key, never stored). A deployed account stays
+ * deployed, so the next look starts there instead of reading them all again.
+ */
+const seenDeployed = new Map<bigint, number>();
+
 /**
  * The first one-time account of this private account that isn't deployed yet:
  * each cash out to another chain deploys the one it uses, in the same
  * transaction, so a used one is never picked again and a failed one is.
+ * Up to PROBE_BATCH are read at once and decided in index order, so the
+ * answer is the same as reading them one by one: the lowest index not
+ * deployed, and a node that can't answer for an index before it stops the
+ * look (never taken as "not deployed").
  */
 export async function nextOneTime(session: Pick<StarknetSession, "keys" | "provider">, limit = 256): Promise<OneTimeKeys> {
-  for (let i = 0; i < limit; i++) {
-    const k = await oneTimeKeys(session.keys.accountKey, i);
-    try {
-      await session.provider.getClassHashAt(k.address);
-    } catch (e) {
-      if (notFound(e)) return k;
-      throw e;
+  const key = session.keys.accountKey;
+  for (let start = Math.min(seenDeployed.get(key) ?? 0, limit); start < limit; start += PROBE_BATCH) {
+    const indexes = Array.from({ length: Math.min(PROBE_BATCH, limit - start) }, (_, j) => start + j);
+    const looks = await Promise.allSettled(
+      indexes.map(async (i) => {
+        const k = await oneTimeKeys(key, i);
+        try {
+          await readAgainOnStall(() => session.provider.getClassHashAt(k.address));
+          return null;
+        } catch (e) {
+          if (notFound(e)) return k;
+          throw e;
+        }
+      })
+    );
+    for (let j = 0; j < looks.length; j++) {
+      const look = looks[j]!;
+      if (look.status === "rejected") throw look.reason;
+      if (look.value) {
+        seenDeployed.set(key, indexes[j]!);
+        return look.value;
+      }
     }
   }
   throw new Error("No one-time account is left for this private account.");
 }
+
+/** How long one look at Circle's answer (through Gloam) is waited on; the route itself gives Circle 10 seconds. */
+const LOOK_MS = 12_000;
 
 /** Relay answers that sent nothing and may pass next time: the same proof goes again. */
 const AGAIN = new Set(["relay_busy", "upstream_unavailable"]);
@@ -117,11 +149,14 @@ export async function cashOutToChain(input: {
   const burnFee = BigInt(info.fee);
   const costs = cashOutToChainCosts(input.amount, fees.fastBps, fees.forward, session.feeFor(token)?.amount ?? 0n, burnFee);
   if (!costs) throw new StarknetRelayError("too_small", "That is less than the transfer fee to deliver it.");
-  const oneTime = await nextOneTime(session);
+  // Looked up while the session reads the relay and the block: the proof needs it, nothing before does.
+  const found = nextOneTime(session);
+  let oneTime: OneTimeKeys | null = null;
   const calls = oneTimeCalls(cctp, { amount: input.amount, domain: dest.domain, recipient, maxFee: costs.maxFee, relay: session.relayer!, fee: burnFee, hook });
 
   // The burn is signed once the proof is made, so its window starts when it is sent.
   const send = async (proven: { call: Call; proof: { proofFacts: readonly string[]; data: string } }): Promise<string> => {
+    if (!oneTime) throw new Error("No one-time account was picked.");
     const signer = new Account({ provider: session.provider, address: oneTime.address, signer: num.toHex(oneTime.key), cairoVersion: "1" });
     const now = Math.floor(Date.now() / 1000);
     // The one-time account isn't deployed yet, so the SNIP-9 nonce is a fresh random one rather than one asked of it.
@@ -145,15 +180,18 @@ export async function cashOutToChain(input: {
       throw new StarknetRelayError(code, out.error?.message ?? "Gloam's Starknet relay couldn't send it. Try again.");
     }
   };
-  const txHash = await session.cashOut(oneTime.address, token, input.amount + burnFee, (at, d) => step(at, d), { send });
+  const to = found.then((k) => (oneTime = k).address);
+  const txHash = await session.cashOut(to, token, input.amount + burnFee, (at, d) => step(at, d), { send });
 
-  // Circle signs the burn (about 20 seconds from Starknet), then delivers it on the destination.
+  // Circle signs the burn and delivers it on the destination: about 15 seconds from the
+  // Starknet block to the mint on Base (read 8 Dec 2026), so it is asked often.
   step(2);
   const started = Date.now();
   const waitMs = input.waitMs ?? 10 * 60_000;
   for (let tries = 0; Date.now() - started < waitMs; tries++) {
-    if (tries) await sleep(input.pollMs ?? 3_000);
-    const res = await fetch(`${origin}/api/starknet/cctp/message?domain=25&tx=${encodeURIComponent(txHash)}`, { cache: "no-store" }).catch(() => null);
+    if (tries) await sleep(input.pollMs ?? 2_000);
+    // One look that hangs is dropped and asked again, never waited on.
+    const res = await fetch(`${origin}/api/starknet/cctp/message?domain=25&tx=${encodeURIComponent(txHash)}`, { cache: "no-store", signal: AbortSignal.timeout(LOOK_MS) }).catch(() => null);
     const b = res?.ok ? ((await res.json().catch(() => null)) as { status?: string; forwardState?: string | null } | null) : null;
     if (b?.status !== "complete") continue;
     step(3);
