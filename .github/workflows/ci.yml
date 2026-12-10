@@ -77,11 +77,22 @@ jobs:
       # store: which notes move, the fresh note on disk before the send, nothing left behind,
       # held and failed moves, a move whose unshield landed alone, and each moved note's place
       # in the new vault (recorded as it lands, or found on the next load, so it never reads
-      # as confirming for good). No network.
+      # as confirming for good), and the same for any note counted without its place (a
+      # restored payment, change, claimed link or swap output, in the new vault or the old
+      # one), each from its own vault's tree. No network.
       - name: App vault move self-tests
         working-directory: app
         run: |
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-vault-move.mts
+
+      # Restoring a notes backup file (lib/shield importNotesBackup): made-up notes left out,
+      # one the vault has not seen kept out of the balance, each rebuilt under a new id with
+      # nothing the file says about its state, and the leaf index the restore drops found
+      # again in the vault's tree on the next sync (lib/vaultMove confirmNoteLeaves). No network.
+      - name: App backup restore self-tests
+        working-directory: app
+        run: |
+          ../mcp/node_modules/.bin/tsx scripts/selftest-backup-import.mts
 
       # Solana (off by default): account derivation, the proxy allowlist and the relay
       # policy; money from another chain made private (the relay's deposit rule, the

@@ -14,6 +14,11 @@
  *   - a locked backup (gloambak1.) used 120,000 PBKDF2 rounds after claim codes
  *     moved to 310,000 on 20 Oct. New ones use 310,000; old ones still open.
  *
+ * 10 Dec 2026: a restored note comes back without its leaf index (the file's is
+ * never taken), and only the wallet's own deposits got it back on load, so a
+ * restored payment, change or swap output read "Confirming..." for good. The
+ * sync now finds each one's place in its vault's tree (lib/vaultMove confirmNoteLeaves).
+ *
  * Run from app/:  ../mcp/node_modules/.bin/tsx scripts/selftest-backup-import.mts
  */
 import assert from "node:assert/strict";
@@ -217,6 +222,43 @@ await test("history a restore brings in is never trimmed, and never pushes other
   assert.ok(spentOnes.every((x) => restored(x)), "every spent note a restore brought in is still here");
   assert.ok(stored(open.id), "a spendable note is never trimmed");
   assert.equal(stored(open.id)?.status, "open");
+});
+
+await test("a restore drops each note's leaf index, and the sync finds it in the vault's tree again", async () => {
+  // A backup file's leaf index is not taken (above), and on load only the wallet's own deposits got
+  // theirs back (the deposit scan lists Shielded logs whose `from` is the wallet): a received payment,
+  // change, a swap output and a moved note stayed on "Confirming..." for good (lib/vaultMove confirmNoteLeaves).
+  const { confirmNoteLeaves } = await import("../src/lib/vaultMove");
+  const kinds = ["imp-1796900000000-1", "chg-1796900000000", "sw-1796900000000", "pqm-1796900000000-0a1b2c3d", "1796900000000-0xabc"];
+  const inFile = await Promise.all(
+    kinds.map((id, i) => realNote(BigInt(1_000_000 + i), { id, leafIndex: 40 + i, txHash: `0x${"9".repeat(63)}${i}` as Hex }))
+  );
+  const notYet = await realNote(2_000_000n, { id: "imp-1796900000000-2", leafIndex: 50 });
+  const res = await shield.importNotesBackup(backupOf([...inFile, notYet]), ME, notSpent, seenAll);
+  assert.ok(res.ok && res.count === inFile.length + 1, JSON.stringify(res));
+  for (const x of [...inFile, notYet]) assert.equal(restored(x)?.leafIndex, undefined, `the restore drops ${x.id}'s leaf index`);
+  const before = inFile.map((x) => restored(x)!);
+  // the vault's tree: where each one sits (the restore's notes, not the file's word for it)
+  const index = new Map(inFile.map((x, i) => [x.commitment.toLowerCase(), 70 + i]));
+  let reads = 0;
+  const env = {
+    net,
+    notes: () => shield.loadLocalNotes(undefined, net),
+    update: shield.updateLocalNote,
+    newTree: async () => {
+      reads++;
+      return { indexByCommitment: index };
+    },
+    oldTree: async () => {
+      throw new Error("no old vault read in this test");
+    },
+  };
+  assert.equal(await confirmNoteLeaves(env), true);
+  inFile.forEach((x, i) => assert.equal(restored(x)?.leafIndex, 70 + i, `${x.id} is at its place in the vault's tree`));
+  assert.equal(reads, 1, "the vault's tree is read once for all of them");
+  assert.equal(restored(notYet)?.leafIndex, undefined, "a note not in the tree yet keeps waiting");
+  before.forEach((b, i) => assert.deepEqual({ ...restored(inFile[i]!)!, leafIndex: undefined }, { ...b, leafIndex: undefined }, "nothing else changes"));
+  assert.equal(balance() >= inFile.reduce((s, x) => s + BigInt(x.amountWei), 0n), true, "and every one still counts");
 });
 
 // ---------------------------------------------------------------- locked backups

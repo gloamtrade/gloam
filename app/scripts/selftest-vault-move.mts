@@ -9,7 +9,11 @@
  *    into the same fresh note with no old-note proof
  *  - moveAll in order, with progress; a fee that can't be read fails every item
  *  - a moved note records where it sits in the new vault, so it reads as ready; notes moved
- *    before that was recorded find it in the new vault's tree on the next load (confirmMovedNotes)
+ *    before that was recorded find it in the new vault's tree on the next load (confirmNoteLeaves)
+ *  - so does every other note counted without its place (a restore from a backup file drops it):
+ *    a received payment, change, a claimed link, a swap output, in the new vault or the old one,
+ *    each from its own vault's tree, each tree read once, nothing read when no note needs it,
+ *    nothing written but the leaf index, and a note not in its tree yet left waiting
  * Run: ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-vault-move.mts
  */
 import assert from "node:assert/strict";
@@ -20,7 +24,7 @@ import type { LocalNote } from "../src/lib/shield";
 import type { MoveEscrowKey, VaultMove } from "@gloamtrade/sdk";
 import type { NotePatch, MoveEnv, MoveItem, MoveStatus } from "../src/lib/vaultMove";
 
-const { moveOne, moveAll, oldVaultNotes, oldVaultBusy, moveTotals, confirmMovedNotes, MoveSendError } = await import("../src/lib/vaultMove");
+const { moveOne, moveAll, oldVaultNotes, oldVaultBusy, moveTotals, confirmNoteLeaves, MoveSendError } = await import("../src/lib/vaultMove");
 let n = 0;
 const ok = (c: unknown, m: string) => {
   assert.ok(c, m);
@@ -400,27 +404,28 @@ const fresh = (w: { store: Map<string, LocalNote> }) => [...w.store.values()].fi
   for (const x of [a, deposit, b, pending, gone, elsewhere, restored]) w.newLeaves.set(x.commitment.toLowerCase(), w.newLeaves.size);
   let reads = 0;
   const env = { ...w.env, newTree: () => { reads++; return w.env.newTree(); } };
-  eq(await confirmMovedNotes(env), true, "notes moved before the leaf was recorded are confirmed");
+  eq(await confirmNoteLeaves(env), true, "notes moved before the leaf was recorded are confirmed");
   eq([w.store.get(a.id)!.leafIndex, w.store.get(b.id)!.leafIndex], [0, 2], "each at its place in the new vault's tree");
   eq(w.store.get(restored.id)!.leafIndex, 6, "a moved note brought back by a restore too");
   eq(reads, 1, "one read of the new vault's tree for all of them");
   eq(w.store.get(notYet.id)!.leafIndex, undefined, "a note not in the tree yet keeps waiting");
   eq(w.store.get(known.id)!.leafIndex, 7, "a note that knows its place is left alone");
+  eq(w.store.get(deposit.id)!.leafIndex, 1, "a deposit counted without its place finds it too");
   ok(
-    [pending, gone, elsewhere, deposit, unfunded].every((x) => w.store.get(x.id)!.leafIndex === undefined),
-    "a move still landing, a spent note, another chain's note, a deposit and a note not in the vault yet are left alone"
+    [pending, gone, elsewhere, unfunded].every((x) => w.store.get(x.id)!.leafIndex === undefined),
+    "a move still landing, a spent note, another chain's note and a note not in the vault yet are left alone"
   );
   ok(w.store.get(a.id)!.status === "open" && !w.store.get(a.id)!.sweepPending, "nothing else about them changes");
   // the next load: the one that was not in the tree yet is there now
   w.newLeaves.set(notYet.commitment.toLowerCase(), w.newLeaves.size);
-  eq(await confirmMovedNotes(env), true, "a note the tree did not have yet is confirmed on a later load");
+  eq(await confirmNoteLeaves(env), true, "a note the tree did not have yet is confirmed on a later load");
   eq(w.store.get(notYet.id)!.leafIndex, 7, "at its place");
   reads = 0;
-  eq(await confirmMovedNotes(env), false, "then there is nothing to confirm");
+  eq(await confirmNoteLeaves(env), false, "then there is nothing to confirm");
   eq(reads, 0, "and nothing is read");
   const broken = world([notYet]);
   const failing = { ...broken.env, newTree: async () => { throw new Error("rpc down"); } };
-  eq(await confirmMovedNotes(failing), false, "a tree that can't be read changes nothing");
+  eq(await confirmNoteLeaves(failing), false, "a tree that can't be read changes nothing");
   eq(broken.store.get(notYet.id)!.leafIndex, undefined, "and the note waits for the next load");
   // a move whose tree read fails right after it lands is still counted, and confirmed on the next load
   const c = await oldNote("tree-down", 1_000_000n);
@@ -429,8 +434,127 @@ const fresh = (w: { store: Map<string, LocalNote> }) => [...w.store.values()].fi
   const landed = fresh(w3)[0]!;
   ok(r.status === "done" && landed.status === "open" && !landed.sweepPending, "a tree read that fails never holds up a move that landed");
   eq(landed.leafIndex, undefined, "it lands without its place");
-  eq(await confirmMovedNotes(w3.env), true, "and the next load finds it");
+  eq(await confirmNoteLeaves(w3.env), true, "and the next load finds it");
   eq(w3.store.get(landed.id)!.leafIndex, 0, "in the new vault's tree");
+}
+
+// ------------------------------------------------------------------ restored: every kind of note, in its own vault
+{
+  // A restore from a backup file rebuilds each note without its leaf index (lib/shield restoredNote),
+  // and on load only the wallet's own deposits got it back (the deposit scan lists the Shielded logs
+  // whose `from` is the wallet). A received payment, change from a private send, a claimed link and
+  // a swap output stayed on "Confirming..." for good. Each finds its place in its own vault's tree.
+  const noteIn = async (id: string, pool: Address, extra: Partial<LocalNote> = {}): Promise<LocalNote> => {
+    const b = await makeBoundNotePoseidon(2_000_000n, USDG);
+    return {
+      id,
+      chainId: CHAIN,
+      pool,
+      asset: USDG,
+      amountWei: "2000000",
+      commitment: b.commitment,
+      secret: b.secret,
+      nullifier: b.nullifier,
+      bound: true,
+      scheme: "poseidon",
+      from: OWNER,
+      createdAt: 3,
+      status: "open",
+      source: "local",
+      ...extra,
+    };
+  };
+  // ids as a restore gives them: the kind kept, the rest new
+  const received = await noteIn("imp-1796900000000-0a1b2c3d4e5f6071", NEW, { note: "Invoice 042" });
+  const change = await noteIn("chg-1796900000000-1a1b2c3d4e5f6071", NEW);
+  const swapOut = await noteIn("sw-1796900000000-2a1b2c3d4e5f6071", NEW);
+  const deposit = await noteIn("1796900000000-0x3a1b2c3d4e5f6071", NEW);
+  const claimedOld = await noteIn("imp-1796900000000-4a1b2c3d4e5f6071", OLD);
+  const changeOld = await noteIn("chg-1796900000000-5a1b2c3d4e5f6071", OLD, { cashOut: { at: 1 } as unknown as LocalNote["cashOut"] });
+  const notYetNew = await noteIn("imp-1796900000000-6a1b2c3d4e5f6071", NEW);
+  const notYetOld = await noteIn("chg-1796900000000-7a1b2c3d4e5f6071", OLD);
+  const spent = await noteIn("imp-1796900000000-8a1b2c3d4e5f6071", NEW, { status: "recovered", restoredSpent: true });
+  const waiting = await noteIn("imp-1796900000000-9a1b2c3d4e5f6071", NEW, { unfunded: true });
+  const all = [received, change, swapOut, deposit, claimedOld, changeOld, notYetNew, notYetOld, spent, waiting];
+  // each vault's tree, apart: a commitment's place in one says nothing about the other
+  const newIdx = new Map<string, number>();
+  const oldIdx = new Map<string, number>();
+  [received, change, swapOut, deposit, spent, waiting].forEach((x, i) => newIdx.set(x.commitment.toLowerCase(), 20 + i));
+  [claimedOld, changeOld].forEach((x, i) => oldIdx.set(x.commitment.toLowerCase(), 40 + i));
+  oldIdx.set(received.commitment.toLowerCase(), 99);
+  newIdx.set(claimedOld.commitment.toLowerCase(), 98);
+  const leafWorld = (notes: LocalNote[], n0: typeof net | { chainId: number; pool: Address; legacyVault: null } = net) => {
+    const store = new Map(notes.map((x) => [x.id, { ...x }]));
+    const patches: NotePatch[] = [];
+    const reads = { new: 0, old: 0 };
+    const fail = { new: false, old: false };
+    const env = {
+      net: n0,
+      notes: () => [...store.values()],
+      update: async (id: string, patch: NotePatch) => {
+        patches.push(patch);
+        const x = store.get(id);
+        if (x) store.set(id, { ...x, ...patch });
+      },
+      newTree: async () => {
+        reads.new++;
+        if (fail.new) throw new Error("rpc down");
+        return { indexByCommitment: new Map(newIdx) };
+      },
+      oldTree: async () => {
+        reads.old++;
+        if (fail.old) throw new Error("rpc down");
+        return { indexByCommitment: new Map(oldIdx) };
+      },
+    };
+    return { env, store, patches, reads, fail, at: (x: LocalNote) => store.get(x.id)!.leafIndex };
+  };
+  const w = leafWorld(all);
+  eq(await confirmNoteLeaves(w.env), true, "restored notes counted without their place are confirmed");
+  eq(
+    [w.at(received), w.at(change), w.at(swapOut), w.at(deposit)],
+    [20, 21, 22, 23],
+    "a received payment, change, a swap output and a deposit: each at its place in the new vault's tree"
+  );
+  eq([w.at(claimedOld), w.at(changeOld)], [40, 41], "a claimed link and change still in the old vault: at their place in the old vault's tree");
+  eq([w.reads.new, w.reads.old], [1, 1], "each vault's tree read once for all of them");
+  eq([w.at(notYetNew), w.at(notYetOld)], [undefined, undefined], "a note not in its vault's tree yet keeps waiting");
+  eq([w.at(spent), w.at(waiting)], [undefined, undefined], "a spent note and one not in the vault yet are left alone");
+  ok(w.patches.length === 6 && w.patches.every((p) => Object.keys(p).join() === "leafIndex"), "nothing is written but the leaf index");
+  ok(
+    all.every((x) => {
+      const { leafIndex: _, ...rest } = w.store.get(x.id)!;
+      return JSON.stringify(rest) === JSON.stringify(x);
+    }),
+    "nothing else about any note changes"
+  );
+  // the next sync: the two that were not in their trees yet are there now
+  newIdx.set(notYetNew.commitment.toLowerCase(), 26);
+  oldIdx.set(notYetOld.commitment.toLowerCase(), 42);
+  eq(await confirmNoteLeaves(w.env), true, "a note its tree did not have yet is confirmed on a later sync");
+  eq([w.at(notYetNew), w.at(notYetOld), w.reads.new, w.reads.old], [26, 42, 2, 2], "each from its own vault, each tree read once more");
+  eq(await confirmNoteLeaves(w.env), false, "then there is nothing to confirm");
+  eq([w.reads.new, w.reads.old], [2, 2], "and nothing is read");
+  // only the new vault's notes need it: the old vault's tree is never read (and the other way round)
+  const onlyNew = leafWorld([received, change]);
+  await confirmNoteLeaves(onlyNew.env);
+  eq([onlyNew.reads.new, onlyNew.reads.old], [1, 0], "only the vault a note needs is read");
+  const onlyOld = leafWorld([claimedOld]);
+  await confirmNoteLeaves(onlyOld.env);
+  eq([onlyOld.reads.new, onlyOld.reads.old, onlyOld.at(claimedOld)], [0, 1, 40], "the old vault alone, when only its notes need it");
+  // one vault's tree that can't be read holds up nothing in the other
+  const half = leafWorld([received, claimedOld]);
+  half.fail.old = true;
+  eq(await confirmNoteLeaves(half.env), true, "the new vault's notes are confirmed when the old vault can't be read");
+  eq([half.at(received), half.at(claimedOld)], [20, undefined], "and the old vault's wait for the next sync");
+  // a network that never moved: its one vault is `pool`, and there is no old one to read
+  const unmoved = leafWorld([{ ...claimedOld, id: "imp-1796900000000-aa1b2c3d4e5f6071" }], { chainId: CHAIN, pool: OLD, legacyVault: null });
+  newIdx.set(claimedOld.commitment.toLowerCase(), 12);
+  eq(await confirmNoteLeaves(unmoved.env), true, "on a network that never moved, its vault's notes are confirmed");
+  eq([unmoved.store.get("imp-1796900000000-aa1b2c3d4e5f6071")!.leafIndex, unmoved.reads.old], [12, 0], "from its own vault's tree");
+  // a note in a vault this network doesn't have (an earlier deploy) is never read for
+  const stray = leafWorld([{ ...received, pool: ROUTER }]);
+  eq([await confirmNoteLeaves(stray.env), stray.reads.new, stray.reads.old], [false, 0, 0], "a note in a vault this network doesn't use is left alone");
 }
 
 // ------------------------------------------------------------------ copy
