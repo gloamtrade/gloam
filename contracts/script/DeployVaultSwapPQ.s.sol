@@ -53,8 +53,9 @@ interface ISafeOwners {
  * Each router goes out through the keyless CREATE2 factory with its own salt, so it
  * lands at an address known before the deploy. test/fixtures/router-pq.json pins those
  * addresses (test_pq_predicted_addresses_are_pinned), and this script refuses to send
- * when the compile in front of it would land anywhere else. Use a plain `forge build`:
- * `--evm-version cancun`, which the fork tests need, builds different bytecode.
+ * when the compile in front of it would land anywhere else. Use a clean build
+ * (`forge clean && forge build`): `--evm-version cancun`, which the fork tests need, builds
+ * different bytecode, and so can a cached build that recompiled only some files.
  *
  * The USER runs this, from contracts/. Nothing here is run by CI or by any agent.
  *
@@ -157,13 +158,14 @@ contract DeployVaultSwapPQ is DeployerBroadcast, DeployVaultSwapV4c {
         console2.log("post-quantum vault", pqVaultOf(id));
         if (id != 4217) console2.log("owner", pqOwnerOf(id));
         checkChain(id);
+        console2.log("vault: its proof checks, cash-out fee and fee recipient are the plan's");
 
         router = pqPredicted(id);
         address pinned =
             vm.parseJsonAddress(vm.readFile(PINNED), string.concat(".chains.", vm.toString(id), ".address"));
         require(
             router == pinned,
-            "this compile would land somewhere other than test/fixtures/router-pq.json says: use a plain forge build of the reviewed commit"
+            "this compile would land somewhere other than test/fixtures/router-pq.json says: forge clean && forge build, on the reviewed commit"
         );
         require(
             keccak256(type(SwapEscrow2).creationCode) == vm.parseJsonBytes32(vm.readFile(NEXT), ".escrowCodeHash"),

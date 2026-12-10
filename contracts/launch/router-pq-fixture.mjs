@@ -2,7 +2,8 @@
 // checkout's compile: each chain's post-quantum vault, venue, and the address its
 // router lands at through the CREATE2 factory. Reads only, no key, nothing sent. Run it
 // after any change to the router's contracts, the pool lists or the plan, from contracts/:
-//   forge build && node launch/router-pq-fixture.mjs
+//   forge clean && forge build && node launch/router-pq-fixture.mjs
+// (clean: a cached build that recompiled only some files can embed other router bytecode)
 // test_pq_predicted_addresses_are_pinned fails until it has run.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
