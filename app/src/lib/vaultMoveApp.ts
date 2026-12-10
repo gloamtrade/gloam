@@ -15,7 +15,7 @@ import { RelaySubmitError, relayFor, relayMove, relayPreferred, waitForTx } from
 import { publicClientFor } from "./rhClient";
 import { assetDecimals, assetLabel, dropUnsentNote, gasFor, loadLocalNotes, saveLocalNote, shieldPoolAbi, updateLocalNote } from "./shield";
 import { syncShieldTree } from "./treeSync";
-import { confirmMovedNotes, MoveSendError, type MoveEnv } from "./vaultMove";
+import { confirmNoteLeaves, MoveSendError, type MoveEnv } from "./vaultMove";
 import { surelyNotSent } from "./walletErrors";
 
 /** The router call's own work (the old vault's unshield, the new vault's insert); gasFor adds the post-quantum check. */
@@ -74,18 +74,28 @@ async function newVaultTree(client: PublicClient, net: GloamNetwork) {
   return tree;
 }
 
+/** The tree of `old`, a network's old vault (oldVaultNetwork). */
+async function oldVaultTree(client: PublicClient, old: GloamNetwork) {
+  const tree = await syncShieldTree(client, old);
+  if (!tree) throw new Error("Could not read the old vault. Try again.");
+  return tree;
+}
+
 /**
- * The app's sync (hooks/useLocalShieldNotes): moved notes in `net`'s vault that
- * landed without their leaf index get it from the vault's tree (lib/vaultMove
- * confirmMovedNotes). Reads nothing when none needs it. True when a note changed.
+ * The app's sync (hooks/useLocalShieldNotes): notes in `net`'s vault, or its old
+ * one, counted without their leaf index (a restore drops it) get it from their
+ * own vault's tree (lib/vaultMove confirmNoteLeaves). Reads nothing when none
+ * needs it. True when a note changed.
  */
-export function confirmMovedNotesOn(net: GloamNetwork): Promise<boolean> {
+export function confirmNoteLeavesOn(net: GloamNetwork): Promise<boolean> {
   if (!net.pool) return Promise.resolve(false);
-  return confirmMovedNotes({
+  const old = oldVaultNetwork(net);
+  return confirmNoteLeaves({
     net,
-    notes: () => loadLocalNotes(undefined, net),
+    notes: () => [...loadLocalNotes(undefined, net), ...(old ? loadLocalNotes(undefined, old) : [])],
     update: updateLocalNote,
     newTree: () => newVaultTree(publicClientFor(net), net),
+    oldTree: () => (old ? oldVaultTree(publicClientFor(net), old) : Promise.reject(new Error("This network has no old vault."))),
   });
 }
 
@@ -115,11 +125,7 @@ export function appMoveEnv(net: GloamNetwork, owner: Address, walletSend?: Walle
       const limit = await readDepositLimit(client as unknown as Parameters<typeof readDepositLimit>[0], pool, asset).catch(() => null);
       return limit ? depositLimitProblem(limit, amount, net.label, assetLabel(asset), assetDecimals(asset)) : null;
     },
-    oldTree: async () => {
-      const tree = await syncShieldTree(client, old);
-      if (!tree) throw new Error("Could not read the old vault. Try again.");
-      return tree;
-    },
+    oldTree: () => oldVaultTree(client, old),
     oldSpent: (nullifier) => (demo ? Promise.resolve(false) : readBool(client, old.pool!, "isSpent", nullifier)),
     newTree: () => newVaultTree(client, net),
     newSeen: (commitment) =>

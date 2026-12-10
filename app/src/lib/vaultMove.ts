@@ -27,7 +27,8 @@
  * the vault's Shielded log names the router as `from` and the wallet's own deposit
  * scan (lib/depositScan) never lists it: the new vault's tree is the only place to
  * find it. Notes moved before this was recorded (8-9 Dec 2026), or whose tree read
- * failed as they landed, find it on the app's next sync (confirmMovedNotes).
+ * failed as they landed, find it on the app's next sync (confirmNoteLeaves), as
+ * does any other note counted without it, in either vault.
  */
 import { buildVaultMove, buildVaultMoveFinish, moveAmount, type MoveEscrowKey, type MoveEscrowReader, type Prover, type VaultMove } from "@gloamtrade/sdk";
 import type { Address, Hex } from "viem";
@@ -152,7 +153,7 @@ async function newLeafIndex(env: Pick<MoveEnv, "newTree">, commitment: Hex): Pro
 
 /** Counts a fresh note that landed, and retires the old one and any other try for it. */
 async function settleLanded(env: MoveEnv, note: LocalNote, fresh: LocalNote, hash?: Hex) {
-  // its place in the new vault: without it the note reads as confirming (confirmMovedNotes finds it later)
+  // its place in the new vault: without it the note reads as confirming (confirmNoteLeaves finds it later)
   const leafIndex = await newLeafIndex(env, fresh.commitment);
   await env.update(fresh.id, {
     status: "open",
@@ -368,17 +369,21 @@ export async function moveAll(env: MoveEnv, notes: readonly LocalNote[], onItem:
 }
 
 /**
- * Moved notes in `net`'s new vault that landed and were counted without their
- * leaf index: this browser's own, not spent, not still landing (lib/claimSweep
- * reconcileClaims settles those) and not waiting to show in the vault. A restore
- * keeps a moved note's id prefix and drops its leaf index, so those are here too.
+ * Notes in `net`'s vaults (its own, `pool`, and on a network that moved its old
+ * one too) counted without their leaf index, which read as confirming for good:
+ * nothing else gives it back. A restore from a backup file rebuilds every note
+ * without it (lib/shield restoredNote), and on load only the wallet's own deposits
+ * get theirs from the deposit scan (Shielded logs whose `from` is the wallet), so a
+ * received payment, change, a claimed link, a swap output or a moved note (the
+ * router shields it) never does. This browser's own with the secret, not spent,
+ * not still landing (lib/claimSweep reconcileClaims settles those) and not waiting
+ * to show in the vault (reconcileUnfunded).
  */
-export function movedNotesToConfirm(notes: readonly LocalNote[], net: Pick<GloamNetwork, "chainId" | "pool">): LocalNote[] {
+export function notesToConfirm(notes: readonly LocalNote[], net: Pick<GloamNetwork, "chainId" | "pool" | "legacyVault">): LocalNote[] {
   return notes.filter(
     (n) =>
-      n.id.startsWith(MOVED_NOTE_PREFIX) &&
       n.chainId === net.chainId &&
-      same(n.pool, net.pool) &&
+      (same(n.pool, net.pool) || same(n.pool, net.legacyVault?.pool)) &&
       holdsSecret(n) &&
       !n.sweepPending &&
       !n.unfunded &&
@@ -386,23 +391,46 @@ export function movedNotesToConfirm(notes: readonly LocalNote[], net: Pick<Gloam
   );
 }
 
+/** What confirmNoteLeaves reads and writes. A MoveEnv is one. */
+export interface LeafEnv {
+  net: Pick<GloamNetwork, "chainId" | "pool" | "legacyVault">;
+  /** This browser's notes, read fresh. */
+  notes(): LocalNote[];
+  /** Only ever given a leaf index. */
+  update(id: string, patch: { leafIndex: number }): Promise<void>;
+  /** The tree of `net`'s own vault (`pool`). */
+  newTree(): Promise<{ indexByCommitment: Map<string, number> }>;
+  /** The tree of `net`'s old vault (`legacyVault`); only read for a note there. */
+  oldTree(): Promise<{ indexByCommitment: Map<string, number> }>;
+}
+
 /**
- * Gives each moved note that landed without its leaf index (movedNotesToConfirm)
- * its place in the new vault's tree, read once. Nothing is read when no note
- * needs it. True when a note changed; a tree that can't be read changes nothing
- * and the next sync tries again.
+ * Gives each note counted without its leaf index (notesToConfirm) its place in
+ * its own vault's tree: `pool`'s, or the old vault's for a note still there. Each
+ * tree is read at most once, only when a note in it needs it, so nothing is read
+ * when none does. Only the leaf index is written, and only for a note whose
+ * commitment is in the tree: one that is not there yet keeps waiting. True when a
+ * note changed; a tree that can't be read changes nothing in it, and the next
+ * sync tries again.
  */
-export async function confirmMovedNotes(env: Pick<MoveEnv, "net" | "notes" | "update" | "newTree">): Promise<boolean> {
-  const todo = movedNotesToConfirm(env.notes(), env.net);
+export async function confirmNoteLeaves(env: LeafEnv): Promise<boolean> {
+  const todo = notesToConfirm(env.notes(), env.net);
   if (todo.length === 0) return false;
-  const tree = await env.newTree().catch(() => null);
-  if (!tree) return false;
+  const vaults = [
+    { notes: todo.filter((n) => same(n.pool, env.net.pool)), read: () => env.newTree() },
+    { notes: todo.filter((n) => !same(n.pool, env.net.pool)), read: () => env.oldTree() },
+  ].filter((v) => v.notes.length > 0);
+  const trees = await Promise.all(vaults.map((v) => v.read().catch(() => null)));
   let changed = false;
-  for (const n of todo) {
-    const leafIndex = tree.indexByCommitment.get(n.commitment.toLowerCase());
-    if (leafIndex == null) continue;
-    await env.update(n.id, { leafIndex });
-    changed = true;
+  for (const [i, v] of vaults.entries()) {
+    const tree = trees[i];
+    if (!tree) continue;
+    for (const n of v.notes) {
+      const leafIndex = tree.indexByCommitment.get(n.commitment.toLowerCase());
+      if (leafIndex == null) continue;
+      await env.update(n.id, { leafIndex });
+      changed = true;
+    }
   }
   return changed;
 }

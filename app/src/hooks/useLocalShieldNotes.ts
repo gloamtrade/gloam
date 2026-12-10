@@ -39,7 +39,7 @@ import { useNetwork } from "@/components/app/NetworkProvider";
 import { useShownAccount } from "@/components/app/AccountScope";
 import { shownNetworks, type GloamNetwork } from "@/lib/networks";
 import { receiveOnOtherNetworks, receiveWaitingPayments } from "@/lib/autoReceive";
-import { confirmMovedNotesOn } from "@/lib/vaultMoveApp";
+import { confirmNoteLeavesOn } from "@/lib/vaultMoveApp";
 
 /**
  * How often the page syncs while a note a reverted swap left behind waits to
@@ -132,10 +132,12 @@ export function useLocalShieldNotes(address?: string | null) {
       // cash-out splits whose move landed (or never can) since last time.
       if ((await reconcileUnfunded().catch(() => false)) && still()) setLocal(loadWalletNotes(address, net));
       if ((await reconcileClaims().catch(() => false)) && still()) setLocal(loadWalletNotes(address, net));
-      // Notes moved into this network's new vault that landed without their place in its tree
-      // (the router shielded them, so the deposit scan below never lists them): found there once,
-      // they read as ready instead of confirming (lib/vaultMove confirmMovedNotes). Not waited on.
-      void confirmMovedNotesOn(net)
+      // Notes counted without their place in their vault's tree (a restore from a backup file drops
+      // it, and the deposit scan below only gives it back to the wallet's own deposits): a received
+      // payment, change, a claimed link, a swap output or a moved note, in this network's vault or
+      // its old one. Found there once, they read as ready instead of confirming (lib/vaultMove
+      // confirmNoteLeaves). Not waited on.
+      void confirmNoteLeavesOn(net)
         .then((changed) => {
           if (changed && still()) setLocal(loadWalletNotes(address, net));
         })
