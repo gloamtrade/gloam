@@ -21,10 +21,12 @@ npm run dev
 Open http://localhost:3000, connect a wallet, and shield your first private USDG.
 
 - **Mainnet** (the default): Robinhood Chain,
-  chain id `4663`. You need USDG and a little ETH for gas. Gloam has
-  deposit limits of 50,000 USDG per deposit and 2,500,000 USDG
-  across the pool. Direct deposits and private payments are free; cashing out
-  costs 0.5%. Proofs use the final keys from the trusted setup.
+  chain id `4663`. You need USDG and a little ETH for gas. The vault sets
+  deposit limits per asset (USDG had none on 10 December 2026). Direct deposits
+  and private payments are free; cashing out costs 0.5%. The scaffold deposits
+  into Gloam's original Robinhood Chain vault, whose proofs are Groth16 on the
+  final keys from the trusted setup. It does not use the post-quantum vault the
+  Gloam app moved to on 9 December 2026 yet.
 - **Testnet**: Robinhood Chain testnet, chain id `46630`, on the dev keys.
   Run with `NEXT_PUBLIC_GLOAM_NETWORK=robinhood`. Get test
   ETH from the [Robinhood faucet](https://faucet.testnet.chain.robinhood.com/)
@@ -34,10 +36,11 @@ Open http://localhost:3000, connect a wallet, and shield your first private USDG
 
 A minimal Next.js (App Router) app that shields a private USDG balance in the browser:
 
-- **Client-side proving.** The shield proof is generated in the browser with
-  snarkjs. The circuit is fetched into `public/circuits` automatically, with the
-  dev key for testnet and the final key (under `final/`) for mainnet, each
-  checked against its pinned SHA-256.
+- **Client-side proving.** The shield proof (Groth16) is generated in the
+  browser with snarkjs. The circuit is fetched into `public/circuits`
+  automatically, with the dev key for testnet and the final key (under
+  `final/`) for mainnet's original vault, each checked against its pinned
+  SHA-256.
 - **The note never leaves the client.** Its secret is the only spend authority.
 - **No backend.** The private balance is read straight from the pool with
   `commitmentSeen()`.

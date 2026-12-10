@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.15.0 (unreleased)
+## 0.15.0 (10 December 2026)
 
 **Post-quantum private sends from the agent's wallet.** A post-quantum private send carries a proof too large for one transaction, so a private send from the agent's own wallet (not through the relay) now writes part of it through `GloamProofStage` first and then sends the rest with `forward()`, waiting for each step. Through the relay, the relay does the same. On a chain where the contract is not deployed the send is refused before anything is sent.
 

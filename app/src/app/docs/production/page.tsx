@@ -7,6 +7,7 @@ import { ELYSIUM, ELYSIUM_LIVE_SINCE } from "@/lib/elysium";
 import { BNB, BNB_LIVE_SINCE } from "@/lib/bnb";
 import { ARC, ARC_LIVE_SINCE } from "@/lib/arc";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
+import { swapsPausedForMove } from "@/lib/vaultSwap";
 import { FINAL_KEY_TESTNET_NAMES, MAINNET_PROOFS_SENTENCE, PQ_EVERY_MAINNET, PQ_MAINNET, PQ_MAINNET_NAMES, PQ_TESTNET_NAMES, agree } from "@/lib/proofSystemCopy";
 
 /** Base and Ethereum mainnet move from "still ahead" to live once their pools are in (lib/mainnet.ts). */
@@ -21,7 +22,7 @@ const LATER = joinNames(
 export const metadata: Metadata = {
   title: "Production gate",
   description:
-    "What was in place before Gloam launched on mainnet, what came after, and what is still ahead: final ceremony keys, deposit limits, timelock, internal review, the Kann Audits vault review, multisig.",
+    "What was in place before Gloam launched on mainnet, what came after, and what is still ahead: final ceremony keys, deposit limits, timelock, internal review, the Kann Audits vault review, owner guards, post-quantum vaults.",
 };
 
 export default function DocsProductionPage() {
@@ -84,7 +85,7 @@ export default function DocsProductionPage() {
           {
             n: "3",
             title: "Limits and timelock (in place)",
-            body: "Deposit limits cap what the pools take. Raising a limit, adding an asset or changing a verifier waits a public 3-day timelock. The owner can lower limits or close deposits at once.",
+            body: "Deposit limits cap what the pools take. Raising a limit or adding an asset waits a public 3-day timelock, and the owner can lower limits or close deposits at once. Since an owner guard holds each vault, no verifier can be changed at all.",
           },
           {
             n: "4",
@@ -94,7 +95,7 @@ export default function DocsProductionPage() {
           {
             n: "5",
             title: "Private swap routers (deployed)",
-            body: "One router each on Robinhood Chain and Tempo mainnet, with no upgrade. Tempo's has no owner; Robinhood Chain's owner can add a pool with 3 days of public notice and take one off at once, and nothing else. They use only the vault's normal release and deposit calls, so the vault did not change. Reviewed internally before deploy, not externally audited.",
+            body: `One router each on Robinhood Chain and Tempo mainnet, with no upgrade. Tempo's has no owner; Robinhood Chain's owner can add a pool with 3 days of public notice and take one off at once, and nothing else. They use only the vault's normal release and deposit calls, so the vault did not change. Reviewed internally before deploy, not externally audited.${swapsPausedForMove() ? " Both are bound to the original vaults, so private swaps are paused while balances move to the post-quantum vaults; new routers come later." : ""}`,
           },
           {
             n: "6",
@@ -155,10 +156,11 @@ export default function DocsProductionPage() {
           <Link href="/docs/chain#mainnet">Networks</Link>.
         </li>
         <li>
-          <strong>Deposit limits.</strong> Each stablecoin: 50,000 per
-          deposit and 2,500,000 in total. $GLOAM: 2,500,000 per deposit and
-          25,000,000 in total.
-          Cash outs and private payments are never limited.
+          <strong>Deposit limits.</strong> Every asset opened with a limit per
+          deposit and in total, and they have been raised through the timelock
+          since. Today most stablecoins have none. Cash outs and private
+          payments are never limited. Each vault&apos;s live limits are on{" "}
+          <Link href="/compliance#assets">Compliance</Link>, read from the vault.
         </li>
         <li>
           <strong>No admin withdraw.</strong> No function lets the team take

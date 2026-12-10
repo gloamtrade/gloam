@@ -162,11 +162,11 @@ npm install snarkjs   # optional peer, for Groth16 proofs`}</code>
           <code>TEMPO_OUSD</code>.
         </li>
         <li>
-          Deposit limits: 50,000 per deposit and 2,500,000 in total for
-          each stablecoin; $GLOAM 2,500,000 per deposit and 25,000,000 in total.
-          Each network&apos;s <code>assets</code> carry a snapshot in{" "}
-          <code>depositLimit</code>; <code>readDepositLimit</code> reads the
-          live limit from the vault.
+          Deposit limits are set per asset by each vault, and most stablecoins
+          have none today. Each network&apos;s <code>assets</code> carry an
+          older snapshot in <code>depositLimit</code>, which can be stricter
+          than the vault; <code>readDepositLimit</code> reads the live limit
+          from the vault.
         </li>
         <li>
           A mainnet cash out costs {CASH_OUT_FEE_PERCENT} (<code>CASH_OUT_FEE_BPS = {CASH_OUT_FEE_BPS}</code>);{" "}
@@ -234,7 +234,7 @@ const intent = await buildShieldBoundIntent({
   chainId: net.chainId,
   poolAddress: net.pool,
   asset: TEMPO_USDCE,
-  amountWei: 25_000_000n,                    // 25 USDC.e (6 decimals); the limit is 50,000 per deposit
+  amountWei: 25_000_000n,                    // 25 USDC.e (6 decimals); readDepositLimit gives the live limit
   prover: pqProve("shield"),                 // pqProver + pqWasmBackend, see the quickstart
 });
 

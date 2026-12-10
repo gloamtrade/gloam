@@ -91,10 +91,10 @@ export default function DocsPayrollPage() {
           <strong>Add it privately.</strong> In{" "}
           <AppLink href="/app/vault?tab=shield">Vault, Shield</AppLink>, move the
           total you want to pay into your private balance. On testnet, one
-          deposit that covers the whole run is simplest. On mainnet, deposit limits
-          allow 50,000 per deposit (and 2,500,000 in total for each stablecoin), so
-          fund a bigger run with several deposits. Payments themselves are never
-          limited.
+          deposit that covers the whole run is simplest. On mainnet, the app
+          shows each asset&apos;s deposit limit before you sign; where a limit
+          is lower than the run, fund it with several deposits. Payments
+          themselves are never limited.
         </li>
         <li>
           <strong>Upload your list.</strong> In{" "}

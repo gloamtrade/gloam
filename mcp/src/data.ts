@@ -38,13 +38,13 @@ function bnbLimitText(): string {
 export const PRIVACY_STATUS = {
   network: `Mainnet on Robinhood Chain and Tempo since 21 October 2026, and on Base and Ethereum since 26 October 2026${ELYSIUM ? ", and on Elysium (gas in HYPE)" : ""}${BNB ? ", and on BNB Chain (gas in BNB)" : ""}. The testnets stay up.`,
   provingKeys:
-    "Mainnet verifies the final keys of the 13-contributor trusted setup (drand round 6561386, release ceremony-final). The testnets use single-party dev keys. This server proves with the set of the network it pays on.",
+    "Since 9 December 2026 every EVM mainnet vault checks post-quantum proofs: hash-based, with no trusted setup and no proving keys. Notes made before the move stay in the original vaults, which check Groth16 proofs made with the final keys of the 13-contributor trusted setup (drand round 6561386, release ceremony-final), until they are moved (gloam_move_to_new_vault) or cashed out. Base Sepolia checks post-quantum proofs, Ethereum Sepolia the final keys, and the Robinhood Chain and Tempo testnets single-party dev keys. This server proves with the system of the vault a note is in.",
   live: [
     "shield (deposit)",
     "private send and private payments (x402 and MPP)",
     "receiving and sweeping payments",
     "cash out (in the Gloam app and SDK)",
-    "private swaps where the network has a swap router (gloam_swap_quote says): who swapped stays private, the tokens and amounts are public",
+    "private swaps where the network has a swap router (gloam_swap_quote says): paused on the mainnets whose vault moved, because the routers run through the original vaults; who swapped stays private, the tokens and amounts are public",
   ],
   solana:
     "Solana mainnet (gloam_solana_* tools), through Helius Solana Privacy Rings: a private payment hides the asset and the amount. The two private accounts it moves between are visible, adding money shows the wallet it came from, a cash out shows its destination, asset and amount, and proofs are made by Helius's prover. Sender and recipient are not hidden on Solana.",
@@ -53,8 +53,8 @@ export const PRIVACY_STATUS = {
   disabled: ["the old sealed trade: retired on every network"],
   notLive: ["the old sealed trade"],
   review:
-    "The contracts and circuits were reviewed internally before launch, with no Critical or High findings open. Kann Audits reviewed the vault contracts (report, 1 November 2026: gloam.trade/security) and found no Critical, High or Medium issues. The swap routers, circuits, app, relay, this server and the SDK were not part of that review.",
-  mainnetLimits: `Deposit limits: 50,000 per deposit and 2,500,000 in total for each stablecoin, 20 and 1,000 for ETH on Base and Ethereum, 2,500,000 and 25,000,000 for GLOAM${ELYSIUM ? ", 500 and 25,000 for USDC on Elysium, 12 and 600 for HYPE and 1,400 and 70,000 for KNTQ there" : ""}${bnbLimitText()}. Private payments and cash outs are never limited. Raising a limit or adding an asset waits a public 3-day timelock; the owner can lower limits or close deposits at once.`,
+    "The contracts and circuits were reviewed internally before launch, with no Critical or High findings open. Kann Audits reviewed the vault contracts (report, 1 November 2026: gloam.trade/security) and found no Critical, High or Medium issues. The swap routers, circuits, app, relay, this server and the SDK were not part of that review, nor were the post-quantum verifiers, the move routers and GloamProofStage, which have had no outside review yet.",
+  mainnetLimits: `Deposit limits, as the vaults set them on 10 December 2026: no limit for the stablecoins and ETH on Tempo, Base and Ethereum, or for USDG, GLOAM, PONS and CASHCAT on Robinhood Chain; 11 and 110 for ETH on Robinhood Chain, 400,000 and 4,000,000 for AI and 1,000,000 and 10,000,000 for ORBIO${ELYSIUM ? ", 500 and 25,000 for USDC on Elysium, 12 and 600 for HYPE and 1,400 and 70,000 for KNTQ there" : ""}${bnbLimitText()}. gloam_vault_stats reads the live limits. Private payments and cash outs are never limited. Raising a limit or adding an asset waits a public 3-day timelock; the owner can lower limits or close deposits at once.`,
   fees: "Direct deposits and private payments are free. Cashing out costs 0.5%.",
   operator: `No admin withdraw: notes leave the pool only with an unshield proof. Each mainnet vault, the original and the post-quantum one alike, is owned by a VaultOwnerGuard: it passes deposit limit and fee changes (raising either waits a public 3-day timelock) and cannot replace a proof checker or hand the vault on. The Gloam Owner Safe (2 of 3) controls the guards${ELYSIUM ? "; on Elysium the owner wallet does" : ""}. The Gloam relay, run by the team, only submits already-proven transactions and pays gas; it cannot move or redirect money.`,
   whatIsPublic:
@@ -62,5 +62,5 @@ export const PRIVACY_STATUS = {
   anonymitySet:
     "thin on a new pool, and the mainnet pools are new. Unlinkability is only as strong as the crowd of notes to hide among. Do not treat a cash-out as fully private until the pool has real volume, and do not cash out the same amount you just deposited.",
   execution:
-    "gloam_execute_shield performs a real private deposit (mints a note, generates the Groth16 proof server-side, and broadcasts shieldBound) when GLOAM_AGENT_PRIVATE_KEY is set, on mainnet too when the network is a -mainnet one. gloam_execute_private_swap proves a private swap here and sends it through the Gloam relay, never from this server's wallet.",
+    "gloam_execute_shield performs a real private deposit (mints a note, generates the proof server-side, post-quantum on a network whose vault moved, and broadcasts shieldBound) when GLOAM_AGENT_PRIVATE_KEY is set, on mainnet too when the network is a -mainnet one. gloam_execute_private_swap proves a private swap here and sends it through the Gloam relay, never from this server's wallet.",
 } as const;

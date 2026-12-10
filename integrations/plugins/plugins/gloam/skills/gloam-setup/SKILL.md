@@ -14,7 +14,7 @@ To execute it needs a key, a note-store key and limits, all read from `~/.gloam/
 600), never from the plugin config or the chat.
 
 First ask whether the user wants **mainnet** (`tempo-mainnet`, `robinhood-mainnet`,
-`base-mainnet`, `ethereum-mainnet` or `elysium-mainnet`) or the **testnet** (`tempo`, `robinhood`, `base` or
+`base-mainnet`, `ethereum-mainnet`, `elysium-mainnet` or `bnb-mainnet`) or the **testnet** (`tempo`, `robinhood`, `base` or
 `ethereum`).
 Suggest practicing on testnet first if they are new to it. `GLOAM_NETWORK` in the settings file sets
 the default network; unset, it is the Robinhood Chain testnet.

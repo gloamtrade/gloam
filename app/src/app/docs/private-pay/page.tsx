@@ -3,6 +3,7 @@ import Link from "next/link";
 import { AppLink } from "@/components/AppLink";
 import { DocsLayout } from "@/components/DocsLayout";
 import { FlowDiagram } from "@/components/docs/FlowDiagram";
+import { PQ_MAINNET } from "@/lib/proofSystemCopy";
 
 export const metadata: Metadata = {
   title: "Private pay on RH",
@@ -149,7 +150,7 @@ export default function DocsPrivatePayPage() {
         <li>
           External review beyond the vault contracts: the{" "}
           <Link href="/security">Kann Audits report</Link> did not cover the
-          routers, circuits or app
+          routers, circuits or app{PQ_MAINNET ? ", or the post-quantum verifiers, move routers and GloamProofStage" : ""}
         </li>
       </ul>
 

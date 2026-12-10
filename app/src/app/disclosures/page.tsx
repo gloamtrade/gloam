@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Disclosures" };
 
 export default function DisclosuresPage() {
   return (
-    <LegalLayout title="Disclosures" updated="November 1, 2026">
+    <LegalLayout title="Disclosures" updated="December 10, 2026">
       <p>
         Please read these disclosures carefully before using Gloam or any related
         interface.

@@ -236,7 +236,7 @@ export default function WhitepaperPage() {
                   { term: "Memo board", body: "An encrypted message contract that lets a recipient find payments sent to them. It holds no funds." },
                   {
                     term: "Swap routers",
-                    body: "One per mainnet. A router takes one note to a one-time escrow, buys an exact amount on a fixed venue and deposits the output as a new note, in one transaction. No upgrade; Robinhood Chain's can add a pool with 3 days' public notice.",
+                    body: `One each on Robinhood Chain and Tempo mainnet. A router takes one note to a one-time escrow, buys an exact amount on a fixed venue and deposits the output as a new note, in one transaction. No upgrade; Robinhood Chain's can add a pool with 3 days' public notice.${swapsPausedForMove() ? " Both are bound to the original vaults, so private swaps are paused while balances move to the post-quantum vaults." : ""}`,
                   },
                 ]}
               />
@@ -278,11 +278,11 @@ export default function WhitepaperPage() {
                 to the contract by mistake, above what notes back.
               </p>
               <p>
-                The owner can still change rules (verifiers, rates, oracle feeds), but every change is queued onchain and
-                runs only after a public 3-day delay, so people can cash out first. On mainnet the same delay covers raising
-                limits or adding an asset; lowering limits or closing deposits is immediate. Each mainnet vault moves to an
-                owner guard that forwards only limit and fee changes and the sweep of mistaken coin, so nobody can swap a
-                verifier there.
+                On mainnet an owner guard holds each vault. It forwards only deposit limit and fee changes and the sweep of
+                mistaken coin, so nobody can swap a verifier or hand the vault on. Raising a limit, adding an asset or
+                raising the fee is queued onchain and runs only after a public 3-day delay, so people can cash out first;
+                lowering limits or closing deposits is immediate. The Gloam Owner Safe, 2 of 3, runs the guards
+                {ELYSIUM ? " (on Elysium, the owner wallet)" : ""}.
               </p>
               {SOLANA_RINGS_ENABLED && (
                 <>
@@ -545,8 +545,8 @@ export default function WhitepaperPage() {
 
             <Section s={S.nonClaims}>
               <p>
-                Gloam is live on mainnet. It does not claim a full external audit (Kann Audits covered the vault contracts
-                only), insurance of funds, legal immunity, or invisibility from investigation. Nothing here is investment
+                Gloam is live on mainnet. It does not claim a full external audit (Kann Audits covered the
+                {PQ_MAINNET ? " original" : ""} vault contracts only), insurance of funds, legal immunity, or invisibility from investigation. Nothing here is investment
                 advice.
               </p>
             </Section>

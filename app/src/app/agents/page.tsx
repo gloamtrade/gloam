@@ -9,6 +9,8 @@ import { ArrowUpRight } from "@/components/ui/ArrowUpRight";
 import { RaetoMark } from "@/components/LivePartners";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 import { SHOW_TESTNETS } from "@/lib/showTestnets";
+import { swapMainnets, swapsPausedForMove } from "@/lib/vaultSwap";
+import { PQ_MAINNET } from "@/lib/proofSystemCopy";
 
 export const metadata: Metadata = {
   title: "Agents",
@@ -45,7 +47,9 @@ const THREE = [
   {
     id: "hold",
     title: "Trades in public, balance in private",
-    body: "Swap from a private balance in the Gloam app on Robinhood Chain. The trade goes through a public DEX; what is held the rest of the time stays private. The SDK and MCP server do not swap yet.",
+    body: swapsPausedForMove()
+      ? "Swap from a private balance in the Gloam app, the SDK or the MCP server. The trade goes through a public DEX; what is held the rest of the time stays private. Swaps are paused while balances move to the post-quantum vaults."
+      : `Swap from a private balance in the Gloam app, the SDK or the MCP server, on ${swapMainnets()}. The trade goes through a public DEX; what is held the rest of the time stays private.`,
     pub: "The pair and the amounts of each swap, like any DEX trade. Not the wallet behind it, or the balance left.",
   },
 ];
@@ -362,6 +366,7 @@ export default function AgentsPage() {
                   report
                 </Link>
                 ) and found no Critical, High or Medium issues.
+                {PQ_MAINNET && " That was the original vault; the post-quantum verifiers came later and have had no outside review yet."}
               </p>
             </div>
             <div className="border-t border-foreground pt-5">

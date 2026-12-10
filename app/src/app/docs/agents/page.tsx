@@ -40,9 +40,8 @@ export default function DocsAgentsPage() {
         much and when, for anyone to read or copy. Agents pay often and in
         patterns, so they are easy to follow. With Gloam an agent holds, pays and
         gets paid with the amounts and payees hidden. Money going in and out of
-        the vault stays public. Private swaps in the Gloam app hide who swapped,
-        not the tokens or the amounts, and agents can&apos;t swap through the SDK
-        or the MCP server yet.
+        the vault stays public. Private swaps hide who swapped, not the tokens
+        or the amounts{swapsPausedForMove() ? ", and they are paused while balances move to the post-quantum vaults" : ""}.
       </p>
 
       <h2>Two ways in</h2>

@@ -7,6 +7,7 @@ import { joinNames, liveMainnetNames, mainnetPool } from "@/lib/mainnet";
 import { ELYSIUM_ENABLED } from "@/lib/elysium";
 import { BNB_ENABLED } from "@/lib/bnb";
 import { ARC_ENABLED } from "@/lib/arc";
+import { liveSwapMainnets, swapsPausedForMove } from "@/lib/vaultSwap";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 import { SHOW_TESTNETS } from "@/lib/showTestnets";
 import { FINAL_KEY_TESTNET_NAMES, MAINNET_PROOFS_SENTENCE, agree, OLD_VAULTS_SENTENCE, PQ_MAINNET, PQ_TESTNET_NAMES } from "@/lib/proofSystemCopy";
@@ -118,7 +119,7 @@ export default function DocsOverviewPage() {
       <ul>
         <li>Connect wallet, portfolio, markets</li>
         <li>
-          Mainnet on {MAINNETS}, with the final ceremony keys and deposit
+          Mainnet on {MAINNETS}, with {PQ_MAINNET ? "post-quantum proofs" : "the final ceremony keys"} and deposit
           limits
         </li>
         <li>
@@ -127,15 +128,19 @@ export default function DocsOverviewPage() {
           {ARC_ENABLED ? " (USDC on Arc)" : ""} and every token listed on the network
         </li>
         <li>
-          Add privately: USDG, $GLOAM, PONS, CASHCAT, ETH, AI and ORBIO
-          on Robinhood Chain mainnet;
-          USDC.e, pathUSD, USDT0 and OUSD on Tempo mainnet;
-          {BASE_LIVE ? " USDC, EURC, USDT and ETH on Base mainnet;" : ""}
-          {ETHEREUM_LIVE ? " USDC, USDT, USDG, PYUSD, EURC and ETH on Ethereum mainnet;" : ""}
-          {ELYSIUM_ENABLED ? " USDC on Elysium mainnet;" : ""}
-          {BNB_ENABLED ? " USDT, USDC, BNB and BDX on BNB Chain mainnet;" : ""}
-          {ARC_ENABLED ? " USDC on Arc mainnet;" : ""} test
-          ETH, stock tokens and stablecoins on the testnets
+          Add privately:{" "}
+          {[
+            "USDG, $GLOAM, PONS, CASHCAT, ETH, AI and ORBIO on Robinhood Chain mainnet",
+            "USDC.e, pathUSD, USDT0 and OUSD on Tempo mainnet",
+            BASE_LIVE && "USDC, EURC, USDT and ETH on Base mainnet",
+            ETHEREUM_LIVE && "USDC, USDT, USDG, PYUSD, EURC and ETH on Ethereum mainnet",
+            ELYSIUM_ENABLED && "USDC, HYPE, KNTQ and CLOAK on Elysium mainnet",
+            BNB_ENABLED && "USDT, USDC, BNB and BDX on BNB Chain mainnet",
+            ARC_ENABLED && "USDC on Arc mainnet",
+            SHOW_TESTNETS && "test ETH, stock tokens and stablecoins on the testnets",
+          ]
+            .filter(Boolean)
+            .join("; ")}
         </li>
         <li>
           Pay privately to a Gloam address, or by claim link with an optional
@@ -157,11 +162,13 @@ export default function DocsOverviewPage() {
           </li>
         )}
         <li>Cash out to any wallet, with a real proof made in your browser</li>
-        <li>
-          <Link href="/docs/private-swaps">Private swaps</Link> on Robinhood
-          Chain and Tempo mainnet: swap from your private balance, with who
-          swapped kept private and the amounts public
-        </li>
+        {!swapsPausedForMove() && (
+          <li>
+            <Link href="/docs/private-swaps">Private swaps</Link> on {liveSwapMainnets()}{" "}
+            mainnet: swap from your private balance, with who swapped kept
+            private and the amounts public
+          </li>
+        )}
         <li>
           Proofs anyone can check at <Link href="/verify">/verify</Link>, in
           their own browser
@@ -191,16 +198,18 @@ export default function DocsOverviewPage() {
 
       <h2 id="not-yet">What does not work yet</h2>
       <ul>
-        <li>
-          Private swaps on the testnets (private swaps, stock tokens
-          included, are on mainnet)
-        </li>
+        {swapsPausedForMove() ? (
+          <li>
+            <Link href="/docs/private-swaps">Private swaps</Link>: paused while
+            balances move to the post-quantum vaults. The swap routers run
+            through the original vaults, and new ones come later
+          </li>
+        ) : (
+          <li>Private swaps on the testnets (they are on mainnet only)</li>
+        )}
         <li>
           <Link href="/docs/data">On-chain price oracles</Link> (no Chainlink /
           Pyth / RedStone wired)
-        </li>
-        <li>
-          <Link href="/docs/production">A multisig owner</Link> (planned)
         </li>
         {NEXT_MAINNETS ? <li>{NEXT_MAINNETS} mainnet, next (their testnets are live)</li> : null}
       </ul>

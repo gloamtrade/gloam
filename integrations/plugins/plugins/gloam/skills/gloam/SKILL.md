@@ -16,7 +16,8 @@ through the `gloam` MCP server: the public chain sees a shielded transfer, not w
 Each chain has a mainnet and, all but Elysium and BNB Chain, a testnet, and tools take a `network`:
 
 - `tempo-mainnet`, `robinhood-mainnet`, `base-mainnet` and `ethereum-mainnet` are **mainnet**.
-  Deposits are capped at 50,000 of a stablecoin (20 ETH on Base and Ethereum, 11 ETH on Robinhood Chain, 2,500,000 GLOAM) per deposit.
+  Each deposit is checked against the vault's live deposit limit before anything is proved (most
+  stablecoins have none; 11 ETH per deposit on Robinhood Chain).
   Direct deposits and private payments are free;
   cashing out costs 0.5%.
 - `elysium-mainnet` (Elysium, USDC only, gas in HYPE) is **mainnet** too, live since 9 November 2026, with
@@ -86,8 +87,11 @@ only reaches the conversation when a retry fails. Always pass `maxAmount` with t
   crowd of notes to hide among is small at first. Quote `gloam_privacy_status` when the user asks
   how private something is. Never call Gloam audited or fully audited: it was reviewed internally
   before launch, and Kann Audits reviewed the vault contracts only (report: gloam.trade/security).
-  Private swaps are live on Robinhood Chain and Tempo mainnet: who swapped stays private, the
-  tokens and amounts are public. Never call a swap anonymous, untraceable or a private trade.
+  Since 9 December 2026 each mainnet has a new vault with post-quantum proofs; notes made before
+  stay in the original vault until `gloam_move_to_new_vault` moves them. Private swaps are paused
+  while balances move (the swap routers run through the original vaults); never say they are live.
+  Where swaps run, who swapped stays private, the tokens and amounts are public. Never call a swap
+  anonymous, untraceable or a private trade.
   The old sealed trade is retired.
 - Swap only what the user asked for: quote first with `gloam_swap_quote` and show the price and
   any warning, then `gloam_execute_private_swap`. It runs only if the owner listed "swap" in the

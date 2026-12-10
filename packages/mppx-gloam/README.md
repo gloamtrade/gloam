@@ -11,6 +11,8 @@ This package adds the **`gloam`** method. A charge is paid with a private transf
 - the server sweeps the payment into a fresh note only it knows, and serves only after that sweep confirms (until then the payer, who created the note, could spend it back);
 - the public chain sees shielded transfers: a nullifier and two commitments each. No amount, no asset, no payer, no payee.
 
+This release pays through the original Gloam vaults (Groth16, the trusted setup's final keys on mainnet). It does not use the post-quantum vaults each mainnet moved to on 9 December 2026 yet: a payer needs a note in the original vault, and new deposits in the Gloam app go to the new vaults.
+
 Spec: [`docs/mpp/draft-gloam-charge-00.md`](../../docs/mpp/draft-gloam-charge-00.md).
 
 ## Server (mppx)
@@ -95,7 +97,7 @@ const res = await mppx.fetch("https://api.example.com/answer");
 
 The client refuses, before proving anything, a pool that is not Gloam's for that chain, a recipient that is not a receive tag, and anything outside `policy`.
 
-Proofs must be made with the keys of the chain the payment settles on: the trusted setup's final keys on every mainnet and on Base Sepolia and Ethereum Sepolia, the dev keys on the Robinhood Chain and Tempo testnets. `circuitArtifactUrls("transfer", chainId)` from the SDK returns the right files. A client that pays on more than one chain picks the prover per challenge. In Node, snarkjs reads local files only: download the files first, check them against `CIRCUIT_SHA256`, and pass their paths to `artifactProver`.
+Proofs must be made with the keys of the vault the payment settles in: the trusted setup's final keys for the original mainnet vaults this package uses and for Base Sepolia's original vault and Ethereum Sepolia, the dev keys on the Robinhood Chain and Tempo testnets. `circuitArtifactUrls("transfer", chainId)` from the SDK returns the right files. A client that pays on more than one chain picks the prover per challenge. In Node, snarkjs reads local files only: download the files first, check them against `CIRCUIT_SHA256`, and pass their paths to `artifactProver`.
 
 ## Without an MPP library
 
@@ -131,8 +133,8 @@ In pull mode the server checks the payer's transfer against the pool before it s
 
 | `network` | Chain | Default currency | Keys |
 | --- | --- | --- | --- |
-| `"tempo-mainnet"` | Tempo mainnet `4217` | USDC.e (also pathUSD, USDT0, OUSD) | Final ceremony keys |
-| `"robinhood-mainnet"` | Robinhood Chain mainnet `4663` | USDG (also GLOAM) | Final ceremony keys |
+| `"tempo-mainnet"` | Tempo mainnet `4217` | USDC.e (also pathUSD, USDT0, OUSD) | Final ceremony keys (original vault) |
+| `"robinhood-mainnet"` | Robinhood Chain mainnet `4663` | USDG (also GLOAM) | Final ceremony keys (original vault) |
 | `"tempo"` | Tempo Moderato `42431` | PathUSD | Dev keys |
 | `"robinhood"` | Robinhood Chain testnet `46630` | ETH | Dev keys |
 
@@ -150,7 +152,7 @@ Ethereum Sepolia: `"ethereum"` (`11155111`, test USDC by default, also USDG, PYU
 
 ### The chain reader must say which chain it reads
 
-Gloam's vault has one address on every chain, and ETH is `0x0` on all of them. A server pricing a charge on one chain with a reader pointed at another (Base mainnet `8453` and Base Sepolia `84532`, Ethereum `1` and Ethereum Sepolia `11155111`) would otherwise see the other chain's payments as real.
+Gloam's original vault has one address on several chains, and ETH is `0x0` on all of them. A server pricing a charge on one chain with a reader pointed at another (Base mainnet `8453` and Base Sepolia `84532`, Ethereum `1` and Ethereum Sepolia `11155111`) would otherwise see the other chain's payments as real.
 
 - `gloamChargeChainFromClient` asks the RPC for its chain id once (`eth_chainId`).
 - A charge is validated and settled only when that id is the charge's. Otherwise it gets a 402.
@@ -158,7 +160,7 @@ Gloam's vault has one address on every chain, and ETH is `0x0` on all of them. A
 
 ## Status
 
-Mainnet on Tempo, Robinhood Chain, Base and Ethereum (Base and Ethereum need a build with SDK 0.4.1 or later), and Elysium (SDK 0.7.0 or later), payments only, with the trusted setup's final keys and deposit limits on the pools; reviewed internally before launch, and Kann Audits reviewed the vault contracts (report, 1 November 2026: gloam.trade/security) and found no Critical, High or Medium issues. The testnets stay up.
+Mainnet on Tempo, Robinhood Chain, Base and Ethereum (Base and Ethereum need a build with SDK 0.4.1 or later), Elysium (SDK 0.7.0 or later) and BNB Chain (SDK 0.8.0 or later), payments only, through the original vaults on the trusted setup's final keys. Each mainnet moved to a post-quantum vault on 9 December 2026; this release does not pay through those yet. Reviewed internally before launch, and Kann Audits reviewed the original vault contracts (report, 1 November 2026: gloam.trade/security) and found no Critical, High or Medium issues. The testnets stay up.
 
 ## Tests
 

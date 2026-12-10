@@ -184,7 +184,7 @@ export default function DocsNetworksPage() {
         the same vault design, and the same SDK run on every network. What
         differs is the asset each chain leads with: USDG, $GLOAM, PONS and CASHCAT
         on Robinhood Chain, dollar stablecoins on Tempo, USDC, EURC, USDT and ETH on Base and
-        Ethereum, with USDG and PYUSD on Ethereum too{ELYSIUM ? ", and USDC on Elysium" : ""}
+        Ethereum, with USDG and PYUSD on Ethereum too{ELYSIUM ? ", and USDC, HYPE, KNTQ and CLOAK on Elysium" : ""}
         {BNB ? ", and USDT, USDC, BNB and BDX on BNB Chain" : ""}
         {ARC ? ", and USDC on Arc" : ""}. The app switches networks at runtime
         and points at the right pool for each.
@@ -529,17 +529,18 @@ export default function DocsNetworksPage() {
       </div>
       <ul>
         <li>
-          <strong>Deposit limits.</strong> Each stablecoin: 50,000 per
-          deposit and 2,500,000 in total. ETH on Base and Ethereum: 20 per
-          deposit and 1,000 in total. $GLOAM: 2,500,000 per deposit and
-          25,000,000 in total. PONS: 390,000 and 9,800,000. CASHCAT: 960,000 and
-          24,000,000.{ELYSIUM ? " USDC on Elysium: 500 per deposit and 25,000 in total at launch." : ""}
+          <strong>Deposit limits.</strong> Each vault sets its own, per asset.
+          Today the stablecoins and ETH on Tempo, Base and Ethereum have no
+          limit, nor do USDG, $GLOAM, PONS and CASHCAT on Robinhood Chain. ETH
+          on Robinhood Chain: 11 per deposit and 110 in total. $AI: 400,000 and
+          4,000,000. $ORBIO: 1,000,000 and 10,000,000.
+          {ELYSIUM ? " On Elysium, USDC: 500 per deposit and 25,000 in total; HYPE: 12 and 600; KNTQ: 1,400 and 70,000; CLOAK: 10,000,000 and 100,000,000." : ""}
           {BNB
             ? " On BNB Chain, USDT, USDC and BNB have no limit, and BDX is capped at 100,000 per deposit and 2,000,000 in total. USDT and USDC have 18 decimals there, not 6."
             : ""}
           {ARC ? " On Arc the vault lists USDC alone, see Arc below." : ""}{" "}
-          The app
-          shows the room left before you sign.
+          The app reads the live limits and shows the room left before you
+          sign; <Link href="/compliance#assets">Compliance</Link> lists them.
         </li>
         <li>
           <strong>Never limited:</strong> private payments and cash outs.
@@ -551,7 +552,7 @@ export default function DocsNetworksPage() {
         </li>
         <li>
           <strong>Fees.</strong> Direct deposits and private payments are free. A
-          cash out costs {CASH_OUT_FEE_PERCENT}, kept by the pool. A private swap pays the same {CASH_OUT_FEE_PERCENT}
+          cash out costs {CASH_OUT_FEE_PERCENT}, kept by the pool. A private swap pays the same {CASH_OUT_FEE_PERCENT}{" "}
           on the amount swapped, plus a price buffer (0.5% on Robinhood Chain{swapV3Live(99901) ? " and Elysium" : ""},
           0.1% on Tempo{swapV3Live(8453) || swapV3Live(1) ? ", and on Base and Ethereum 0.1% between two dollar stablecoins and 0.5% otherwise" : ""})
           whose unused part goes to the swap treasury. Money{" "}
@@ -589,7 +590,8 @@ export default function DocsNetworksPage() {
           2026 it holds the vault on Robinhood Chain, Tempo, Base and Ethereum,
           run by the Gloam Owner Safe (2 of 3, <code>{GLOAM_OWNER_SAFE}</code>).
           {BNB || ELYSIUM ? ` ${[BNB ? "BNB Chain" : null, ELYSIUM ? "Elysium" : null].filter(Boolean).join(" and ")} ${BNB && ELYSIUM ? "were" : "was"} born with ${BNB && ELYSIUM ? "their" : "its"} own guard${BNB && ELYSIUM ? "s" : ""}.` : ""}
-          {ARC ? " Arc was born with its own guard too, one with no sweep (see Arc below)." : ""}{" "}
+          {ARC ? " Arc was born with its own guard too, one with no sweep (see Arc below)." : ""}
+          {PQ_MAINNET ? " Each post-quantum vault was born with its own guard too, run by the same Safe, or on Elysium by the owner wallet." : ""}{" "}
           Nobody can withdraw pooled funds: there is no admin withdraw. The launch owner
           was the wallet <code>{GLOAM_OWNER}</code>, now one of the Safe&apos;s
           three signers. Read <code>owner()</code> on a vault to see which holds
@@ -630,23 +632,20 @@ export default function DocsNetworksPage() {
           <strong>Mainnet RPC</strong>,{" "}
           <code>https://rpc.mainnet.chain.robinhood.com</code>
         </li>
+        <PqVaultItem k="robinhood-mainnet" prefix="Mainnet " />
         <li>
-          <strong>Mainnet pool</strong>, <MainnetPoolAddress chainId={4663} />
+          <strong>{poolLabel("robinhood-mainnet", "Mainnet ")}</strong>, <MainnetPoolAddress chainId={4663} />
         </li>
         <li>
-          <strong>Mainnet assets</strong>, USDG, $GLOAM, PONS and CASHCAT to add
-          privately, with deposit limits of 390,000 PONS per deposit and 9,800,000 in
-          total, and 960,000 CASHCAT per deposit and 24,000,000 in total, the limits
-          live now. Stock tokens, WETH and the other swap tokens come in through a
-          private swap.
-        </li>
-        <li>
-          <strong>Opening next</strong>, native ETH (11 per deposit, 110 in total),
-          Artificial Inu ($AI, 400,000 and 4,000,000) and Orbio.so ($ORBIO, 1,000,000
-          and 10,000,000), each set through the vault&apos;s 3-day timelock. Add offers
-          each one once its limit is live on chain. ETH and WETH are separate
-          balances in the vault: a private swap uses WETH, and native ETH notes
-          can&apos;t go through the swap router.
+          <strong>Mainnet assets</strong>, USDG, $GLOAM, PONS, CASHCAT, native
+          ETH, Artificial Inu ($AI) and Orbio.so ($ORBIO) to add privately. ETH
+          has a deposit limit of 11 per deposit and 110 in total, $AI 400,000 and
+          4,000,000, and $ORBIO 1,000,000 and 10,000,000; the others have none
+          today. Live limits are on <Link href="/compliance#assets">Compliance</Link>.
+          Stock tokens, WETH and the other swap tokens come in only through a
+          private swap{swapsPausedForMove() ? ", and swaps are paused while balances move to the post-quantum vaults" : ""}.
+          ETH and WETH are separate balances in the vault: a private swap uses
+          WETH, and native ETH notes can&apos;t go through the swap router.
         </li>
         <li>
           <strong>Mainnet swap router</strong> (GloamVaultSwapV4, Uniswap v4),{" "}
@@ -696,8 +695,9 @@ export default function DocsNetworksPage() {
         <li>
           <strong>Mainnet explorer</strong>, <code>https://explore.tempo.xyz</code>
         </li>
+        <PqVaultItem k="tempo-mainnet" prefix="Mainnet " />
         <li>
-          <strong>Mainnet pool</strong>, <MainnetPoolAddress chainId={4217} />
+          <strong>{poolLabel("tempo-mainnet", "Mainnet ")}</strong>, <MainnetPoolAddress chainId={4217} />
         </li>
         <li>
           <strong>Mainnet assets</strong>, USDC.e, pathUSD, USDT0 and OUSD
@@ -769,8 +769,8 @@ export default function DocsNetworksPage() {
       <p>
         On Tempo the product is private stablecoin payments, for people and for
         agents: shield a stablecoin, pay and send to a receive tag without
-        showing your size, swap one stablecoin for another from your private
-        balance, prove a balance when you have to, and cash out to a public
+        showing your size,{swapsPausedForMove() ? "" : " swap one stablecoin for another from your private balance,"} prove
+        a balance when you have to, and cash out to a public
         balance whenever you want it public. Tokenized-equity markets
         are a Robinhood Chain testnet feature and do not appear on Tempo.
       </p>
@@ -837,8 +837,8 @@ export default function DocsNetworksPage() {
           not on Robinhood Chain mainnet)
         </li>
         <li>
-          <strong>Deposit limits on Base mainnet</strong>, each stablecoin 50,000
-          per deposit and 2,500,000 in total; ETH 20 per deposit and 1,000 in total
+          <strong>Deposit limits on Base mainnet</strong>, none on its stablecoins
+          or ETH today; the app reads the live limit before you sign
         </li>
         <li>
           <strong>Deposit limits on Base Sepolia</strong>, each stablecoin 500 per
@@ -923,8 +923,8 @@ export default function DocsNetworksPage() {
           Tether&apos;s, USDG and PYUSD are issued by Paxos.
         </li>
         <li>
-          <strong>Deposit limits</strong>, each stablecoin 50,000 per deposit and
-          2,500,000 in total; ETH 20 per deposit and 1,000 in total
+          <strong>Deposit limits</strong>, none on any of them today; the app
+          reads the live limit before you sign
         </li>
       </ul>
 
@@ -1072,14 +1072,13 @@ export default function DocsNetworksPage() {
                   {ELYSIUM.payMemo ? <code>{ELYSIUM.payMemo.address}</code> : <>Not deployed yet</>}
                 </li>
                 <li>
-                  <strong>Assets</strong>, USDC ({ELYSIUM.usdcDecimals} decimals). HYPE, the gas
-                  coin, and KNTQ (18 decimals each) join once their deposit limits, queued
-                  through the timelock, take effect: Add offers each from then.
+                  <strong>Assets</strong>, USDC ({ELYSIUM.usdcDecimals} decimals), HYPE, the gas
+                  coin, KNTQ and CLOAK (18 decimals each).
                 </li>
                 <li>
-                  <strong>Deposit limits</strong>, 500 USDC per deposit and 25,000 in total at
-                  launch, raised only through the vault&apos;s 3-day timelock. Queued: 12 HYPE
-                  per deposit and 600 in total, 1,400 KNTQ per deposit and 70,000 in total
+                  <strong>Deposit limits</strong>, 500 USDC per deposit and 25,000 in total, 12
+                  HYPE and 600, 1,400 KNTQ and 70,000, 10,000,000 CLOAK and 100,000,000, raised
+                  only through the vault&apos;s 3-day timelock
                 </li>
                 <li>
                   <strong>Bring money over</strong> into Elysium USDC from other chains through
@@ -1354,7 +1353,7 @@ export default function DocsNetworksPage() {
             17 October with 13 contributors, and deposit limits cap what the
             pools take.
           </>
-        )}
+        )}{" "}
         The code was reviewed internally before launch; that review finished on
         20 October with no Critical or High findings open. Kann Audits then
         reviewed the vault contracts (<Link href="/security">report, 1 November 2026</Link>) and found no Critical, High

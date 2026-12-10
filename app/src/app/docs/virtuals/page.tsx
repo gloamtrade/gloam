@@ -463,8 +463,8 @@ GLOAM_LIMITS_FILE=./limits.json
       <p>Until it is, either:</p>
       <ul>
         <li>
-          give the signer a custom policy that allows the Gloam vault{" "}
-          <code>0x39e28cde55cab798874746ac52cb4b5cc99a0194</code> and the
+          give the signer a custom policy that allows the vault the plugin
+          uses, <code>0x39e28cde55cab798874746ac52cb4b5cc99a0194</code>, and the
           token&apos;s approve to it (the owner approves the change in
           Virtuals&apos; dashboard); or
         </li>
@@ -476,9 +476,13 @@ GLOAM_LIMITS_FILE=./limits.json
 
       <h2 id="networks">Networks</h2>
       <p>
-        One vault address on every chain:{" "}
-        <code>0x39e28cde55cab798874746ac52cb4b5cc99a0194</code>. Virtuals agents
-        live on Base and Robinhood Chain, so those come first.
+        The plugin (0.5.0) uses Gloam&apos;s original vaults, one address on
+        each of these chains:{" "}
+        <code>0x39e28cde55cab798874746ac52cb4b5cc99a0194</code>. Their proofs
+        are Groth16, made with the final keys of the 13-contributor trusted
+        setup. The plugin does not use the post-quantum vaults yet; the Gloam
+        app and the MCP server do. Virtuals agents live on Base and Robinhood
+        Chain, so those come first.
       </p>
       <div className="overflow-x-auto">
         <table className="min-w-[600px]">
@@ -530,8 +534,9 @@ GLOAM_LIMITS_FILE=./limits.json
       </div>
       <ul>
         <li>
-          <strong>Deposit limits on mainnet:</strong> 50,000 of a stablecoin per
-          deposit and 2,500,000 in total per stablecoin.
+          <strong>Deposit limits on mainnet:</strong> set per asset by each
+          vault, and most stablecoins have none today. The plugin reads the
+          vault&apos;s own limit before each deposit.
         </li>
         <li>
           <strong>ACP and the vault take the same money.</strong> ACP pays in

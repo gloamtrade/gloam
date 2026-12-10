@@ -124,7 +124,7 @@ const FACTS: Fact[] = [
   },
   {
     title: "Deposit limits",
-    body: "On mainnet each stablecoin takes up to 50,000 per deposit and 2,500,000 in total, and $GLOAM 2,500,000 and 25,000,000. Cash outs and private payments are never limited. Raising a limit waits the same three days; lowering one is instant.",
+    body: "On mainnet each vault sets a deposit limit per asset, read live from the vault; most stablecoins have none today. Cash outs and private payments are never limited. Raising a limit waits the same three days; lowering one is instant.",
   },
 ];
 

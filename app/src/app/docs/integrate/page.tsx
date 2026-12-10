@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { MAINNET_CHAINS, joinNames, liveMainnetNames } from "@/lib/mainnet";
 import { ELYSIUM_ENABLED, ELYSIUM_TESTNET } from "@/lib/elysium";
 import { BNB_ENABLED } from "@/lib/bnb";
+import { PQ_MAINNET } from "@/lib/proofSystemCopy";
 import Link from "next/link";
 import { DocsLayout } from "@/components/DocsLayout";
 import { CASH_OUT_FEE_BPS, CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
@@ -507,9 +508,9 @@ export async function verifyGloamCashout(args: {
         </li>
         <li>Deposits and private payments are free. A cash out costs {CASH_OUT_FEE_PERCENT}.</li>
         <li>
-          Mainnets: {liveMainnetNames()}, with deposit limits (50,000 of a
-          stablecoin per deposit{ELYSIUM_ENABLED ? "; 500 USDC on Elysium" : ""}
-          {BNB_ENABLED ? "; none on USDT and USDC on BNB Chain, where they have 18 decimals" : ""}).{" "}
+          Mainnets: {liveMainnetNames()}, with deposit limits set per asset by
+          each vault (none on most stablecoins today{ELYSIUM_ENABLED ? "; 500 USDC on Elysium" : ""}
+          {BNB_ENABLED ? "; on BNB Chain, USDT and USDC have 18 decimals" : ""}).{" "}
           {(() => {
             const none = [...(ELYSIUM_ENABLED && !ELYSIUM_TESTNET ? ["Elysium"] : []), ...(BNB_ENABLED ? ["BNB Chain"] : [])];
             return none.length ? `Every network but ${joinNames(none)} has a testnet` : "Every network has a testnet";
@@ -540,7 +541,8 @@ export async function verifyGloamCashout(args: {
       <p>
         Kann Audits reviewed the vault contracts (
         <Link href="/security">report, 1 November 2026</Link>) and Hey Research
-        Lab reviewed the stack. The tool pack and the seller helper are new;
+        Lab reviewed the stack.
+        {PQ_MAINNET ? " The post-quantum verifiers, the move routers and GloamProofStage came later and have had no outside review yet." : ""} The tool pack and the seller helper are new;
         read them before you trust them with money, and start on small limits.
       </p>
     </DocsLayout>
