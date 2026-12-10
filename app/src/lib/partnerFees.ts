@@ -26,7 +26,8 @@ import { assetInfo, priceMicrosFor, toMicroUnits, tierOf, type Partner, type Tie
 import { hashNumbers, jsonOf, k, kv, kv1, type KvCommand } from "./partnersKv";
 import { feeAddressFor, feeDue, FEE_KINDS, type FeeKind } from "./partnerFeeMath";
 import { getNetwork, NETWORK_KEYS, type GloamNetwork } from "./networks";
-import { classifyVaultTx, type ReceiptLog } from "./partnerVerify";
+import { classifyVaultTxOn, type ReceiptLog } from "./partnerVerify";
+import { vaultsOf } from "./pqVaults";
 import { EVERY_SWAP_ROUTER, swapRoutersOn } from "./vaultSwap";
 import { randomId } from "./apiKeys";
 import { logSafe } from "./logSafe";
@@ -260,7 +261,8 @@ export async function settleFeeAfterSend(
   try {
     const r = await deps.receipt(args.net, args.hash);
     if (!r || r.status !== "success") return null;
-    const facts = classifyVaultTx(r.logs, { pool: args.net.pool!, routers: swapRoutersOn(args.net.chainId).map((x) => x.address), anyRouter: EVERY_SWAP_ROUTER });
+    // in either vault of a network that moved (lib/pqVaults): a fee paid from a note left in the old one counts too
+    const facts = classifyVaultTxOn(r.logs, { pools: vaultsOf(args.net).map((v) => v.pool), routers: swapRoutersOn(args.net.chainId).map((x) => x.address), anyRouter: EVERY_SWAP_ROUTER });
     if (!facts.ok || facts.kind !== "private_payment") return null;
     return await recordFeeCharged({ ...args, txHash: args.hash, ts: deps.now() });
   } catch (e) {

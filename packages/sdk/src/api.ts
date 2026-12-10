@@ -190,11 +190,12 @@ export function relayBodyFor(intent: GloamIntent): Record<string, unknown> {
   const a = exec.args;
   if (exec.fn === "transfer") {
     const [proof, root, nullifier, commitments] = a as readonly [Hex, Hex, Hex, readonly [Hex, Hex]];
-    return { action: "transfer", chainId: intent.chainId, proof, root, nullifier, commitments: [...commitments] };
+    // `pool` names the vault: a chain that moved to its post-quantum vault still serves its old one for notes there
+    return { action: "transfer", chainId: intent.chainId, pool: exec.poolAddress, proof, root, nullifier, commitments: [...commitments] };
   }
   if (exec.fn === "unshield") {
     const [proof, root, nullifier, asset, to, amount] = a as readonly [Hex, Hex, Hex, Address, Address, bigint];
-    return { action: "unshield", chainId: intent.chainId, proof, root, nullifier, asset, to, amount: amount.toString() };
+    return { action: "unshield", chainId: intent.chainId, pool: exec.poolAddress, proof, root, nullifier, asset, to, amount: amount.toString() };
   }
   throw new GloamApiError(
     `Only private sends and cash outs can be relayed (got ${exec.fn}). Deposits come from the depositor's own wallet; attribute them with attributeDeposit.`,

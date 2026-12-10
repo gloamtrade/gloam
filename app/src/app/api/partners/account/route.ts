@@ -17,8 +17,10 @@ export async function GET(req: NextRequest) {
 }
 
 /**
- * Make or update the account: { name, website, payout: { robinhood, tempo }, fees:
- * { privatePaymentCents, cashoutBps, depositBps } }. Fields left out keep their value.
+ * Make or update the account: { name, website, payout: { <network key>: address },
+ * fees: { privatePaymentCents, cashoutBps, depositBps }, feeTo: { <chain or network
+ * key>: gloamr1… } } (lib/partners validatePayout, validateFeeTo: any network Gloam
+ * runs on). Fields left out keep their value.
  */
 export async function PUT(req: NextRequest) {
   return portal(async () => {
@@ -26,7 +28,8 @@ export async function PUT(req: NextRequest) {
     const wallet = sessionWallet(req);
     await limitPortalWrite(wallet);
     const body = await jsonBody(req);
-    const input = { name: body.name, website: body.website, payout: body.payout, fees: body.fees };
+    // feeTo too: the dashboard's "Where your fees arrive" (left out here before, so those addresses never saved)
+    const input = { name: body.name, website: body.website, payout: body.payout, fees: body.fees, feeTo: body.feeTo };
     // a few new accounts per IP a day, counted before one is made; changes to an account are not counted
     if (!(await getPartnerByOwner(wallet))) {
       checkNewPartner(input);

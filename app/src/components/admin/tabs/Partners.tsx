@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { HowItWorks } from "@/components/ui/HowItWorks";
 import { BusyLabel } from "@/components/ui/Spinner";
 import { shortAddress } from "@/lib/chain";
+import { feeChainsSet } from "@/lib/partnerNetworks";
 import { AdminBackfill, AdminPartnerDetail } from "../AdminPartnerDetail";
 import { useAdminResource, type Env } from "../data";
 import { fmtUsd, n } from "../format";
@@ -325,6 +326,9 @@ export function PartnersTab({ tier }: { tier: Env }) {
                       <span className="text-foreground">
                         ${(p.fees.privatePaymentCents / 100).toFixed(2)} · {pct(p.fees.cashoutBps)} · {pct(p.fees.depositBps)}
                       </span>
+                    </span>
+                    <span title="Chains with a Gloam address for the partner's fees. No address on a chain: no fee is added there.">
+                      Fees arrive on <span className="text-foreground">{feeChainsSet(p.feeTo).join(", ") || "no chain yet"}</span>
                     </span>
                   </div>
 

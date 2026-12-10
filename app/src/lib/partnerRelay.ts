@@ -22,6 +22,10 @@
  * A cash out's and a swap's vault fee is recorded with it: the amount times the
  * vault's withdrawFeeBps, read after the send (cached a few minutes), the way
  * the vault works it out. A fee that can't be read is left unknown.
+ * A private payment or cash out may name `pool`, the vault it spends from: on a
+ * network that moved to its post-quantum vault, the old one still pays out and
+ * sends the notes left there (lib/relay/server vaultNetwork, as /api/relay takes
+ * it), and counts like any other.
  * A count is made when the relay sends, before the transaction is mined. When its
  * receipt then shows a revert (the relay watches every send it makes), the count is
  * taken back exactly (lib/partners reverseActivity), so a partner's numbers hold only
@@ -47,6 +51,7 @@ import {
   relayUnshield,
   relayVaultSwap,
   relayVaultSwapExit,
+  vaultNetwork,
   type MemoPartner,
   type Sender,
   type SendHooks,
@@ -76,12 +81,14 @@ export type PartnerRelayDeps = {
   vaultFeeBps: (net: GloamNetwork) => Promise<number | null>;
 };
 
-const feeBpsCache = new Map<number, { at: number; bps: number }>();
+/** By chain and vault: a network that moved has two vaults, each with its own fee. */
+const feeBpsCache = new Map<string, { at: number; bps: number }>();
 const FEE_BPS_TTL_MS = 5 * 60_000;
 
-/** withdrawFeeBps on the relay's own node, cached; null on any failure. */
+/** withdrawFeeBps of the network's vault (`pool`) on the relay's own node, cached; null on any failure. */
 async function readVaultFeeBps(net: GloamNetwork): Promise<number | null> {
-  const hit = feeBpsCache.get(net.chainId);
+  const cacheKey = `${net.chainId}:${(net.pool ?? "").toLowerCase()}`;
+  const hit = feeBpsCache.get(cacheKey);
   if (hit && Date.now() - hit.at < FEE_BPS_TTL_MS) return hit.bps;
   try {
     const bps = Number(
@@ -91,7 +98,7 @@ async function readVaultFeeBps(net: GloamNetwork): Promise<number | null> {
       ])
     );
     if (!Number.isInteger(bps) || bps < 0 || bps > 100) return null;
-    feeBpsCache.set(net.chainId, { at: Date.now(), bps });
+    feeBpsCache.set(cacheKey, { at: Date.now(), bps });
     return bps;
   } catch {
     return null;
@@ -172,15 +179,17 @@ export async function relayForPartner(
       if (counted) await takeBack(counted);
     },
   };
+  // the vault a payment or cash out spends from: the network's own, or the old one it names (refused if neither)
+  const vaultNet = body.action === "transfer" || body.action === "unshield" ? vaultNetwork(net, body.pool) : net;
   switch (body.action) {
     case "transfer":
-      hash = await deps.relayTransfer(net, body, sender, hooks);
+      hash = await deps.relayTransfer(vaultNet, body, sender, hooks);
       // a fee is the partner's own income, not a payment it brought in: claimed, never counted
       if (partnerFee) claimed = hash;
       else kind = "private_payment";
       break;
     case "unshield":
-      hash = await deps.relayUnshield(net, body, sender, hooks);
+      hash = await deps.relayUnshield(vaultNet, body, sender, hooks);
       kind = "cash_out";
       // Public inputs of the cash-out proof, already validated by the relay.
       edge = { asset: asAddress(body.asset, "asset"), amount: asAmount(body.amount) };
@@ -230,7 +239,7 @@ export async function relayForPartner(
   } else {
     try {
       // the vault's own fee on a cash out or a swap's input: never fails the response
-      const bps = edge ? await deps.vaultFeeBps(net).catch(() => null) : null;
+      const bps = edge ? await deps.vaultFeeBps(vaultNet).catch(() => null) : null;
       const vaultFee = edge && bps != null ? vaultFeeOn(edge.amount, bps) : null;
       const r = await deps.record({ partner, keyId, network: net, kind, txHash: hash, edge, vaultFee, source: "api" });
       if (r.recorded) {

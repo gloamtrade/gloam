@@ -57,7 +57,7 @@ import { ApiError } from "./partnersApi";
 import { attributedTo, claimTransaction, getPartner, recordActivity, type ActivityRecord } from "./partners";
 import { resolveLinkCode } from "./partnerLinks";
 import { isBytes32, isLinkCodeShape, linkBindHash, linkNullifierHash, proofBindValue, PUBLIC_MEMPOOL_CHAINS } from "./partnerCode";
-import { classifyVaultTx, kindFitsFlow, LINK_FLOWS, type LinkFlow, type ReceiptLog, type VaultTxFacts } from "./partnerVerify";
+import { classifyVaultTxOn, kindFitsFlow, LINK_FLOWS, type LinkFlow, type ReceiptLog, type VaultTxFacts } from "./partnerVerify";
 import { jsonOf, k, kv, kv1 } from "./partnersKv";
 import { addressOwner } from "./partnerAddresses";
 import { networkForChain, relayerAccounts, relayPoolAbi, relayPublicClient } from "./relay/server";
@@ -65,6 +65,7 @@ import { EVERY_SWAP_ROUTER, swapRoutersOn, vaultSwapAbi, vaultSwapV3Abi } from "
 import { GLOAM_RELAYERS } from "./contractDirectory";
 import { logSafe } from "./logSafe";
 import type { GloamNetwork } from "./networks";
+import { vaultsOf } from "./pqVaults";
 
 /** A wallet registration is kept this long: it only has to outlast the wallet's prompt and the block. */
 export const REGISTRATION_TTL_SEC = 3600;
@@ -119,7 +120,8 @@ export function spendIdOf(net: GloamNetwork, tx: { to: string | null; input: Hex
   const to = tx.to.toLowerCase() as Hex;
   const chain = BigInt(net.chainId);
   try {
-    if (to === net.pool.toLowerCase()) {
+    // either vault of a network that moved (lib/pqVaults): the call's own address is in the id
+    if (isVaultOf(net, to)) {
       const call = decodeFunctionData({ abi: relayPoolAbi, data: tx.input });
       if (call.functionName === "transfer") {
         const [, root, nullifier, out] = call.args as readonly [Hex, Hex, Hex, readonly [Hex, Hex]];
@@ -350,8 +352,18 @@ function netFor(chainId: number): GloamNetwork {
   }
 }
 
+/**
+ * What a receipt did in the network's vaults: its current one, or the old one a
+ * move left behind (lib/pqVaults), so a cash out or payment of a note still in
+ * the old vault counts like any other.
+ */
 export function classify(net: GloamNetwork, logs: readonly ReceiptLog[]): VaultTxFacts {
-  return classifyVaultTx(logs, { pool: net.pool!, routers: swapRoutersOn(net.chainId).map((r) => r.address), anyRouter: EVERY_SWAP_ROUTER });
+  return classifyVaultTxOn(logs, { pools: vaultsOf(net).map((v) => v.pool), routers: swapRoutersOn(net.chainId).map((r) => r.address), anyRouter: EVERY_SWAP_ROUTER });
+}
+
+/** Whether `to` is one of the network's vaults (lib/pqVaults vaultsOf). */
+function isVaultOf(net: GloamNetwork, to: string): boolean {
+  return vaultsOf(net).some((v) => v.pool.toLowerCase() === to.toLowerCase());
 }
 
 /**
@@ -363,7 +375,7 @@ export function classify(net: GloamNetwork, logs: readonly ReceiptLog[]): VaultT
 function bindOf(net: GloamNetwork, t: { to: string | null; input: Hex }, facts: Extract<VaultTxFacts, { ok: true }>): Hex | null {
   if (facts.kind === "private_payment") return linkBindHash(facts.paymentCommitment);
   if (facts.kind !== "cash_out") return null;
-  if (!t.to || t.to.toLowerCase() !== net.pool!.toLowerCase()) return null;
+  if (!t.to || !isVaultOf(net, t.to)) return null;
   try {
     const call = decodeFunctionData({ abi: relayPoolAbi, data: t.input });
     // the call must be this very spend: its nullifier is the one the vault logged
