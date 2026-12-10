@@ -19,7 +19,7 @@
  *  - Base: its refund (placeholders and one shield proof) goes straight to the router
  *  - Base, with the flag off again: a waiting swap's exit through that router still goes
  *  - Robinhood Chain: a refund through the old router v2 reads the old vault, with Groth16
- *    proofs, as before the move
+ *    proofs, as before the move; a new swap through it is refused (swap_router_old)
  *
  * fetch is stubbed: nothing reaches any host. The relay key is a throwaway made here.
  *
@@ -509,6 +509,19 @@ await test("Robinhood Chain: a refund through the old router v2 reads the old va
   await assert.rejects(
     relayVaultSwap(rh, { ...body, refund: { ...body.refund, proof: shieldProof } }),
     (e: unknown) => e instanceof RelayError && /Invalid proof/.test(e.message)
+  );
+  assert.equal(sent.length, 0);
+  // a new swap (its note unspent) through the old router is refused: new swaps there are over
+  reset();
+  await assert.rejects(
+    relayVaultSwap(rh, {
+      ...body,
+      spend: { proof: groth16, root, nullifier: h32(0x7ff), asset: RH_USDG, amount: String(amount) },
+      deposit: { ...body.deposit, proof: groth16 },
+      refund: { ...body.refund, commitment: h32(0x7fe) },
+      unshieldTx: undefined,
+    }),
+    (e: unknown) => e instanceof RelayError && e.code === "swap_router_old"
   );
   assert.equal(sent.length, 0);
 });
