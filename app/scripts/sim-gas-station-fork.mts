@@ -55,6 +55,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 delete process.env.UPSTASH_REDIS_REST_URL;
 delete process.env.UPSTASH_REDIS_REST_TOKEN;
 delete process.env.CHAINALYSIS_API_KEY;
+process.env.SCREENING_CHAINALYSIS_ORACLE = "0"; // no live Ethereum read: selftest-screening-oracle covers the oracle
 delete process.env.GLOAM_RELAY_GAS_STATION;
 const relayKey = generatePrivateKey();
 const relayer = privateKeyToAccount(relayKey).address;

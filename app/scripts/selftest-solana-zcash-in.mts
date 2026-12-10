@@ -45,6 +45,7 @@ env.NEXT_PUBLIC_SOLANA_RINGS_NETWORK = "mainnet";
 env.NEXT_PUBLIC_SOLANA_BRIDGE_IN = "1";
 env.NEXT_PUBLIC_SOLANA_ZCASH_IN = "1";
 delete env.CHAINALYSIS_API_KEY;
+env.SCREENING_CHAINALYSIS_ORACLE = "0"; // no live Ethereum read: selftest-screening-oracle covers the oracle
 delete env.NEAR_INTENTS_API_KEY;
 
 const addr = await import("../src/lib/zcashAddress");

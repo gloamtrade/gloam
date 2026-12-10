@@ -3,9 +3,11 @@
 /**
  * Screening in the browser, before the wallet is asked to sign. The vendored
  * list is checked right here (instant, works offline), then /api/screen, which
- * can also run the optional Chainalysis check and, on Tempo when an asset is
- * given, the issuer's TIP-403 transfer policy. If the server cannot be reached,
- * the local list result stands (the token still enforces TIP-403 on-chain).
+ * checks the list again, reads Chainalysis's on-chain sanctions oracle, runs the
+ * optional Chainalysis API check when its key is set and, on Tempo when an asset
+ * is given, the issuer's TIP-403 transfer policy. If the server cannot be
+ * reached, the local list result stands (the token still enforces TIP-403
+ * on-chain).
  * The relay and /api/screen check again on the server; this is the early,
  * friendly stop, not the only one.
  */

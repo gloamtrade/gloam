@@ -36,6 +36,7 @@ const SDK_PIN = new RegExp(`@gloamtrade/sdk@\\^${(JSON.parse(readFileSync(new UR
 delete process.env.UPSTASH_REDIS_REST_URL;
 delete process.env.UPSTASH_REDIS_REST_TOKEN;
 delete process.env.CHAINALYSIS_API_KEY;
+process.env.SCREENING_CHAINALYSIS_ORACLE = "0"; // no live Ethereum read: selftest-screening-oracle covers the oracle
 globalThis.fetch = (async (url: unknown) => {
   throw new Error(`selftest-base: no network calls allowed (${String(url)})`);
 }) as typeof fetch;

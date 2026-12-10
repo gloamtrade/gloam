@@ -62,7 +62,10 @@ jobs:
       # every network) and screening on the bridge and cross-chain cash-out routes (a
       # Solana recipient or payer screened too), against fake chains; private Montra
       # launches and buys against the compiled launcher's own vectors; the relay's gas
-      # limit held under each chain's per-transaction cap. No network.
+      # limit held under each chain's per-transaction cap; Chainalysis's sanctions
+      # oracle in server screening against a stub (listed, clear, hangs or fails: the
+      # OFAC snapshot's answer stands) and its kill switch. No network: the oracle
+      # test's live read of Ethereum runs locally, without GLOAM_SELFTEST_OFFLINE.
       - name: App relay and screening self-tests
         working-directory: app
         run: |
@@ -70,6 +73,7 @@ jobs:
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-relay-txgas.mts
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-relay-stage.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-screening-routes.mts
+          GLOAM_SELFTEST_OFFLINE=1 ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-screening-oracle.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-sweep-web.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-montra.mts
 
