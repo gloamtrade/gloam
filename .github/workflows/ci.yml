@@ -97,6 +97,7 @@ jobs:
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-vault-holdings.mts
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-public-stats.mts
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-admin-pricing.mts
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-admin-view.mts
 
       # Restoring a notes backup file (lib/shield importNotesBackup): made-up notes left out,
       # one the vault has not seen kept out of the balance, each rebuilt under a new id with

@@ -99,6 +99,13 @@ export type RecentRow = {
   /** Depositor or cash-out recipient; transfers and trades have none. */
   wallet: string | null;
   detail: string;
+  /** A deposit's or cash-out's asset symbol; absent on private rows (and on snapshots from before). */
+  asset?: string;
+  /**
+   * A deposit's or cash-out's dollars: at the time when that price is known,
+   * else today's; null with no price. Absent on private rows (and on snapshots from before).
+   */
+  usd?: number | null;
 };
 
 /**
@@ -298,7 +305,7 @@ const MAX_SPANS_PER_PASS = 40n;
 /** Timestamps fetched per pass where the RPC does not put them on the log. */
 const MAX_BLOCK_FETCH = 250;
 const DAILY_WINDOW = 14;
-/** Days of revenue rows kept in a snapshot. */
+/** Days of revenue rows kept in a snapshot, at least: every day since mainnet launch once that is longer (readAll). */
 export const REVENUE_DAYS = 30;
 const RECENT_KEEP = 25;
 
@@ -997,17 +1004,29 @@ export function daysSince(startMs: number, now = Date.now()): string[] {
   return out;
 }
 
-function recentRows(n: GloamNetwork, events: ChainEvent[]): RecentRow[] {
+function recentRows(n: GloamNetwork, events: ChainEvent[], prices: Prices): RecentRow[] {
   return events
     .slice(-RECENT_KEEP)
     .reverse()
     .map((e) => {
-      let detail = e.k === "transfer" ? "Private transfer" : "Private trade";
+      const row: RecentRow = {
+        network: n.key,
+        kind: e.k,
+        tx: e.tx,
+        block: String(e.b),
+        ts: e.ts,
+        wallet: e.w ?? null,
+        detail: e.k === "transfer" ? "Private transfer" : "Private trade",
+      };
       if ((e.k === "deposit" || e.k === "cashout") && e.a) {
         const info = assetInfo(n, e.a);
-        detail = `${fmtUnits(BigInt(e.v ?? "0"), info)} ${info.symbol}`;
+        const raw = BigInt(e.v ?? "0");
+        const units = Number(formatUnits(raw, info.decimals));
+        row.detail = `${fmtUnits(raw, info)} ${info.symbol}`;
+        row.asset = info.symbol;
+        row.usd = info.stable ? units : e.p != null ? units * e.p : usdOf(n, e.a, units, info, prices);
       }
-      return { network: n.key, kind: e.k, tx: e.tx, block: String(e.b), ts: e.ts, wallet: e.w ?? null, detail };
+      return row;
     });
 }
 
@@ -1252,7 +1271,7 @@ export function figures(
       .map(([address, d]) => ({ address, ...d }))
       .sort((x, y) => y.deposits - x.deposits || y.lastTs - x.lastTs)
       .slice(0, 25),
-    recent: recentRows(n, s.events),
+    recent: recentRows(n, s.events, prices),
     blocksRead: String(extra.blocksRead),
     readMs: extra.readMs,
     error: extra.error,
@@ -1617,17 +1636,20 @@ function combine(networks: NetworkMetrics[], allEvents: ChainEvent[][], days: st
 
 async function readAll(): Promise<OnchainMetrics> {
   const days = lastDays(DAILY_WINDOW);
-  const revenueDays = lastDays(REVENUE_DAYS);
+  // Money by day: every day since mainnet launch (the admin overview's All), at least the last 30.
+  const last30 = lastDays(REVENUE_DAYS);
+  const launchDays = daysSince(MAINNET_LAUNCH_MS);
+  const revenueDays = launchDays.length > last30.length ? launchDays : last30;
   const nets = NETWORK_KEYS.map(getNetwork).filter((n) => n.status === "live" && n.pool && n.deployBlock != null);
   const pricing = loadPrices();
   // $GLOAM creator fees live on Robinhood Chain mainnet; read beside the vaults once it is live.
   const creatorRead = nets.some((n) => n.key === "robinhood-mainnet")
     ? readCreatorFees(
-        revenueDays,
+        last30,
         () => pricing.then((p) => p.ethUsd),
         // each day's creator fees at that day's ETH price, not today's
         async () => {
-          const pts = await usdSeries("ethereum", Math.floor(Date.parse(`${revenueDays[0]}T00:00:00Z`) / 1000));
+          const pts = await usdSeries("ethereum", Math.floor(Date.parse(`${last30[0]}T00:00:00Z`) / 1000));
           return pts ? dailyMeans(pts) : null;
         }
       ).catch((e: unknown) => {

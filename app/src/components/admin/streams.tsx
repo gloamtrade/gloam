@@ -1,135 +1,20 @@
 "use client";
 
 /**
- * The run cards: vault transactions on chain, bridges and swaps through
- * Relay, and product events. Each mark is one real event, newest on the
- * right; red is only ever a failure.
+ * The run cards: bridges and swaps through Relay, and product events. Each
+ * mark is one real event, newest on the right; red is only ever a failure.
  */
-import { getNetwork, isNetworkKey, solanaSlot } from "@/lib/networks";
-import { SOLANA_RINGS_ENABLED } from "@/lib/solanaRings/config";
-import type { SolanaMetrics } from "@/lib/solanaRings/metrics";
-import { STARKNET_ADMIN_ON, type StarknetMetrics } from "@/lib/starknetPrivacy/metrics";
+import { getNetwork, isNetworkKey } from "@/lib/networks";
 import { relayChainName } from "@/lib/bridge";
-import type { RecentRow } from "@/lib/onchainMetrics";
 import type { StoredEvent } from "@/lib/tractionStore";
 import { StreamCard, StreamIcon } from "./cards";
 import { MarkKey, TickRow, type Mark, type Point } from "./charts";
 import { adminName, MAINNET_DAY } from "./data";
-import { agoMs, dayOfMonth, fmtAge, fmtAmount, fmtAmountLabel, fmtDay, fmtUsd, n, nShort } from "./format";
-import { sideRevenueDays, type LiveRelay, type Side } from "./side";
+import { agoMs, dayOfMonth, fmtAmount, fmtDay, fmtUsd, n, nShort } from "./format";
+import type { LiveRelay, Side } from "./side";
 import { Panel, Notice } from "./ui";
 
-const KIND_WORD: Record<RecentRow["kind"], string> = {
-  deposit: "Deposit",
-  cashout: "Cash-out",
-  transfer: "Private payment",
-  trade: "Private swap",
-};
-
 const perDay = (v: number) => `${nShort(v)} a day`;
-
-/**
- * The row of marks for a network kept apart from the EVM ones (Solana,
- * Starknet): deposits, private payments and cash-outs (accounts opened are
- * not vault transactions).
- */
-function SideTicks({ net }: { net: SolanaMetrics | StarknetMetrics }) {
-  const rows: (SolanaMetrics | StarknetMetrics)["recent"][number][] = net.recent;
-  const marks: Mark[] = rows
-    .filter((r) => r.kind !== "opened")
-    .sort((a, b) => a.ts - b.ts || Number(a.block) - Number(b.block))
-    .map((r) => ({
-      tone: r.kind === "transfer" ? "private" : "public",
-      title: `${r.title}${r.kind === "deposit" || r.kind === "cashout" ? `, ${fmtAmountLabel(r.detail)}` : ""}${r.ts ? `, ${agoMs(r.ts * 1000)}` : `, ${net.key === "solana" ? "slot" : "block"} ${r.block}`}`,
-    }));
-  return (
-    <TickRow
-      label={net.label}
-      marks={marks}
-      right={net.error && !net.lastActivity ? "read failed" : net.lastActivity ? agoMs(net.lastActivity * 1000) : "none yet"}
-      rightTone={net.error ? "danger" : "mute"}
-    />
-  );
-}
-
-/** On-chain vault transactions, one row per network. */
-export function VaultStream({ side }: { side: Side }) {
-  const { agg, nets, oc } = side;
-  const sol = SOLANA_RINGS_ENABLED ? side.solana : null;
-  const sn = STARKNET_ADMIN_ON ? side.starknet : null;
-  const solAt = sol ? solanaSlot(nets.map((m) => m.key)) : nets.length;
-  const networks = nets.length + (sol ? 1 : 0) + (sn ? 1 : 0);
-  // Solana's row and then Starknet's, right after Base, as in the network menu (Starknet last while Solana is off).
-  const sideRows = [...(sol ? [<SideTicks key="solana" net={sol} />] : []), ...(sn ? [<SideTicks key="starknet" net={sn} />] : [])];
-  // Transactions a day: the money days (30) when read, else the chain's 14.
-  const money = sideRevenueDays(side);
-  const chainDays = side.isMain && agg?.sinceLaunch?.length ? agg.sinceLaunch.slice(-30) : (agg?.daily ?? []).filter((d) => !side.isMain || d.day >= MAINNET_DAY);
-  const points: Point[] = money.length
-    ? money.map((d) => ({ label: fmtDay(d.day), axis: dayOfMonth(d.day), value: d.txs, display: `${n(d.txs)} transactions` }))
-    : chainDays.map((d) => {
-        const v = d.deposits + d.transfers + d.cashouts + d.trades;
-        return { label: fmtDay(d.day), axis: dayOfMonth(d.day), value: v, display: `${n(v)} transactions` };
-      });
-  const total = agg ? agg.deposits + agg.transfers + agg.cashouts + agg.trades : 0;
-  const readFailed = nets.filter((m) => m.error).length + (sol?.error ? 1 : 0) + (sn?.error ? 1 : 0);
-  const windowTotal = points.reduce((a, p) => a + p.value, 0);
-
-  if (!oc || !agg) {
-    return (
-      <Panel title="Vault activity" sub="On chain, every network on this side">
-        <div className="gl-skeleton h-[220px]" role="status" aria-label="Reading the chains" />
-      </Panel>
-    );
-  }
-  return (
-    <StreamCard
-      icon={<StreamIcon kind="vault" />}
-      title="Vault activity"
-      sub={`${networks} ${networks === 1 ? "network" : "networks"} · chain read ${fmtAge(oc.ageSec)}`}
-      elapsed={agg.lastActivity ? agoMs(agg.lastActivity * 1000) : "None yet"}
-      tally={[
-        { value: total, word: "landed" },
-        ...(readFailed ? [{ value: readFailed, word: readFailed === 1 ? "read failed" : "reads failed", fail: true }] : []),
-      ]}
-      chartLabel="Transactions a day"
-      chartUnit={perDay}
-      points={points}
-      chartFoot={`${points.length} days · ${n(windowTotal)} transactions`}
-      footer={
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <MarkKey
-            items={[
-              ["private", "Private payment or swap"],
-              ["public", "Deposit or cash-out"],
-            ]}
-          />
-          <p className="text-[12px] text-faint">Latest per network, one mark each, newest on the right</p>
-        </div>
-      }
-    >
-      {nets.map((m, i) => {
-        const net = getNetwork(m.key);
-        const marks: Mark[] = [...m.recent]
-          .sort((a, b) => a.ts - b.ts || Number(a.block) - Number(b.block))
-          .map((r) => ({
-            tone: r.kind === "transfer" || r.kind === "trade" ? "private" : "public",
-            title: `${KIND_WORD[r.kind]}${r.kind === "deposit" || r.kind === "cashout" ? `, ${fmtAmountLabel(r.detail)}` : ""}${r.ts ? `, ${agoMs(r.ts * 1000)}` : `, block ${r.block}`}`,
-          }));
-        const row = (
-          <TickRow
-            key={m.key}
-            label={adminName(net)}
-            marks={marks}
-            right={m.error ? "read failed" : m.lastActivity ? agoMs(m.lastActivity * 1000) : "none yet"}
-            rightTone={m.error ? "danger" : "mute"}
-          />
-        );
-        return sideRows.length && i === solAt - 1 ? [row, ...sideRows] : row;
-      })}
-      {solAt === 0 && sideRows}
-    </StreamCard>
-  );
-}
 
 const STAGE_MARK: Record<LiveRelay["recent"][number]["stage"], Mark["tone"]> = {
   done: "ok",
