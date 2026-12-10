@@ -4,7 +4,8 @@ import "server-only";
  * A cash out from Starknet to another chain, server side
  * (lib/starknetPrivacy/cctpOut says the whole transaction): checked against the
  * pool's own rules (relayPolicy checkRelayCall on the proven apply) and the
- * burn's (cctpOut checkCctpBurn), then against the chain, then sent as one
+ * burn's (cctpOut checkCctpBurn), an EVM recipient screened (screenAddresses: the
+ * OFAC list and Chainalysis's sanctions oracle), then against the chain, then sent as one
  * transaction: [STRK.approve(pool, its fee), apply_actions, STRK.approve(pool,
  * 0), the one-time account's deploy, its outside execution].
  *
@@ -21,6 +22,8 @@ import { createHash } from "crypto";
 import { num, type Call } from "starknet";
 import { SharedCountUnavailable, addRateCount, clientIp } from "@/lib/mcpRemote/rateLimit";
 import { kv1 } from "@/lib/partnersKv";
+import { SCREEN_BLOCKED_MESSAGE } from "@/lib/screening";
+import { screenAddresses } from "@/lib/screeningServer";
 import { deployAccountCall } from "./account";
 import { CCTP_STARKNET_DOMAIN, type StarknetCctp } from "./cctp";
 import { CCTP_DESTINATIONS, cctpDestinationByDomain, checkCctpBurn, forwardFeeFrom, type CctpBurnDecision, type ForwardFee } from "./cctpOut";
@@ -126,6 +129,12 @@ export async function cctpBurnSend(input: {
   if (pool.kind !== "apply" || pool.setup || pool.deposits > 0 || pool.attestedAt !== null) return { ok: false, status: 422, code: "not_relayable", message: "Gloam's relay doesn't send this: not_a_cash_out." };
   const burn = checkCctpBurn({ apply: input.apply, deploy: input.deploy, outside: input.outside }, { cctp, relay: input.relay, now: Math.floor(now / 1000), minFee: settings.fee, accountClassHash: cfg.accountClassHash });
   if (!burn.ok) return { ok: false, status: 422, code: "not_relayable", message: `Gloam's relay doesn't send this: ${burn.reason}.` };
+  // An EVM recipient is screened like every public address Gloam's relays pay (lib/screeningServer:
+  // the OFAC list and Chainalysis's sanctions oracle), before anything is read or counted, with the
+  // same neutral refusal. A CCTP burn names no refund address: the recipient is the only one it pays.
+  if (cctpDestinationByDomain(burn.domain)?.kind === "evm" && !(await screenAddresses([burn.recipient])).allowed) {
+    return { ok: false, status: 403, code: "screened", message: SCREEN_BLOCKED_MESSAGE };
+  }
   // To Solana: Circle mints into a USDC token account, so the recipient is checked against Solana itself.
   if (cctpDestinationByDomain(burn.domain)?.kind === "svm") {
     if (!starknetCashOutSolana(input.env)) return { ok: false, status: 503, code: "solana_off", message: "Cashing out to Solana isn't on yet." };

@@ -1,7 +1,8 @@
 /**
  * A cash out from Starknet to another chain, in the browser
  * (lib/starknetPrivacy/cctpOut says the whole transaction and what is public):
- * pick the next unused one-time account, prove the cash out to it, sign that
+ * screen an EVM recipient (/api/screen, as every cash out is), pick the next
+ * unused one-time account, prove the cash out to it, sign that
  * account's burn once the proof is made, hand both to Gloam's relay
  * (/api/starknet/cctp/burn), then follow Circle's signature and its delivery
  * on the destination chain (/api/starknet/cctp/message?domain=25).
@@ -10,6 +11,8 @@
  * together or not at all, and Circle delivers on its own once it has signed.
  */
 import { Account, OutsideExecutionVersion, num, outsideExecution, stark, type Call } from "starknet";
+import { SCREEN_BLOCKED_MESSAGE } from "@/lib/screening";
+import { screenWallets } from "@/lib/screeningClient";
 import { hexToBytes, starknetCctp, type CctpSource } from "./cctp";
 import type { CctpInfo } from "./cctpClient";
 import { cashOutToChainCosts, forwardHook, oneTimeCalls, oneTimeKeys, type ForwardFee, type OneTimeKeys } from "./cctpOut";
@@ -143,6 +146,9 @@ export async function cashOutToChain(input: {
     ({ recipient, hook, setup } = await solanaBurnRecipient(input.recipient, origin));
   } else if (!/^0x[0-9a-fA-F]{40}$/.test(input.recipient) || BigInt(input.recipient) === 0n) {
     throw new Error("That isn't an address on " + dest.name + ".");
+  } else if (!(await screenWallets([input.recipient], undefined, origin)).allowed) {
+    // Screened before anything is proved or signed, as every cash out is; the relay screens it again.
+    throw new StarknetRelayError("screened", SCREEN_BLOCKED_MESSAGE);
   }
   const fees = destinationFees(info, dest.domain, setup);
   if (!fees) throw new StarknetRelayError("circle_fee", "The transfer fee for that network isn't available right now. Try again in a minute.");
