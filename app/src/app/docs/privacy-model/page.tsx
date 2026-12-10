@@ -3,6 +3,8 @@ import Link from "next/link";
 import { AppLink } from "@/components/AppLink";
 import { DocsLayout } from "@/components/DocsLayout";
 import { FlowDiagram } from "@/components/docs/FlowDiagram";
+import { BNB_ENABLED } from "@/lib/bnb";
+import { ELYSIUM_ENABLED } from "@/lib/elysium";
 import { liveMainnetNames } from "@/lib/mainnet";
 import { SCREEN_LIST_INFO } from "@/lib/screening";
 import { swapMainnets, swapsPausedForMove } from "@/lib/vaultSwap";
@@ -497,9 +499,12 @@ export default function DocsPrivacyPage() {
             " The post-quantum vaults run the same vault code with new verifiers. Those verifiers, the move routers and GloamProofStage came later, were tested internally and have not had an outside review yet; the security page gives each finding's status in the new vaults."}{" "}
           Before that came several internal rounds, with fixes deployed, and a review
           before launch that finished on 20 October with no Critical or High
-          findings open. Deposit limits cap how much each pool can hold: 50,000 per
-          deposit and 2,500,000 in total for each stablecoin, and 2,500,000 per
-          deposit and 25,000,000 in total for $GLOAM.
+          findings open. Deposit limits are set for each asset. Today the
+          stablecoins and $GLOAM have none on Robinhood Chain, Tempo, Base and
+          Ethereum{BNB_ENABLED ? ", nor do USDT and USDC on BNB Chain" : ""}; a few
+          assets are capped, such as ETH on Robinhood Chain (11 per deposit, 110
+          in total){ELYSIUM_ENABLED ? " and USDC on Elysium (500 per deposit, 25,000 in total)" : ""}.
+          Where an asset has a limit, the app shows it before you sign.
         </li>
         <li>
           <strong>A payer can take back a payment until it is claimed.</strong>{" "}
