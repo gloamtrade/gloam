@@ -374,11 +374,40 @@ leave a gap in that relay account's nonce.
 New swaps are paused on every network that moved to its post-quantum vault, because each
 router is bound to one vault and the ones above are bound to the old one. The post-quantum
 routers are `GloamVaultSwapV4c` and `GloamVaultSwapTempo2`, source unchanged, built with the
-post-quantum vault (`contracts/deployments/pq-plan.json`, `pqVault`) and everything else from
-`DeployVaultSwapV4c`: the treasury, the owner (`0x76b7…D4D8`), the PoolManager, WETH (WHYPE on
+post-quantum vault (`contracts/deployments/pq-plan.json`, `pqVault`), owned as below, and
+everything else from `DeployVaultSwapV4c`: the treasury, the PoolManager, WETH (WHYPE on
 Elysium) and every pool list. So every fix and check above carries over: the exit, the
 deadline, `SwapEscrow2`, the escrow key, the pools. The same outside review covers them,
 and **they don't go out before it either.**
+
+### Who owns them
+
+| Chain | Owner |
+| --- | --- |
+| Robinhood Chain, Base, Ethereum | The Gloam Owner Safe, `0x8E74b2b85b40f36771f92392b42BBaeacDC75507` (Safe 1.5.0, 2 of 3) |
+| Elysium | The owner wallet, `0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8`: the Safe is not deployed there (read 10 December 2026), and the owner wallet runs Elysium's vault guard too |
+| Tempo | Nobody: `GloamVaultSwapTempo2` has no owner and no pools |
+
+The constructor sets the owner (`pqOwnerOf` in the script), so the key that sends the deploy
+never owns anything, and nothing after the deploy needs the owner: every pool is listed and
+live from the constructor. The script checks before it sends that the Safe has code on the
+chain and at least two signers, and after it lands that the router's owner is the one named
+and no handover is pending.
+
+What the owner can do, and nothing else (`GloamVaultSwapV4c`):
+
+| Call | What it does |
+| --- | --- |
+| `queuePool((address,address,uint24,int24,address))` | Adds a pool, usable 3 days later, in public (`PoolQueued`) |
+| `removePool(bytes32)` | Takes a pool off at once: swaps through it revert with the note safe; refunds and exits never touch a pool |
+| `transferOwnership(address)` | Names a new owner, who must then call `acceptOwnership()` |
+
+On a Safe chain each is a Safe transaction: in the Safe app, a new transaction to the router
+with value 0 and the calldata from `cast calldata`, for example
+`cast calldata "removePool(bytes32)" <poolId>`, signed by two of the three owners. Read the
+call back after it executes (`cast call <router> "poolLiveAt(bytes32)(uint256)" <poolId>`).
+If the Safe is deployed on Elysium later, the owner wallet hands that router over with
+`transferOwnership(<Safe>)`, and the Safe sends `acceptOwnership()`.
 
 ### How a swap is sent
 
@@ -412,9 +441,9 @@ post-quantum vault and live `GloamProofStage`, with real proofs, one hop:
 
 | Chain | Router | Parts | Writes | `forward()` size / limit | `forward()` gas / cap | Refund | Forced unshield | Exit | Deploy |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Robinhood Chain | `0xc314Ef5beC4EcDB11924DFbe2af21dB856349cEF` | 5 | 2 | 94,468 / 95,000 B | 13.7M / 32M | 61 KB, 5.7M | 7.5M to 8.5M | 125k | 5.0M |
-| Base | `0x055C226F058ecffd2EFF4837CA9C621C558ee1CE` | 4 | 2 | 130,532 / 131,072 B | 14.3M / 16.8M | 62 KB, 5.7M | 8.1M to 9.1M | 125k | 3.8M |
-| Ethereum | `0xe21E2296112E1A8ee7c650FD7A07Bef71bB354a3` | 4 | 2 | 130,532 / 131,072 B | 14.4M / 16.8M | 61 KB, 5.7M | 8.1M to 9.1M | 125k | 4.0M |
+| Robinhood Chain | `0x587D167b6436fAF194420B1EcEb7C65D12911431` | 5 | 2 | 94,468 / 95,000 B | 13.7M / 32M | 61 KB, 5.7M | 7.5M to 8.5M | 125k | 5.0M |
+| Base | `0xE0027EdeA3b5B623F7eaA61D0987810Dce074915` | 4 | 2 | 130,532 / 131,072 B | 14.3M / 16.8M | 62 KB, 5.7M | 8.1M to 9.1M | 125k | 3.8M |
+| Ethereum | `0x3AB30929b572cB9a38B8a24f786A81Bcc0E66A55` | 4 | 2 | 130,532 / 131,072 B | 14.4M / 16.8M | 61 KB, 5.7M | 8.1M to 9.1M | 125k | 4.0M |
 | Elysium | `0x308d8d5bf5Dce0e1e0cb46e91f3c9A3612aD3F3B` | 5 | 2 | 94,468 / 95,000 B | 13.8M / 32M | 61 KB, 5.7M | 7.6M to 8.5M | 125k | 3.7M |
 | Tempo | `0xE0E7F1D5e45f33eDd1C8f52641CA5183baf36bcd` | 4 | 4 | 130,532 / 131,072 B | 16.0M / 30M | 61 KB, 6.9M to 7.1M | 8.3M to 9.2M | 610k | 10.2M |
 
@@ -455,7 +484,7 @@ Use a plain `forge build`. `--evm-version cancun` builds other bytecode, and the
 refuses to send a compile that lands anywhere but the pinned address.
 
 The fork tests, if you want them again (they read mainnets and run `pq-cli`; build it with
-`cargo build --release --bin pq-cli` in `pq-core`):
+`cargo build --release --bin pq-cli` in `packages/pq-prover`):
 
 ```sh
 PQ_FORK=1 PQ_CLI=<pq-cli> forge test --match-path test/fork/PQSwapStageFork.t.sol --ffi --isolate \
@@ -481,11 +510,13 @@ forge script script/DeployVaultSwapPQ.s.sol:DeployVaultSwapPQ --rpc-url https://
 simulates the router for the old vault. The default `run()` is the post-quantum one.
 
 It refuses when the post-quantum vault has no code or is still in setup, when
-`GloamProofStage` is missing, or when the compile would land away from the pinned address.
+`GloamProofStage` is missing, when the Gloam Owner Safe is missing or has fewer than two
+signers on a chain it owns, or when the compile would land away from the pinned address.
 Base needs `--sender` because forge charges Base's L1 data fee to the sender.
 
 Then send, chain by chain, with `DEPLOYER_PK` set in your own shell. Any funded account can
-send: the factory and the salt fix the address, and the constructor fixes the owner.
+send: the factory and the salt fix the address, and the constructor fixes the owner. The
+deployer has nothing to do after the deploy.
 
 ```sh
 forge script script/DeployVaultSwapPQ.s.sol:DeployVaultSwapPQ --rpc-url <rpc> --broadcast --slow
@@ -494,8 +525,8 @@ forge script script/DeployVaultSwapPQ.s.sol:DeployVaultSwapPQ --rpc-url <rpc> --
 Add `--network tempo` on Tempo. Afterwards:
 
 1. Run the dry run again, without the key. On a chain where the router is deployed it reads
-   it back and sends nothing: the vault, treasury, venue, owner, every pool and `escrowFor`
-   against `SwapEscrow2`.
+   it back and sends nothing: the vault, treasury, venue, owner (the Safe, or the owner wallet
+   on Elysium) with no handover pending, every pool and `escrowFor` against `SwapEscrow2`.
 2. Compare the runtime code with the reviewed build: `cast keccak $(cast code <router> --rpc-url <rpc>)`.
 
 ### Switch a chain on
@@ -521,7 +552,8 @@ Then make one small swap each way and read it on the explorer: the writes to
 
 **The address only goes one way,** as above. Once a swap went through a router, keep its
 address in: the relay must know it for that swap's refund and exit. To stop new swaps, turn
-`NEXT_PUBLIC_PQ_SWAPS` off; refunds and exits keep working.
+`NEXT_PUBLIC_PQ_SWAPS` off; refunds and exits keep working. To stop swaps through the router
+from any client, the owner removes its pools (a Safe transaction per pool, above).
 
 ## What to review first
 
