@@ -38,6 +38,11 @@ const PRESETS: [Preset, string][] = [
   ["year", "This year"],
 ];
 
+/** Today (UTC) and the first day still kept. */
+function keptBounds(now = Date.now()): { today: string; earliest: string } {
+  return { today: isoDay(now), earliest: isoDay(now - (KEPT_DAYS - 1) * DAY_MS) };
+}
+
 function presetRange(p: Preset, now = Date.now()): Range {
   const to = isoDay(now);
   const earliest = isoDay(now - (KEPT_DAYS - 1) * DAY_MS);
@@ -166,9 +171,12 @@ export function Reports({ tier, onSignedOut, onGone }: { tier: Tier; onSignedOut
   const [range, setRange] = useState<Range>(() => presetRange("30"));
   const [draft, setDraft] = useState<Range>(range);
   const [rangeErr, setRangeErr] = useState<string | null>(null);
+  // the days a range can cover, read again with each load so a tab left open past midnight (UTC) moves on
+  const [bounds, setBounds] = useState(keptBounds);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setBounds(keptBounds());
     try {
       setStats(await portal<Stats>(`/stats?tier=${tier}&days=${KEPT_DAYS}`));
       setErr(null);
@@ -186,8 +194,7 @@ export function Reports({ tier, onSignedOut, onGone }: { tier: Tier; onSignedOut
     return () => window.clearTimeout(t);
   }, [load]);
 
-  const today = isoDay(Date.now());
-  const earliest = isoDay(Date.now() - (KEPT_DAYS - 1) * DAY_MS);
+  const { today, earliest } = bounds;
 
   function choose(p: Preset) {
     const r = presetRange(p);
