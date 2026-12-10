@@ -1,20 +1,22 @@
 "use client";
 
 /**
- * /admin: sign-in, the metrics read, and the frame (header, the section list,
- * the mainnet/testnet switch). Each section lives in ./tabs; the traction
- * sections share one read of /api/admin/metrics, worked out per side in
- * ./side. Mainnet and the testnets are two separate views, never mixed.
+ * /admin: sign-in, the metrics read, and the frame: a sidebar with the
+ * sections in two groups (a drawer on a phone), and a calm page head with the
+ * Mainnet/Testnet switch and when the figures were read. Each section lives in
+ * ./tabs; the traction sections share one read of /api/admin/metrics, worked
+ * out per side in ./side. Mainnet and the testnets are two separate views,
+ * never mixed.
  */
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Logo } from "@/components/Logo";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Logo, Mark } from "@/components/Logo";
 import { SealedField } from "@/components/ui/SealedField";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { ADMIN_REFRESH_MS, chainsOn, type Env, type MetricsPayload, type Tab } from "./data";
 import { agoMs, fmtAge, fmtWhen } from "./format";
 import { useSide } from "./side";
-import { Loading, Notice } from "./ui";
+import { Loading, Notice, Segmented } from "./ui";
 import { EventsTab } from "./tabs/Events";
 import { NamesTab } from "./tabs/Names";
 import { OverviewTab } from "./tabs/Overview";
@@ -26,6 +28,7 @@ import { UpdatesTab } from "./tabs/Updates";
 import { WalletsTab } from "./tabs/Wallets";
 
 const ENV_KEY = "gloam.admin.env";
+const SIDEBAR_KEY = "gloam.admin.sidebar";
 
 /** The view to open: ?env= in the address, then the last one picked here, else mainnet. */
 function readEnv(): Env {
@@ -48,8 +51,21 @@ function readTab(): Tab {
   return TABS.includes(q as Tab) ? (q as Tab) : "overview";
 }
 
+/** The sidebar as it was left in this browser: open, or down to its icons. */
+function readCollapsed(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(SIDEBAR_KEY) === "collapsed";
+  } catch {
+    return false;
+  }
+}
+
 /** Sections whose figures follow the mainnet/testnet switch. */
 const SIDED: Tab[] = ["overview", "revenue", "relay", "users", "events", "partners"];
+
+/** Sections that show the shared metrics read, and so its time and Refresh. */
+const TRACTION: Tab[] = ["overview", "revenue", "relay", "users", "events"];
 
 function tabTitle(t: Tab, isMain: boolean): string {
   return {
@@ -69,25 +85,85 @@ function tabLine(t: Tab, isMain: boolean): string {
   switch (t) {
     case "overview":
       return isMain
-        ? `${chainsOn("mainnet")} mainnet: money people really moved, what it earned, and the product funnel.`
+        ? `${chainsOn("mainnet")} mainnet: money people really moved, what it earned, and who used it.`
         : `${chainsOn("testnet")} testnets: activity from testing. None of it counts toward mainnet.`;
     case "revenue":
-      return isMain ? "Cash-out fees kept by the mainnet vaults, by window, asset and day." : "Testnet cash-out fees from testing. Not revenue.";
+      return isMain ? "Cash-out fees kept by the mainnet vaults, by day, source and asset." : "Testnet cash-out fees from testing. Not revenue.";
     case "relay":
-      return "Bridges in through Relay deposit addresses, and same-chain swaps of the gas coin.";
+      return "Money bridged in from other chains, and same-chain swaps of the gas coin.";
     case "users":
       return "Different wallets using Gloam, counted one way, and the depositors read from the chain.";
     case "events":
       return "What the app records, for visitors who accepted analytics. Never amounts, names or addresses.";
     case "partners":
-      return "Every partner, what they brought in by source, and their link codes and addresses.";
+      return "Every partner, what they brought in, and their link codes and addresses.";
     case "testers":
       return "Tester applications, paid spots and volunteers.";
     case "updates":
-      return "People who asked for Gloam updates by email, and where they joined.";
+      return "People who asked for Gloam updates by email, and the updates sent to them.";
     case "names":
       return "Every Gloam name claimed, who holds it and what it paid the treasury.";
   }
+}
+
+/** The sidebar's two groups. Bridge and swaps run on mainnet only. */
+function navGroups(isMain: boolean): { title: string; tabs: Tab[] }[] {
+  return [
+    { title: "Traction", tabs: ["overview", "revenue", ...(isMain ? (["relay"] as Tab[]) : []), "users", "events"] },
+    { title: "Operations", tabs: ["partners", "testers", "updates", "names"] },
+  ];
+}
+
+function NavIcon({ name }: { name: Tab | "app" }) {
+  const p = { stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden className="shrink-0">
+      {name === "overview" && (
+        <>
+          <rect x="4" y="4" width="6.5" height="6.5" rx="1.6" {...p} />
+          <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6" {...p} />
+          <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6" {...p} />
+          <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6" {...p} />
+        </>
+      )}
+      {name === "revenue" && (
+        <>
+          <circle cx="12" cy="12" r="8" {...p} />
+          <path d="M14.6 9.6c-.5-.9-1.5-1.4-2.6-1.4-1.5 0-2.6.8-2.6 1.9s1.1 1.6 2.6 1.9 2.6.8 2.6 1.9-1.1 1.9-2.6 1.9c-1.1 0-2.1-.5-2.6-1.4M12 6.6v1.6m0 7.6v1.6" {...p} />
+        </>
+      )}
+      {name === "relay" && <path d="M4.5 9h14l-3.5-3.5M19.5 15h-14l3.5 3.5" {...p} />}
+      {name === "users" && (
+        <>
+          <circle cx="9" cy="8.5" r="3" {...p} />
+          <path d="M3.5 19c.7-3 2.9-5 5.5-5s4.8 2 5.5 5" {...p} />
+          <circle cx="16.5" cy="9.5" r="2.5" {...p} />
+          <path d="M16 14.1c2.3.2 4.1 1.9 4.6 4.9" {...p} />
+        </>
+      )}
+      {name === "events" && <path d="M3.5 12h3.5l2-5.5 4 11 2-5.5h5.5" {...p} />}
+      {name === "partners" && (
+        <>
+          <rect x="3.5" y="7.5" width="17" height="12" rx="2.5" {...p} />
+          <path d="M9 7.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v1.5M3.5 12.5h17" {...p} />
+        </>
+      )}
+      {name === "testers" && <path d="M9.5 4h5M10.5 4v5.2L5.6 17.8a1.6 1.6 0 0 0 1.4 2.4h10a1.6 1.6 0 0 0 1.4-2.4l-4.9-8.6V4M7.6 15h8.8" {...p} />}
+      {name === "updates" && (
+        <>
+          <rect x="3.5" y="6" width="17" height="12.5" rx="2.5" {...p} />
+          <path d="M4.5 7.5l7.5 5.5 7.5-5.5" {...p} />
+        </>
+      )}
+      {name === "names" && (
+        <>
+          <circle cx="12" cy="12" r="3.2" {...p} />
+          <path d="M15.2 12v1.2a2.4 2.4 0 0 0 4.8 0V12a8 8 0 1 0-3.2 6.4" {...p} />
+        </>
+      )}
+      {name === "app" && <path d="M14 4.5h5.5V10M19.5 4.5l-8 8M18 14v4a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18V7a1.5 1.5 0 0 1 1.5-1.5h4" {...p} />}
+    </svg>
+  );
 }
 
 export function AdminDashboard() {
@@ -100,6 +176,8 @@ export function AdminDashboard() {
   const [loading, setLoading] = useState(false);
   const [tab, setTabState] = useState<Tab>(readTab);
   const [env, setEnvState] = useState<Env>(readEnv);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [drawer, setDrawer] = useState(false);
 
   /** Keeps a setting in the address (and the env in this browser) without a reload. */
   const setParam = (key: string, value: string | null) => {
@@ -122,8 +200,20 @@ export function AdminDashboard() {
 
   const setTab = useCallback((next: Tab) => {
     setTabState(next);
+    setDrawer(false);
     setParam("tab", next === "overview" ? null : next);
     window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+  }, []);
+
+  const toggleSidebar = useCallback(() => {
+    setCollapsed((c) => {
+      try {
+        window.localStorage.setItem(SIDEBAR_KEY, c ? "open" : "collapsed");
+      } catch {
+        /* storage off */
+      }
+      return !c;
+    });
   }, []);
 
   const checkSession = useCallback(async () => {
@@ -195,6 +285,21 @@ export function AdminDashboard() {
     return () => window.clearInterval(id);
   }, [authed, loadMetrics]);
 
+  // the drawer closes with Escape, and the page under it stays put
+  useEffect(() => {
+    if (!drawer) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDrawer(false);
+    };
+    window.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [drawer]);
+
   async function onLogin(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -230,17 +335,13 @@ export function AdminDashboard() {
       headers: { "Content-Type": "application/json" },
       body: "{}",
     });
+    setDrawer(false);
     setAuthed(false);
     setData(null);
   }
 
   // Hooks must run every render (before any early return), React #310
   const side = useSide(data, env);
-
-  // On a phone the section strip scrolls sideways: keep the open section in view.
-  useEffect(() => {
-    document.querySelector<HTMLElement>("[data-strip-current]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [tab, env, authed]);
 
   if (authed === null) {
     return (
@@ -258,20 +359,18 @@ export function AdminDashboard() {
       <div className="flex min-h-dvh flex-col bg-background p-3 sm:p-4">
         <div className="gl-panel flex flex-1 flex-col">
           <SealedField />
-          <header className="flex h-16 items-center justify-between px-5 sm:px-8">
+          <header className="relative flex h-16 items-center justify-between px-5 sm:px-8">
             <Logo />
-            <span className="rounded-full bg-panel/70 px-3 py-1 text-[12px] text-mute">Restricted</span>
+            <ThemeToggle />
           </header>
 
-          <main className="flex flex-1 flex-col items-center justify-center px-2 py-12 sm:px-5">
+          <main className="relative flex flex-1 flex-col items-center justify-center px-2 py-12 sm:px-5">
             <div className="w-full max-w-[420px]">
               <div className="gl-glass p-2 shadow-pop">
                 <div className="rounded-[12px] bg-panel p-6 sm:p-7">
-                  <p className="t-eyebrow">Admin</p>
-                  <h1 className="t-display-m mt-2 text-foreground">Traction</h1>
-                  <p className="mt-2 text-[14px] leading-relaxed text-mute">
-                    On-chain volume, unique wallets, and product funnel. Access code required. Not public.
-                  </p>
+                  <p className="t-eyebrow">Restricted</p>
+                  <h1 className="t-display-m mt-2 text-foreground">Admin</h1>
+                  <p className="mt-2 text-[14px] leading-relaxed text-mute">Figures, partners and the email list. Not public.</p>
 
                   <form onSubmit={onLogin} className="mt-7 space-y-4">
                     <label className="block">
@@ -292,13 +391,13 @@ export function AdminDashboard() {
                       </p>
                     )}
                     <button type="submit" disabled={busy} className="btn btn-ink btn-lg btn-block">
-                      {busy ? "Checking…" : "Enter console"}
+                      {busy ? "Checking…" : "Sign in"}
                     </button>
                   </form>
                 </div>
               </div>
               <p className="mt-5 text-center text-[12px] text-mute">
-                Set <code className="rounded-md bg-panel/70 px-1.5 py-0.5 text-foreground">ADMIN_ACCESS_CODE</code> on Vercel
+                The code is <code className="rounded-md bg-panel/70 px-1.5 py-0.5 text-foreground">ADMIN_ACCESS_CODE</code> on the server
               </p>
             </div>
           </main>
@@ -311,182 +410,249 @@ export function AdminDashboard() {
   // Bridge and swaps run on mainnet only.
   const shown: Tab = !isMain && tab === "relay" ? "overview" : tab;
   const sided = SIDED.includes(shown);
-  const groups: { title: string; tabs: Tab[] }[] = [
-    { title: "Traction", tabs: ["overview", "revenue", ...(isMain ? (["relay"] as Tab[]) : []), "users", "events"] },
-    { title: "Operations", tabs: ["partners", "testers", "updates", "names"] },
-  ];
+  const traction = TRACTION.includes(shown);
+  const groups = navGroups(isMain);
   const backend = data?.product?.backend;
   const oc = side.oc;
 
-  const navButton = (id: Tab, strip = false) => (
-    <button
-      key={id}
-      type="button"
-      aria-current={shown === id ? "page" : undefined}
-      data-strip-current={strip && shown === id ? "" : undefined}
-      onClick={() => setTab(id)}
-      className={
-        strip
-          ? `h-9 shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] transition-colors ${
-              shown === id ? "bg-panel font-medium text-foreground shadow-card" : "text-mute hover:text-foreground"
-            }`
-          : `flex h-9 w-full items-center rounded-[10px] px-3 text-left text-[14px] transition-colors ${
-              shown === id ? "bg-surface-2 font-medium text-foreground" : "text-mute hover:bg-surface hover:text-foreground"
-            }`
-      }
-    >
-      {tabTitle(id, isMain)}
-    </button>
+  const navItem = (id: Tab, slim: boolean) => {
+    const on = shown === id;
+    const label = tabTitle(id, isMain);
+    return (
+      <button
+        key={id}
+        type="button"
+        aria-current={on ? "page" : undefined}
+        title={slim ? label : undefined}
+        aria-label={slim ? label : undefined}
+        onClick={() => setTab(id)}
+        className={`flex h-10 w-full items-center gap-3 rounded-xl text-left text-[14px] transition-colors ${slim ? "justify-center px-0" : "px-3"} ${
+          on ? "bg-surface font-medium text-foreground" : "text-soft hover:bg-surface/70 hover:text-foreground"
+        }`}
+      >
+        <NavIcon name={id} />
+        {!slim && <span className="truncate">{label}</span>}
+      </button>
+    );
+  };
+
+  /** The sections, the way out to the app, and the account's foot: the sidebar's and the drawer's. */
+  const navBody = (slim: boolean) => (
+    <>
+      <nav className="flex flex-col" aria-label="Admin sections">
+        {groups.map((g, k) => (
+          <div key={g.title} className={k > 0 ? "mt-4" : ""}>
+            {slim ? (
+              k > 0 && <div className="mx-2 mb-3 border-t border-line" aria-hidden />
+            ) : (
+              <p className="mb-1 px-3 text-[12px] text-faint">{g.title}</p>
+            )}
+            <div className="flex flex-col gap-0.5">{g.tabs.map((t) => navItem(t, slim))}</div>
+          </div>
+        ))}
+      </nav>
+      <div className="my-4 border-t border-line" aria-hidden />
+      <Link
+        href="/app"
+        title={slim ? "Open the app" : undefined}
+        aria-label={slim ? "Open the app" : undefined}
+        className={`flex h-10 items-center gap-3 rounded-xl text-[14px] text-soft transition-colors hover:bg-surface/70 hover:text-foreground ${slim ? "justify-center" : "px-3"}`}
+      >
+        <NavIcon name="app" />
+        {!slim && "Open the app"}
+      </Link>
+      <div className={`mt-auto flex border-t border-line pt-3 ${slim ? "flex-col items-center gap-2" : "items-center justify-between gap-2 px-1"}`}>
+        {!slim && <span className="min-w-0 truncate text-[12.5px] text-mute">Signed in</span>}
+        <span className={`flex items-center gap-1 ${slim ? "flex-col" : ""}`}>
+          <ThemeToggle />
+          <button type="button" onClick={() => void onLogout()} className={`btn btn-quiet btn-sm ${slim ? "px-2 text-[12px]" : ""}`}>
+            Log out
+          </button>
+        </span>
+      </div>
+    </>
   );
 
+  const brand = (slim: boolean, close?: ReactNode) => (
+    <div className={`mb-6 flex items-center gap-2.5 ${slim ? "flex-col" : "pl-1"}`}>
+      <Link href="/" aria-label="Gloam home" className="shrink-0 rounded-[10px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
+        <Mark size={32} />
+      </Link>
+      {!slim && (
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14.5px] font-medium leading-tight text-foreground">Gloam</span>
+          <span className="block text-[12px] text-mute">Admin</span>
+        </span>
+      )}
+      {close}
+    </div>
+  );
+
+  const readLine = loading ? "Reading…" : data?.generatedAt ? `Read ${agoMs(Date.parse(data.generatedAt))}` : "Not read yet";
+
   return (
-    <div className="gloam-app min-h-dvh bg-background text-foreground">
-      <header className="sticky top-0 z-20 border-b border-line bg-background/85 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-          <div className="flex min-w-0 items-center gap-3">
-            <Logo />
-            <span className="hidden rounded-full border border-line bg-panel px-2.5 py-1 text-[12px] text-mute sm:inline">Admin</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <span className="mr-2 hidden text-[12px] text-mute md:inline" role="status">
-              {loading ? "Reading…" : data?.generatedAt ? `Read ${agoMs(Date.parse(data.generatedAt))}` : "Not read yet"}
-              {backend ? ` · ${backend === "redis" ? "Redis" : "Memory"}, every minute` : ""}
-            </span>
-            <button type="button" onClick={() => void loadMetrics(true)} disabled={loading} className="btn btn-ghost btn-sm" aria-busy={loading}>
-              {loading ? "Reading…" : "Refresh"}
-            </button>
-            <ThemeToggle />
-            <button type="button" onClick={() => void onLogout()} className="btn btn-quiet btn-sm">
-              Log out
-            </button>
-          </div>
+    <div className="gloam-app flex min-h-dvh flex-col bg-background text-foreground">
+      {/* desktop: a sidebar the height of the page */}
+      <aside
+        className={`gl-sidebar fixed inset-y-0 left-0 z-40 flex-col overflow-y-auto border-r border-line bg-background px-3 pb-4 pt-4 transition-[width] duration-200 ${
+          collapsed ? "w-[72px]" : "w-[248px]"
+        }`}
+        aria-label="Admin"
+      >
+        {brand(
+          collapsed,
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-label={collapsed ? "Open the sidebar" : "Collapse the sidebar"}
+            aria-expanded={!collapsed}
+            title={collapsed ? "Open the sidebar" : "Collapse the sidebar"}
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-mute transition-colors hover:bg-surface hover:text-foreground"
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+              <rect x="3.5" y="4.5" width="17" height="15" rx="3" />
+              <path d="M9.5 4.5v15" />
+            </svg>
+          </button>
+        )}
+        {navBody(collapsed)}
+      </aside>
+
+      {/* phones and tablets: a top bar, and the sections in a drawer */}
+      <header className="gl-mobilebar sticky top-0 z-40 border-b border-line bg-background/90 backdrop-blur-xl">
+        <div className="flex h-14 items-center justify-between gap-2 px-4">
+          <span className="flex min-w-0 items-center gap-2.5">
+            <Mark size={28} />
+            <span className="truncate text-[14px] font-medium text-foreground">Admin</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setDrawer(true)}
+            aria-label="Open the menu"
+            aria-expanded={drawer}
+            aria-controls="admin-drawer"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-foreground transition-colors hover:bg-surface"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden>
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+          </button>
         </div>
       </header>
-
-      <div className="adm-shell mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8">
-        <aside className="adm-side">
-          <div className="sticky top-16 space-y-7 py-8">
-            <EnvSwitch env={env} onChange={setEnv} block />
-            <nav aria-label="Admin sections" className="space-y-6">
-              {groups.map((g) => (
-                <div key={g.title}>
-                  <p className="mb-1.5 px-3 text-[12px] text-faint">{g.title}</p>
-                  <ul className="space-y-0.5">{g.tabs.map((t) => <li key={t}>{navButton(t)}</li>)}</ul>
-                </div>
-              ))}
-            </nav>
-            <p className="px-3 text-[12px] leading-relaxed text-faint">
-              The switch applies to Traction and Partners. Mainnet and testnet are never added together.
-            </p>
+      {drawer && (
+        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu" id="admin-drawer">
+          <button type="button" aria-label="Close the menu" className="absolute inset-0 bg-black/30 backdrop-blur-[2px]" onClick={() => setDrawer(false)} />
+          <div className="absolute inset-y-0 left-0 flex w-[min(300px,86vw)] flex-col overflow-y-auto border-r border-line bg-background px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 shadow-pop">
+            {brand(
+              false,
+              <button
+                type="button"
+                onClick={() => setDrawer(false)}
+                aria-label="Close the menu"
+                autoFocus
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-mute transition-colors hover:bg-surface hover:text-foreground"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden>
+                  <path d="M6 6l12 12M18 6L6 18" />
+                </svg>
+              </button>
+            )}
+            {navBody(false)}
           </div>
-        </aside>
+        </div>
+      )}
 
-        <main className="min-w-0 space-y-5 pb-16 pt-6 sm:pt-8 lg:pt-10">
-          <div className="adm-tabs space-y-3">
-            <EnvSwitch env={env} onChange={setEnv} />
-            <nav aria-label="Admin sections" className="-mx-4 overflow-x-auto px-4 sm:-mx-6 sm:px-6">
-              <div className="flex w-max items-center gap-0.5 rounded-full bg-surface-2 p-1">
-                {groups[0]!.tabs.map((t) => navButton(t, true))}
-                <span aria-hidden className="mx-1.5 h-5 w-px shrink-0 bg-line-strong" />
-                {groups[1]!.tabs.map((t) => navButton(t, true))}
-              </div>
-            </nav>
-          </div>
-
-          <div className="gl-pagehead gap-3 pb-1">
+      <div className={`flex min-w-0 flex-1 flex-col transition-[padding] duration-200 ${collapsed ? "lg:pl-[72px]" : "lg:pl-[248px]"}`}>
+        <main className="mx-auto w-full min-w-0 max-w-[1240px] flex-1 px-4 pb-16 pt-6 sm:px-8 sm:pt-9 lg:px-10">
+          <div className="mb-7 flex flex-col gap-4 border-b border-line pb-6 sm:mb-8 sm:flex-row sm:items-end sm:justify-between">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="t-display-m">{shown === "overview" && !isMain ? "Testnet overview" : tabTitle(shown, isMain)}</h1>
-                {sided && (
-                  <span className={`rounded-full px-2.5 py-1 text-[12px] font-medium ${isMain ? "bg-sealed-soft text-sealed" : "bg-warn-soft text-warn"}`}>
-                    {isMain ? "Mainnet" : "Testnet"}
-                  </span>
-                )}
-              </div>
-              <p className="mt-2 max-w-[68ch] text-[14px] leading-relaxed text-mute">{tabLine(shown, isMain)}</p>
+              <h1 className="t-display-m text-foreground">{shown === "overview" && !isMain ? "Testnet overview" : tabTitle(shown, isMain)}</h1>
+              <p className="mt-2 max-w-[62ch] text-[15px] leading-relaxed text-mute">{tabLine(shown, isMain)}</p>
+              {traction && (
+                <p className="tnum mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-faint" role="status">
+                  <span>{readLine}</span>
+                  <span aria-hidden>·</span>
+                  <button
+                    type="button"
+                    onClick={() => void loadMetrics(true)}
+                    disabled={loading}
+                    aria-busy={loading}
+                    className="text-mute underline decoration-line-strong underline-offset-4 transition-colors hover:text-foreground hover:decoration-foreground disabled:opacity-60"
+                  >
+                    Refresh
+                  </button>
+                  {shown === "overview" && (
+                    <>
+                      <span aria-hidden>·</span>
+                      <span>Last activity {fmtWhen(side.agg?.lastActivity)}</span>
+                      <span aria-hidden>·</span>
+                      <span>Chain read {oc ? `${fmtAge(oc.ageSec)}, ${oc.source === "fresh" ? "just now" : `cached in ${oc.source}`}` : "not yet"}</span>
+                    </>
+                  )}
+                </p>
+              )}
             </div>
-            {shown === "overview" && (
-              <dl className="tnum flex shrink-0 gap-6 text-[12.5px]">
-                <div>
-                  <dt className="text-faint">Last activity</dt>
-                  <dd className="mt-0.5 text-soft">{fmtWhen(side.agg?.lastActivity)}</dd>
-                </div>
-                <div>
-                  <dt className="text-faint">Chain read</dt>
-                  <dd className="mt-0.5 text-soft">{oc ? `${fmtAge(oc.ageSec)}, ${oc.source === "fresh" ? "just now" : `cached in ${oc.source}`}` : "Not yet"}</dd>
-                </div>
-              </dl>
+            {sided && (
+              <Segmented<Env>
+                label="Network"
+                value={env}
+                onChange={setEnv}
+                options={[
+                  { id: "mainnet", label: "Mainnet", dot: "bg-sealed" },
+                  { id: "testnet", label: "Testnet", dot: "bg-warn" },
+                ]}
+              />
             )}
           </div>
 
-          {sided && !isMain && (
-            <Notice tone="warn">You are looking at the testnets. Everything here is from testing; switch to Mainnet for the mainnet numbers.</Notice>
-          )}
+          <div className="min-w-0 space-y-5">
+            {sided && !isMain && <Notice tone="warn">Testnets. Everything here is from testing; switch to Mainnet for the mainnet numbers.</Notice>}
 
-          {loadErr && <Notice tone="danger">{loadErr}</Notice>}
+            {loadErr && traction && (
+              <Notice
+                tone="danger"
+                action={
+                  <button type="button" onClick={() => void loadMetrics(true)} className="font-medium underline decoration-current/40 underline-offset-4 hover:decoration-current">
+                    Try again
+                  </button>
+                }
+              >
+                {loadErr}
+              </Notice>
+            )}
 
-          {sided && shown !== "partners" && !data && !loadErr && <Loading label="Reading the chains. The first read after a deploy can take half a minute." />}
+            {traction && !data && !loadErr && <Loading label="Reading the chains. The first read after a deploy can take half a minute." />}
 
-          {sided && shown !== "partners" && side.ocError && <Notice tone="danger">On-chain: {side.ocError}</Notice>}
+            {traction && side.ocError && <Notice tone="danger">On-chain: {side.ocError}</Notice>}
 
-          {sided &&
-            shown !== "partners" &&
-            side.nets
-              .filter((m) => m.error || m.catchingUp)
-              .map((m) => (
-                <Notice key={m.key} tone={m.error ? "danger" : "warn"}>
-                  {m.error
-                    ? `${side.nameOf(m)}: the last read failed (${m.error}). Showing what was read before.`
-                    : `${side.nameOf(m)}: still reading its history, up to block ${m.scannedTo} of ${m.latestBlock}. The next refresh continues.`}
-                </Notice>
-              ))}
+            {traction &&
+              side.nets
+                .filter((m) => m.error || m.catchingUp)
+                .map((m) => (
+                  <Notice key={m.key} tone={m.error ? "danger" : "warn"}>
+                    {m.error
+                      ? `${side.nameOf(m)}: the last read failed (${m.error}). Showing what was read before.`
+                      : `${side.nameOf(m)}: still reading its history, up to block ${m.scannedTo} of ${m.latestBlock}. The next refresh continues.`}
+                  </Notice>
+                ))}
 
-          {shown === "overview" && <OverviewTab side={side} go={setTab} />}
-          {shown === "revenue" && <RevenueTab side={side} bridgeFeeBps={data?.revenueConfig?.bridgeFeeBps ?? null} />}
-          {shown === "relay" && <RelayTab side={side} />}
-          {shown === "users" && <WalletsTab side={side} />}
-          {shown === "events" && <EventsTab side={side} />}
-          {shown === "partners" && <PartnersTab tier={env} />}
-          {shown === "testers" && <TestersTab />}
-          {shown === "updates" && <UpdatesTab />}
-          {shown === "names" && <NamesTab />}
+            {shown === "overview" && <OverviewTab side={side} go={setTab} />}
+            {shown === "revenue" && <RevenueTab side={side} bridgeFeeBps={data?.revenueConfig?.bridgeFeeBps ?? null} />}
+            {shown === "relay" && <RelayTab side={side} />}
+            {shown === "users" && <WalletsTab side={side} />}
+            {shown === "events" && <EventsTab side={side} />}
+            {shown === "partners" && <PartnersTab tier={env} />}
+            {shown === "testers" && <TestersTab />}
+            {shown === "updates" && <UpdatesTab />}
+            {shown === "names" && <NamesTab />}
+          </div>
 
-          <p className="tnum border-t border-line pt-5 text-[12px] text-mute">
-            Generated {data?.generatedAt ?? "not yet"} ·{" "}
-            <Link href="/app" className="text-foreground underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-foreground">
-              Open app
-            </Link>
+          <p className="tnum mt-10 border-t border-line pt-5 text-[12px] text-faint">
+            {data?.generatedAt ? `Generated ${new Date(data.generatedAt).toLocaleString("en-US")}` : "Figures not read yet"}
+            {backend ? `. Counts kept in ${backend === "redis" ? "Redis" : "memory"}, read every minute while this page is open.` : "."}
           </p>
         </main>
       </div>
-    </div>
-  );
-}
-
-/** Mainnet or Testnet: two separate views, never mixed. */
-function EnvSwitch({ env, onChange, block = false }: { env: Env; onChange: (e: Env) => void; block?: boolean }) {
-  return (
-    <div role="radiogroup" aria-label="Network" className={`${block ? "grid w-full grid-cols-2" : "inline-flex"} rounded-full bg-surface-2 p-1 text-[13px]`}>
-      {(
-        [
-          ["mainnet", "Mainnet", "bg-sealed"],
-          ["testnet", "Testnet", "bg-warn"],
-        ] as const
-      ).map(([id, label, dot]) => (
-        <button
-          key={id}
-          type="button"
-          role="radio"
-          aria-checked={env === id}
-          onClick={() => onChange(id)}
-          className={`inline-flex h-9 items-center justify-center gap-2 whitespace-nowrap rounded-full px-4 transition-colors ${
-            env === id ? "bg-panel font-medium text-foreground shadow-card" : "text-mute hover:text-foreground"
-          }`}
-        >
-          <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${dot}`} />
-          {label}
-        </button>
-      ))}
     </div>
   );
 }

@@ -2004,29 +2004,6 @@ html[data-theme="dark"],
     column-gap: 16px;
   }
 }
-/* The section list: a column on the left from 1024px, a row of tabs above. */
-.adm-side {
-  display: none;
-}
-.adm-tabs {
-  display: block;
-}
-.adm-shell {
-  display: block;
-}
-@media (min-width: 1024px) {
-  .adm-shell {
-    display: grid;
-    grid-template-columns: 224px minmax(0, 1fr);
-    column-gap: 40px;
-  }
-  .adm-side {
-    display: block;
-  }
-  .adm-tabs {
-    display: none;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .adm-t {
     transition: none !important;

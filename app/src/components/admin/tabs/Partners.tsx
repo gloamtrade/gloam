@@ -1,15 +1,20 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+/**
+ * The partner program, top to bottom: four figures, one table with every
+ * partner and the program's total, the chosen partner's facts and actions
+ * (name in links, messages, remove) over their breakdown, codes and addresses,
+ * then the on-chain match.
+ */
+import { useEffect, useState, type ReactNode } from "react";
 import { HowItWorks } from "@/components/ui/HowItWorks";
 import { BusyLabel } from "@/components/ui/Spinner";
 import { shortAddress } from "@/lib/chain";
 import { feeChainsSet } from "@/lib/partnerNetworks";
 import { AdminBackfill, AdminPartnerDetail } from "../AdminPartnerDetail";
 import { useAdminResource, type Env } from "../data";
-import { fmtUsd, n } from "../format";
-import { Figures } from "@/components/partners/Figures";
-import { CsvLink, Empty, Note, Notice, Panel, PanelSkeleton } from "../ui";
+import { fmtUsd, fmtUsdBig, n } from "../format";
+import { BigFigures, CsvLink, DataTable, LoadError, Note, Notice, Panel, PanelSkeleton } from "../ui";
 
 export type AdminPartner = {
   id: string;
@@ -78,34 +83,40 @@ export const partnersUrl = (tier: Env) => `/api/partners/admin?tier=${tier}`;
 
 const pct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
 
-function Fig({ k, v, title }: { k: string; v: ReactNode; title?: string }) {
+/** A small pill button for a partner's actions. */
+const chip = "inline-flex h-8 items-center rounded-full border px-3 text-[12.5px] transition-colors disabled:opacity-50";
+
+/** What is approved or waiting, said in words after the name. */
+function statusWords(p: AdminPartner): string[] {
+  return [p.nameAwaitingApproval ? "Name waiting" : p.approvedName ? "Name shown" : "", p.relayApproved ? "Messages approved" : ""].filter(Boolean);
+}
+
+function Fact({ k, children }: { k: string; children: ReactNode }) {
   return (
-    <div className="min-w-0" title={title}>
-      <dt className="truncate text-[12px] text-mute">{k}</dt>
-      <dd className="tnum mt-1.5 truncate text-[20px] font-light leading-none tracking-[-0.015em] text-foreground">{v}</dd>
+    <div className="min-w-0 border-t border-line py-3">
+      <dt className="text-[12.5px] text-mute">{k}</dt>
+      <dd className="tnum mt-1 text-[14px] leading-snug text-foreground [overflow-wrap:anywhere]">{children}</dd>
     </div>
   );
 }
 
-const chip = "inline-flex h-8 items-center rounded-full border px-3 text-[12.5px] transition-colors disabled:opacity-50";
-/** A state, not a control: what is approved or waiting. */
-const badge = "inline-flex h-6 items-center rounded-full px-2.5 text-[11.5px]";
-
-/**
- * The partner program: every partner, their keys, link codes and receiving
- * addresses, and what they brought in by source (API key, link, matched on chain).
- * Details opens one partner's breakdown, codes and addresses.
- */
 export function PartnersTab({ tier }: { tier: Env }) {
   const res = useAdminResource<PartnersPayload>(partnersUrl(tier), "Partners");
   const [saving, setSaving] = useState<string | null>(null);
-  /** Which button of that row is saving, for its spinner. */
+  /** Which button of that partner is saving, for its spinner. */
   const [savingWhat, setSavingWhat] = useState<"relay" | "name" | "remove" | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   /** The account whose Remove was clicked once: a second click removes it. */
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [removedNote, setRemovedNote] = useState<string | null>(null);
+
+  // a partner picked in the table opens under it: bring its panel into view
+  useEffect(() => {
+    if (!open) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.getElementById("partner")?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+  }, [open]);
 
   /** Removes an account for good (lib/partnerRemove), after the inline confirm. */
   const remove = async (p: AdminPartner) => {
@@ -182,243 +193,228 @@ export function PartnersTab({ tier }: { tier: Env }) {
     }
   };
 
-  if (res.err && !res.data) return <Notice tone="danger">{res.err}</Notice>;
+  if (res.err && !res.data) return <LoadError message={res.err} onRetry={res.reload} />;
   const data = res.data;
   if (!data) return <PanelSkeleton label="Loading partners" />;
-  const openPartner = data.partners.find((p) => p.id === open) ?? null;
   const t = data.totals;
   const test = tier === "testnet";
+  const p = data.partners.find((x) => x.id === open) ?? null;
+  const usd = (v: number | undefined) => (test ? "Not priced" : fmtUsd(v ?? 0));
+  const feesCharged = (c: AdminPartner["feesCharged"]) => (test ? `${n(c?.count ?? 0)} fees` : `${fmtUsd(c?.usd ?? 0)} (${n(c?.count ?? 0)})`);
+  const allCharged = data.partners.reduce((s, x) => ({ count: s.count + (x.feesCharged?.count ?? 0), usd: s.usd + (x.feesCharged?.usd ?? 0) }), { count: 0, usd: 0 });
+  const waiting = data.partners.filter((x) => x.nameAwaitingApproval).length;
+
+  const rows = data.partners.map((x) => {
+    const xt = x.totals;
+    const on = open === x.id;
+    const words = statusWords(x);
+    return [
+      <button
+        key="n"
+        type="button"
+        aria-expanded={on}
+        onClick={() => {
+          setOpen(on ? null : x.id);
+          setConfirmRemove(null);
+        }}
+        className="group flex min-w-0 max-w-[200px] flex-col items-start text-left"
+      >
+        <span className={`truncate text-[14px] underline-offset-4 group-hover:underline ${on ? "font-medium text-foreground underline" : "text-foreground"}`}>{x.name}</span>
+        <span className="truncate text-[12px] text-faint">{[x.id, ...words].join(" · ")}</span>
+      </button>,
+      n(xt?.privatePayments),
+      n(xt?.cashOuts),
+      n(xt?.deposits),
+      n(xt?.privateSwaps ?? 0),
+      usd(xt?.publicVolumeUsd),
+      usd(xt?.vaultFeeUsd),
+      feesCharged(x.feesCharged),
+      xt?.lastActivity ? new Date(xt.lastActivity).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "None yet",
+    ];
+  });
+  const totalRow = [
+    "Program",
+    n(t?.privatePayments),
+    n(t?.cashOuts),
+    n(t?.deposits),
+    n(t?.privateSwaps ?? 0),
+    usd(t?.publicVolumeUsd),
+    usd(t?.vaultFeeUsd),
+    feesCharged(allCharged),
+    "",
+  ];
+
   return (
     <>
       {res.err && <Notice tone="danger">{res.err}. Showing the last answer.</Notice>}
-      <Figures
+
+      <BigFigures
         items={[
-          {
-            label: "Partners",
-            value: n(data.partners.length),
-            sub: `${n(data.partners.reduce((s, p) => s + p.activeKeys, 0))} active keys`,
-          },
-          {
-            label: "Private payments",
-            value: n(t?.privatePayments),
-            sub: `Through partner keys and links, and ${n(t?.privateSwaps ?? 0)} private swaps`,
-            tone: "sealed",
-          },
-          {
-            label: "Public volume",
-            value: test ? "Not priced" : fmtUsd(t?.publicVolumeUsd ?? 0),
-            sub: `${n((t?.cashOuts ?? 0) + (t?.deposits ?? 0))} cash outs and deposits${test ? ", testnet" : ""}`,
-          },
-          {
-            label: "Vault fees",
-            value: test ? "Not priced" : fmtUsd(t?.vaultFeeUsd ?? 0),
-            sub: `Gloam's cash-out fee on partner flows; partners charged ${test ? `${n(data.partners.reduce((s, p) => s + (p.feesCharged?.count ?? 0), 0))} fees` : fmtUsd(data.partners.reduce((s, p) => s + (p.feesCharged?.usd ?? 0), 0))} of their own, as reported`,
-          },
+          { label: "Partners", value: n(data.partners.length) },
+          { label: "Private payments", value: n(t?.privatePayments) },
+          { label: "Public volume", value: test ? "Not priced" : fmtUsdBig(t?.publicVolumeUsd ?? 0), title: test ? undefined : fmtUsd(t?.publicVolumeUsd ?? 0) },
+          { label: "Vault fees", value: test ? "Not priced" : fmtUsdBig(t?.vaultFeeUsd ?? 0), title: test ? undefined : fmtUsd(t?.vaultFeeUsd ?? 0) },
         ]}
       />
 
-      <section aria-labelledby="partner-list" className="min-w-0">
-        <div className="mb-3 mt-2 flex flex-wrap items-end justify-between gap-3">
-          <div className="min-w-0">
-            <h2 id="partner-list" className="text-[15px] font-medium text-foreground">
-              Partners
-            </h2>
-            <p className="tnum mt-0.5 text-[13px] text-mute">
-              {n(data.partners.length)} {data.partners.length === 1 ? "account" : "accounts"}, {tier}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
+      <Panel
+        title="Every partner"
+        sub={`${n(data.partners.length)} ${data.partners.length === 1 ? "account" : "accounts"}, ${tier}${waiting ? `. ${n(waiting)} ${waiting === 1 ? "name is" : "names are"} waiting for approval` : ""}. Pick one to see it.`}
+        action={
+          <>
             <CsvLink href={`/api/partners/admin/export?id=all&type=daily&tier=${tier}`}>Daily CSV</CsvLink>
             <CsvLink href={`/api/partners/admin/export?id=all&type=transactions&tier=${tier}`}>Transactions CSV</CsvLink>
-          </div>
-        </div>
-
-        {data.partners.length === 0 ? (
-          <div className="gl-key-row">
-            <Empty>{data.backend === "none" ? "Partner storage is not configured (set Upstash Redis)." : "No partners yet"}</Empty>
-          </div>
-        ) : (
-          <ul className="space-y-3">
-            {data.partners.map((p) => {
-              const busy = saving === p.id;
-              const pt = p.totals;
-              const isOpen = open === p.id;
-              return (
-                <li key={p.id} data-live={isOpen} className={`gl-key-row p-4 transition-colors sm:p-6 ${isOpen ? "" : "hover:border-line-strong"}`}>
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                        <span className="text-[18px] leading-tight tracking-[-0.01em] text-foreground">
-                          {p.website ? (
-                            <a href={p.website} target="_blank" rel="noreferrer" className="underline decoration-line-strong underline-offset-4 hover:decoration-foreground">
-                              {p.name}
-                            </a>
-                          ) : (
-                            p.name
-                          )}
-                        </span>
-                        <span className="tnum text-[12px] text-faint">{p.id}</span>
-                        {p.approvedName && <span className={`${badge} bg-sealed-soft text-sealed`}>Name shown</span>}
-                        {p.nameAwaitingApproval && <span className={`${badge} bg-warn-soft text-warn`}>Name waiting</span>}
-                        {p.relayApproved && <span className={`${badge} bg-panel text-soft`}>Messages approved</span>}
-                      </p>
-                      <p className="tnum mt-1.5 text-[12.5px] text-mute">
-                        <span title={p.owner}>Owner {shortAddress(p.owner, 4)}</span> · Joined {new Date(p.createdAt).toLocaleDateString()} · Last payment{" "}
-                        {pt?.lastActivity ? new Date(pt.lastActivity).toLocaleString() : "none yet"}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        aria-expanded={isOpen}
-                        onClick={() => setOpen((o) => (o === p.id ? null : p.id))}
-                        className={`${chip} ${isOpen ? "border-foreground bg-foreground text-background" : "border-line-strong bg-panel text-foreground hover:border-foreground"}`}
-                      >
-                        {isOpen ? "Close details" : "Details"}
-                      </button>
-                      {confirmRemove === p.id ? (
-                        <>
-                          <button type="button" disabled={busy} onClick={() => void remove(p)} className={`${chip} border-danger bg-danger text-white hover:opacity-90`}>
-                            <BusyLabel busy={busy && savingWhat === "remove"}>Remove for good</BusyLabel>
-                          </button>
-                          <button type="button" disabled={busy} onClick={() => setConfirmRemove(null)} className={`${chip} border-transparent text-mute hover:text-foreground`}>
-                            Cancel
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => setConfirmRemove(p.id)}
-                          className={`${chip} border-transparent text-mute hover:border-danger hover:text-danger`}
-                          title="Ends the account. Keys and links stop at once."
-                        >
-                          Remove
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <dl className="mt-5 grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-4 xl:grid-cols-7">
-                    <Fig k="Private payments" v={n(pt?.privatePayments)} />
-                    <Fig k="Cash outs" v={n(pt?.cashOuts)} />
-                    <Fig k="Deposits" v={n(pt?.deposits)} />
-                    <Fig k="Swaps" v={n(pt?.privateSwaps ?? 0)} />
-                    <Fig k="Public volume" v={test ? "Not priced" : fmtUsd(pt?.publicVolumeUsd ?? 0)} />
-                    <Fig k="Vault fees" v={test ? "Not priced" : fmtUsd(pt?.vaultFeeUsd ?? 0)} />
-                    <Fig k="Fees charged" v={test ? `${n(p.feesCharged?.count ?? 0)} fees` : `${fmtUsd(p.feesCharged?.usd ?? 0)} (${n(p.feesCharged?.count ?? 0)})`} />
-                  </dl>
-
-                  <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-3 text-[12.5px] text-mute">
-                    <span className="tnum">
-                      Via API key <span className="text-foreground">{n(sourceCount(pt, "api"))}</span> · via link{" "}
-                      <span className="text-foreground">{n(sourceCount(pt, "link"))}</span> · matched on chain{" "}
-                      <span className="text-foreground">{n(sourceCount(pt, "chain"))}</span>
-                    </span>
-                    <span className="tnum">
-                      Keys <span className="text-foreground">{n(p.activeKeys)}</span> · codes <span className="text-foreground">{n(p.liveCodes ?? 0)}</span> · addresses{" "}
-                      <span className="text-foreground">
-                        {n(p.addresses?.total ?? 0)} ({n(p.addresses?.verified ?? 0)} proven)
-                      </span>
-                    </span>
-                    <span className="tnum" title="Per private payment, cash out, deposit">
-                      Fee setting{" "}
-                      <span className="text-foreground">
-                        ${(p.fees.privatePaymentCents / 100).toFixed(2)} · {pct(p.fees.cashoutBps)} · {pct(p.fees.depositBps)}
-                      </span>
-                    </span>
-                    <span title="Chains with a Gloam address for the partner's fees. No address on a chain: no fee is added there.">
-                      Fees arrive on <span className="text-foreground">{feeChainsSet(p.feeTo).join(", ") || "no chain yet"}</span>
-                    </span>
-                  </div>
-
-                  <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px]">
-                    <span className="inline-flex flex-wrap items-center gap-2 text-mute">
-                      Name in links
-                      <span className={p.approvedName ? "text-foreground" : "text-faint"} title={p.nameAwaitingApproval ? `Account name now: ${p.name}` : undefined}>
-                        {p.approvedName ?? "Not shown"}
-                      </span>
-                      {p.nameAwaitingApproval ? (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void save(p.id, { approveName: true, name: p.name })}
-                          className={`${chip} border-line-strong bg-panel text-foreground hover:border-foreground`}
-                          title={`Show "${p.name}" in links as a Gloam partner. Check it is the partner's real name, not Gloam or another brand.`}
-                        >
-                          <BusyLabel busy={busy && savingWhat === "name"}>Approve {p.name}</BusyLabel>
-                        </button>
-                      ) : p.approvedName ? (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void save(p.id, { approveName: false })}
-                          className={`${chip} border-line bg-panel text-mute hover:border-line-strong hover:text-foreground`}
-                          title="Stop showing this name in links. The account and its keys stay."
-                        >
-                          <BusyLabel busy={busy && savingWhat === "name"}>Hide name</BusyLabel>
-                        </button>
-                      ) : null}
-                    </span>
-                    <span className="inline-flex items-center gap-2 text-mute">
-                      Messages
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void save(p.id, { relayApproved: !p.relayApproved })}
-                        className={`${chip} ${p.relayApproved ? "border-transparent bg-sealed-soft text-sealed" : "border-line-strong bg-panel text-foreground hover:border-foreground"}`}
-                        title={p.relayApproved ? "Their keys use the larger message budget. Click to take it back." : "Their keys share the small message budget. Click to approve."}
-                      >
-                        <BusyLabel busy={busy && savingWhat === "relay"}>{p.relayApproved ? "Approved" : "Approve"}</BusyLabel>
-                      </button>
-                    </span>
-                    {p.migration && <span className="text-warn">Some older activity could not be split into mainnet and testnet</span>}
-                  </div>
-
-                  {isOpen && openPartner && (
-                    <div className="mt-6 border-t border-line pt-6">
-                      <AdminPartnerDetail key={`${openPartner.id}-${tier}`} id={openPartner.id} tier={tier} onChanged={res.reload} />
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {saveErr && (
-          <p className="mt-3 text-[13px] text-danger" role="alert">
-            {saveErr}
-          </p>
-        )}
+          </>
+        }
+      >
+        <DataTable
+          headers={["Partner", "Payments", "Cash outs", "Deposits", "Swaps", "Public volume", "Vault fees", "Fees charged", "Last payment"]}
+          rows={data.partners.length ? [...rows, totalRow] : []}
+          empty={data.backend === "none" ? "Partner storage is not configured (set Upstash Redis)." : "No partners yet"}
+          minWidth={960}
+          total
+          label="Every partner"
+        />
         {removedNote && (
           <p className="mt-3 text-[13px] text-foreground" role="status">
             {removedNote}
           </p>
         )}
-        <div className="mt-4">
-          <Note>Remove ends the account: keys and links stop, history is kept but not counted. Hide name keeps the account.</Note>
-          {data.partners.some((p) => p.migration) && (
-            <p className="mt-1 text-[13px] text-warn">Some older activity could not be split into mainnet and testnet. See the details.</p>
-          )}
-          <HowItWorks
-            items={[
-              "Via API key: payments relayed with a partner key, and deposits partners reported. Checked on chain.",
-              "Via link: payments, cash outs and swaps opened from a partner's link. Checked on chain.",
-              "Matched on chain: past cash outs to the partner's proven addresses.",
-              "Name in links: shows only once approved. A rename needs approving again.",
-              "Messages: approved keys get the relay's larger message budget.",
-              "Fee setting: per private payment, cash out, deposit. Users pay it on top, as one private payment to the partner's Gloam address, added by the app (links) or the partner's app (API key).",
-              "Fees charged: counted once each fee's private payment landed, with the amount reported beside it. Amounts are hidden on chain.",
-              test ? "Testnet: counted, never valued." : "Mainnet only. Testnet is counted apart.",
-              "Only public transaction facts are kept. Never a payer's wallet or IP.",
-              `Store: ${data.backend}.`,
-            ]}
-          />
-        </div>
-      </section>
-      <Panel title="On-chain match" sub="Past cash outs to partners' proven addresses">
-        <AdminBackfill onDone={res.reload} />
+        <Note>
+          Payments are private payments through partner keys and links; cash outs and deposits are public, and their value is public volume. Vault fees are
+          Gloam&apos;s cash-out fee on partner flows. Fees charged are partners&apos; own fees, as reported.{" "}
+          {test ? "Testnet: counted, never valued." : "Mainnet only; testnet is counted apart."}
+          {data.partners.some((x) => x.migration) ? " Some older activity could not be split into mainnet and testnet; the partner's panel says how much." : ""}
+        </Note>
       </Panel>
+
+      {p && (
+        <Panel
+          id="partner"
+          title={p.name}
+          sub={[p.id, ...statusWords(p)].join(" · ")}
+          action={
+            <button type="button" onClick={() => setOpen(null)} className="btn btn-quiet btn-sm">
+              Close
+            </button>
+          }
+        >
+          <dl className="grid grid-cols-1 gap-x-8 sm:grid-cols-2 xl:grid-cols-3">
+            <Fact k="Owner">
+              <span title={p.owner}>{shortAddress(p.owner, 4)}</span>
+            </Fact>
+            <Fact k="Website">
+              {p.website ? (
+                <a href={p.website} target="_blank" rel="noreferrer" className="underline decoration-line-strong underline-offset-4 hover:decoration-foreground">
+                  {p.website.replace(/^https?:\/\//, "")}
+                </a>
+              ) : (
+                <span className="text-faint">None</span>
+              )}
+            </Fact>
+            <Fact k="Joined">{new Date(p.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</Fact>
+            <Fact k="Brought in by">
+              API key {n(sourceCount(p.totals, "api"))} · link {n(sourceCount(p.totals, "link"))} · matched on chain {n(sourceCount(p.totals, "chain"))}
+            </Fact>
+            <Fact k="Keys, codes and addresses">
+              {n(p.activeKeys)} keys · {n(p.liveCodes ?? 0)} codes · {n(p.addresses?.total ?? 0)} addresses ({n(p.addresses?.verified ?? 0)} proven)
+            </Fact>
+            <Fact k="Fee setting">
+              <span title="Per private payment, cash out, deposit">
+                ${(p.fees.privatePaymentCents / 100).toFixed(2)} · {pct(p.fees.cashoutBps)} · {pct(p.fees.depositBps)}
+              </span>
+            </Fact>
+            <Fact k="Fees arrive on">{feeChainsSet(p.feeTo).join(", ") || <span className="text-faint">No chain yet</span>}</Fact>
+            <Fact k="Last payment">{p.totals?.lastActivity ? new Date(p.totals.lastActivity).toLocaleString("en-US") : "None yet"}</Fact>
+            <Fact k="Name in links">
+              {p.approvedName ?? <span className="text-faint">Not shown</span>}
+              {p.nameAwaitingApproval && <span className="text-mute"> · asks to show {p.name}</span>}
+            </Fact>
+          </dl>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
+            {p.nameAwaitingApproval ? (
+              <button
+                type="button"
+                disabled={saving === p.id}
+                onClick={() => void save(p.id, { approveName: true, name: p.name })}
+                className={`${chip} border-line-strong bg-panel text-foreground hover:border-foreground`}
+                title={`Show "${p.name}" in links as a Gloam partner. Check it is the partner's real name, not Gloam or another brand.`}
+              >
+                <BusyLabel busy={saving === p.id && savingWhat === "name"}>Approve the name</BusyLabel>
+              </button>
+            ) : p.approvedName ? (
+              <button
+                type="button"
+                disabled={saving === p.id}
+                onClick={() => void save(p.id, { approveName: false })}
+                className={`${chip} border-line bg-panel text-mute hover:border-line-strong hover:text-foreground`}
+                title="Stop showing this name in links. The account and its keys stay."
+              >
+                <BusyLabel busy={saving === p.id && savingWhat === "name"}>Hide the name</BusyLabel>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              disabled={saving === p.id}
+              onClick={() => void save(p.id, { relayApproved: !p.relayApproved })}
+              className={`${chip} ${p.relayApproved ? "border-line bg-panel text-mute hover:border-line-strong hover:text-foreground" : "border-line-strong bg-panel text-foreground hover:border-foreground"}`}
+              title={p.relayApproved ? "Their keys use the larger message budget. Click to take it back." : "Their keys share the small message budget. Click to approve."}
+            >
+              <BusyLabel busy={saving === p.id && savingWhat === "relay"}>{p.relayApproved ? "Take back messages" : "Approve messages"}</BusyLabel>
+            </button>
+            <span className="flex-1" aria-hidden />
+            {confirmRemove === p.id ? (
+              <>
+                <span className="text-[12.5px] text-mute">Keys and links stop at once.</span>
+                <button type="button" disabled={saving === p.id} onClick={() => void remove(p)} className={`${chip} border-danger bg-danger text-white hover:opacity-90`}>
+                  <BusyLabel busy={saving === p.id && savingWhat === "remove"}>Remove for good</BusyLabel>
+                </button>
+                <button type="button" disabled={saving === p.id} onClick={() => setConfirmRemove(null)} className={`${chip} border-transparent text-mute hover:text-foreground`}>
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={saving === p.id}
+                onClick={() => setConfirmRemove(p.id)}
+                className={`${chip} border-transparent text-mute hover:border-danger hover:text-danger`}
+                title="Ends the account. Keys and links stop at once."
+              >
+                Remove
+              </button>
+            )}
+          </div>
+          {saveErr && (
+            <p className="mt-3 text-[13px] text-danger" role="alert">
+              {saveErr}
+            </p>
+          )}
+
+          <div className="mt-6 border-t border-line pt-6">
+            <AdminPartnerDetail key={`${p.id}-${tier}`} id={p.id} tier={tier} onChanged={res.reload} />
+          </div>
+        </Panel>
+      )}
+      {!p && saveErr && <Notice tone="danger">{saveErr}</Notice>}
+
+      <AdminBackfill onDone={res.reload} />
+
+      <HowItWorks
+        items={[
+          "Via API key: payments relayed with a partner key, and deposits partners reported. Checked on chain.",
+          "Via link: payments, cash outs and swaps opened from a partner's link. Checked on chain.",
+          "Matched on chain: past cash outs to the partner's proven addresses.",
+          "Name in links: shows only once approved. A rename needs approving again.",
+          "Messages: approved keys get the relay's larger message budget.",
+          "Fee setting: per private payment, cash out, deposit. Users pay it on top, as one private payment to the partner's Gloam address, added by the app (links) or the partner's app (API key).",
+          "Fees charged: counted once each fee's private payment landed, with the amount reported beside it. Amounts are hidden on chain.",
+          "Remove ends the account: keys and links stop, history is kept but not counted. Hide the name keeps the account.",
+          "Only public transaction facts are kept. Never a payer's wallet or IP.",
+          `Store: ${data.backend}.`,
+        ]}
+      />
     </>
   );
 }

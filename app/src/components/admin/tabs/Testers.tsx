@@ -1,12 +1,11 @@
 "use client";
 
+/** Testers, top to bottom: four figures, applications by day, and every application with the CSV. */
 import { shortAddress } from "@/lib/chain";
-import { StreamCard, StreamIcon } from "../cards";
-import { MarkKey, TickRow } from "../charts";
 import { useAdminResource } from "../data";
-import { agoMs, fmtUsd, n } from "../format";
-import { countPoints } from "../series";
-import { CsvLink, DataTable, Note, Notice, Panel, PanelSkeleton, StatStrip } from "../ui";
+import { DayChart } from "../dayChart";
+import { agoMs, fmtUsd, lastDays, n, utcDay } from "../format";
+import { BigFigures, CsvLink, DataTable, LoadError, Note, Notice, Panel, PanelSkeleton } from "../ui";
 
 export type TesterRow = {
   id: string;
@@ -29,64 +28,53 @@ const link = "underline decoration-line-strong underline-offset-4 hover:decorati
 
 export function TestersTab() {
   const res = useAdminResource<TestersData>("/api/testers", "Testers");
-  if (res.err && !res.data) return <Notice tone="danger">{res.err}</Notice>;
+  if (res.err && !res.data) return <LoadError message={res.err} onRetry={res.reload} />;
   const data = res.data;
   if (!data) return <PanelSkeleton label="Loading testers" />;
   const apps = data.applications;
   const now = res.loadedAt;
-  const dayAgo = now - 86_400_000;
   const paid = apps.filter((a) => a.paid !== false).length;
-  const points = countPoints(
-    apps.map((a) => a.createdAt),
-    30,
-    now,
-    ["application", "applications"]
-  );
+  const lastDay = apps.filter((a) => a.createdAt > now - 86_400_000).length;
   const newest = apps.reduce((m, a) => Math.max(m, a.createdAt), 0);
-  const byNet = (["robinhood", "tempo", "both"] as const).map((k) => [k, apps.filter((a) => a.network === k).sort((a, b) => a.createdAt - b.createdAt)] as const);
+  const perDay = new Map<string, { all: number; paid: number }>();
+  for (const a of apps) {
+    const d = utcDay(a.createdAt);
+    const c = perDay.get(d) ?? { all: 0, paid: 0 };
+    perDay.set(d, { all: c.all + 1, paid: c.paid + (a.paid !== false ? 1 : 0) });
+  }
+  const days = lastDays(30, now).map((day) => ({ day, ...(perDay.get(day) ?? { all: 0, paid: 0 }) }));
+  const byNet = (["robinhood", "tempo", "both"] as const).map((k) => `${TESTER_NETWORK[k]} ${n(apps.filter((a) => a.network === k).length)}`).join(", ");
+
   return (
     <>
       {res.err && <Notice tone="danger">{res.err}. Showing the last answer.</Notice>}
-      <StatStrip
+
+      <BigFigures
         items={[
-          { label: "Applications", value: n(apps.length), sub: `${n(apps.filter((a) => a.createdAt > dayAgo).length)} in the last 24h` },
-          { label: "Paid spots", value: `${n(paid)} / ${n(data.cap)}`, sub: paid >= data.cap ? "Full, new testers are volunteers" : `${n(data.cap - paid)} left` },
-          { label: "Volunteers", value: n(apps.length - paid), sub: "joined after paid spots filled" },
-          { label: "Rewards owed", value: fmtUsd(paid * 10), sub: "$10 per paid tester" },
+          { label: "Applications", value: n(apps.length) },
+          { label: "Paid spots", value: `${n(paid)} / ${n(data.cap)}` },
+          { label: "Volunteers", value: n(apps.length - paid) },
+          { label: "Rewards owed", value: fmtUsd(paid * 10) },
         ]}
       />
-      <StreamCard
-        icon={<StreamIcon kind="person" />}
-        title="Applications"
-        sub="gloam.trade/testers"
-        elapsed={newest ? agoMs(newest, now) : "None yet"}
-        tally={[
-          { value: paid, word: "paid" },
-          { value: apps.length - paid, word: "volunteers" },
-        ]}
-        chartLabel="Applications a day"
-        chartUnit={(v) => `${n(v)} a day`}
-        points={points}
-        chartFoot={`30 days · ${n(points.reduce((a, p) => a + p.value, 0))} applications`}
-        footer={
-          <MarkKey
-            items={[
-              ["ok", "Paid spot"],
-              ["pending", "Volunteer"],
-            ]}
-          />
-        }
-      >
-        {byNet.map(([k, list]) => (
-          <TickRow
-            key={k}
-            label={TESTER_NETWORK[k]}
-            marks={list.map((a) => ({ tone: a.paid !== false ? "ok" : "pending", title: `${a.name}, ${a.paid !== false ? "paid" : "volunteer"}, ${agoMs(a.createdAt, now)}` }))}
-            right={n(list.length)}
-          />
-        ))}
-      </StreamCard>
-      <Panel title="Tester applications" sub="Newest first" action={<CsvLink href="/api/testers?format=csv">Download CSV</CsvLink>}>
+      <Note>
+        {n(lastDay)} in the last 24 hours{newest ? `, the newest ${agoMs(newest, now)}` : ""}.{" "}
+        {paid >= data.cap ? "Paid spots are full, so new testers are volunteers." : `${n(data.cap - paid)} paid spots left.`} Rewards are $10 a paid tester. By
+        network: {byNet}.
+      </Note>
+
+      <Panel title="Applications by day" sub="Last 30 days, UTC">
+        <DayChart
+          days={days.map((d) => ({ day: d.day, value: d.all, detail: [["Paid spots", n(d.paid)], ["Volunteers", n(d.all - d.paid)]] }))}
+          format={(v) => `${n(v)} ${v === 1 ? "application" : "applications"}`}
+          axis={n}
+          whole
+          caption="Tester applications a day, last 30 days"
+          empty="No applications in the last 30 days"
+        />
+      </Panel>
+
+      <Panel title="Every application" sub="Newest first. The CSV has full addresses for paying rewards." action={<CsvLink href="/api/testers?format=csv">Download CSV</CsvLink>}>
         <DataTable
           headers={["Name", "Spot", "Telegram", "X", "EVM address", "Network", "Device and wallet", "Note", "Applied"]}
           rows={apps.map((a) => [
@@ -100,22 +88,25 @@ export function TestersTab() {
                 @{a.x}
               </a>
             ) : (
-              "None"
+              <span key="x" className="text-faint">
+                None
+              </span>
             ),
             <span key="a" title={a.address}>
               {shortAddress(a.address, 4)}
             </span>,
             TESTER_NETWORK[a.network] ?? a.network,
-            a.setup ?? "None",
+            a.setup ?? <span className="text-faint">None</span>,
             <span key="note" title={a.note ?? undefined} className="block max-w-[260px] truncate">
-              {a.note ?? "None"}
+              {a.note ?? <span className="text-faint">None</span>}
             </span>,
-            new Date(a.createdAt).toLocaleString(),
+            new Date(a.createdAt).toLocaleString("en-US"),
           ])}
           empty={data.backend === "none" ? "Tester storage is not configured (set Upstash Redis)." : "No applications yet"}
           minWidth={1180}
+          label="Every application"
         />
-        <Note>Approve Telegram join requests that match an application. The CSV has full addresses for paying rewards. Store: {data.backend}.</Note>
+        <Note>Approve Telegram join requests that match an application. Store: {data.backend}.</Note>
       </Panel>
     </>
   );
