@@ -4,7 +4,7 @@
     "gloam": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "@gloamtrade/mcp@0.14.1"]
+      "args": ["-y", "@gloamtrade/mcp@0.15.0"]
     }
   }
 }
