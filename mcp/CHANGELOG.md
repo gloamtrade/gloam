@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.14.1 (unreleased)
+## 0.15.0 (unreleased)
+
+**Post-quantum private sends from the agent's wallet.** A post-quantum private send carries a proof too large for one transaction, so a private send from the agent's own wallet (not through the relay) now writes part of it through `GloamProofStage` first and then sends the rest with `forward()`, waiting for each step. Through the relay, the relay does the same. On a chain where the contract is not deployed the send is refused before anything is sent.
+
+- Built with `@gloamtrade/sdk` 0.14.0.
+
+## 0.14.1 (9 December 2026)
 
 **Every EVM mainnet moves.** Ethereum, Base, BNB Chain, Tempo and Elysium now have their post-quantum vaults (deployed 9 December 2026), so on each of them deposits and new notes go to the new vault, `gloam_move_to_new_vault` moves notes across, and `gloam_info` names the old vault and the move router. `GLOAM_PQ_VAULTS=0` still keeps every network on its old vault.
 

@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.13.2 (unreleased)
+## 0.14.0 (unreleased)
+
+**Post-quantum cash outs and private sends in parts.** A post-quantum unshield or transfer carries a proof of about 152 KB, over the 131,072 bytes most nodes take in one transaction (95,000 on Robinhood Chain and Elysium). The new `proofStage` module sends it through `GloamProofStage` (`PROOF_STAGE_ADDRESS`, `0x2c00706190Ea23f8c56Fe6f8706e83b5F9D177d2`, the same address on every chain): the start of the call is written as data contracts first, then `forward()` rebuilds the call and sends it to the vault.
+
+- `stagePlan(chainId, target, call)` returns null when the call fits one transaction, else the parts to write, grouped per transaction for the chain (`PARTS_PER_TX`), and the `forward()` call. `txMaxBytes` and `fitsOneTx` give each chain's limit.
+- `writtenParts` and `remainingWrites` skip parts already on chain, so a retry writes only what is missing. `writeStagedParts(send, client, plan)` sends them from any wallet and waits for each.
+- `proofStageReady(client)` checks the contract is deployed; on a chain without it, `PROOF_STAGE_NOT_READY_MESSAGE`.
+- `proofPartAddress(data)` follows the contract's CREATE2 rule.
+
+## 0.13.2 (9 December 2026)
 
 **Agent signing allowlists follow the new vaults.** `agentSigningAllowlist` now points the approvals and the vault's shieldBound, transfer and unshield at the post-quantum vault on a chain that moved. It adds two entries for money still in the old vault: `gloam.move.migrate` (the move router's `migrate`, one note across in one transaction) and `gloam.vault.legacy.unshield` (cash it out instead). The old vault gets no deposit and no private send. Before this, an allowlist built from 0.13.1 named only the old vault, so a signer enforcing it refused every deposit into the new one. Signatures with tuples are now written out in full (`migrate((bytes,bytes32,bytes32,address,uint256),(bytes,bytes32,uint256))`).
 
