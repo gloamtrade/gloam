@@ -18,7 +18,7 @@ test("elysium-mainnet is known, and refused by name until the SDK has its values
     const n = resolveNetwork("elysium-mainnet", { env: {} });
     assert.equal(n.chainId, cfg.chainId);
     assert.equal(n.chain.nativeCurrency.symbol, "HYPE");
-    assert.deepEqual(n.assets.map((a) => a.symbol), ["USDC"]);
+    assert.deepEqual(n.assets.map((a) => a.symbol), ["USDC", "HYPE", "KNTQ"]);
   }
 });
 
