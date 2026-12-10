@@ -12,10 +12,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { claimSide, splitProduct, weekChange } from "../src/components/admin/data";
-import { fmtUsdBig, fmtUsdShort, lastDays, pctText, utcDay } from "../src/components/admin/format";
+import { fmtUsd, fmtUsdBig, fmtUsdShort, lastDays, pctText, utcDay } from "../src/components/admin/format";
 import { countPoints, dayPoints, markDays } from "../src/components/admin/series";
 import { topSegments } from "../src/components/admin/charts";
-import { byHeld, movedBuckets, type NetworkRow } from "../src/components/admin/AdminCharts";
+import { byHeld, movedBuckets, movedTotal, type NetworkRow } from "../src/components/admin/AdminCharts";
 
 let checks = 0;
 const ok = (cond: unknown, msg: string) => {
@@ -152,10 +152,40 @@ ok(claimSide(before, "mainnet").link_created === 0 && claimSide(before, "testnet
   ok(/label: `Cash out, \$\{since\}`, value: cashOut \? fmtUsd\(cashOut\.all\)/.test(src), "the Cash out figure is the all-time cash-outs, to the cent");
   ok(/inUsd: rev \? rev\.depositVolume\.all : null,\s*outUsd: rev \? rev\.cashoutVolume\.all : null,/.test(src), "the Total row reads the same two totals");
   ok(/Last 30 days \$\{fmtUsd\(w\.d30\)\} · last 24 hours \$\{fmtUsd\(w\.d1\)\}/.test(src), "under each: the last 30 days and the last 24 hours");
-  ok(!/Money moved, \$\{since\}/.test(src), "no single money-moved figure any more");
+  ok(/const moved = cashIn && cashOut \? movedTotal\(cashIn, cashOut\) : null;/.test(src), "money moved is cash in plus cash out");
+  ok(/label: `Money moved, \$\{since\}`, value: moved \? fmtUsd\(moved\.all\) : null, sub: recentLine\(moved\)/.test(src), "the Money moved figure, to the cent, with its 30 days and 24 hours");
+  const order = ["Money moved", "Cash in", "Cash out", "Held now", "People"].map((l) => src.indexOf(`label: ${l === "Held now" || l === "People" ? `"${l}"` : `\`${l}, `}`));
+  ok(order.every((i, k) => i > 0 && (k === 0 || i > order[k - 1]!)), "money moved, cash in, cash out, then held now and people");
   const charts = readFileSync(new URL("../src/components/admin/AdminCharts.tsx", import.meta.url), "utf8");
   ok(/"Held now", "Cash in", "Cash out", "Deposits"/.test(charts), "the table's columns say Cash in and Cash out");
   ok(/Cash in, deposits<\/Key>/.test(charts) && /Cash out, cash-outs<\/Key>/.test(charts), "the chart's legend matches");
+}
+
+// movedTotal: money moved is exactly the two shown figures added, window by window, to the cent
+{
+  const usd = (v: number) => fmtUsd(v);
+  const cents = (txt: string) => Math.round(Number(txt.replace(/[$,]/g, "")) * 100);
+  // under a cent shows as "<$0.01", not a number to add, so those parts are left out of the exact check
+  const shown = (v: number) => v === 0 || v >= 0.01;
+  const cases: [number, number][] = [
+    [17052.86, 17211.64],
+    [1.005, 2.005],
+    [1.115, 2.675],
+    [0.1, 0.2],
+    [12278.064999, 12736.614999],
+    [0, 0],
+    [999999.995, 0.5],
+    [0.07, 0.07],
+  ];
+  for (let i = 0; i < 400; i++) cases.push([Math.round(Math.random() * 1e8) / 1000, Math.round(Math.random() * 1e8) / 1000]);
+  for (const [a, b] of cases) {
+    if (![a, b, a / 3, b / 7].every(shown)) continue;
+    const m = movedTotal({ all: a, d30: b, d1: a / 3 }, { all: b, d30: a, d1: b / 7 });
+    ok(cents(usd(m.all)) === cents(usd(a)) + cents(usd(b)), `all: ${usd(a)} + ${usd(b)} shows as ${usd(m.all)}`);
+    ok(cents(usd(m.d30)) === cents(usd(b)) + cents(usd(a)), `30 days: ${usd(b)} + ${usd(a)}`);
+    ok(cents(usd(m.d1)) === cents(usd(a / 3)) + cents(usd(b / 7)), `24 hours: ${usd(a / 3)} + ${usd(b / 7)}`);
+  }
+  ok(movedTotal({ all: 17052.86, d30: 1, d1: 0 }, { all: 17211.64, d30: 2, d1: 0 }).all === 34264.5, "the fixture's figures: $34,264.50");
 }
 
 console.log(`selftest-admin-view: ${checks} checks passed`);
