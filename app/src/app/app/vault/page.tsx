@@ -5,6 +5,13 @@ import { VaultHub } from "@/components/app/VaultHub";
 import { VaultShell } from "@/components/app/VaultShell";
 import { VAULT_OVERVIEW_LINE, vaultActionFromParams, vaultPageTitle } from "@/lib/vaultNav";
 
+/**
+ * Rendered per request (its link previews read the query), so it runs as a function:
+ * in Frankfurt, closer to most people using Gloam than the default US East. The page
+ * only renders; it reads no store, so nothing it calls is in another region.
+ */
+export const preferredRegion = "fra1";
+
 const PAID = {
   title: "You've been sent a private payment",
   description: "Open it in Gloam to claim it. Only you will see the amount.",
