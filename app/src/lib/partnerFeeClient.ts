@@ -27,6 +27,7 @@ import type { GloamNetwork } from "./networks";
 import { assertNoteOnNetwork, assetLabel, dropUnsentNote, formatAssetLabel, saveLocalNote, updateLocalNote, type LocalNote } from "./shield";
 import { buildNotePackage, encodeNotePackage } from "./notePackage";
 import { encryptTicketForTag, isValidReceiveTag } from "./receiveTag";
+import { walletChangeIv } from "./walletNotes";
 import { ticketToMemoBytes } from "./payMemo";
 import { freshPath, splitMaybeSent, splitNotes } from "./cashOutSplit";
 import type { FeeKind } from "./partnerFeeMath";
@@ -174,7 +175,9 @@ export async function payPartnerFee(args: PayFeeArgs): Promise<LocalNote> {
         chainId: note.chainId,
       })
     ),
-    args.to
+    args.to,
+    // wallet notes: the ticket's IV carries the rest to this wallet (random IV otherwise)
+    { iv: await walletChangeIv(w, { chainId: note.chainId, pool: note.pool }) }
   );
 
   // the rest is the user's: kept before anything is sent, out of the balance until it lands

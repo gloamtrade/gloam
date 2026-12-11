@@ -43,6 +43,9 @@
  *   x402Cashout scheme gloam-cashout: a private payer cashes out to a public
  *             payee (a gateway's splitter), and the gateway's verifier
  *   receive   receive tags: seal a payment so only its payee can open it
+ *   walletNotes wallet notes: note secrets, the receive key and its ML-KEM
+ *             seed derived from a wallet signature or a passkey, so the wallet
+ *             alone can rebuild the balance (walletScan finds the notes)
  *   sweep     payee side: move a received payment to a fresh note (final)
  *   requests  payment request links (pay my Gloam address, with a private note)
  *   incoming  payee side: find payments sealed to your key and read their notes
@@ -103,6 +106,8 @@ export * from "./sync.js";
 export * from "./x402.js";
 export * from "./x402Cashout.js";
 export * from "./receiveTag.js";
+export * from "./walletNotes.js";
+export * from "./walletScan.js";
 export * from "./sweep.js";
 export * from "./requests.js";
 export * from "./shortLink.js";

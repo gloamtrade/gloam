@@ -23,6 +23,7 @@ import {
 import { useNetwork } from "./NetworkProvider";
 import { useAccountScope } from "./AccountScope";
 import { getActiveNetwork } from "@/lib/networks";
+import { walletDepositSecret } from "@/lib/walletNotes";
 import { safeParseEther, safeParseUnits } from "@/lib/amount";
 import { amountTextError, amountChars } from "@/lib/amountText";
 import { erc20Abi } from "@/lib/dex";
@@ -890,7 +891,7 @@ export function ShieldView() {
     let commitment: `0x${string}`;
     let nullifier: `0x${string}`;
     if (HASH_SCHEME === "poseidon") {
-      const n = await makeBoundNotePoseidon(value, assetAddress);
+      const n = await makeBoundNotePoseidon(value, assetAddress, await walletDepositSecret(network));
       secret = n.secret;
       commitment = n.commitment;
       nullifier = n.nullifier;

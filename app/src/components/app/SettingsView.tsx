@@ -41,6 +41,7 @@ import { WalletMenu } from "./WalletMenu";
 import { StatusPill } from "./StatusPill";
 import { VaultHealth } from "./VaultHealth";
 import { RecoverySettingsCard } from "./RecoveryPanel";
+import { WalletNotesCard } from "./WalletNotesCard";
 import { restoreMessage } from "@/lib/restoreMessage";
 import { embeddedSignInEmail, onEmbeddedSignInEmail } from "@/lib/turnkeyBridge";
 import { forgetClaim } from "@/lib/claimLinkStore";
@@ -631,6 +632,8 @@ export function SettingsView() {
       </Card>
 
       <RecoverySettingsCard />
+
+      <WalletNotesCard />
 
       <PasskeyCard demo={demo} />
 

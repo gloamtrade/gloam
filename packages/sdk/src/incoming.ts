@@ -209,6 +209,39 @@ function memoText(memo: Hex): string {
   return new TextDecoder().decode(bytes);
 }
 
+/** One message on a payment-message board, as text (usually a sealed gloam2t. code). */
+export interface PayMemo {
+  commitment: Hex;
+  memo: string;
+  blockNumber: bigint | null;
+  txHash: Hex | null;
+}
+
+/**
+ * Every message on `board` from `from` to `to`, in `chunk`-block requests (a
+ * range the node refuses is split). Anyone can post to a board: open and check
+ * each before trusting it.
+ */
+export async function readPayMemos(client: PublicClient, board: PayMemoBoard, from: bigint, to: bigint, chunk = 100_000n): Promise<PayMemo[]> {
+  const out: PayMemo[] = [];
+  if (to < from) return out;
+  for (let start = from; start <= to; start += chunk) {
+    const end = start + chunk - 1n > to ? to : start + chunk - 1n;
+    for (const log of await memoLogs(client, board, start, end)) {
+      const { paymentCommitment, memo } = log.args;
+      if (!paymentCommitment || !memo) continue;
+      let text: string;
+      try {
+        text = memoText(memo).trim();
+      } catch {
+        continue;
+      }
+      out.push({ commitment: paymentCommitment, memo: text, blockNumber: log.blockNumber ?? null, txHash: log.transactionHash ?? null });
+    }
+  }
+  return out;
+}
+
 /** Opens a sealed code with the key and checks it is a real payment for `commitment` (when given). Null if it is not for this key. */
 async function openForKey(
   sealed: string,

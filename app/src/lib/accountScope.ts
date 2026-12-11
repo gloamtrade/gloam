@@ -49,6 +49,7 @@ import { bindSlot, boundAccount, boundSlot, keyInSlot, setAccountSignedIn } from
 import { isSealedValue, notesSettled, openJson, sealJson } from "./noteVault";
 import { RECEIVE_TAG_PREFIX, tagOfStored } from "./receiveTag";
 import type { LocalNote } from "./shield";
+import { walletNotesOn } from "./walletNotesFlag";
 
 /** The sealed record of who an account's data belongs to, in each account's own keys. */
 export const OWNER_KEY = "gloam.account.owner.v1";
@@ -74,6 +75,8 @@ export const PRIVATE_KEYS = {
   sentLinksUnreadable: "gloam.sentlinks.unreadable.v1",
   contacts: "gloam.contacts.v1",
   names: "gloam.names.mine.v1",
+  /** lib/walletNotes: the account's wallet-notes root and indices (only with NEXT_PUBLIC_WALLET_NOTES). */
+  walletNotes: "gloam.walletnotes.v1",
 } as const;
 
 /** Lists: present but empty is no data. */
@@ -413,6 +416,8 @@ export async function signInAs(address: string | null | undefined, opts: { demo?
 async function bindAs(me: string, slot: string) {
   if (slot !== "" && !(await ownerOf(slot))) await writeOwner(slot, me, "own");
   await bindSlot(me, slot);
+  // wallet notes (off by default): new notes from the account's root once it has one
+  if (walletNotesOn()) void import("./walletNotes").then((m) => m.startWalletNotes()).catch(() => undefined);
 }
 
 /**

@@ -58,6 +58,7 @@ import {
   shortTag,
   type ReceiveIdentity,
 } from "@/lib/receiveTag";
+import { walletChangeIv } from "@/lib/walletNotes";
 import {
   loadContacts,
   upsertContact,
@@ -2099,7 +2100,8 @@ export function MoveView() {
           );
         }
         const plain = encodeNotePackage(pack);
-        share = await encryptTicketForTag(plain, tag);
+        // wallet notes: the ticket's IV carries the change to this wallet (random IV otherwise)
+        share = await encryptTicketForTag(plain, tag, { iv: await walletChangeIv(w, { chainId: src.chainId, pool: src.pool }) });
         locked = true; // encrypted to their key
       } else if (sendPassphrase.trim()) {
         share = await encodeNotePackageEncrypted(pack, sendPassphrase);

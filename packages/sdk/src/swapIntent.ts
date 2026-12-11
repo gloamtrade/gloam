@@ -29,7 +29,7 @@ import { NATIVE_ASSET, cashOutTargetProblem, networkForChainId, networkName } fr
 import { readCashOutFeeBps } from "./fee.js";
 import { readDepositLimit, type LiveDepositLimit } from "./limits.js";
 import type { PoseidonMerklePath } from "./merkle.js";
-import { makeBoundNotePoseidon, noteCommitmentPoseidon, noteNullifierPoseidon } from "./note.js";
+import { makeBoundNotePoseidon, noteCommitmentPoseidon, noteNullifierPoseidon, noteSecretFor } from "./note.js";
 import { fieldToHex, hexToField, toField } from "./poseidon.js";
 import { fieldToBytes32 } from "./proof.js";
 import type { Prover } from "./prove.js";
@@ -703,7 +703,12 @@ export async function buildSwapIntent(p: SwapIntentParams): Promise<SwapIntent> 
   // the refund note, sized for the router; then the new note for exactly the planned amount
   const withExit = r.version === 3;
   const refundAmount = refundAmountFor(note.amountWei, withExit ? q.feeBps : undefined);
-  const [back, out] = await Promise.all([makeBoundNotePoseidon(refundAmount, note.asset), makeBoundNotePoseidon(plan.amountOut, p.assetOut)]);
+  // from a note secret source when one is set (outputs 2 and 3 of this note's spend), else at random
+  const spentAt = { kind: "output" as const, spent: hexToField(nullifier), chainId, pool: q.pool };
+  const [back, out] = await Promise.all([
+    noteSecretFor({ ...spentAt, k: 2 }).then((s) => makeBoundNotePoseidon(refundAmount, note.asset, s)),
+    noteSecretFor({ ...spentAt, k: 3 }).then((s) => makeBoundNotePoseidon(plan.amountOut, p.assetOut, s)),
+  ]);
 
   // the exit key, from the refund note's own secret, and a deadline from the chain's clock
   const block = await client.getBlock();

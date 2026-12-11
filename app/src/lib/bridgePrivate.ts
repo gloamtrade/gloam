@@ -14,6 +14,7 @@ import type { GloamNetwork } from "./networks";
 import { makeBoundNotePoseidon } from "./notePoseidon";
 import { proveShieldInBrowser } from "./proveClient";
 import { HASH_SCHEME, updateLocalNote, type LocalNote } from "./shield";
+import { walletDepositSecret } from "./walletNotes";
 
 /** A note for exactly `amount` of `asset` in this network's vault, and the proof that binds it. */
 export async function prepareBridgeNote(
@@ -24,7 +25,7 @@ export async function prepareBridgeNote(
   opts: { prove?: boolean } = {}
 ): Promise<{ note: LocalNote; proof: Hex }> {
   if (!network.pool) throw new Error("This network has no vault yet.");
-  const n = await makeBoundNotePoseidon(amount, asset);
+  const n = await makeBoundNotePoseidon(amount, asset, await walletDepositSecret(network));
   // `prove: false` (a post-quantum swap's refund note): the note alone, its proof a
   // placeholder; the proof is made from the note's secret if a refund is ever wanted
   // (or, for a note whose proof is made while other work runs, with proveBridgeNote)

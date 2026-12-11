@@ -41,6 +41,7 @@ import type { PayrollNote } from "@/lib/proofs";
 import { readAmountText } from "@/lib/amountText";
 import { walletErrorForPeople } from "@/lib/walletErrors";
 import { encryptTicketForTag, isReceiveTag, isValidReceiveTag } from "@/lib/receiveTag";
+import { walletChangeIv } from "@/lib/walletNotes";
 import { nameFromPayInput } from "@/lib/gloamNames";
 import { ticketToMemoBytes } from "@/lib/payMemo";
 import { cleanPaymentNote } from "@/lib/paymentNote";
@@ -1058,7 +1059,11 @@ async function payRow(
           seed: w.paymentNote.seed,
         });
         const plain = encodeNotePackage(pack);
-        const ticket = row.kind === "gloam" ? await encryptTicketForTag(plain, row.recipient) : plain;
+        // wallet notes: the ticket's IV carries the change to the employer's wallet (random IV otherwise)
+        const ticket =
+          row.kind === "gloam"
+            ? await encryptTicketForTag(plain, row.recipient, { iv: await walletChangeIv(w, { chainId: batch.chainId, pool: batch.pool }) })
+            : plain;
 
         // Persist the change note and the row BEFORE submitting (crash safety).
         // The change is out of the balance until the payment lands (the note it

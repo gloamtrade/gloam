@@ -393,6 +393,18 @@ async function readPoolLogs(client: PublicClient, pool: Address, from: bigint, t
   return out.flat();
 }
 
+/**
+ * Every log the pool emitted from `fromBlock` (default 0) to `toBlock` (default:
+ * the head, read fresh), read the way the tree sync reads them: chunked,
+ * retried, never partial. Wallet notes (walletScan) read the spends from it too.
+ */
+export async function readAllPoolLogs(client: PublicClient, params: SyncTreeParams & { toBlock?: bigint }): Promise<{ logs: Log[]; toBlock: bigint }> {
+  const reader = logReader(client, params);
+  const toBlock = params.toBlock ?? (await headOf(client, reader));
+  const logs = await readPoolLogs(client, params.pool, params.fromBlock ?? 0n, toBlock, reader);
+  return { logs, toBlock };
+}
+
 function decodeInsertLog(log: Log, chain: string) {
   try {
     return decodeEventLog({ abi: POOL_INSERT_ABI, data: log.data, topics: log.topics as [Hex, ...Hex[]], strict: true });
