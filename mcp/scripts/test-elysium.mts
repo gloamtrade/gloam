@@ -117,7 +117,7 @@ if (TESTNET) {
   });
 } else {
   const id = LIVE?.chainId ?? CHAIN_ID;
-  test("Elysium is a mainnet with gas in HYPE, listing USDC, HYPE and KNTQ", () => {
+  test("Elysium is a mainnet with gas in HYPE, listing USDC, HYPE, KNTQ and CLOAK", () => {
     const n = nets.networkByKey("elysium-mainnet");
     assert.equal(n.chainId, id);
     assert.equal(n.family, "elysium");
@@ -126,7 +126,7 @@ if (TESTNET) {
     assert.equal(n.name, "Elysium Mainnet");
     assert.equal(n.nativeCurrency.symbol, "HYPE");
     assert.equal(n.nativeShield, true, "the vault lists native HYPE");
-    assert.deepEqual(sdk.mainnetNetwork("elysium")!.assets.map((a) => a.symbol), ["USDC", "HYPE", "KNTQ"]);
+    assert.deepEqual(sdk.mainnetNetwork("elysium")!.assets.map((a) => a.symbol), ["USDC", "HYPE", "KNTQ", "CLOAK"]);
     assert.equal(n.defaultAssetSymbol, "USDC");
     assert.equal(nets.describeNetwork(n), "Elysium mainnet");
     assert.equal(nets.networkByChainId(id)?.key, "elysium-mainnet");
@@ -163,5 +163,17 @@ if (TESTNET) {
     assert.equal(a.decimals, 6);
     assert.equal(a.address.toLowerCase(), (LIVE?.usdc ?? USDC).toLowerCase());
     assert.equal(a.maxPerPayment, 10_000_000n);
+  });
+
+  test("an agent's limits can name CLOAK on Elysium, by symbol or address, in CLOAK's own 18 decimals", () => {
+    for (const key of ["CLOAK", "cloak", "0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877"]) {
+      const p = policy.resolveAgent("bot", { recipients: "any", assets: { [key]: { network: "elysium-mainnet", maxPerPayment: "1000000", maxPerDay: "5000000" } } }, "test");
+      const a = p.assets[0]!;
+      assert.equal(a.symbol, "CLOAK", key);
+      assert.equal(a.chainId, id);
+      assert.equal(a.decimals, 18);
+      assert.equal(a.address.toLowerCase(), "0x5ded55d1b995088658fd9cd7c4df7d7005a8d877");
+      assert.equal(a.maxPerPayment, 1_000_000n * 10n ** 18n);
+    }
   });
 }

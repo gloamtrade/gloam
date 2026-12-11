@@ -110,6 +110,14 @@ export const ELYSIUM_NATIVE_CURRENCY = { name: "HYPE", symbol: "HYPE", decimals:
  */
 export const ELYSIUM_MAINNET_KNTQ: Address = "0xe45a355d9e9cAd2aD85F2d03E3eE3102A036acF0";
 
+/**
+ * CLOAK (Cloak) on Elysium mainnet, 18 decimals and symbol CLOAK, checked on
+ * chain on 11 December 2026. The post-quantum vault listed it with 10,000,000
+ * per deposit and 100,000,000 in total (depositLimit read that day at block
+ * 22,700,172), the same as the old vault.
+ */
+export const ELYSIUM_MAINNET_CLOAK: Address = "0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877";
+
 /** Chain ids Gloam already runs on, mainnet and testnet: none of them can be Elysium. */
 const OTHER_GLOAM_CHAIN_IDS = new Set([1, 4663, 4217, 8453, 5042, 46630, 42431, 84532, 11155111]);
 
