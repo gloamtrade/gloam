@@ -22,6 +22,7 @@ import { ApprovalsCard } from "./payroll/ApprovalsCard";
 import { useApprovalCheck, usePayrollApprovals } from "./payroll/usePayrollApprovals";
 import type { ApprovalAsk } from "@/lib/payrollApprovalStore";
 import { nameChangeMessage, usePayrollNames } from "./payroll/usePayrollNames";
+import { PayrollImport, type ImportedList } from "./payroll/PayrollImport";
 import { RelayToggle } from "./RelayToggle";
 import { TokenLogo } from "./TokenLogo";
 import { Select } from "@/components/ui/Select";
@@ -33,7 +34,8 @@ import { getRhPublicClient, publicClientFor } from "@/lib/rhClient";
 import { stageWalletSpend } from "@/lib/stagedWallet";
 import { track } from "@/lib/track";
 import { countPerson } from "@/lib/people";
-import { addableTokensFor, isNativeAddable } from "@/lib/tokens";
+import { addableTokensFor, isNativeAddable, nativeTokenFor } from "@/lib/tokens";
+import { fiatOfToken, importBlocker, type Fiat } from "@/lib/payrollImport";
 import { useOpenGatedTokens } from "@/hooks/useOpenGatedTokens";
 import {
   NATIVE_ASSET,
@@ -386,6 +388,14 @@ export function PayrollView() {
   const token: AssetOption = assetOptions.find((o) => o.address === assetChoice) ??
     assetOptions[0] ?? { address: NATIVE_ASSET, symbol: "ETH", logoId: "eth" };
   const asset = token.address;
+  /** What each currency is paid as (USD, EUR or neither), so an imported pay run is never converted. */
+  const fiatByAsset = useMemo(() => {
+    const m = new Map<string, Fiat | null>();
+    for (const t of addableTokensFor(network.chainId, openGated)) m.set(t.address.toLowerCase(), fiatOfToken(t));
+    m.set(NATIVE_ASSET.toLowerCase(), fiatOfToken(nativeTokenFor(network.chainId)));
+    return m;
+  }, [network.chainId, openGated]);
+  const payIn = fiatByAsset.get(asset.toLowerCase()) ?? null;
 
   /** Spendable private balance per asset (only entries the vault tree knows). */
   const balances = useMemo(() => {
@@ -411,6 +421,9 @@ export function PayrollView() {
   const [reading, setReading] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
+  /** A pay run imported from a payroll provider: where from, and the one currency it can be paid in. */
+  const [imported, setImported] = useState<{ label: string; currency: Fiat; file: string } | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [view, setViewMode] = useState<"you" | "public">("you");
   const [title, setTitle] = useState(
     () => `Payroll ${new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
@@ -454,6 +467,7 @@ export function PayrollView() {
       setFile({ name: f.name, size: f.size });
       setPasteOpen(false);
       setFromSchedule(null);
+      setImported(null);
     } finally {
       setReading(null);
     }
@@ -469,6 +483,7 @@ export function PayrollView() {
     setCsv("");
     setFile(null);
     setFromSchedule(null);
+    setImported(null);
     if (fileRef.current) fileRef.current.value = "";
   }
 
@@ -571,6 +586,8 @@ export function PayrollView() {
   }, [network.chainId, pool, demo, assetOptions, shownAccount, setBatches]);
 
   const walletOnChain = walletChainId === network.chainId;
+  // an imported list is in one currency: paying it in another would convert it without a word
+  const importProblem = importBlocker(imported, payIn);
   const blocker = !isConnected
     ? signInTo("pay")
     : !pool
@@ -579,6 +596,8 @@ export function PayrollView() {
         ? null
         : namesPending
           ? "Looking up the @names in your list…"
+        : importProblem
+          ? importProblem
         : loaded && wrongAsset
           ? `${loaded.name} pays in ${loadedSymbol}. Switch back to ${loadedSymbol} to run it.`
           : loaded && capOver > 0n
@@ -618,7 +637,7 @@ export function PayrollView() {
   const draftApproved = approvals.required && draftAsk?.matches === true && draftCheck?.ok === true;
   const needsApproval = approvals.required && !draftApproved;
   const canAsk =
-    isConnected && Boolean(pool) && validRows.length > 0 && !namesPending && !(loaded && (wrongAsset || capOver > 0n)) && !running;
+    isConnected && Boolean(pool) && validRows.length > 0 && !namesPending && !(loaded && (wrongAsset || capOver > 0n)) && !importProblem && !running;
 
   // A paused run and its approval: kept with the run, or asked for again.
   const runAsk = active ? approvals.askForRun(active.id) : null;
@@ -869,6 +888,20 @@ export function PayrollView() {
     setViewMode("you");
     setTitle(b.title);
     setFromSchedule(b.scheduleId && b.payday ? { id: b.scheduleId, payday: b.payday } : null);
+    setImported(null);
+    if (fileRef.current) fileRef.current.value = "";
+  }
+
+  /** An imported pay run goes into the normal list, so it is checked and paid like a typed one. */
+  function takeImported(list: ImportedList) {
+    setCsv(list.csv);
+    setFile(null);
+    setPasteOpen(false);
+    setFromSchedule(null);
+    setViewMode("you");
+    setTitle(list.title);
+    setImported({ label: list.label, currency: list.currency, file: list.file });
+    setImportOpen(false);
     if (fileRef.current) fileRef.current.value = "";
   }
 
@@ -892,6 +925,7 @@ export function PayrollView() {
     setAsset(s.asset);
     setCsv(scheduleCsv(s.people, s.asset));
     setFile(null);
+    setImported(null);
     setPasteOpen(false);
     setViewMode("you");
     setTitle(runTitle(s, st.payday, today));
@@ -1368,14 +1402,25 @@ export function PayrollView() {
           <section className="gl-card max-sm:p-5 sm:p-6">
             <div className="mb-4 flex items-baseline justify-between gap-3">
               <h2 className="text-[17px] text-foreground">Your team</h2>
-              <button
-                type="button"
-                onClick={() => download("gloam-payroll-template.csv", PAYROLL_TEMPLATE)}
-                className="btn btn-quiet btn-sm -mr-3 text-mute hover:text-foreground"
-              >
-                <Icon name="download" className="h-3.5 w-3.5" />
-                Template
-              </button>
+              <div className="-mr-3 flex items-center">
+                <button
+                  type="button"
+                  onClick={() => setImportOpen(true)}
+                  aria-haspopup="dialog"
+                  className="btn btn-quiet btn-sm text-mute hover:text-foreground"
+                >
+                  <Icon name="upload" className="h-3.5 w-3.5" />
+                  Import from…
+                </button>
+                <button
+                  type="button"
+                  onClick={() => download("gloam-payroll-template.csv", PAYROLL_TEMPLATE)}
+                  className="btn btn-quiet btn-sm text-mute hover:text-foreground"
+                >
+                  <Icon name="download" className="h-3.5 w-3.5" />
+                  Template
+                </button>
+              </div>
             </div>
 
             {(file || (pasted && !pasteOpen)) && !reading ? (
@@ -1384,17 +1429,18 @@ export function PayrollView() {
                   {loaded && !file ? (
                     <ScheduleIcon name="calendar" className="h-5 w-5" />
                   ) : (
-                    <Icon name={file ? "file" : "paste"} className="h-5 w-5" />
+                    <Icon name={file || imported ? "file" : "paste"} className="h-5 w-5" />
                   )}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[14px] text-foreground">
-                    {file ? file.name : loaded ? loaded.name : "Pasted list"}
+                    {file ? file.name : loaded ? loaded.name : imported ? imported.file : "Pasted list"}
                   </p>
                   <p className="mt-0.5 truncate text-[12.5px] text-mute">
                     {people(validRows.length)} ready
                     {badCount > 0 && <span className="text-warn">, {badCount} to fix</span>}
                     {loaded && fromSchedule && !file && `, from your schedule`}
+                    {imported && !file && `, from ${imported.label}`}
                   </p>
                 </div>
                 <button
@@ -1998,6 +2044,16 @@ export function PayrollView() {
       </div>
       {editorNode}
       {proveNode}
+      {importOpen && (
+        <PayrollImport
+          payIn={payIn}
+          assetOptions={assetOptions.map((o) => ({ address: o.address, symbol: o.symbol, fiat: fiatByAsset.get(o.address.toLowerCase()) ?? null }))}
+          pastRuns={batches}
+          onSwitchAsset={setAsset}
+          onUse={takeImported}
+          onClose={() => setImportOpen(false)}
+        />
+      )}
     </div>
   );
 }
