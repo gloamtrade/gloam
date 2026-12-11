@@ -212,7 +212,7 @@ ok(banner.includes("Private payments. The token and the amount stay hidden.") &&
 // On Solana Helius's prover makes the proof: the landing's Solana line and the compare page say so,
 // and the compare page's "on your device" claims are scoped to the vault while Solana is on.
 const landing = readFileSync(new URL("../src/components/Landing.tsx", import.meta.url), "utf8");
-ok(/SOLANA_RINGS_ENABLED \? ` Also on \$\{SOLANA_NAME\}: the token and the amount stay hidden, and Helius's prover makes the proof, not your device\.`/.test(landing), "the landing's Solana line says Helius's prover makes the proof");
+ok(!landing.includes("Helius's prover makes the proof, not your device") && /Live on \{mainnetsInWords\(liveMainnetCount\(\) \+ \(SOLANA_RINGS_ENABLED \? 1 : 0\)/.test(landing), "the landing's live line stays short and counts Solana; who proves is said under Why Gloam");
 ok(landing.includes("In Gloam&apos;s vault, you prove it on your own device.") && landing.includes("Owner-only proofs on {liveMainnetNames()}"), "the landing's device-proof claims are scoped to the vault and its networks");
 ok(!landing.includes("Some services, like Helius Privacy, make your proof on their server."), "no line sets Gloam against Helius while Gloam on Solana runs on Helius's prover");
 ok(/On \$\{SOLANA_NAME\}, Gloam runs on Helius Privacy Rings, and Helius's prover makes the proof\./.test(landing), "the why-Gloam note says who proves on Solana");

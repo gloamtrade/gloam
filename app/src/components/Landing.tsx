@@ -4,7 +4,7 @@ import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { SealedField } from "@/components/ui/SealedField";
 import { FlowField } from "@/components/ui/FlowField";
-import { liveMainnetNames } from "@/lib/mainnet";
+import { liveMainnetCount, liveMainnetNames, mainnetsInWords } from "@/lib/mainnet";
 import { SHOW_TESTNETS } from "@/lib/showTestnets";
 import { liveSwapMainnets, swapsPausedForMove } from "@/lib/vaultSwap";
 import { SOLANA_NAME, SOLANA_RINGS_ENABLED } from "@/lib/solanaRings/config";
@@ -245,12 +245,9 @@ export function Landing() {
                 Private money, live on mainnet
               </h2>
               <p className="mx-auto mt-4 max-w-[52ch] text-[17px] leading-[1.6] text-mute sm:text-[19px]">
+                {/* Short on purpose: which network proves where is said under "Why Gloam" below */}
                 Add money privately, pay anyone, and prove what you hold without
-                showing the number. Live on {liveMainnetNames()} mainnet{SHOW_TESTNETS ? ", and on testnet" : ""}.
-                {/* Solana hides the token and the amount only, and Helius's prover makes its proofs, so it gets its own line */}
-                {SOLANA_RINGS_ENABLED ? ` Also on ${SOLANA_NAME}: the token and the amount stay hidden, and Helius's prover makes the proof, not your device.` : null}
-                {/* Starknet shows the payee on a first payment, and Starkscan's prover makes its proofs: its own line too, only while it is on */}
-                {STARKNET_ENABLED ? " Also on Starknet: once a channel to someone is open, payments hide both sides and the amount. The first one shows their private account, and Starkscan's prover makes the proof." : null}
+                showing the number. Live on {mainnetsInWords(liveMainnetCount() + (SOLANA_RINGS_ENABLED ? 1 : 0) + (STARKNET_ENABLED ? 1 : 0))}{SHOW_TESTNETS ? ", and on testnet" : ""}.
               </p>
             </div>
             <LiveProduct />
@@ -293,7 +290,7 @@ export function Landing() {
             </div>
           </div>
           <p className="mt-6 max-w-[72ch] text-[15px] leading-relaxed text-mute">
-            {/* Solana and Starknet run on those networks' own privacy pools, whose provers make the proof: say so here, so this section never contradicts the live product line above */}
+            {/* Solana and Starknet run on those networks' own privacy pools, whose provers make the proof: this is where the page says so */}
             {SOLANA_RINGS_ENABLED && STARKNET_ENABLED
               ? `On ${SOLANA_NAME} and Starknet, Gloam runs on each network's own privacy pool, and that pool's prover makes the proof. `
               : SOLANA_RINGS_ENABLED
