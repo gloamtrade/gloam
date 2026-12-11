@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.16.0 (11 December 2026)
+
+**Private swaps on the post-quantum vaults.** `gloam_swap_quote`, `gloam_execute_private_swap` and `gloam_finish_swap` work on Robinhood Chain, Tempo, Base, Ethereum and Elysium mainnet (again on the first two), through the post-quantum swap routers (`GloamVaultSwapV4c` and `GloamVaultSwapTempo2`, bound to the post-quantum vaults; internal review only). A swap spends a note in the post-quantum vault and goes through the relay in parts (`GloamProofStage`). With `GLOAM_PQ_VAULTS=0` a swap there says it needs the new vault.
+
+- On a moved network where no router takes new swaps, the swap tools say swaps are paused for the move (`gloam_move_to_new_vault`), not that swaps are not live there.
 
 **On Elysium, only USDC counts as a stablecoin in the spending limits.** Every asset the SDK lists for Elysium mainnet was marked a stablecoin, which was right while that was USDC alone. Since HYPE and KNTQ were listed (0.14.1), one agent-wide `maxPerPayment` / `maxPerDay` could cover USDC and HYPE together, and `"50"` then meant 50 HYPE. Now only USDC is a stablecoin there: HYPE, KNTQ and anything listed later count as themselves, so a config that puts them under one number with a stablecoin is refused with the reason, as ETH beside USDC is. Caps set on each asset's own entry work as before.
 
@@ -8,12 +12,6 @@
 
 - A payment priced in a moved network's old vault builds its VEYA receipt from the old vault's tree read from that vault's own deploy block, as `gloam_retry_veya_receipts` already did. The kept tree hid this in a running server; a tree that is not kept would have read from the new vault's deploy block and missed the payment.
 - New test `test-veya-pq.mts`: on Robinhood Chain mainnet's post-quantum vault, VEYA is asked once, with the agreed fields and the payee's `gloamr2` tag, before the proof, the `GloamProofStage` writes and `forward()`, or the relay, for x402 and MPP; a refusal or no clear answer proves, writes and sends nothing; the leaf VEYA gets is for the new vault and the `forward()` transaction, and `checkPaymentReceipt` takes it.
-
-## 0.16.0 (11 December 2026)
-
-**Private swaps on the post-quantum vaults.** `gloam_swap_quote`, `gloam_execute_private_swap` and `gloam_finish_swap` work on Robinhood Chain, Tempo, Base, Ethereum and Elysium mainnet (again on the first two), through the post-quantum swap routers (`GloamVaultSwapV4c` and `GloamVaultSwapTempo2`, bound to the post-quantum vaults; internal review only). A swap spends a note in the post-quantum vault and goes through the relay in parts (`GloamProofStage`). With `GLOAM_PQ_VAULTS=0` a swap there says it needs the new vault.
-
-- On a moved network where no router takes new swaps, the swap tools say swaps are paused for the move (`gloam_move_to_new_vault`), not that swaps are not live there.
 - Built with `@gloamtrade/sdk` 0.15.0.
 
 ## 0.15.0 (10 December 2026)
