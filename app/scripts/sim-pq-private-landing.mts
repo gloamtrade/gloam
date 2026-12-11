@@ -13,22 +13,23 @@
  * in by state override, standing in for the delivery and the approve that come
  * first. No key is used and nothing is broadcast.
  *
- * RELAY_QUOTE=1 also asks Relay's public quote API (read only: nothing is signed
- * or sent) for an EXACT_OUTPUT order from Arbitrum USDC carrying those two calls,
- * and checks the calls come back whole, with what Relay charges for the
- * destination gas.
+ * RELAY_QUOTE=1 also asks Relay's quote API, POST /quote/v3 with RELAY_API_KEY
+ * from the environment (read only: nothing is signed or sent), for an
+ * EXACT_OUTPUT order from Arbitrum USDC carrying those two calls, and checks the
+ * calls come back whole, with what Relay charges to run them (v3's
+ * fees.execution: the destination gas and Relay's service).
  *
  * On 2026-12-11 all six passed (Base, Robinhood Chain, Tempo, BNB Chain, Elysium,
  * Ethereum): each vault's verifier took its proof (59.8 to 61.5 KB), shieldBound
  * from Relay's router used 5.67M to 5.78M gas (7.64M on Tempo), and Relay quoted
  * every one with both calls carried whole, pricing the destination gas at 0.02 to
  * 0.29 USD (1.48 to 2.91 USD on Ethereum). A quote took 2 to 27 s (5 to 10 s with
- * a Groth16-sized call), so the private route waits up to 50 s for one.
+ * a Groth16-sized call), so the private route waits up to 50 s for one. (Those
+ * quotes were asked of POST /quote, before the move to /quote/v3.)
  *
  * Run from app/:  ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/sim-pq-private-landing.mts
  * ONLY=base-mainnet runs one network.
  */
-/* eslint-disable @typescript-eslint/no-explicit-any -- Relay's quote JSON is read field by field */
 import "./browser-shim.mts";
 import { readFileSync } from "node:fs";
 import {
@@ -53,6 +54,7 @@ const { getNetwork } = await import("../src/lib/networks");
 const { BRIDGE_DESTINATIONS } = await import("../src/lib/bridge");
 const { fetchPinned, pqFilesFor } = await import("../src/lib/pq/artifacts");
 const { loadPqBackend } = await import("../src/lib/pq/backend");
+const { fetchRelayQuote, relayError } = await import("../src/lib/relayQuote");
 
 /** Relay's router on the destination: where an order's payment goes and what calls shieldBound (quotes of 2026-12-11). */
 const ROUTER = "0x0729e2a4716d9f7dd17858d5d504426d228697f7" as Address;
@@ -200,11 +202,11 @@ for (const key of KEYS) {
 
   if (process.env.RELAY_QUOTE === "1") {
     const user = "0x1111111111111111111111111111111111111111";
+    const key = process.env.RELAY_API_KEY?.trim();
+    if (!key) throw new Error("RELAY_QUOTE=1 needs RELAY_API_KEY: Relay's /quote/v3 takes no call without it");
     const q0 = Date.now();
-    const res = await fetch("https://api.relay.link/quote", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
+    const res = await fetchRelayQuote(
+      {
         user,
         recipient: user,
         refundTo: user,
@@ -219,19 +221,20 @@ for (const key of KEYS) {
           { to: asset, value: "0", data: approveData },
           { to: pool, value: "0", data: shieldData },
         ],
-      }),
-      signal: AbortSignal.timeout(60_000),
-    }).catch((e: unknown) => e as Error);
+      },
+      key,
+      { timeoutMs: 60_000 },
+    ).catch((e: unknown) => e as Error);
     if (res instanceof Error) {
       console.log(`   Relay: no answer (${res.message})`);
       failed = true;
       continue;
     }
-    const data = (await res.json().catch(() => null)) as Record<string, any> | null;
+    const data = res.data;
     const calls: string[] = (data?.protocol?.v2?.orderData?.output?.calls ?? []).map((c: unknown) => String(c).toLowerCase());
     const whole = calls.length === 2 && calls[0]!.includes(approveData.slice(2).toLowerCase()) && calls[1]!.includes(shieldData.slice(2).toLowerCase());
     console.log(
-      `   Relay ${res.status} in ${((Date.now() - q0) / 1000).toFixed(1)} s: calls carried whole ${whole}, destination gas ${data?.fees?.relayerGas?.amountUsd ?? "?"} USD, pays in ${data?.details?.currencyIn?.amountFormatted ?? "?"} USDC for 2 out${res.ok ? "" : `, ${String(data?.message ?? "")}`}`
+      `   Relay ${res.status} in ${((Date.now() - q0) / 1000).toFixed(1)} s: calls carried whole ${whole}, execution ${data?.fees?.execution?.usd ?? "?"} USD, pays in ${data?.details?.currencyIn?.amountFormatted ?? "?"} USDC for 2 out${res.ok ? "" : `, ${relayError(data).code} ${relayError(data).message}`}`
     );
     if (!res.ok || !whole) failed = true;
   }

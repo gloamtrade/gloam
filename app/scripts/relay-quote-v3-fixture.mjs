@@ -4,8 +4,10 @@
  * (docs.relay.link/references/api/api_guides/migrating-to-quote-v3), so the
  * self-tests read what lib/relayQuote reads. Used once on 11 December 2026 for
  * the fixtures recorded from /quote before the move:
- *   relay-xchain-strict-quote*.json (strict deposit addresses) and
- *   relay-cctp-quote-{rh,tempo}.json (wallet-paid orders).
+ *   relay-xchain-strict-quote*.json (strict deposit addresses),
+ *   relay-cctp-quote-{rh,tempo}.json (wallet-paid orders) and
+ *   relay-pq-private-quote-base.json (a wallet-paid order, kept under `response`
+ *   next to its `note`).
  * A capture made from /quote/v3 itself (with RELAY_API_KEY) needs none of this.
  *
  * What it changes, and nothing else:
@@ -29,7 +31,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 const [file, depositType = "strict"] = process.argv.slice(2);
 if (!file) throw new Error("usage: node scripts/relay-quote-v3-fixture.mjs <fixture.json> [strict|open]");
 const text = readFileSync(file, "utf8");
-const v2 = JSON.parse(text);
+const recorded = JSON.parse(text);
+// A recording kept as { note, response } is rewritten inside `response`, and its note says so.
+const wrapped = recorded && typeof recorded.note === "string" && recorded.response && typeof recorded.response === "object";
+const v2 = wrapped ? recorded.response : recorded;
 if (!Array.isArray(v2.steps) || !v2.steps.some((s) => Array.isArray(s.items))) throw new Error(`${file} is not a /quote (v2) answer`);
 
 const lowerEvm = (a) => (typeof a === "string" && /^0x[0-9a-fA-F]{40}$/.test(a) ? a.toLowerCase() : a);
@@ -95,6 +100,9 @@ const v3 = {
   details,
   ...(v2.protocol ? { protocol: v2.protocol } : {}),
 };
+const out = wrapped
+  ? { ...recorded, note: `${recorded.note} Rewritten into the POST /quote/v3 shape by scripts/relay-quote-v3-fixture.mjs.`, response: v3 }
+  : v3;
 // Written as the recording was: indented one space with a closing newline, or on one line.
-writeFileSync(file, text.startsWith("{\n") ? JSON.stringify(v3, null, 1) + "\n" : JSON.stringify(v3));
+writeFileSync(file, text.startsWith("{\n") ? JSON.stringify(out, null, 1) + "\n" : JSON.stringify(out));
 console.log(`${file}: ${steps.length} step(s), fees ${Object.keys(fees).join(", ")}${v3.originGas ? ", originGas" : ""}`);
