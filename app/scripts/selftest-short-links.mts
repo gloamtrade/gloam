@@ -419,7 +419,7 @@ for (let i = 0; i < 20; i++) {
   assert.equal(shortCodeFromHash(`#${run(mangled("c", body))[1]!.split("#")[1]}`), shortCodeFromHash(`#${body}`));
   // the 404 page runs it first
   const notFound = readFileSync(new URL("../src/app/not-found.tsx", import.meta.url), "utf8");
-  assert.ok(/<div[^>]*>\s*\{\/\*[^]*?\*\/\}\s*<script dangerouslySetInnerHTML=\{\{ __html: RECOVER_SCRIPT \}\} \/>\s*<Header \/>/.test(notFound), "the 404 page's first element");
+  assert.ok(/<div[^>]*>\s*\{\/\*[^]*?\*\/\}\s*<script dangerouslySetInnerHTML=\{\{ __html: RECOVER_SCRIPT \}\} \/>\s*<NotFoundBody \/>/.test(notFound), "the 404 page's first element");
   n += 7;
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { IntentLink } from "@/components/IntentLink";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { Suspense, useEffect, useState } from "react";
 import { Logo } from "@/components/Logo";
@@ -36,6 +36,41 @@ type NavItem = {
 };
 
 type NavSection = "home" | "money" | "work" | "tools";
+
+/**
+ * Where people go next from any app page: Home, and Pay (the Vault, which Pay,
+ * Receive and Cash out all open). The nav fetches a page on touch or hover
+ * (IntentLink); these two are fetched once the page is loaded and idle as well,
+ * so the first tap on them is instant. Skipped when the browser asks to save data
+ * or the connection is 2G.
+ */
+const LIKELY_NEXT = ["/app", "/app/vault?tab=move"];
+
+function whenIdle(fn: () => void): () => void {
+  const w = window as Window & {
+    requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
+    cancelIdleCallback?: (id: number) => void;
+  };
+  let idle: number | undefined;
+  let timer: number | undefined;
+  const start = () => {
+    if (w.requestIdleCallback) idle = w.requestIdleCallback(fn, { timeout: 5000 });
+    else timer = window.setTimeout(fn, 2000);
+  };
+  if (document.readyState === "complete") start();
+  else window.addEventListener("load", start, { once: true });
+  return () => {
+    window.removeEventListener("load", start);
+    if (idle !== undefined) w.cancelIdleCallback?.(idle);
+    if (timer !== undefined) window.clearTimeout(timer);
+  };
+}
+
+function savingData(): boolean {
+  const c = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  return Boolean(c?.saveData) || /(^|-)2g$/.test(c?.effectiveType ?? "");
+}
+
 const SECTIONS: readonly NavSection[] = ["home", "money", "work", "tools"];
 
 const ic = "h-[18px] w-[18px] shrink-0";
@@ -364,6 +399,7 @@ export function AppShell({
   subtitleStarknet,
   actions,
   actionsSolana,
+  placeholder = false,
 }: {
   children: ReactNode;
   title: string;
@@ -378,8 +414,11 @@ export function AppShell({
   actions?: ReactNode;
   /** The controls on Solana; left unset, an EVM page's controls are not shown there. */
   actionsSolana?: ReactNode;
+  /** A stand-in shown while the page itself loads (app/app/vault/loading): not counted as a view. */
+  placeholder?: boolean;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { network, settled: networkSettled, solana, starknet } = useNetwork();
   // Solana and Starknet are not EVM networks: the EVM side's sections, controls and notices step aside.
   const offEvm = solana || starknet;
@@ -404,10 +443,18 @@ export function AppShell({
   const shownActions = solana ? actionsSolana : starknet ? undefined : actions;
 
   useEffect(() => {
+    if (placeholder) return;
     void import("@/lib/track").then(({ track }) => {
       track("app_view", { title: title.slice(0, 40) });
     });
-  }, [pathname, title]);
+  }, [pathname, title, placeholder]);
+
+  useEffect(() => {
+    if (placeholder || savingData()) return;
+    return whenIdle(() => {
+      for (const href of LIKELY_NEXT) if (href.split("?")[0] !== pathname) router.prefetch(href);
+    });
+  }, [pathname, placeholder, router]);
 
   useEffect(() => {
     if (!open) return;

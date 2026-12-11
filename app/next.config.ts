@@ -77,6 +77,19 @@ const nextConfig: NextConfig = {
         headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }],
       },
       {
+        // Aeonik: every page loads it, and the default for files in public/
+        // (max-age=0) made each full page load ask for every face again. A week in
+        // the browser, then a month served while it checks, so a replaced face
+        // reaches everyone within the week.
+        source: "/fonts/:file*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=2592000" }],
+      },
+      {
+        // token, network and partner logos: a day in the browser, like the proving files
+        source: "/brand/:file*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }],
+      },
+      {
         source: "/((?!pitch).*)",
         headers: [
           { key: "X-Frame-Options", value: "DENY" },
