@@ -620,7 +620,7 @@ USDT and USDC have 18 decimals on BNB Chain. The router works in raw amounts and
 dollars share decimals, so the peg check (`pegGapBps`, raw amounts) holds as on the other
 chains; `selftest-pq-swap.mts` and `selftest-swap-stable.mts` pin it.
 
-**Pools, quoted through the V4Quoter on 11 December 2026, BNB at $444.62 (Chainlink).** Every
+**Pools, quoted through the V4Quoter on 11 December 2026, BNB at $444.60 (Chainlink).** Every
 hookless pool of BNB, USDT and USDC was found (by pool id, then matched to its key) and quoted
 both ways. Kept, in this order:
 
@@ -632,23 +632,24 @@ both ways. Kept, in this order:
 | Pool | USDT to USDC and back |
 | --- | --- |
 | USDT / USDC 0.0006% | within 0.06% from $50 to $50,000, both ways |
-| USDT / USDC 0.0002% | within 0.07% to $10,000 |
+| USDT / USDC 0.0002% | within 0.08% to $10,000 |
 | USDT / USDC 0.0001% | within 0.09% to $10,000 |
 
 USDC reaches BNB through USDT. Left out: BNB / USDC (0.05%: $100 of BNB gives $89.51; 0.3%:
-$500 gives $67.18), BNB / USDT 0.01% and USDT / USDC at 0.0017% to 0.01% (close to empty),
-every pool with a hook, and BDX (one v4 pool, about $290). BDX can be held and sent on BNB
+$500 gives $67.18), BNB / USDT 0.01% ($100 of BNB gives $72), USDT / USDC at 0.0017% to
+0.01% (they fail or slip past $1,000 to $10,000), every pool with a hook, and BDX (one v4 pool, about $290). BDX can be held and sent on BNB
 Chain, not swapped.
 
 **Thin past a few hundred dollars.** BNB Chain is a checked chain (`CHECKED_CHAINS`): a swap
 between BNB and a dollar that would move the price more than 2% is refused before anything
-is sent, and the app offers the most that fits, about $400 on the day above. Dollar to dollar
-is fine to $50,000. PancakeSwap v3 is far deeper for BNB (its USDT / WBNB 0.01% pool gave
-$9,985 for $10,000 of USDT the same day), but a router for it is a new adapter to write and
-review, so it is not here.
+is sent, and the app suggests a smaller amount (a halving that moves it 1% or less). On the
+day above that bites between $100 and $500. Dollar to dollar is fine to $50,000. PancakeSwap
+v3 is far deeper for BNB (its USDT / WBNB 0.01% pool sold $10,000 of BNB for $9,985 the same
+day), but a router for it is a new adapter to write and review, so it is not here.
 
 **Fork rehearsal, 11 December 2026.** `test_fork_bnb` in `PQSwapStageFork.t.sol` deployed the
-router through the factory on a fork of the live chain and ran, with real proofs against the
+router through the factory on a fork of the live chain (a `cancun` build, so at another
+address than the pinned one) and ran, with real proofs against the
 live post-quantum vault and `GloamProofStage`: a staged swap of a BNB note into exactly 2 USDT
 (copies with another note, exit key, deadline or route, and a lookalike router, all refused;
 a replay refused), a forced unshield then a refund, an exit, and a swap sent after its
