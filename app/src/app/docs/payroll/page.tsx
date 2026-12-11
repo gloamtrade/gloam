@@ -118,7 +118,7 @@ export default function DocsPayrollPage() {
         <code>{`name,gloam_address,amount
 Duke,gloamr2.BMAW...x9Wd,6000
 Yomi,,4800
-Robin,gloamr1.3mPz...c4Ta,4200`}</code>
+Robin,gloamr2.3mPz...c4Ta,4200`}</code>
       </pre>
       <ul>
         <li>

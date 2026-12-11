@@ -43,7 +43,7 @@ function account(fresh = false): PartnerAccount {
     logo: null,
     payout: { robinhood: WALLET },
     fees: fresh ? { privatePaymentCents: 0, cashoutBps: 0, depositBps: 0 } : { privatePaymentCents: 5, cashoutBps: 25, depositBps: 0 },
-    feeTo: fresh ? {} : { robinhood: "gloamr1.demo", base: "gloamr1.demo" },
+    feeTo: fresh ? {} : { robinhood: "gloamr2.demo", base: "gloamr2.demo" },
     approvedName: "Acme Pay",
     nameAwaitingApproval: false,
     createdAt: now - 30 * DAY,

@@ -262,7 +262,7 @@ export type Partner = {
   payout: PayoutAddresses;
   fees: PartnerFees;
   /**
-   * The partner's Gloam address (gloamr1.…) where its fees arrive, by chain
+   * The partner's Gloam address (gloamr2.… or gloamr1.…) where its fees arrive, by chain
    * ("robinhood", "elysium", "bnb") or network key (lib/partnerNetworks
    * isPartnerFeeKey). No address on a network: no fee is added there.
    */
@@ -406,7 +406,7 @@ export function validatePayout(input: unknown, base: PayoutAddresses = {}): Payo
   return out;
 }
 
-/** Gloam addresses (gloamr1.…) where fees arrive, per chain or network. Empty strings clear one. */
+/** Gloam addresses (gloamr2.… or gloamr1.…) where fees arrive, per chain or network. Empty strings clear one. */
 export function validateFeeTo(input: unknown, base: FeeAddresses = {}): FeeAddresses {
   if (input == null) return { ...base };
   if (typeof input !== "object") throw new PartnerError("Fee addresses must be an object.", 400, "bad_fee_to");
@@ -419,7 +419,7 @@ export function validateFeeTo(input: unknown, base: FeeAddresses = {}): FeeAddre
     }
     if (typeof value !== "string" || !isValidReceiveTag(value)) {
       throw new PartnerError(
-        `The ${partnerFeeKeyLabel(key)} fee address must be a Gloam address (gloamr1.…). Copy it from Receive in the Gloam app.`,
+        `The ${partnerFeeKeyLabel(key)} fee address must be a Gloam address (gloamr2.… or gloamr1.…). Copy it from Receive in the Gloam app.`,
         400,
         "bad_fee_to"
       );

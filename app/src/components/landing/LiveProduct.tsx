@@ -123,8 +123,8 @@ function AddCard({ view }: { view: View }) {
 }
 
 const RECIPIENTS = [
-  { name: "Ada", to: "gloamr1.7fQk…x9Wd" },
-  { name: "Tunde", to: "gloamr1.3mBv…q2Lc" },
+  { name: "Ada", to: "gloamr2.7fQk…x9Wd" },
+  { name: "Tunde", to: "gloamr2.3mBv…q2Lc" },
   { name: "Claim link", to: "A link anyone can claim" },
 ] as const;
 const SEND_AMOUNTS: readonly number[] = [50, 250, 1200];

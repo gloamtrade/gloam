@@ -153,7 +153,7 @@ export type PartnerAccount = {
   logo?: LogoView | null;
   payout: Partial<Record<string, Address>>;
   fees: FeeSetting;
-  /** The partner's Gloam addresses (gloamr1.…) where fees arrive, by chain or network key. */
+  /** The partner's Gloam addresses (gloamr2.… or gloamr1.…) where fees arrive, by chain or network key. */
   feeTo?: Partial<Record<string, string>>;
   /** The name Gloam approved to show in links, or null. */
   approvedName?: string | null;

@@ -487,7 +487,7 @@ curl https://gloam.trade/api/v1/relay \
         out (for a deposit, right after it, from the note it made), build one
         private send of the fee from the user&apos;s note to your
         own Gloam address (<code>buildPrivateSendIntent</code> with your{" "}
-        <code>gloamr1.</code> address as the payee), show it to the user, and relay it
+        <code>gloamr2.</code> address as the payee), show it to the user, and relay it
         with <code>partnerFee</code> beside the proof. The relay checks it against
         your setting before it sends anything: a flat fee must be exactly yours, and
         you need an approved name and a Gloam address for fees on that network. The fee transfer is never
