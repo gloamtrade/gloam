@@ -692,10 +692,20 @@ export function isSwapAsset(chainId: number, asset: string, router?: string | nu
  * cost no more than what arrives, or it reverts whole and nothing moves; the
  * part it does not use goes to the treasury. GLOAM moves, stablecoins barely.
  * Off Robinhood Chain, a swap between two dollars asks the thinner buffer too.
+ * On Robinhood Chain, ETH to or from USDG asks 0.2%: they trade in one deep
+ * pool (0.0087% fee). GLOAM and the other tokens there keep 0.5%.
  */
 export function swapBufferBps(chainId: number, assetIn?: Address, assetOut?: Address): number {
   if (chainId === 4217) return 10;
-  return chainId !== 4663 && isDollar(assetIn) && isDollar(assetOut) ? 10 : 50;
+  if (chainId === 4663) return rhEthUsdg(assetIn, assetOut) ? 20 : 50;
+  return isDollar(assetIn) && isDollar(assetOut) ? 10 : 50;
+}
+
+/** ETH (native or WETH) to or from USDG on Robinhood Chain. */
+function rhEthUsdg(a?: Address, b?: Address): boolean {
+  const eth = (x?: Address) => Boolean(x) && (same(x!, NATIVE) || same(x!, RH_WETH));
+  const usdg = (x?: Address) => Boolean(x) && same(x!, RH_USDG);
+  return (eth(a) && usdg(b)) || (usdg(a) && eth(b));
 }
 
 // ---------------------------------------------------------------- contract

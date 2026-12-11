@@ -292,6 +292,7 @@ assert(refundFits(room, maxV3, 25) && !refundFits(room, maxV3 + 1n, 25), "the mo
 const maxV2 = maxSwapInForRefund(room);
 assert(refundFits(room, maxV2) && !refundFits(room, maxV2 + 1n), "the same for older routers");
 assert(!refundFits({ ...room, perDeposit: 0n }, 1_000n, 25), "a vault taking none of the asset fits no refund");
+assert(swapBufferBps(4663, "0x0000000000000000000000000000000000000000", USDG) === 20 && swapBufferBps(4663, USDG, RH_WETH) === 20, "ETH and USDG on Robinhood Chain: 0.2%");
 assert(swapBufferBps(4217) === 10 && swapBufferBps(4663, USDG, GLOAM) === 50 && swapBufferBps(8453, BASE_USDC, BASE_USDT) === 10 && swapBufferBps(8453, BASE_USDC, BASE_EURC) === 50, "buffers");
 
 // ── the relay's floor ──
