@@ -26,7 +26,7 @@ import type { KeyEnv } from "@/lib/apiKeys";
 import { partnerNet, recordActivity, type ActivityKind, type ActivityRecord, type Partner, type SolanaPartnerKey } from "@/lib/partners";
 import { SOLANA_RINGS_NETWORK, type RingsNetwork } from "./config";
 import { awaitLanding, blockhashOfWire, sigStatusFrom, type Landing } from "./landing";
-import { isFeeEvent, type SolEvent } from "./metrics";
+import { toFeeAddress, type SolEvent } from "./metrics";
 import { SOLANA_FEE_RECIPIENT } from "./cashOutFee";
 import { parseAddTx, parseRelayTx, type RpcTx } from "./metricsParse";
 
@@ -49,8 +49,8 @@ export function solanaActivityOf(e: SolEvent): SolanaActivity | null {
     case "pay":
       return { kind: "private_payment", edge: null };
     case "cashout":
-      // the fee that follows a cash out is not another cash out
-      if (isFeeEvent(e, SOLANA_FEE_RECIPIENT)) return null;
+      // the fee that follows a cash out is not another cash out, and a cash out to Gloam's own treasury is no partner's
+      if (toFeeAddress(e, SOLANA_FEE_RECIPIENT)) return null;
       return edge ? { kind: "cash_out", edge } : null;
     case "bring":
     case "add":

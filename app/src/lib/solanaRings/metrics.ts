@@ -19,17 +19,28 @@
  *    transaction, never summed: the amount is hidden.
  *  - Cash-outs: relayed transacts the pool pays out of, with the amount and
  *    the wallet paid, which the chain shows.
- *  - Net in: added and brought in, less cashed out. What Gloam's users hold on
+ *  - Net in: everything put in, less everything taken out (cash outs, their
+ *    fees and Gloam's own money below included). What Gloam's users hold on
  *    Solana sits inside a pool every Privacy Rings app shares, so it can't be
  *    read; this is the closest true figure, and it is named for what it is.
  *  - Fees: a cash out in the app sends 0.5% to Gloam's Solana treasury right
- *    after it (lib/solanaRings/cashOutFee). Those count as fees, never as
- *    cash outs; one sent there before the fee began stays a cash out.
+ *    after it (lib/solanaRings/cashOutFee). Only that fee leg is revenue
+ *    (feeLegs: the exact split of the cash out just before it, by the same
+ *    private account), never a cash out.
+ *  - Gloam's own money: a cash out to the treasury that is not a fee leg pays
+ *    no fee (cashOutSplit), and money the treasury adds is Gloam's. Neither is
+ *    revenue, a deposit, a cash out or a wallet (treasuryOwn). On 7 December
+ *    2026 a private account cashed 151.3664 USDC out to the treasury and the
+ *    treasury added the same amount back 40 seconds later: counted as a fee
+ *    before this, it made Solana's revenue 151.3664 USDC too high.
+ *  - Before the fee began (SOLANA_FEE_SINCE), the treasury's address was a
+ *    wallet like any other: what it sent and got then counts as it was.
  */
+import type { Address } from "@solana/kit";
 import { formatUnits, parseUnits } from "viem";
 import type { ActivityKind, CombinedMetrics, DayRow, FeeRow, NetworkRevenue, RecentRow, RevenueDay, Windowed } from "@/lib/onchainMetrics";
 import { CASH_OUT_FEE_BPS } from "@/lib/cashOutFee";
-import { SOLANA_FEE_SINCE } from "./cashOutFee";
+import { cashOutSplit, SOLANA_FEE_SINCE } from "./cashOutFee";
 import { ringsAssets, RINGS_SOL_MINT, SOLANA_NAME, SOLANA_RINGS_ENABLED, SOLANA_RINGS_NETWORK } from "./config";
 
 /** The admin reads Solana only on a mainnet build with Solana on. */
@@ -108,7 +119,7 @@ export type SolanaMetrics = {
   depositors: number;
   cashoutWallets: number;
   activeWallets: number;
-  /** Added and brought in, less cashed out, priced at the time. Not what is held. */
+  /** Everything put in, less everything taken out (fees and Gloam's own money included), priced at the time. Not what is held. */
   netInUsd: number;
   assets: SolanaAssetRow[];
   firstActivity: number | null;
@@ -119,7 +130,7 @@ export type SolanaMetrics = {
   sinceLaunch: DayRow[];
   /** Wallets that deposited or received a cash-out, over the windows. */
   users: Windowed;
-  /** Volume and transactions; fees are zero, Gloam charges none on Solana yet. */
+  /** Volume, transactions and the cash-out fees (feeLegs) since the fee began. */
   revenue: NetworkRevenue;
   recent: SolanaFeedRow[];
   /** Unix seconds wallet adds have been recorded since; null before the first record. */
@@ -179,18 +190,69 @@ export type SolanaInput = {
   error: string | null;
   nowSec?: number;
   /**
-   * Gloam's Solana fee address (lib/solanaRings/cashOutFee): a cash out to it
-   * is a cash-out fee, counted as revenue and never as a cash out, a wallet
-   * or a transaction of its own. Null or absent: no fee.
+   * Gloam's Solana fee address (lib/solanaRings/cashOutFee), its treasury: a
+   * cash out's fee leg to it is revenue (feeLegs); any other cash out to it,
+   * and money it adds, is Gloam's own (treasuryOwn). None of them is a
+   * cash out, a deposit, a wallet or a transaction of its own. Null or
+   * absent: no fee.
    */
   feeRecipient?: string | null;
   /** When the fee began (unix seconds); SOLANA_FEE_SINCE when absent. */
   feeSince?: number;
 };
 
-/** A cash out to Gloam's fee address since the fee began: the fee of a cash out, not one of its own. */
-export function isFeeEvent(e: SolEvent, feeRecipient: string | null | undefined, since: number = SOLANA_FEE_SINCE): boolean {
+/** How long after its cash out a fee leg may land: the app sends it as soon as the cash out has landed. */
+export const FEE_LEG_WITHIN_SEC = 3_600;
+
+/**
+ * A cash out to Gloam's fee address since the fee began: a fee leg, or a whole
+ * cash out to the treasury. Never a user's cash out; only a fee leg (feeLegs)
+ * is revenue.
+ */
+export function toFeeAddress(e: SolEvent, feeRecipient: string | null | undefined, since: number = SOLANA_FEE_SINCE): boolean {
   return e.k === "cashout" && Boolean(feeRecipient) && e.w === feeRecipient && e.ts >= since;
+}
+
+/**
+ * The fee legs among `events`, by signature: each a cash out to Gloam's fee
+ * address (toFeeAddress) that is exactly what cashOutSplit sends after a cash
+ * out (lib/solanaRings/client cashOut): the same private account's cash out
+ * just before it, of the same asset, to another wallet, within
+ * FEE_LEG_WITHIN_SEC, with this one the fee of the two together. A cash out
+ * to the treasury itself pays no fee, so it is never one, and a cash out
+ * has one fee leg at most.
+ */
+export function feeLegs(
+  events: readonly SolEvent[],
+  feeRecipient: string | null | undefined,
+  since: number = SOLANA_FEE_SINCE,
+  bps: number = CASH_OUT_FEE_BPS
+): Set<string> {
+  const legs = new Set<string>();
+  if (!feeRecipient) return legs;
+  // each private account's last cash out so far
+  const last = new Map<string, SolEvent>();
+  for (const e of [...events].sort((a, b) => a.ts - b.ts || a.slot - b.slot)) {
+    if (e.k !== "cashout" || !e.acct) continue;
+    const prev = last.get(e.acct);
+    last.set(e.acct, e);
+    if (!toFeeAddress(e, feeRecipient, since) || !prev?.w || prev.w === feeRecipient || prev.m !== e.m) continue;
+    if (e.ts - prev.ts > FEE_LEG_WITHIN_SEC) continue;
+    const out = big(prev.v);
+    const fee = big(e.v);
+    const split = cashOutSplit(out + fee, prev.w, feeRecipient as Address, bps);
+    if (fee > 0n && split.fee === fee && split.out === out) legs.add(e.sig);
+  }
+  return legs;
+}
+
+/**
+ * Gloam moving its own money since the fee began: a cash out to the treasury
+ * (when it is not a fee leg: pass those apart), or money the treasury added.
+ * Not revenue, not a deposit or a cash out, and the treasury is not a user.
+ */
+export function treasuryOwn(e: SolEvent, feeRecipient: string | null | undefined, since: number = SOLANA_FEE_SINCE): boolean {
+  return Boolean(feeRecipient) && (e.k === "cashout" || e.k === "add") && e.w === feeRecipient && e.ts >= since;
 }
 
 /** Solana's figures from what was read. */
@@ -220,8 +282,11 @@ export function solanaFigures(input: SolanaInput): SolanaMetrics {
   const feeTo = input.feeRecipient ?? null;
   const kept = all.filter((e) => e.k !== "other" && e.k !== "failed").map((e) => depositKind(e, privateAccounts));
   const feeSince = input.feeSince ?? SOLANA_FEE_SINCE;
-  const feeEvents = kept.filter((e) => isFeeEvent(e, feeTo, feeSince));
-  const counted = kept.filter((e) => !isFeeEvent(e, feeTo, feeSince));
+  const legs = feeLegs(kept, feeTo, feeSince);
+  const feeEvents = kept.filter((e) => legs.has(e.sig));
+  // Gloam's own money (a cash out to the treasury that is no fee, the treasury's adds): in net in only.
+  const own = kept.filter((e) => !legs.has(e.sig) && treasuryOwn(e, feeTo, feeSince));
+  const counted = kept.filter((e) => !legs.has(e.sig) && !treasuryOwn(e, feeTo, feeSince));
 
   const counts = { open: 0, bring: 0, add: 0, pay: 0, cashout: 0, merge: 0 };
   const depositors = new Set<string>();
@@ -229,6 +294,17 @@ export function solanaFigures(input: SolanaInput): SolanaMetrics {
   const assets = new Map<string, { info: AssetInfo; add: bigint; addN: number; bring: bigint; bringN: number; out: bigint; outN: number }>();
   const unpriced = new Set<string>();
   const atToday = new Set<string>();
+  /** `raw` of `mint` in dollars at `ts` (a stablecoin at $1), or null with no price; an asset priced at today's price, or not at all, is named. */
+  const usdOf = (mint: string, ts: number, info: AssetInfo, raw: bigint): number | null => {
+    const units = Number(formatUnits(raw, info.decimals));
+    if (info.stable) return units;
+    const p = input.price(mint, ts);
+    const usd = p.usd == null ? null : units * p.usd;
+    if (usd == null) {
+      if (raw > 0n) unpriced.add(info.symbol);
+    } else if (p.atToday && raw > 0n) atToday.add(info.symbol);
+    return usd;
+  };
   const deposits = zero();
   const cashouts = zero();
   const txs = zero();
@@ -294,15 +370,7 @@ export function solanaFigures(input: SolanaInput): SolanaMetrics {
     }
     assets.set(e.m, row);
 
-    const units = Number(formatUnits(raw, info.decimals));
-    let usd: number | null = units;
-    if (!info.stable) {
-      const p = input.price(e.m, e.ts);
-      usd = p.usd == null ? null : units * p.usd;
-      if (usd == null) {
-        if (raw > 0n) unpriced.add(info.symbol);
-      } else if (p.atToday && raw > 0n) atToday.add(info.symbol);
-    }
+    const usd = usdOf(e.m, e.ts, info, raw);
     if (usd == null) continue;
     if (e.k === "cashout") {
       add(cashouts, e.ts, usd);
@@ -325,15 +393,7 @@ export function solanaFigures(input: SolanaInput): SolanaMetrics {
     const row = feeAssets.get(e.m) ?? { info, fee: 0n, feeN: 0, feeUsd: 0 };
     row.fee += raw;
     row.feeN++;
-    const units = Number(formatUnits(raw, info.decimals));
-    let usd: number | null = units;
-    if (!info.stable) {
-      const p = input.price(e.m, e.ts);
-      usd = p.usd == null ? null : units * p.usd;
-      if (usd == null) {
-        if (raw > 0n) unpriced.add(info.symbol);
-      } else if (p.atToday && raw > 0n) atToday.add(info.symbol);
-    }
+    const usd = usdOf(e.m, e.ts, info, raw);
     feeAssets.set(e.m, row);
     if (usd == null) {
       row.feeUsd = null;
@@ -341,8 +401,15 @@ export function solanaFigures(input: SolanaInput): SolanaMetrics {
     }
     if (row.feeUsd != null) row.feeUsd += usd;
     add(fees, e.ts, usd);
+    netIn -= usd; // the fee left the pool too
     const rd = e.ts ? revDaily.get(day(e.ts)) : undefined;
     if (rd) rd.feesUsd += usd;
+  }
+  // Gloam's own money went in and out of the pool like anyone's: net in has it, and nothing else.
+  for (const e of own) {
+    if (!e.m) continue;
+    const usd = usdOf(e.m, e.ts, solAsset(e.m, e.d), big(e.v));
+    if (usd != null) netIn += e.k === "add" ? usd : -usd;
   }
   // Each fee goes straight to the fee address, so nothing waits to be collected.
   const feeRows: FeeRow[] = [...feeAssets.entries()].map(([asset, r]) => ({
@@ -485,7 +552,7 @@ export type SideNetworkTotals = Pick<
 
 /**
  * The mainnet totals with one more network in, kept apart from the EVM ones:
- * its counts, wallets, money in and out, fees (none on Solana) and every day
+ * its counts, wallets, money in and out, fees and every day
  * row. What the vaults hold is left as it was.
  */
 export function withSideNetwork(agg: CombinedMetrics, sol: SideNetworkTotals): CombinedMetrics {
