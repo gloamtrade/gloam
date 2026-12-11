@@ -4,7 +4,8 @@
  * [approve, deposit] or [deposit] for a token, [deposit] for the chain's own
  * coin, all on the source chain. Anything else is refused. Also that the quote
  * route asks Relay for the wallet's own order and the panel offers it first,
- * with the deposit address one tap away.
+ * with the deposit address one tap away. Relay's steps are in /quote/v3's
+ * flat shape (lib/relayQuote): the transaction is the step's own `data`.
  *
  * Run from app/:  ../mcp/node_modules/.bin/tsx scripts/selftest-bridge-wallet.mts
  */
@@ -33,7 +34,8 @@ const approveData = (spender: string, n: bigint) => `0x095ea7b3${word(spender)}$
 const DEPOSIT_DATA = "0xe8017952" + "ab".repeat(68);
 
 type Item = { to: string; data: string; value?: string; chainId: number; from?: string };
-const step = (id: string, item: Item, kind = "transaction") => ({ id, kind, requestId: "0x" + "12".repeat(32), items: [{ status: "incomplete", data: item }] });
+// v3: one transaction per step, on the step itself; no items, no request id on the step.
+const step = (id: string, item: Item, kind = "transaction") => ({ id, kind, status: "incomplete", data: item });
 const approveStep = (over: Partial<Item> = {}) =>
   step("approve", { to: USDC.address, data: approveData(ROUTER, AMOUNT), value: "0", chainId: 8453, from: WALLET, ...over });
 const depositStep = (over: Partial<Item> = {}) => step("deposit", { to: ROUTER, data: DEPOSIT_DATA, value: "0", chainId: 8453, from: WALLET, ...over });
@@ -88,15 +90,16 @@ test("refused: a token deposit that also sends coin", () => {
   assert.equal(walletBridgeTxs({ steps: [depositStep({ value: AMOUNT.toString() })] }, BASE, USDC, AMOUNT, WALLET), null);
 });
 
-test("refused: an extra step, no steps, a signature step, two items, bad fields", () => {
+test("refused: an extra step, no steps, a signature step, a /quote (v2) step, bad fields", () => {
   assert.equal(walletBridgeTxs({ steps: [approveStep(), depositStep(), depositStep()] }, BASE, USDC, AMOUNT, WALLET), null);
   assert.equal(walletBridgeTxs({ steps: [] }, BASE, USDC, AMOUNT, WALLET), null);
   assert.equal(walletBridgeTxs({}, BASE, USDC, AMOUNT, WALLET), null);
   assert.equal(walletBridgeTxs(null, BASE, USDC, AMOUNT, WALLET), null);
   assert.equal(walletBridgeTxs({ steps: [approveStep(), { ...depositStep(), kind: "signature" }] }, BASE, USDC, AMOUNT, WALLET), null);
-  const two = depositStep();
-  two.items.push(two.items[0]!);
-  assert.equal(walletBridgeTxs({ steps: [two] }, BASE, USDC, AMOUNT, WALLET), null);
+  // /quote (v2)'s shape, the transaction inside items[], is not handed out
+  const v2 = (s: ReturnType<typeof depositStep>) => ({ id: s.id, kind: s.kind, requestId: "0x" + "12".repeat(32), items: [{ status: s.status, data: s.data }] });
+  assert.equal(walletBridgeTxs({ steps: [v2(approveStep()), v2(depositStep())] }, BASE, USDC, AMOUNT, WALLET), null);
+  assert.equal(walletBridgeTxs({ steps: [{ ...depositStep(), data: undefined }] }, BASE, USDC, AMOUNT, WALLET), null);
   assert.equal(walletBridgeTxs({ steps: [depositStep({ to: "not-an-address" })] }, BASE, USDC, AMOUNT, WALLET), null);
   assert.equal(walletBridgeTxs({ steps: [depositStep({ data: "0xzz" })] }, BASE, USDC, AMOUNT, WALLET), null);
   assert.equal(walletBridgeTxs({ steps: [depositStep({ value: "lots" })] }, BASE, USDC, AMOUNT, WALLET), null);

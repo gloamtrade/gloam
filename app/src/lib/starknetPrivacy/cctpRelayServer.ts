@@ -7,9 +7,9 @@ import "server-only";
  */
 import { isAddress } from "viem";
 import { RELAY_REFERRER, bridgeFeeSetting, relayAppFees } from "@/lib/bridge";
+import { fetchRelayQuote, relayAmountRefusal, relayError, relayFees, relayRequestId, relayStepTx, type RelayQuoteAnswer } from "@/lib/relayQuote";
 import { RELAY_HOP, relayHopCalls, type RelayBringInQuote, type RelaySource, type RelaySourceToken } from "./cctpRelay";
 
-const RELAY_API = "https://api.relay.link";
 const APPROVE = "0x095ea7b3";
 
 type Json = Record<string, unknown>;
@@ -25,10 +25,9 @@ const big = (v: unknown): bigint | null => {
 
 export type RelayOrderInput = { source: RelaySource; token: RelaySourceToken; amount: bigint; account: string; sender: string; bps: number };
 
-/** The body Gloam sends Relay's /quote: EXACT_OUTPUT of `amount` USDC on Base, the two calls on arrival, refunds to the sender. */
+/** The body Gloam sends Relay's /quote/v3: EXACT_OUTPUT of `amount` USDC on Base, the two calls on arrival, refunds to the sender. */
 export function relayOrderBody(input: RelayOrderInput, env: Record<string, string | undefined> = process.env): Json {
   const calls = relayHopCalls({ account: input.account, amount: input.amount, bps: input.bps });
-  const apiKey = env.RELAY_API_KEY;
   return {
     user: input.sender,
     recipient: input.sender,
@@ -42,12 +41,13 @@ export function relayOrderBody(input: RelayOrderInput, env: Record<string, strin
     useDepositAddress: false,
     txs: calls.map((c) => ({ to: c.to, value: "0", data: c.data })),
     appFees: relayAppFees(bridgeFeeSetting(env)),
-    ...(apiKey ? { referrer: RELAY_REFERRER } : {}),
+    // v3 is always asked with Gloam's key, so the order is always tagged for /admin.
+    referrer: RELAY_REFERRER,
   };
 }
 
 /**
- * Relay's answer as the page gets it, or why it is refused: it must deliver
+ * Relay's /quote/v3 answer as the page gets it, or why it is refused: it must deliver
  * exactly `amount` USDC on Base, run exactly Gloam's two calls there, pay out
  * only that USDC, and ask the wallet for plain transactions on the source
  * chain from the sender (an approve of the token, then a deposit with no
@@ -57,7 +57,8 @@ export function readRelayOrder(json: unknown, input: RelayOrderInput): { ok: tru
   const data = obj(json);
   if (!data) return { ok: false, reason: "shape" };
   const steps = Array.isArray(data.steps) ? (data.steps as unknown[]) : [];
-  const requestId = steps.map((s) => obj(s)?.requestId).find((r) => typeof r === "string" && /^0x[0-9a-fA-F]{64}$/.test(r)) as string | undefined;
+  // v3: top-level, 0x and 64 hex, and no step names another.
+  const requestId = relayRequestId(data);
   if (!requestId) return { ok: false, reason: "request" };
   const details = obj(data.details);
   const out = obj(details?.currencyOut);
@@ -78,9 +79,9 @@ export function readRelayOrder(json: unknown, input: RelayOrderInput): { ok: tru
   // The wallet's part on the source chain.
   const txs: RelayBringInQuote["txs"] = [];
   for (const s of steps) {
-    const items = obj(s)?.items;
-    const x = Array.isArray(items) && items.length === 1 ? obj(obj(items[0])?.data) : null;
-    if (obj(s)?.kind !== "transaction" || !x || Number(x.chainId) !== input.source.chainId || !isAddress(String(x.to)) || !isHex(x.data)) return { ok: false, reason: "steps" };
+    // v3: one "transaction" per step, on the step's own `data`.
+    const x = relayStepTx(s);
+    if (!x || Number(x.chainId) !== input.source.chainId || !isAddress(String(x.to)) || !isHex(x.data)) return { ok: false, reason: "steps" };
     if (x.from !== undefined && String(x.from).toLowerCase() !== input.sender.toLowerCase()) return { ok: false, reason: "steps" };
     txs.push({ to: String(x.to), data: String(x.data), value: (big(x.value ?? 0) ?? -1n).toString(), chainId: input.source.chainId });
   }
@@ -94,7 +95,8 @@ export function readRelayOrder(json: unknown, input: RelayOrderInput): { ok: tru
   const down = 10n ** BigInt(Math.max(0, 6 - input.token.decimals));
   const inUsdc = (inAmount * down) / scale;
   if (inUsdc > (input.amount * 11n) / 10n + 2_000_000n) return { ok: false, reason: "expensive" };
-  const usd = Number(obj(obj(data.fees)?.relayer)?.amountUsd ?? NaN);
+  // Relay's side of v3's fees: execution, swap and platform, never below 0 (Gloam's own cut is shown apart).
+  const usd = relayFees(data).relayUsd;
   const seconds = Number(details?.timeEstimate ?? NaN);
   return {
     ok: true,
@@ -110,27 +112,21 @@ export function readRelayOrder(json: unknown, input: RelayOrderInput): { ok: tru
   };
 }
 
-/** Ask Relay for the order. */
+/** Ask Relay for the order (/quote/v3, which takes no call without Gloam's key). */
 export async function relayOrder(input: RelayOrderInput, fetcher: typeof fetch = fetch, env: Record<string, string | undefined> = process.env): Promise<{ ok: true; quote: RelayBringInQuote } | { ok: false; status: number; message: string }> {
-  let res: Response;
-  let json: unknown;
+  const apiKey = env.RELAY_API_KEY?.trim();
+  if (!apiKey) return { ok: false, status: 503, message: "Bringing money in through the bridge isn't switched on right now." };
+  let answer: RelayQuoteAnswer;
   try {
-    res = await fetcher(`${RELAY_API}/quote`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...(env.RELAY_API_KEY ? { "x-api-key": env.RELAY_API_KEY } : {}) },
-      body: JSON.stringify(relayOrderBody(input, env)),
-      signal: AbortSignal.timeout(20_000),
-      cache: "no-store",
-    });
-    json = await res.json().catch(() => null);
+    answer = await fetchRelayQuote(relayOrderBody(input, env), apiKey, { fetcher });
   } catch {
     return { ok: false, status: 502, message: "Couldn't reach the bridge. Try again." };
   }
-  if (!res.ok) {
-    const msg = String(obj(json)?.message ?? "");
-    return { ok: false, status: 502, message: /amount|too (low|small)|insufficient/i.test(msg) ? "That amount is too small to bridge. Try a little more." : "The bridge couldn't make a route right now. Try again." };
+  if (!answer.ok) {
+    console.warn("[starknet/cctp/relay] Relay refused the order", { status: answer.status, code: relayError(answer.data).code, from: input.source.chainId });
+    return { ok: false, status: 502, message: relayAmountRefusal(answer.data) ? "That amount is too small to bridge. Try a little more." : "The bridge couldn't make a route right now. Try again." };
   }
-  const read = readRelayOrder(json, input);
+  const read = readRelayOrder(answer.data, input);
   if (!read.ok) return { ok: false, status: 502, message: read.reason === "expensive" ? "Bridge fees are unusually high right now. Try again in a minute." : "The bridge couldn't make a route right now. Try again." };
   return read;
 }

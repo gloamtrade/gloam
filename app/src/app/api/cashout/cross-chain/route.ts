@@ -12,13 +12,13 @@ import {
   type CrossChainAsk,
 } from "@/lib/cashOutCrossChain";
 import { noteRelayQuote } from "@/lib/relayLedger";
+import { fetchRelayQuote, relayAmountRefusal, relayError, type RelayQuoteAnswer } from "@/lib/relayQuote";
 import { screenAddresses, screenOtherChainAddresses } from "@/lib/screeningServer";
 import { SCREEN_BLOCKED_MESSAGE } from "@/lib/screening";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const RELAY_API = "https://api.relay.link";
 /** Quotes per IP per minute. Each one makes a fresh strict Relay order. */
 const RATE_LIMIT = 12;
 
@@ -82,25 +82,22 @@ export async function POST(req: Request) {
   if (!screen.allowed) return fail(403, screen.message ?? SCREEN_BLOCKED_MESSAGE);
   if (!solOk) return fail(403, SCREEN_BLOCKED_MESSAGE);
 
+  // Relay's /quote/v3 takes no call without Gloam's key (lib/relayQuote).
+  const apiKey = process.env.RELAY_API_KEY?.trim();
+  if (!apiKey) return fail(503, "Cashing out to another chain isn't switched on right now.");
+
   const ask: CrossChainAsk = { sourceChainId: network.chainId, asset, amount, destination, recipient, refundTo };
-  const apiKey = process.env.RELAY_API_KEY;
-  let res: Response;
+  let answer: RelayQuoteAnswer;
   try {
-    res = await fetch(`${RELAY_API}/quote`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...(apiKey ? { "x-api-key": apiKey } : {}) },
-      body: JSON.stringify(crossChainRelayBody(ask, { apiKey: Boolean(apiKey) })),
-      signal: AbortSignal.timeout(20_000),
-      cache: "no-store",
-    });
+    answer = await fetchRelayQuote(crossChainRelayBody(ask), apiKey);
   } catch {
     return fail(502, "Couldn't reach the bridge. Try again.");
   }
 
-  const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-  if (!res.ok || !data) {
-    const msg = typeof data?.message === "string" ? data.message : "";
-    return fail(502, /amount|too (low|small)|insufficient/i.test(msg) ? "That amount is too small to send to another chain. Try a little more." : "The bridge couldn't make a route right now. Try again.");
+  const data = answer.data;
+  if (!answer.ok || !data) {
+    console.warn("xchain_cashout_quote_refused", { status: answer.status, code: relayError(data).code });
+    return fail(502, relayAmountRefusal(data) ? "That amount is too small to send to another chain. Try a little more." : "The bridge couldn't make a route right now. Try again.");
   }
   const read = readCrossChainQuote(data, ask);
   if (!read.ok) {
@@ -108,6 +105,6 @@ export async function POST(req: Request) {
     return fail(502, "The bridge couldn't make a route right now. Try again.");
   }
   // For /admin's count (lib/relayLedger), with no wallet.
-  if (apiKey) await noteRelayQuote(read.quote.requestId, read.quote.depositAddress);
+  await noteRelayQuote(read.quote.requestId, read.quote.depositAddress);
   return NextResponse.json({ ok: true, data: read.quote }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -23,7 +23,9 @@
  *    transfer, Relay's word never moving backwards;
  *  - the quote route with Relay faked: what it asks Relay for, what it refuses,
  *    and what lands priced in dollars, so SOL or ZEC is never read as a 99%
- *    cost (costedQuote).
+ *    cost (costedQuote). Relay is asked at /quote/v3 with the key, its fake
+ *    answers in v3's shape (lib/relayQuote), and with no key the route refuses
+ *    before asking.
  *
  * No network. Run from app/:  ../mcp/node_modules/.bin/tsx scripts/selftest-solana-bridge-in.mts
  */
@@ -69,7 +71,8 @@ env.NEXT_PUBLIC_SOLANA_BRIDGE_IN = "1";
 env.HELIUS_API_KEY = "selftest-helius-key-0000";
 delete env.CHAINALYSIS_API_KEY;
 env.SCREENING_CHAINALYSIS_ORACLE = "0"; // no live Ethereum read: selftest-screening-oracle covers the oracle
-delete env.RELAY_API_KEY;
+// A stand-in: /quote/v3 takes no call without a key, and the fake Relay below checks one is sent.
+env.RELAY_API_KEY = "selftest-relay-key";
 delete env.BRIDGE_FEE_BPS;
 // The relay's key: a throwaway made here, in this process only.
 {
@@ -860,12 +863,18 @@ ok(!/\u2014/.test(bridgeIn.SOLANA_BRIDGE_PRIVACY_NOTE) && /public/.test(bridgeIn
 
 {
   let asked: Record<string, unknown> | null = null;
+  let askedKey: string | null = null;
   let relayReply: (body: Record<string, unknown>) => unknown = () => ({});
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.startsWith("https://api.relay.link/quote")) {
+      ok(url === "https://api.relay.link/quote/v3", "Relay is asked at /quote/v3, never the retiring /quote");
       asked = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
-      return new Response(JSON.stringify(relayReply(asked)), { headers: { "content-type": "application/json" } });
+      askedKey = new Headers(init?.headers).get("x-api-key");
+      const reply = relayReply(asked) as Record<string, unknown>;
+      // v3's errors carry an errorCode, with a 4xx or 5xx
+      const status = typeof reply?.errorCode === "string" ? (reply.errorCode === "UNKNOWN_ERROR" ? 500 : 400) : 200;
+      return new Response(JSON.stringify(reply), { status, headers: { "content-type": "application/json" } });
     }
     return realFetch(input, init);
   }) as typeof fetch;
@@ -873,14 +882,25 @@ ok(!/\u2014/.test(bridgeIn.SOLANA_BRIDGE_PRIVACY_NOTE) && /public/.test(bridgeIn
   let ip = 10;
   const post = (body: Record<string, unknown>) =>
     route.POST(new Request("http://localhost/api/bridge/solana", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": `198.51.100.${ip++}` }, body: JSON.stringify(body) }));
+  // v3's shape: the request id at the top, flat steps, the deposit address as an object, fees as Relay's parts (a cost negative).
   const addressReply = (b: Record<string, unknown>) => ({
-    steps: [{ id: "deposit", kind: "transaction", requestId: quote.requestId, depositAddress: "0x4f7c92be9f4d36b71f35b602664e2a86785ce0ec", items: [{}] }],
+    requestId: quote.requestId,
+    steps: [
+      {
+        id: "deposit",
+        kind: "transaction",
+        status: "incomplete",
+        data: {},
+        depositAddress: { address: "0x4f7c92be9f4d36b71f35b602664e2a86785ce0ec", type: "open", depositor: null, depositTxHash: null, recoveryAddress: null },
+      },
+    ],
     details: {
       currencyIn: { amountUsd: "19.99", amount: b.amount },
       currencyOut: { amount: "19842157", minimumAmount: "19445314", currency: { chainId: 792703809, address: b.destinationCurrency } },
       timeEstimate: 1,
     },
-    fees: { relayer: { amountUsd: "0.157" }, app: { amountUsd: "0" }, gas: { amountUsd: "0.0009" } },
+    fees: { execution: { usd: "-0.12" }, swap: { usd: "-0.027" }, platform: { usd: "-0.01" }, app: { usd: "0" }, sponsored: { usd: "0" } },
+    originGas: { amountUsd: "0.0009" },
   });
   relayReply = addressReply;
   const base = { chainId: 8453, symbol: "USDC", asset: "usdc", amount: "20", recipient: owner.address, refundTo: "0x1111111111111111111111111111111111111111" };
@@ -892,7 +912,27 @@ ok(!/\u2014/.test(bridgeIn.SOLANA_BRIDGE_PRIVACY_NOTE) && /public/.test(bridgeIn
     a.recipient === owner.address && a.destinationChainId === 792703809 && a.destinationCurrency === USDC.mint && a.tradeType === "EXACT_INPUT" && a.useDepositAddress === true && a.refundTo === base.refundTo,
     "it asks Relay to deliver USDC to the private account's own address, exact input, refunds to the address given"
   );
-  ok(json.data!.feeUsd === 0.16 && json.data!.appFee === null, "fees as Relay prices them; no Gloam cut unless it is set");
+  ok(json.data!.feeUsd === 0.16 && json.data!.appFee === null, "fees as Relay prices them (execution, swap and platform); no Gloam cut unless it is set");
+  ok(askedKey === "selftest-relay-key", "Relay is asked with the key, as x-api-key");
+  {
+    // A v2-shaped answer (the deposit address a string, the request id on the step) is refused.
+    relayReply = (b) => ({ ...addressReply(b), requestId: undefined, steps: [{ id: "deposit", kind: "transaction", requestId: quote.requestId, depositAddress: "0x4f7c92be9f4d36b71f35b602664e2a86785ce0ec", items: [{}] }] });
+    res = await post(base);
+    ok(res.status === 502, "a /quote (v2) answer is refused");
+    relayReply = (b) => ({ ...addressReply(b), steps: [{ ...addressReply(b).steps[0], depositAddress: "0x4f7c92be9f4d36b71f35b602664e2a86785ce0ec" }] });
+    res = await post(base);
+    ok(res.status === 502, "a deposit address as a bare string (v2) is refused");
+    relayReply = (b) => ({ ...addressReply(b), steps: [{ ...addressReply(b).steps[0], requestId: "0x" + "77".repeat(32) }] });
+    res = await post(base);
+    ok(res.status === 502, "a step naming another request is refused");
+    // No key: refused before Relay is asked.
+    delete env.RELAY_API_KEY;
+    asked = null;
+    res = await post(base);
+    ok(res.status === 503 && asked === null, "no RELAY_API_KEY: refused before Relay is asked");
+    env.RELAY_API_KEY = "selftest-relay-key";
+    relayReply = addressReply;
+  }
 
   res = await post({ ...base, asset: "sol" });
   ok(res.status === 200 && (asked as unknown as Record<string, unknown>).destinationCurrency === "11111111111111111111111111111111", "SOL lands as SOL");
@@ -968,8 +1008,8 @@ ok(!/\u2014/.test(bridgeIn.SOLANA_BRIDGE_PRIVACY_NOTE) && /public/.test(bridgeIn
   relayReply = (b) => ({
     ...addressReply(b),
     steps: [
-      { id: "approve", kind: "transaction", requestId: quote.requestId, items: [{ data: { to: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", data: approve, value: "0", chainId: 8453, from: sender } }] },
-      { id: "deposit", kind: "transaction", requestId: quote.requestId, depositAddress: "", items: [{ data: { to: "0x4cd00e387622c35bddb9b4c962c136462338bc31", data: "0xe8017952", value: "0", chainId: 8453, from: sender } }] },
+      { id: "approve", kind: "transaction", status: "incomplete", data: { to: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", data: approve, value: "0", chainId: 8453, from: sender } },
+      { id: "deposit", kind: "transaction", status: "incomplete", data: { to: "0x4cd00e387622c35bddb9b4c962c136462338bc31", data: "0xe8017952", value: "0", chainId: 8453, from: sender } },
     ],
   });
   res = await post({ ...base, refundTo: undefined, sender });
@@ -978,7 +1018,7 @@ ok(!/\u2014/.test(bridgeIn.SOLANA_BRIDGE_PRIVACY_NOTE) && /public/.test(bridgeIn
   ok((asked as unknown as Record<string, unknown>).user === sender && (asked as unknown as Record<string, unknown>).useDepositAddress === false, "Relay builds it for that wallet");
   relayReply = (b) => {
     const r = addressReply(b);
-    return { ...r, steps: [{ id: "deposit", kind: "transaction", requestId: quote.requestId, items: [{ data: { to: "0x4cd00e387622c35bddb9b4c962c136462338bc31", data: "0xe8017952", value: "1", chainId: 8453, from: sender } }] }] };
+    return { ...r, steps: [{ id: "deposit", kind: "transaction", status: "incomplete", data: { to: "0x4cd00e387622c35bddb9b4c962c136462338bc31", data: "0xe8017952", value: "1", chainId: 8453, from: sender } }] };
   };
   res = await post({ ...base, refundTo: undefined, sender });
   ok(res.status === 502, "a token deposit that would send ETH along is refused, never handed to the wallet");
@@ -1021,7 +1061,7 @@ ok(!/\u2014/.test(bridgeIn.SOLANA_BRIDGE_PRIVACY_NOTE) && /public/.test(bridgeIn
     res = await post(base);
     json = (await res.json()) as typeof json;
     ok(/under the minimum/.test(json.error?.message ?? ""), "under the minimum: says so");
-    relayReply = () => ({ message: "Internal error" });
+    relayReply = () => ({ message: "Internal error", errorCode: "UNKNOWN_ERROR" });
     res = await post(base);
     json = (await res.json()) as typeof json;
     ok(res.status === 502 && /couldn't make a route right now/.test(json.error?.message ?? ""), "no reason given: try again");

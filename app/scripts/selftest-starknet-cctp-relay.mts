@@ -4,7 +4,10 @@
  * cctpRelayServer, the route /api/starknet/cctp/relay and the browser's wait
  * for Relay). No request leaves the process: Relay's answers are fixtures,
  * real quotes for the exact body Gloam sends (fixtures/relay-cctp-quote-*.json,
- * Robinhood Chain USDG and Tempo USDC.e to 20 USDC on Base, 2026-11-27).
+ * Robinhood Chain USDG and Tempo USDC.e to 20 USDC on Base, 2026-11-27),
+ * recorded from POST /quote and rewritten into POST /quote/v3's shape on
+ * 2026-12-11 (scripts/relay-quote-v3-fixture.mjs; the signed order as recorded).
+ * Relay is asked at /quote/v3 with the key, and with no key not at all.
  *
  *  - the sources: Robinhood Chain and Tempo always, BNB Chain and Elysium with
  *    their flags; none of them is a CCTP source, and Base is the hop.
@@ -37,7 +40,8 @@ const env = process.env as Record<string, string | undefined>;
 for (const k of Object.keys(env)) if (k.startsWith("NEXT_PUBLIC_STARKNET_") || k.startsWith("STARKNET_") || k.startsWith("GLOAM_STARKNET_")) delete env[k];
 delete env.UPSTASH_REDIS_REST_URL;
 delete env.UPSTASH_REDIS_REST_TOKEN;
-delete env.RELAY_API_KEY;
+// A stand-in: /quote/v3 takes no call without a key, and the fake Relay below checks one is sent.
+env.RELAY_API_KEY = "selftest-relay-key";
 delete env.BRIDGE_FEE_BPS;
 env.NEXT_PUBLIC_STARKNET_ENABLED = "1";
 env.NEXT_PUBLIC_STARKNET_NETWORK = "mainnet";
@@ -103,7 +107,7 @@ const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
   eq([b.originChainId, b.destinationChainId, b.originCurrency, b.destinationCurrency, b.amount, b.tradeType, b.useDepositAddress], [4663, 8453, RH.tokens[0]!.address, BASE_USDC, "20000000", "EXACT_OUTPUT", false], "exactly 20 USDC on Base, from USDG, signed from the wallet");
   eq(b.txs, relay.relayHopCalls({ account: ACCOUNT, amount: 20_000_000n, bps: 1.3 }).map((c) => ({ to: c.to, value: "0", data: c.data })), "the two calls on arrival");
   eq(b.appFees, undefined, "no Gloam cut unless BRIDGE_FEE_BPS is set");
-  eq(b.referrer, undefined, "no referrer without an API key");
+  eq(b.referrer, "gloam.trade", "tagged for /admin: v3 is always asked with the key");
 }
 
 /* ------------------------------------------------------------------ Relay's answer */
@@ -127,21 +131,25 @@ const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
   no(RH_QUOTE, "steps", "another token than asked (its approve is of USDG)", { token: { ...RH.tokens[0]!, address: "0x" + "9".repeat(40) } });
   no(RH_QUOTE, "steps", "a wallet on another chain", { source: TEMPO, token: TEMPO.tokens[0]! });
   no(RH_QUOTE, "steps", "another sender", { sender: "0x" + "34".repeat(20) });
-  type Q = { steps: { requestId?: string; kind?: string; items: { data: Record<string, unknown> }[] }[]; details: { currencyOut: { amount: string; currency: { chainId: number; address: string } }; currencyIn: { amount: string } }; protocol: { v2: { orderData: { output: { calls: string[]; payments: { currency: string; minimumAmount: string }[] } } } } };
+  type Q = { requestId?: string; steps: { requestId?: string; kind?: string; data: Record<string, unknown>; items?: unknown[] }[]; details: { currencyOut: { amount: string; currency: { chainId: number; address: string } }; currencyIn: { amount: string } }; protocol: { v2: { orderData: { output: { calls: string[]; payments: { currency: string; minimumAmount: string }[] } } } } };
   const t = (f: (q: Q) => void) => {
     const q = clone(RH_QUOTE) as unknown as Q;
     f(q);
     return q;
   };
-  no(t((q) => q.steps.forEach((s) => delete s.requestId)), "request", "no order id");
+  no(t((q) => delete q.requestId), "request", "no order id");
+  no(t((q) => (q.requestId = "0x1234")), "request", "an order id that isn't one");
+  no(t((q) => (q.steps[0]!.requestId = "0x" + "77".repeat(32))), "request", "a step naming another order");
+  // /quote (v2)'s shape: each transaction inside items[], not on the step
+  no(t((q) => q.steps.forEach((s) => ((s.items = [{ status: "incomplete", data: s.data }]), delete (s as { data?: unknown }).data))), "steps", "a /quote (v2) answer");
   no(t((q) => (q.details.currencyOut.currency.chainId = 1)), "output", "delivered on another chain");
   no(t((q) => (q.details.currencyOut.currency.address = "0x" + "1".repeat(40))), "output", "delivered as another token");
   no(t((q) => q.protocol.v2.orderData.output.calls.reverse()), "calls", "the calls in another order");
   no(t((q) => q.protocol.v2.orderData.output.calls.push("0x00")), "calls", "a third call");
   no(t((q) => (q.protocol.v2.orderData.output.payments[0]!.minimumAmount = "1")), "payments", "a payment of something else");
   no(t((q) => (q.protocol.v2.orderData.output.payments[0]!.currency = "0x" + "1".repeat(40))), "payments", "a payment in another token");
-  no(t((q) => (q.steps[1]!.items[0]!.data.value = "1")), "steps", "a deposit that sends coin");
-  no(t((q) => (q.steps[0]!.items[0]!.data.to = "0x" + "2".repeat(40))), "steps", "an approve of another token");
+  no(t((q) => (q.steps[1]!.data.value = "1")), "steps", "a deposit that sends coin");
+  no(t((q) => (q.steps[0]!.data.to = "0x" + "2".repeat(40))), "steps", "an approve of another token");
   no(t((q) => (q.steps[0]!.kind = "signature")), "steps", "a step that is no transaction");
   no(t((q) => q.steps.push(clone(q.steps[1]!))), "steps", "three transactions");
   no(t((q) => (q.details.currencyIn.amount = "24000001")), "expensive", "over 24 USDG for 20 USDC");
@@ -154,11 +162,13 @@ const route = await import("../src/app/api/starknet/cctp/relay/route");
 const realFetch = globalThis.fetch;
 let relayAnswer: { status: number; body: unknown } = { status: 200, body: RH_QUOTE };
 const asked: unknown[] = [];
+const askedKeys: (string | null)[] = [];
 globalThis.fetch = (async (inp: string | URL | Request, init?: RequestInit) => {
   const url = typeof inp === "string" ? inp : inp instanceof URL ? inp.href : inp.url;
   if (url.startsWith("https://iris-api.circle.com/v2/burn/USDC/fees/")) return Response.json([{ finalityThreshold: 1000, minimumFee: 1.3 }, { finalityThreshold: 2000, minimumFee: 0 }]);
-  if (url === "https://api.relay.link/quote") {
+  if (url === "https://api.relay.link/quote/v3") {
     asked.push(JSON.parse(String(init?.body)));
+    askedKeys.push(new Headers(init?.headers).get("x-api-key"));
     return Response.json(relayAnswer.body, { status: relayAnswer.status });
   }
   throw new Error(`unexpected fetch ${url}`);
@@ -172,6 +182,7 @@ try {
   const r = await post(good);
   eq([r.status, r.body.quote?.requestId, r.body.quote?.pay, r.body.bps], [200, "0x17957547681a371cbcaff072b3775a209281e6f663aeadc653a155b5d3e2caa4", "20.032776", 1.3], "a checked quote");
   eq(asked.at(-1), clone(server.relayOrderBody(input(), {})), "Relay was asked for exactly Gloam's order");
+  eq(askedKeys.at(-1), "selftest-relay-key", "at /quote/v3, with the key as x-api-key");
   const n = asked.length;
   eq((await post({ ...good, chainId: 8453 })).status, 400, "Base is a CCTP source, not this route's");
   eq((await post({ ...good, symbol: "ETH" })).status, 400, "only a listed stablecoin");
@@ -185,8 +196,17 @@ try {
   relayAnswer = { status: 200, body: { ...clone(RH_QUOTE), details: { ...(RH_QUOTE.details as object), currencyOut: { amount: "1", currency: { chainId: 8453, address: BASE_USDC } } } } };
   const bad = await post(good, "198.51.100.22");
   eq([bad.status, bad.body.error?.message], [502, "The bridge couldn't make a route right now. Try again."], "an answer that differs from the order is refused");
-  relayAnswer = { status: 400, body: { message: "Amount is too low" } };
+  relayAnswer = { status: 400, body: { message: "Amount is too low", errorCode: "AMOUNT_TOO_LOW" } };
   eq((await post(good, "198.51.100.23")).body.error?.message, "That amount is too small to bridge. Try a little more.", "Relay's own refusal, plainly");
+  // words that mention an amount, to show v3's errorCode decides, not the words
+  relayAnswer = { status: 401, body: { message: "Unauthorized: invalid API key amount", errorCode: "UNAUTHORIZED_QUOTE" } };
+  eq((await post(good, "198.51.100.25")).body.error?.message, "The bridge couldn't make a route right now. Try again.", "a key Relay refuses is never told as a small amount");
+  relayAnswer = { status: 200, body: RH_QUOTE };
+  delete env.RELAY_API_KEY;
+  const before = asked.length;
+  eq((await post(good, "198.51.100.26")).status, 503, "no RELAY_API_KEY: refused");
+  eq(asked.length, before, "and Relay was never asked");
+  env.RELAY_API_KEY = "selftest-relay-key";
   let last = 0;
   for (let i = 0; i < 13; i++) last = (await post({ ...good, amount: "1" }, "198.51.100.24")).status;
   eq(last, 429, "twelve orders a minute per IP");
