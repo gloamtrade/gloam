@@ -13,6 +13,8 @@ import {
   BRIDGE_DESTINATIONS,
   BRIDGE_MAX_USD,
   BRIDGE_MIN_USD,
+  privateBridgeMinNote,
+  privateBridgeMinUsd,
   SWAP_GAS_RESERVE_WEI,
   bridgeFeeLines,
   chainLogo,
@@ -1214,8 +1216,10 @@ function BridgeSheet({
     coinWorth && amountNum > 0 && /^\d+(\.\d+)?$/.test(amount)
       ? (coinWorth.wei * BigInt(Math.round(amountNum * 100))) / BigInt(Math.max(1, Math.round(coinWorth.out * 100)))
       : null;
+  const privateMin = privateBridgeMinUsd(network);
+  const privateMinNote = privateBridgeMinNote(network, dest.token.symbol);
   const amountOk = privately
-    ? /^\d+(\.\d{1,2})?$/.test(amount) && amountNum >= BRIDGE_MIN_USD
+    ? /^\d+(\.\d{1,2})?$/.test(amount) && amountNum >= privateMin
     : (token.stable ? amountNum >= BRIDGE_MIN_USD && amountNum <= BRIDGE_MAX_USD : amountNum > 0) && !overBalance;
   const refundOk = privately || chain.kind === "evm" || refundTo.trim().length > 20;
   const refundName = ADDRESS_NAME[chain.kind] ?? chain.name;
@@ -1443,6 +1447,11 @@ function BridgeSheet({
                   <span className="text-[14px] text-mute">{dest.token.symbol}</span>
                 </div>
                 <AmountProblem value={amount} decimals={2} />
+                {privateMinNote && (
+                  <p className={`mt-1.5 text-[12px] ${amountNum > 0 && amountNum < privateMin ? "text-danger" : "text-mute"}`}>
+                    {privateMinNote}
+                  </p>
+                )}
                 {!swapping && (
                   <SourceBalance
                     value={srcBalance}

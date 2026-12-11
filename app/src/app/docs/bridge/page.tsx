@@ -5,7 +5,7 @@ import { ARC_ENABLED } from "@/lib/arc";
 import Link from "next/link";
 import { AppLink } from "@/components/AppLink";
 import { DocsLayout } from "@/components/DocsLayout";
-import { BRIDGE_MAX_USD, BRIDGE_MIN_USD, EXPENSIVE_ROUTE_MIN_USD, EXPENSIVE_ROUTE_SHARE } from "@/lib/bridge";
+import { BRIDGE_MAX_USD, BRIDGE_MIN_USD, ETHEREUM_PRIVATE_MIN_USD, EXPENSIVE_ROUTE_MIN_USD, EXPENSIVE_ROUTE_SHARE } from "@/lib/bridge";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 
 export const metadata: Metadata = {
@@ -52,6 +52,11 @@ export default function DocsBridgePage() {
         Relay makes the private deposit for you when the money arrives. If that
         can&apos;t happen, Relay sends it to your wallet on the destination chain
         instead, and you add it privately from there.
+      </p>
+      <p>
+        Landing straight in your private balance on Ethereum starts at{" "}
+        {ETHEREUM_PRIVATE_MIN_USD} of the stablecoin: the deposit costs about $2
+        in Ethereum gas. On the other networks it costs cents.
       </p>
 
       <h2 id="deposit-address">Bitcoin, Tron and exchanges</h2>

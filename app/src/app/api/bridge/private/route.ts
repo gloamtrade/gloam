@@ -25,6 +25,8 @@ import {
   bridgeChain,
   bridgeFeeSetting,
   bridgeToken,
+  privateBridgeMinNote,
+  privateBridgeMinUsd,
   privateBridgeable,
   privateQuoteTimeoutMs,
   quotedAppFee,
@@ -156,6 +158,10 @@ export async function POST(req: Request) {
   const amountText = typeof body.amount === "string" ? body.amount.trim() : "";
   if (!/^\d+(\.\d{1,2})?$/.test(amountText) || Number(amountText) < BRIDGE_MIN_USD) {
     return fail(400, `Enter an amount of at least ${BRIDGE_MIN_USD} ${dest.token.symbol}, in whole cents.`);
+  }
+  // Ethereum's post-quantum deposit costs dollars of gas: below its floor, say so before any order.
+  if (Number(amountText) < privateBridgeMinUsd(network)) {
+    return fail(400, privateBridgeMinNote(network, dest.token.symbol)!);
   }
   const amount = parseUnits(amountText, dest.token.decimals);
 

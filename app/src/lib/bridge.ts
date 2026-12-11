@@ -248,6 +248,26 @@ export const RELAY_REFERRER = "gloam.trade";
 export const BRIDGE_MIN_USD = 1;
 export const BRIDGE_MAX_USD = 25_000;
 
+/**
+ * The least a private landing can be on a network, in its stablecoin. On Ethereum
+ * mainnet's post-quantum vault the deposit Relay runs takes about 5.7M gas, $1.50 to
+ * $3 in December 2026 (scripts/sim-pq-private-landing.mts), so a landing much under
+ * $25 costs more than 10% plus $2 and the private route refuses it as too expensive.
+ * Saying so before the quote beats a refusal after half a minute.
+ */
+export const ETHEREUM_PRIVATE_MIN_USD = 25;
+
+export function privateBridgeMinUsd(network: { key: string; proofSystem?: string }): number {
+  return network.key === "ethereum-mainnet" && network.proofSystem === "pq" ? ETHEREUM_PRIVATE_MIN_USD : BRIDGE_MIN_USD;
+}
+
+/** Why a network's private landing has a higher floor, or null where it is the general one. */
+export function privateBridgeMinNote(network: { key: string; proofSystem?: string }, symbol: string): string | null {
+  const min = privateBridgeMinUsd(network);
+  if (min <= BRIDGE_MIN_USD) return null;
+  return `Private landing on Ethereum starts at ${min} ${symbol}: the deposit costs about $2 in gas here. On Base it costs cents.`;
+}
+
 const CHAIN_NAMES = new Map<number, string>([
   ...BRIDGE_CHAINS.map((c) => [c.id, c.name] as [number, string]),
   ...Object.values(BRIDGE_DESTINATIONS).map((d) => [d!.chainId, d!.chain] as [number, string]),
