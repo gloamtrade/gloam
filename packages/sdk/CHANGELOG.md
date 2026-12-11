@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+**A thinner price buffer for ETH and USDG on Robinhood Chain.** `swapBufferBps` gives 20 (0.2%) for ETH or WETH to or from USDG there, which trade in one deep pool; GLOAM and the other Robinhood Chain tokens keep 50. Less of a swap's unused buffer goes to the treasury.
+
 **Relay requests gzipped.** A relay body of 8 kB or more (`RELAY_GZIP_MIN_BYTES`) goes with `Content-Encoding: gzip` when the runtime has `CompressionStream` (Node 18 and later, Deno, Bun, current browsers): a post-quantum private swap's 420 kB of JSON goes as about 228 kB. This covers `relayIntent`, `relayVaultMove`, `relayMemo`, `relaySwapCall` and `GloamApiClient`'s `relay`, `relaySwap` and `relayMemo`. A relay that refuses the gzipped body without reading it (a 415, or the 400 a relay from before gzip gives a body it can't parse) is sent the same body once more as it is, so a self-hosted relay keeps working; nothing else is ever sent twice. `RelayOptions.gzip: false` sends every body as it is. New exports: `postRelayBody`, `relayRefusedGzip`, `RELAY_GZIP_MIN_BYTES`.
 
 ## 0.15.0 (11 December 2026)
