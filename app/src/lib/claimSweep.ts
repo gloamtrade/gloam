@@ -43,8 +43,9 @@ import {
   type SweepResult,
 } from "@gloamtrade/sdk";
 import type { Address, Hex, PublicClient } from "viem";
-import { networkOfNote, splitMaybeSent } from "./cashOutSplit";
+import { inOldVault, networkOfNote, splitMaybeSent } from "./cashOutSplit";
 import { NETWORK_KEYS, getActiveNetwork, getNetwork, type GloamNetwork } from "./networks";
+import { oldVaultNetwork } from "./pqVaults";
 import { noteNullifierPoseidon } from "./notePoseidon";
 import { fieldToHex, hexToField } from "./poseidon";
 import { proveTransferInBrowser } from "./proveClient";
@@ -719,6 +720,8 @@ export async function moveRevertedNotes(env?: ClaimEnv): Promise<void> {
   if (typeof window === "undefined" || dataKeyLocked()) return;
   const due = notesToMove(getAllNotes());
   for (const n of due) {
+    // a note left in the vault its network moved from goes to the new one (lib/vaultMove), not here
+    if (!env && inOldVault(n)) continue;
     const net = env ? null : networkOfNote(n);
     const e = env ?? (net ? withSecureRetries(appClaimEnv(undefined, net)) : null);
     if (!e?.pool || n.chainId !== e.chainId || n.pool.toLowerCase() !== e.pool.toLowerCase()) continue;
@@ -763,6 +766,8 @@ export function claimsToSecure(notes: LocalNote[]): LocalNote[] {
 export async function secureClaimsInBackground(env?: ClaimEnv, opts: { now?: boolean } = {}): Promise<void> {
   if (typeof window === "undefined" || readDemo() || dataKeyLocked() || !relayPreferred()) return;
   for (const n of claimsToSecure(getAllNotes())) {
+    // a claim left in the vault its network moved from goes to the new one (lib/vaultMove), not here
+    if (!env && inOldVault(n)) continue;
     const net = env ? null : networkOfNote(n);
     const e = env ?? (net ? withSecureRetries(appClaimEnv(undefined, net)) : null);
     if (!e?.pool || n.chainId !== e.chainId || n.pool.toLowerCase() !== e.pool.toLowerCase()) continue;
@@ -970,6 +975,16 @@ function remarkSecured(): boolean {
 }
 
 /**
+ * The vaults the sync settles pending notes in: the network's own and, once it moved to
+ * its post-quantum vault, the old one too. A swap made before the move went through a
+ * router bound to the old vault, so its refund note lands (or waits) there.
+ */
+export function claimEnvsFor(net: GloamNetwork = getActiveNetwork()): ClaimEnv[] {
+  const old = oldVaultNetwork(net);
+  return old ? [appClaimEnv(undefined, net), appClaimEnv(undefined, old)] : [appClaimEnv(undefined, net)];
+}
+
+/**
  * Settle secured claims whose move was sent but not confirmed here (a closed
  * tab, a lost reply, another device's backup), mark claims secured again where
  * a restore unmarked them (remarkSecured), and start moving any note a reverted
@@ -979,9 +994,9 @@ export async function reconcileClaims(env?: ClaimEnv): Promise<boolean> {
   if (typeof window === "undefined") return false;
   let changed = remarkSecured();
   const pending = getAllNotes().filter((n) => n.sweepPending && n.status !== "recovered");
-  const e = pending.length ? (env ?? appClaimEnv()) : null;
-  const pool = e?.pool;
-  if (e && pool) {
+  for (const e of pending.length ? (env ? [env] : claimEnvsFor()) : []) {
+    const pool = e.pool;
+    if (!pool) continue;
     for (const fresh of pending) {
       if (fresh.chainId !== e.chainId || fresh.pool.toLowerCase() !== pool.toLowerCase()) continue;
       const state = await settlePending(e, fresh);

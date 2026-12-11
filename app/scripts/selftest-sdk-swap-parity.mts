@@ -35,6 +35,18 @@ async function test(name: string, fn: () => void | Promise<void>) {
   }
 }
 
+// The app reads the SDK's PQ_VAULTS only while NEXT_PUBLIC_PQ_VAULTS is on; the SDK always does,
+// and takes no new swap through an old vault's router on a chain that moved. Here the app's
+// switch is off unless a test turns it on, so the table is emptied (both read every chain as
+// not moved) and filled again while a test has the switch on.
+const PQ_TABLE = { ...sdk.PQ_VAULTS };
+function pqVaultsIn(on: boolean) {
+  for (const [c, v] of Object.entries(PQ_TABLE)) {
+    sdk.PQ_VAULTS[Number(c)] = on || sdk.isPqOnlyChain(Number(c)) ? v : { pool: null, deployBlock: null, router: null };
+  }
+}
+pqVaultsIn(false);
+
 const CHAINS = [4663, 4217, 8453, 1, 46630, 42431, 84532, 11155111];
 const SWAP_CHAINS = [4663, 4217, 8453, 1];
 const NATIVE = "0x0000000000000000000000000000000000000000" as Address;
@@ -126,11 +138,32 @@ for (const c of [8453, 1, 4663, 4217]) {
   });
 }
 
+await test("the same routers once the vaults moved, the post-quantum routers still off: no new swap through an old one", () => {
+  const vaults = process.env.NEXT_PUBLIC_PQ_VAULTS;
+  process.env.NEXT_PUBLIC_PQ_VAULTS = "1";
+  pqVaultsIn(true);
+  try {
+    for (const x of CHAINS) sameRouters(x);
+    for (const c of [4663, 4217, 8453, 1]) {
+      assert.equal(app.vaultSwapRouter(c), null, `no new swaps on ${c}`);
+      assert.equal(sdk.vaultSwapRouter(c), null);
+    }
+    const v2 = app.VAULT_SWAP_V2_ROUTER[4663]!;
+    assert.equal(sdk.swapRouterFor(4663, v2)?.version, 2, "a refund through v2 still names it");
+    assert.equal(sdk.takesNewSwaps(4663, sdk.swapRouterFor(4663, v2)!), false, "and takes no new swap");
+  } finally {
+    pqVaultsIn(false);
+    if (vaults === undefined) delete process.env.NEXT_PUBLIC_PQ_VAULTS;
+    else process.env.NEXT_PUBLIC_PQ_VAULTS = vaults;
+  }
+});
+
 await test("the same routers through the post-quantum vaults: the address in both, the app's switches on", () => {
   const vaults = process.env.NEXT_PUBLIC_PQ_VAULTS;
   const swaps = process.env.NEXT_PUBLIC_PQ_SWAPS;
   process.env.NEXT_PUBLIC_PQ_VAULTS = "1";
   process.env.NEXT_PUBLIC_PQ_SWAPS = "1";
+  pqVaultsIn(true);
   try {
     for (const c of [4663, 4217, 8453, 1]) {
       app.VAULT_SWAP_PQ_LIVE[c] = app.VAULT_SWAP_PQ_ADDRESS[c]!;
@@ -149,6 +182,7 @@ await test("the same routers through the post-quantum vaults: the address in bot
       app.VAULT_SWAP_PQ_LIVE[c] = null;
       sdk.VAULT_SWAP_PQ_LIVE[c] = null;
     }
+    pqVaultsIn(false);
     if (vaults === undefined) delete process.env.NEXT_PUBLIC_PQ_VAULTS;
     else process.env.NEXT_PUBLIC_PQ_VAULTS = vaults;
     if (swaps === undefined) delete process.env.NEXT_PUBLIC_PQ_SWAPS;

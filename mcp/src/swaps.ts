@@ -488,7 +488,7 @@ export function registerSwapTools(server: McpServer, ctx: SwapToolContext): void
     },
     async ({ network, from, to, amount, note, maxImpactBps }) => {
       const net = networkByKey(network);
-      if (!swapRouterFor(net.chainId)) return text(notLive(net));
+      if (!swapRouterFor(net.chainId)) return text(net.legacyVault ? movedNotLive(net) : notLive(net));
       const mismatch = routerVaultMismatch(net);
       if (mismatch) return text(mismatch);
       const client = ctx.client(net);
@@ -547,7 +547,7 @@ export function registerSwapTools(server: McpServer, ctx: SwapToolContext): void
     },
     async ({ network, from, to, amount, note, maxImpactBps }) => {
       const net = networkByKey(network);
-      if (!swapRouterFor(net.chainId)) return text(notLive(net));
+      if (!swapRouterFor(net.chainId)) return text(net.legacyVault ? movedNotLive(net) : notLive(net));
       const mismatch = routerVaultMismatch(net);
       if (mismatch) return text(mismatch);
       const client = ctx.client(net);

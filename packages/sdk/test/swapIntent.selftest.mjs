@@ -171,6 +171,25 @@ async function noteWithPath(amount, asset, chain) {
   return { note: { secretHex: n.secret, amountWei: amount, asset }, path, nullifier: n.nullifier };
 }
 
+// ── a chain whose vault moved: no new swap through its old vault's router ──
+{
+  const c = fakeChain(4663);
+  await refused(quoteSwap({ client: c, chainId: 4663, assetIn: USDG, assetOut: GLOAM, amountIn: 100_000_000n }), "no_swap", "Robinhood Chain moved: no quote through its old vault's router");
+  const { note, path } = await noteWithPath(100_000_000n, USDG, c);
+  await refused(buildSwapIntent({ client: c, chainId: 4663, note, path, assetOut: GLOAM, shieldProver: stubProver, unshieldProver: stubProver }), "no_swap", "nor a swap");
+}
+
+// The rest checks swaps on chains that have not moved, as before the move (their vaults taken
+// out of PQ_VAULTS), and puts the vaults back for the post-quantum router's checks.
+const MOVED = Object.fromEntries([4663, 4217, 8453, 1].map((id) => [id, PQ_VAULTS[id]]));
+const unmove = () => {
+  for (const id of Object.keys(MOVED)) PQ_VAULTS[id] = { pool: null, deployBlock: null, router: null };
+};
+const remove = () => Object.assign(PQ_VAULTS, MOVED);
+unmove();
+/** A quote through router v2, kept for the moved chain's checks below. */
+let v2Quote = null;
+
 // ── the live fee ──
 {
   const c = fakeChain(4663);
@@ -328,6 +347,7 @@ VAULT_SWAP_V3_LIVE[1] = VAULT_SWAP_V3_ADDRESS[1];
 
   // a quote the user saw: the better plan goes, and a quote for another router is refused
   const q = await quoteSwap({ client: c, chainId: 4663, assetIn: USDG, assetOut: GLOAM, amountIn: note.amountWei });
+  v2Quote = q;
   const better = { ...q, plan: { ...q.plan, amountOut: q.plan.amountOut + 5n } };
   const kept = await buildSwapIntent({ ...p, quote: better });
   assert(kept.plan.amountOut === q.plan.amountOut + 5n, "a quote that gave more than the fresh price is kept, as the app does");
@@ -462,6 +482,7 @@ VAULT_SWAP_V3_LIVE[1] = null;
 }
 
 // ── a swap through Robinhood Chain's post-quantum router ──
+remove();
 VAULT_SWAP_PQ_LIVE[4663] = VAULT_SWAP_PQ_ADDRESS[4663];
 {
   const c = fakeChain(4663);
@@ -491,8 +512,21 @@ VAULT_SWAP_PQ_LIVE[4663] = VAULT_SWAP_PQ_ADDRESS[4663];
   assert(st.at === span.at && st.parts.reduce((t, x) => t + (x.length - 2) / 2, 0) <= span.len, "the parts are unshield proof bytes alone");
   // a Groth16 prover for a post-quantum router, and the other way round, is refused
   await refused(buildSwapIntent({ ...p, shieldProver: stubProver, unshieldProver: stubProver }), "wrong_prover", "Groth16 proofs for the post-quantum router");
+  // a quote through router v2 the user saw, kept while a fresh one fails for a moment: router
+  // v2 is bound to the old vault, which takes no new swaps now (the relay's swap_router_old)
+  let proved = 0;
+  const counting = async () => (proved++, { proofBytes: PROOF });
+  const old = fakeChain(4663, { fee: 70_000 });
+  old.state.roots = c.state.roots;
+  await refused(
+    buildSwapIntent({ client: old, chainId: 4663, note, path, assetOut: GLOAM, quote: { ...v2Quote, quotedAt: Date.now() }, shieldProver: counting, unshieldProver: counting }),
+    "router_old",
+    "a new swap through the old vault's router"
+  );
+  assert(proved === 0, "nothing proved for it");
+  // the post-quantum router off: the moved chain takes no new swap at all
   VAULT_SWAP_PQ_LIVE[4663] = null;
-  await refused(buildSwapIntent({ ...p, pool: undefined, shieldProver: pqShieldProver, unshieldProver: pqUnshieldProver }), "wrong_prover", "post-quantum proofs for an old-vault router");
+  await refused(buildSwapIntent({ ...p, pool: undefined, shieldProver: pqShieldProver, unshieldProver: pqUnshieldProver }), "no_swap", "no new swap while the post-quantum router is off");
 }
 VAULT_SWAP_PQ_LIVE[4663] = null;
 

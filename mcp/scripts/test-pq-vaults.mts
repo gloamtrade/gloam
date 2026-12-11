@@ -516,7 +516,7 @@ test("move: the wallet when no relay is set, nothing without either, and plain a
   assert.match((await bare("gloam_move_to_new_vault", { network: "robinhood", note: "n-nope" })).error, /There is no note/);
 });
 
-test("swaps pause on a moved network: they run through the old vault's router", { skip: !RH_MAIN || !swapRouterFor(RH_MAIN.chainId) }, async () => {
+test("swaps pause on a moved network: they run through the old vault's router", { skip: !RH_MAIN }, async () => {
   const call = await connect(makeDeps(mockChain(), agentEnv(tmp())).deps);
   const q = await call("gloam_swap_quote", { network: "robinhood-mainnet", from: "USDG", to: "ETH", amount: 1 });
   assert.equal(q.status, "not_live");

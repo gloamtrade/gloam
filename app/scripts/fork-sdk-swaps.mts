@@ -89,6 +89,9 @@ const CONFIGS: Record<string, Cfg> = {
 };
 const cfg = CONFIGS[arg];
 if (!cfg) throw new Error("--chain robinhood | base | ethereum");
+// This drives the old vault's routers, as before the move: the SDK takes no new swap through
+// them on a chain in its PQ_VAULTS, so the chain's new vault is taken out of the table here.
+sdk.PQ_VAULTS[cfg.id] = { pool: null, deployBlock: null, router: null };
 // each chain's PoolManager, as the router's fixture pins it: it holds the tokens the deposits are made with
 const fixture = JSON.parse(readFileSync(new URL("../../contracts/test/fixtures/router-next.json", import.meta.url), "utf8"));
 const pinnedManager = fixture.chains[cfg.id]?.poolManager as Address | undefined;

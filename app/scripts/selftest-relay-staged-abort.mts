@@ -16,6 +16,8 @@
  *  - a cash out to a recipient that takes the money at the dry run and refuses it once the
  *    parts are written: counted the same way, and the note waits after two
  *  - a write the node may have taken (it timed out): every hold stays, and the note counts it
+ *  - a refund through the post-quantum router is weighed against that router's swap floor, so
+ *    one worth less than a post-quantum swap's gas counts the gas it used (finding E)
  *
  * fetch is stubbed: nothing reaches any host. The relay key is a throwaway made here.
  *
@@ -23,7 +25,7 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { decodeFunctionData, keccak256, parseEther, parseTransaction, size, toFunctionSelector, toHex, type Address, type Hex } from "viem";
+import { decodeFunctionData, keccak256, pad, parseEther, parseTransaction, size, toEventSelector, toFunctionSelector, toHex, type Address, type Hex } from "viem";
 import { generatePrivateKey } from "viem/accounts";
 
 delete process.env.UPSTASH_REDIS_REST_URL;
@@ -42,6 +44,7 @@ const { readRateLimit } = await import("../src/lib/mcpRemote/rateLimit");
 const { getNetwork } = await import("../src/lib/networks");
 const vs = await import("../src/lib/vaultSwap");
 const { hourlySpendWei } = await import("../src/lib/relay/spendCap");
+const { smallestSwapUsd } = await import("../src/lib/relay/swapFloor");
 vs.VAULT_SWAP_PQ_LIVE[1] = vs.VAULT_SWAP_PQ_ADDRESS[1]!;
 
 let passed = 0;
@@ -64,6 +67,7 @@ const SEL = {
   stageMany: toFunctionSelector("stageMany(bytes[])"),
   forward: toFunctionSelector("forward(address,bytes,uint256,address[])"),
 };
+const UNSHIELDED = toEventSelector("Unshielded(bytes32,address,address,uint256)");
 const word = (v: bigint | number | boolean) => `0x${BigInt(v).toString(16).padStart(64, "0")}`;
 const Z32 = `0x${"00".repeat(32)}`;
 const BLOCK = {
@@ -74,6 +78,8 @@ const BLOCK = {
 /** What one write burns, and forward(), as measured on an Ethereum fork (lib/relay/swapFloor). */
 const WRITE_GAS = 10_800_000n;
 const FORWARD_GAS = 14_400_000n;
+/** What a call sent straight to the router burns (a refund). */
+const DIRECT_GAS = 5_000_000n;
 const chain = {
   gasPrice: 300_000_000n, // 0.3 gwei, under Ethereum's 3 gwei ceiling
   nonce: 0,
@@ -86,6 +92,10 @@ const chain = {
   writeTimesOut: false,
   gasUsed: new Map<string, bigint>(),
   reverted: new Set<string>(),
+  /** nullifiers the vault has spent (lowercase) */
+  spent: new Set<string>(),
+  /** receipts the test made up (an unshield that paid an escrow) */
+  receipts: new Map<string, unknown>(),
 };
 const sent: { data: Hex }[] = [];
 type RpcReq = { id: number; method: string; params?: unknown[] };
@@ -140,11 +150,14 @@ function answer(r: RpcReq): unknown {
         chain.gasUsed.set(hash, FORWARD_GAS);
         if (chain.forwardLandsReverted) chain.reverted.add(hash);
       }
+      if (!chain.gasUsed.has(hash)) chain.gasUsed.set(hash, DIRECT_GAS);
       chain.nonce++;
       return hash;
     }
     case "eth_getTransactionReceipt": {
       const hash = String(r.params?.[0]).toLowerCase();
+      const made = chain.receipts.get(hash);
+      if (made) return made;
       return {
         transactionHash: hash, transactionIndex: "0x0", blockHash: BLOCK.hash, blockNumber: "0x1", from: `0x${"00".repeat(20)}`, to: PROOF_STAGE_ADDRESS,
         cumulativeGasUsed: "0x1", gasUsed: toHex(chain.gasUsed.get(hash) ?? 1n), effectiveGasPrice: toHex(chain.gasPrice), contractAddress: null, logs: [],
@@ -155,7 +168,7 @@ function answer(r: RpcReq): unknown {
       const call = r.params?.[0] as { data?: string; input?: string };
       const data = (call?.data ?? call?.input ?? "") as string;
       const sel = data.slice(0, 10);
-      if (sel === SEL.spent) return word(false);
+      if (sel === SEL.spent) return word(chain.spent.has(`0x${data.slice(10, 74)}`.toLowerCase()));
       if (sel === SEL.commitmentSeen) return word(false);
       if (sel === SEL.isKnownRoot) return word(true);
       if (sel === SEL.fee) return word(50);
@@ -334,6 +347,54 @@ await test("a write the node may have taken: every hold stays, and the note coun
   assert.ok((await hour("chain:1", "relay-spend")) - spendBefore > gweiOf(WRITE_GAS * chain.gasPrice), "the hold stays");
   assert.ok((await hour(ip, "relay-spend-revert-1")) > 0, "against the sender's revert share too");
   assert.equal(await hour(nullifier, "relay-note-reverts"), 1, "the note counts it");
+});
+
+await test("a refund through the post-quantum router is weighed against that router's swap floor (finding E)", async () => {
+  // 1,000 USDC: over a Groth16 swap's floor at 0.3 gwei, under a post-quantum one's
+  const amount = 1_000_000_000n;
+  const floor = { gasPriceWei: chain.gasPrice, ethUsd: 3000, feeBps: 50, hops: 1 };
+  assert.ok(smallestSwapUsd(floor) < 1000 && smallestSwapUsd({ ...floor, pq: true }) > 1000, "between the two floors");
+  const nullifier = h32(0xf20);
+  chain.spent.add(nullifier.toLowerCase());
+  const refundAmount = vs.refundAmountFor(amount, 50);
+  const key = {
+    nullifier, amountIn: amount, outCommitment: h32(0xf21), assetOut: USDT, amountOut: 990_000_000n, refundCommitment: h32(0xf22), refundAmount,
+    routeHash: keccak256(vs.encodeRoute(route)), exitKey: "0x00000000000000000000000000000000000000ee" as Address, deadline: 1_800_000_000n,
+  };
+  const escrow = vs.escrowAddress(router.address, USDC, key);
+  const unshieldTx = h32(0xf2f);
+  chain.receipts.set(unshieldTx.toLowerCase(), {
+    transactionHash: unshieldTx, transactionIndex: "0x0", blockHash: BLOCK.hash, blockNumber: "0x1", from: `0x${"00".repeat(20)}`, to: eth.pool,
+    cumulativeGasUsed: "0x1", gasUsed: "0x1", effectiveGasPrice: toHex(chain.gasPrice), contractAddress: null,
+    logs: [
+      {
+        address: eth.pool, topics: [UNSHIELDED, nullifier, pad(USDC.toLowerCase() as Hex, { size: 32 }), pad(escrow.toLowerCase() as Hex, { size: 32 })],
+        data: word(amount), blockHash: BLOCK.hash, blockNumber: "0x1", transactionHash: unshieldTx, transactionIndex: "0x0", logIndex: "0x0", removed: false,
+      },
+    ],
+    logsBloom: BLOCK.logsBloom, status: "0x1", type: "0x2",
+  });
+  const UNUSED = `0x${"00".repeat(64)}` as Hex;
+  const waiting = await hour("chain:1", "relay-waiting-gas");
+  const before = sent.length;
+  const hash = await relayVaultSwap(
+    eth,
+    {
+      router: router.address,
+      spend: { proof: UNUSED, root: `0x${"00".repeat(32)}`, nullifier, asset: USDC, amount: String(amount) },
+      deposit: { proof: UNUSED, commitment: key.outCommitment, asset: USDT, amount: String(key.amountOut) },
+      refund: { proof: shieldProof, commitment: key.refundCommitment, asset: USDC, amount: String(refundAmount) },
+      route: route.map((k) => ({ ...k })),
+      exitKey: key.exitKey,
+      deadline: String(key.deadline),
+      unshieldTx,
+    },
+    "192.0.2.40"
+  );
+  assert.equal(typeof hash, "string");
+  await settled();
+  assert.equal(sent.length - before, 1, "the refund went in one transaction");
+  assert.equal((await hour("chain:1", "relay-waiting-gas")) - waiting, Number(DIRECT_GAS), "a refund under the post-quantum floor counts the gas it used");
 });
 
 vs.VAULT_SWAP_PQ_LIVE[1] = null;
