@@ -57,6 +57,8 @@ import {
   type NameRecord,
 } from "@/lib/gloamNames";
 import { signInTo } from "@/lib/embeddedWallet";
+import { namesAnyChainOn } from "@/lib/namesAnyChain";
+import { NameFromAnyChain, PendingNameQuote } from "./NameFromAnyChain";
 
 type Check =
   | { status: "idle" }
@@ -655,9 +657,19 @@ function NameCard({ tag, registry }: { tag: string; registry: `0x${string}` }) {
     current.ethBalance !== null &&
     current.ethBalance >= ethWithBuffer(current.ethQuote) + GAS_RESERVE;
 
+  // names from any chain (lib/namesAnyChain): off unless the flag is on, and only on a mainnet with a payment board
+  const anyChain = namesAnyChainOn() && !onRh && !network.testnet && Boolean(network.payMemo);
   return (
     <>
       {successDialog}
+      {namesAnyChainOn() && (
+        <PendingNameQuote
+          onLanded={(n) => {
+            rememberMyName(n);
+            setRefresh((x) => x + 1);
+          }}
+        />
+      )}
       <motion.div key="get" {...enter} className="mt-3 rounded-[16px] border border-line p-[16px]">
         <label htmlFor="gloam-name" className="text-[14px] text-foreground">
           Get a name
@@ -789,6 +801,9 @@ function NameCard({ tag, registry }: { tag: string; registry: `0x${string}` }) {
                   </Link>
                 )}
               </p>
+            )}
+            {anyChain && current?.status === "free" && !busy && (
+              <NameFromAnyChain name={name} years={years} tag={tag} holder={address} network={network} />
             )}
             <p className="mt-3 text-[12px] leading-relaxed text-mute">
               {privateOk

@@ -75,6 +75,7 @@ import {
 import { amountTextError, amountChars } from "@/lib/amountText";
 import { displayAmount, displayAmountNumber } from "@/lib/amountShort";
 import { SWAP_REFUNDED, runVaultSwap } from "@/lib/vaultSwapRun";
+import { useProverWarm } from "@/hooks/useProverWarm";
 import type { PoseidonMerklePath } from "@/lib/merklePoseidon";
 import { countPerson } from "@/lib/people";
 import type { GloamNetwork } from "@/lib/networks";
@@ -220,10 +221,15 @@ function pickSwapNote(notes: readonly LocalNote[] | undefined, amount: bigint | 
   return covering.length ? covering[covering.length - 1]! : null;
 }
 
+/** What a swap proves: setting part of a note aside (transfer), the new note (shield), the note's unshield. */
+const SWAP_CIRCUITS = ["transfer", "shield", "unshield"] as const;
+
 export function VaultSwapView() {
   const { network, networkKey, setNetworkKey } = useNetwork();
   const { address, isConnected } = useAppAccount();
   const router = vaultSwapRouter(network.chainId);
+  // the prover's files on hand before Swap is pressed
+  useProverWarm(network, SWAP_CIRCUITS, Boolean(router) && isConnected);
   const openGated = useOpenGatedTokens();
   // A queued asset (lib/vaultSwap offeredSwapAssets) shows once the router says one of its pools is live.
   const [livePool, setLivePool] = useState<{ chainId: number; is: (k: PoolKey) => boolean } | null>(null);

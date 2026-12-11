@@ -92,6 +92,9 @@ jobs:
         working-directory: app
         run: |
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-pq-swap.mts
+          # how soon the flows see a receipt, step counts and proof times in the copy, a split's
+          # path reused, a swap's reads and proofs run together with its escrow check still first
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-flow-speed.mts
           # the read-back of the routers on chain (scripts/check-pq-routers-live.mts) against a stand-in chain
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-check-pq-routers.mts
 
@@ -263,6 +266,9 @@ jobs:
           ../mcp/node_modules/.bin/tsx scripts/selftest-account-scope.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-kit-load.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-auto-receive.mts
+          # wallet notes (NEXT_PUBLIC_WALLET_NOTES): off changes nothing, refused signers, the
+          # check, and a fresh browser's rebuild from a stand-in chain. No network.
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-wallet-notes.mts
 
       # A Gloam wallet's Solana account (lib/turnkeySolana): made in the same Turnkey
       # wallet at Turnkey's first Solana path, transactions signed in their own slot,

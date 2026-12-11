@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+**Elysium lists CLOAK.** The Elysium post-quantum vault takes CLOAK (`0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877`, 18 decimals) with 10,000,000 per deposit and 100,000,000 in total, read on chain on 11 December 2026, but the SDK's Elysium list stopped at KNTQ, so a CLOAK deposit built without a `client` was refused and an agent's limits could not name it by symbol. `elysiumMainnetAssets` now lists it after KNTQ, exported as `ELYSIUM_MAINNET_CLOAK`. It has no short-link id yet, so its claim links are written out in full, like HYPE's. Private swaps on Elysium stay HYPE, USDC and KNTQ.
+
 **Wallet notes (not released, not on by default).** A private balance the wallet itself can rebuild. `setUpWalletNotes` signs a fixed Sign-In with Ethereum message twice and makes a root from the signature (refused for a wallet that signs differently each time, or whose signature is not its own key's); `passkeyWalletNotes` makes one from a passkey's PRF output. `walletNoteKeys` derives from the root each deposit's note secret (by index), each spend's outputs (by the spent note's nullifier), the receive key and its ML-KEM seed, and a check value that catches a later sign-in that makes a different root. `installWalletNotes` (or `setNoteSecretSource`) makes new notes from those keys; with nothing installed every secret is random as before. `scanWalletNotes` and `readWalletScanEvents` rebuild the balance from the vault's events and the payment-message board.
 
 - `buildTransferWitness` and `buildPrivateSendIntent` take `toSelf` (a payment that stays with the sender) and `chainId` / `pool`; `sweepReceivedNote` sends with `toSelf`. `makeBoundNotePoseidon` takes an optional secret.

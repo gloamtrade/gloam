@@ -16,6 +16,7 @@
  * rule as every split (lib/cashOutSplit): the money is never counted twice, and a
  * send that may have gone out settles on the next sync.
  */
+import { provingLine } from "./progressCopy";
 import type { Address, Hex } from "viem";
 import { buildTransferWitness } from "./proverTransfer";
 import { fieldToBytes32, proveTransferInBrowser } from "./proveClient";
@@ -154,7 +155,7 @@ export async function payPartnerFee(args: PayFeeArgs): Promise<LocalNote> {
   const total = BigInt(note.amountWei);
   if (fee <= 0n || fee >= total) throw new Error("This balance can't cover the partner fee.");
 
-  args.onStatus("Proving the partner fee privately, this takes 10 to 30 seconds…");
+  args.onStatus(provingLine("Proving the partner fee privately", net.proofSystem));
   const w = await buildTransferWitness({ secretHex: note.secret, amountIn: total, amountPay: fee, asset: note.asset, path: args.path });
   if (w.blocker) throw new Error(w.blocker);
   const { proofBytes } = await proveTransferInBrowser(w.circomInput);

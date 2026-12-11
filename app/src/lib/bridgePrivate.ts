@@ -28,15 +28,8 @@ export async function prepareBridgeNote(
   const n = await makeBoundNotePoseidon(amount, asset, await walletDepositSecret(network));
   // `prove: false` (a post-quantum swap's refund note): the note alone, its proof a
   // placeholder; the proof is made from the note's secret if a refund is ever wanted
-  const { proofBytes } =
-    opts.prove === false
-      ? { proofBytes: `0x${"00".repeat(64)}` as Hex }
-      : await proveShieldInBrowser({
-          commitment: BigInt(n.commitment).toString(),
-          amount: amount.toString(),
-          asset: BigInt(asset).toString(),
-          secret: BigInt(n.secret).toString(),
-        });
+  // (or, for a note whose proof is made while other work runs, with proveBridgeNote)
+  const proofBytes = opts.prove === false ? (`0x${"00".repeat(64)}` as Hex) : await proveBridgeNote(n, amount, asset);
   const note: LocalNote = {
     id: `${Date.now()}-${n.commitment.slice(0, 10)}`,
     chainId: network.chainId,
@@ -54,6 +47,17 @@ export async function prepareBridgeNote(
     source: "local",
   };
   return { note, proof: proofBytes };
+}
+
+/** The shield proof that binds a note to its amount and asset: what prepareBridgeNote proves. */
+export async function proveBridgeNote(n: { commitment: string; secret: string }, amount: bigint, asset: Address): Promise<Hex> {
+  const { proofBytes } = await proveShieldInBrowser({
+    commitment: BigInt(n.commitment).toString(),
+    amount: amount.toString(),
+    asset: BigInt(asset).toString(),
+    secret: BigInt(n.secret).toString(),
+  });
+  return proofBytes;
 }
 
 /** Count the note once the vault holds its commitment. Returns false while it hasn't landed. */
