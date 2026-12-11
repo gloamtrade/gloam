@@ -168,6 +168,8 @@ type KnownAsset = { symbol: string; chainId: number; address: Address; decimals:
 const RH = GLOAM_NETWORKS.robinhood.chainId;
 /** The dollar stablecoins BNB Chain's vault lists. BNB and BDX are not stablecoins. */
 const BNB_STABLES = new Set(["USDT", "USDC"]);
+/** The dollar stablecoin Elysium's vault lists. HYPE and KNTQ are not stablecoins. */
+const ELYSIUM_STABLES = new Set(["USDC"]);
 const TEMPO = GLOAM_NETWORKS.tempo.chainId;
 
 /** Chain id of each network a limit can name, mainnet or testnet (whether or not this build has its pool). */
@@ -245,8 +247,15 @@ export const KNOWN_ASSETS: KnownAsset[] = [
   { symbol: "EURC", chainId: ETHEREUM_MAINNET_CHAIN_ID, address: ETHEREUM_EURC, decimals: 6, stable: true },
   { symbol: "ETH", chainId: ETHEREUM_MAINNET_CHAIN_ID, address: NATIVE_ASSET, decimals: 18, stable: false },
   { symbol: "BDX", chainId: ETHEREUM_MAINNET_CHAIN_ID, address: ETHEREUM_BDX, decimals: 9, stable: false },
-  // Elysium, once the SDK has its values: USDC only, after the others so a bare "USDC" keeps its old meaning.
-  ...(mainnetNetwork("elysium")?.assets ?? []).map((a) => ({ symbol: a.symbol, chainId: mainnetNetwork("elysium")!.chainId, address: a.address, decimals: a.decimals, stable: true })),
+  // Elysium, once the SDK has its values: after the others so a bare "USDC" keeps its old meaning. Only USDC is a
+  // stablecoin there: HYPE, KNTQ and anything listed later count as themselves, so one agent-wide cap can't cover them.
+  ...(mainnetNetwork("elysium")?.assets ?? []).map((a) => ({
+    symbol: a.symbol,
+    chainId: mainnetNetwork("elysium")!.chainId,
+    address: a.address,
+    decimals: a.decimals,
+    stable: ELYSIUM_STABLES.has(a.symbol),
+  })),
   // BNB Chain, once the SDK has its pool: USDT and USDC with 18 decimals (not 6), BNB, and BDX with 9,
   // each with the decimals the SDK read on chain. Last, so a bare "USDT" or "USDC" keeps naming the
   // one it named before; name the network (bnb-mainnet) for BNB Chain's, and a limit then counts in 18 decimals.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+**On Elysium, only USDC counts as a stablecoin in the spending limits.** Every asset the SDK lists for Elysium mainnet was marked a stablecoin, which was right while that was USDC alone. Since HYPE and KNTQ were listed (0.14.1), one agent-wide `maxPerPayment` / `maxPerDay` could cover USDC and HYPE together, and `"50"` then meant 50 HYPE. Now only USDC is a stablecoin there: HYPE, KNTQ and anything listed later count as themselves, so a config that puts them under one number with a stablecoin is refused with the reason, as ETH beside USDC is. Caps set on each asset's own entry work as before.
+
 ## 0.16.0 (11 December 2026)
 
 **Private swaps on the post-quantum vaults.** `gloam_swap_quote`, `gloam_execute_private_swap` and `gloam_finish_swap` work on Robinhood Chain, Tempo, Base, Ethereum and Elysium mainnet (again on the first two), through the post-quantum swap routers (`GloamVaultSwapV4c` and `GloamVaultSwapTempo2`, bound to the post-quantum vaults; internal review only). A swap spends a note in the post-quantum vault and goes through the relay in parts (`GloamProofStage`). With `GLOAM_PQ_VAULTS=0` a swap there says it needs the new vault.
