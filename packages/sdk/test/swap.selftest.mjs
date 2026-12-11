@@ -86,31 +86,25 @@ const BASE_EURC = "0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42";
 const ETH_USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
 const ETH_USDT = "0xdAC17F958D2ee523a2206206994597C13D831ec7";
 
-// ── what ships: the post-quantum routers on all five mainnets ──
+// ── what ships: the post-quantum routers on all six mainnets ──
 const SHIPPED_PQ = { ...VAULT_SWAP_PQ_LIVE };
-for (const id of [4663, 4217, 8453, 1, 99901]) {
+for (const id of [4663, 4217, 8453, 1, 99901, 56]) {
   assert(same(VAULT_SWAP_PQ_LIVE[id], VAULT_SWAP_PQ_ADDRESS[id]), `the post-quantum router is on on ${id}`);
   assert(swapPqLive(id) && same(vaultSwapRouter(id), VAULT_SWAP_PQ_ADDRESS[id]), `new swaps on ${id} go through the post-quantum router`);
   assert(swapRouterFor(id).pq === true && swapRouterFor(id).version === 3, `it is v3's contract on ${id}, marked post-quantum`);
 }
 assert(swapRouterFor(4217).venue === "tempo", "Tempo's is GloamVaultSwapTempo2, on its DEX");
-for (const id of [4663, 8453, 1, 99901]) assert(swapRouterFor(id).venue === "v4", `Uniswap v4 on ${id}`);
-for (const id of [8453, 1, 99901]) assert(swapRoutersOn(id).map((r) => r.version).join(",") === "3", `${id}: the post-quantum router alone, no earlier one there`);
+for (const id of [4663, 8453, 1, 99901, 56]) assert(swapRouterFor(id).venue === "v4", `Uniswap v4 on ${id}`);
+for (const id of [8453, 1, 99901, 56]) assert(swapRoutersOn(id).map((r) => r.version).join(",") === "3", `${id}: the post-quantum router alone, no earlier one there`);
 assert(swapRoutersOn(4663).map((r) => r.version).join(",") === "3,2,1", "Robinhood Chain: v2 and v1 stay known for their refunds");
 assert(swapRoutersOn(4217).map((r) => r.version).join(",") === "3,1", "Tempo: the first router stays known for its refunds");
-assert(swapChainIds().join(",") === "4663,4217,8453,1,99901", "live swap chains");
+assert(swapChainIds().join(",") === "4663,4217,8453,1,99901,56", "live swap chains");
 
-// ── BNB Chain: its post-quantum router is pinned and not deployed, so it is off ──
+// ── BNB Chain: its first router, deployed 11 December 2026 (it had none on its old vault) ──
 const BNB_USDT = "0x55d398326f99059fF775485246999027B3197955";
 const BNB_USDC = "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d";
-assert(VAULT_SWAP_PQ_ADDRESS[56] && VAULT_SWAP_PQ_LIVE[56] === null, "BNB Chain's router is pinned, and off");
-assert(!swapPqLive(56) && vaultSwapRouter(56) === null && swapRouterFor(56) === null, "no new swaps on BNB Chain");
-assert(swapRouterFor(56, VAULT_SWAP_PQ_ADDRESS[56]) === null && swapRoutersOn(56).length === 0, "not known by its address either");
-assert(vaultSwapAssets(56).length === 0, "and no assets listed");
-{
-  const nothing = { readContract: async () => { throw new Error("nothing is read"); }, multicall: async () => { throw new Error("nothing is read"); } };
-  await rejects(planVaultSwap(nothing, 56, { assetIn: BNB_USDT, assetOut: BNB_USDC, amountIn: 10n ** 20n, feeBps: 50 }), /not on BNB Chain yet/, "a swap there is refused by name");
-}
+assert(same(VAULT_SWAP_PQ_LIVE[56], "0x1Fb7C01bbB88CCd0A6574fA8517B219eE6c081BC"), "BNB Chain's router, as deployed");
+assert(vaultSwapAssets(56).map((a) => a.toLowerCase()).join(",") === [BNB_USDT, BNB_USDC, zeroAddress].map((a) => a.toLowerCase()).join(","), "USDT, USDC and BNB, as shipped");
 
 // ── a chain whose vault moved, with its post-quantum router off, as before it went on: its
 // old vault's routers take no new swaps ──
@@ -209,7 +203,7 @@ assert(swapRouterFor(8453).pq && swapChainIds().includes(8453), "Base turns on t
 }
 VAULT_SWAP_PQ_LIVE[8453] = null;
 assert(vaultSwapRouter(8453) === null, "switched back off");
-// BNB Chain, switched on as its deploy PR would: GloamVaultSwapV4c over its own pools, no v3 there
+// BNB Chain's router on, as it ships: GloamVaultSwapV4c over its own pools, no v3 there
 VAULT_SWAP_PQ_LIVE[56] = VAULT_SWAP_PQ_ADDRESS[56];
 {
   const r = swapRouterFor(56);
@@ -226,7 +220,7 @@ VAULT_SWAP_PQ_LIVE[56] = VAULT_SWAP_PQ_ADDRESS[56];
   assert(!hasSwapFloor(56), "no gas floor: gas there is cheap");
 }
 VAULT_SWAP_PQ_LIVE[56] = null;
-assert(vaultSwapRouter(56) === null, "BNB Chain switched back off");
+assert(vaultSwapRouter(56) === null, "BNB Chain switched back off for the checks below");
 unmove();
 // a swap through a post-quantum router is written in parts first: about 21 times the gas on Ethereum
 assert(swapGasUnits(1, true) === 36_500_000n && swapGasUnits(3, true) === 36_620_000n, "post-quantum swap gas");

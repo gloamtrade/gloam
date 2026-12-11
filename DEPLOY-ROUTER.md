@@ -10,8 +10,8 @@ had one. See [What to review first](#what-to-review-first).
 **The networks have moved to their post-quantum vaults.** New swaps there go through the
 same two contracts bound to the post-quantum vault instead, deployed from your own terminal
 with a forge script, not the page. See [On the post-quantum vaults](#on-the-post-quantum-vaults).
-Everything else below still holds for them. All five are deployed (11 December 2026) and in
-`VAULT_SWAP_PQ_LIVE`; new swaps through them follow `NEXT_PUBLIC_PQ_SWAPS`.
+Everything else below still holds for them. All six are deployed (11 December 2026, BNB
+Chain's last) and in `VAULT_SWAP_PQ_LIVE`; new swaps through them follow `NEXT_PUBLIC_PQ_SWAPS`.
 
 ## What this adds
 
@@ -383,8 +383,9 @@ post-quantum vault (`contracts/deployments/pq-plan.json`, `pqVault`), owned as b
 everything else from `DeployVaultSwapV4c`: the treasury, the PoolManager, WETH (WHYPE on
 Elysium) and every pool list. So every fix and check above carries over: the exit, the
 deadline, `SwapEscrow2`, the escrow key, the pools. The same outside review covers them.
-All five went out on 11 December 2026 before it, after two internal reviews on 10 December
-2026, and `check-pq-routers-live.mts` read each back as the reviewed build, wired as pinned:
+The first five went out on 11 December 2026 before it, after two internal reviews on 10
+December 2026, and BNB Chain's (the same source, with its own pool list) that evening.
+`check-pq-routers-live.mts` read each back as the reviewed build, wired as pinned:
 
 | Chain | Router |
 | --- | --- |
@@ -393,7 +394,7 @@ All five went out on 11 December 2026 before it, after two internal reviews on 1
 | Base | `0x5a247cA472021d3C1DB876795072C71F459053f0` |
 | Ethereum | `0x14508a97617Fd9b0ac8909F5d09cB98A12911935` |
 | Elysium | `0x1983Ae1eF9310C0E75E75f6cDcaEd68AC286189c` |
-| BNB Chain | `0x1Fb7C01bbB88CCd0A6574fA8517B219eE6c081BC`: pinned, not deployed yet (below, "BNB Chain") |
+| BNB Chain | `0x1Fb7C01bbB88CCd0A6574fA8517B219eE6c081BC` (block 138800078; below, "BNB Chain") |
 
 ### Who owns them
 
@@ -461,7 +462,7 @@ post-quantum vault and live `GloamProofStage`, with real proofs, one hop:
 | Ethereum | `0x14508a97617Fd9b0ac8909F5d09cB98A12911935` | 4 | 2 | 130,532 / 131,072 B | 14.4M / 16.8M | 61 KB, 5.7M | 8.1M to 9.1M | 125k | 4.1M |
 | Elysium | `0x1983Ae1eF9310C0E75E75f6cDcaEd68AC286189c` | 5 | 2 | 94,468 / 95,000 B | 13.8M / 32M | 61 KB, 5.7M | 7.6M to 8.5M | 125k | 3.8M |
 | Tempo | `0x743396D7961c58a142cCC8454F2e00423338c1c3` | 4 | 4 | 130,532 / 131,072 B | 16.0M / 30M | 61 KB, 6.9M to 7.1M | 8.3M to 9.2M | 610k | 10.3M |
-| BNB Chain (fork only) | `0x1Fb7C01bbB88CCd0A6574fA8517B219eE6c081BC` | 4 | 2 | 130,532 / 131,072 B | 14.2M / 16.8M | 61 KB, 5.7M | 8.1M to 9.1M | 125k | 3.8M |
+| BNB Chain | `0x1Fb7C01bbB88CCd0A6574fA8517B219eE6c081BC` | 4 | 2 | 130,532 / 131,072 B | 14.2M / 16.8M | 61 KB, 5.7M | 8.1M to 9.1M | 125k | 3.8M |
 
 A write of two parts is about 10.8M gas, of three about 16.2M; on Tempo each write is one
 part, about 25.5M. A swap on Base or Ethereum is about 36M gas in all, against about 1.6M
@@ -606,10 +607,18 @@ from any client, the owner removes its pools (a Safe transaction per pool, above
 BNB Chain never had a swap router on its old vault, so its post-quantum router is the first
 there. It is `GloamVaultSwapV4c`, source unchanged, built by the same script with BNB Chain's
 entry (`config(56)`, `bnbPools()` in `DeployVaultSwapV4c.s.sol`), bound to the post-quantum
-vault `0x0fC0F7748907300C7f518aE6d5DA4d501b5888A2`, owned by the Gloam Owner Safe, and pinned
-at `0x1Fb7C01bbB88CCd0A6574fA8517B219eE6c081BC` (`test/fixtures/router-pq.json`). The app
-and the SDK carry it with `VAULT_SWAP_PQ_LIVE[56]` null: nothing shows until it is deployed
-and switched on. The same outside review covers it.
+vault `0x0fC0F7748907300C7f518aE6d5DA4d501b5888A2`, owned by the Gloam Owner Safe, at the
+pinned `0x1Fb7C01bbB88CCd0A6574fA8517B219eE6c081BC` (`test/fixtures/router-pq.json`). It has
+had internal review only, like the others.
+
+**Deployed 11 December 2026.** Transaction
+`0x6af6037987f32979033f4590502c3b336d99e64ef5c4f3991e6ec64e9a251efd`, block 138800078
+(22:11:50 UTC), 3,671,828 gas at 0.05 gwei (about 0.00018 BNB), sent by the owner wallet
+`0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8` through the CREATE2 factory. Its owner is the
+Safe from the constructor, with no handover pending; its runtime code hashes to
+`0x314b0f6c53d62e9fe61182117c7e7141813ec9e34afc728989182ff79c5eae00`, the pinned build. The
+read-backs below passed the same day. Recorded in `deployments/bnb-mainnet.json`
+(`swapRouterPq`), and in `VAULT_SWAP_PQ_LIVE[56]` in the app and the SDK.
 
 **Venue: Uniswap v4.** The router already speaks it, so nothing new is written for the venue.
 PoolManager `0x28e2Ea090877bF75740558f6BFB36A5ffeE9e9dF`, V4Quoter
@@ -664,9 +673,9 @@ Chain, as on Base. The relay's hourly spend there (0.05 BNB by default,
 `GLOAM_RELAY_HOURLY_SPEND_56`) covers about 30 swaps an hour at that price. The deploy is
 about 3.8M gas, about 0.0002 BNB.
 
-**Deploy, from `contracts/`, on the reviewed commit.** Any funded account can send it; this
-uses the owner wallet, which signs in forge's prompt (`--interactives 1`), so no key sits in
-the environment. It held 0.0026 BNB on 11 December 2026, enough.
+**How it was deployed, from `contracts/`, on the reviewed commit.** Any funded account can
+send it; this used the owner wallet, which signs in forge's prompt (`--interactives 1`), so no
+key sits in the environment.
 
 ```sh
 forge clean && forge build
@@ -681,7 +690,7 @@ DEPLOYER=0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8 forge script script/DeployVa
   --sender 0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8 --broadcast --slow
 ```
 
-**Read back, before the switch PR merges:**
+**Read back (passed on 11 December 2026; run again any time):**
 
 ```sh
 # 3. the script again, no DEPLOYER: reads the router back and sends nothing
@@ -696,13 +705,31 @@ node -e 'console.log(require("./test/fixtures/router-pq.json").chains["56"].runt
 ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/check-pq-routers-live.mts 56
 ```
 
-**Switch it on** as in "Switch a chain on": `VAULT_SWAP_PQ_LIVE[56]` to the address in
-`app/src/lib/vaultSwap.ts` and `packages/sdk/src/swap.ts`; in the same PR the `what ships`
-lines (`app/scripts/selftest-pq-swap.mts`, `packages/sdk/test/swap.selftest.mjs`,
+**Switched on** as in "Switch a chain on": `VAULT_SWAP_PQ_LIVE[56]` holds the address in
+`app/src/lib/vaultSwap.ts` and `packages/sdk/src/swap.ts`, and the `what ships` lines
+(`app/scripts/selftest-pq-swap.mts`, `packages/sdk/test/swap.selftest.mjs`,
 `app/scripts/selftest-sdk-swap-parity.mts`, `app/scripts/selftest-check-pq-routers.mts`
-`liveChains`) and AGENTS.md's BNB Chain line. The pages, `/verify` and Glim follow the switch
-(they name BNB Chain only in a build that shows it, `NEXT_PUBLIC_BNB_ENABLED`). Then one small
-swap each way: BNB to USDT, and USDT to USDC.
+`liveChains`) pin it. The pages, `/verify`, the hosted MCP and Glim follow the switch and
+`NEXT_PUBLIC_PQ_SWAPS` (they name BNB Chain only in a build that shows it,
+`NEXT_PUBLIC_BNB_ENABLED`). The SDK and the local MCP swap there from their next release.
+
+**First swaps.** One small swap each way, in Vault > Swap on BNB Chain, from a note in the
+post-quantum vault (add about 0.045 BNB there first, in Vault > Add). Read on chain on 11
+December 2026, BNB at $442.80: 0.045 BNB fetched 19.89 USDT in the 0.05% pool, about 0.1%
+price impact, and 10 USDT fetched 9.993 USDC.
+
+1. BNB to USDT, the whole 0.045 BNB note. Less the 0.5% vault fee and the 0.5% buffer, the
+   least you get is about 19.70 USDT, routed through BNB / USDT 0.05%, with no thin-pool
+   warning.
+2. USDT to USDC, the whole USDT note from step 1. Less the fee and the 0.1% buffer of a dollar
+   pair, about 19.57 USDC, through USDT / USDC 0.0006%.
+
+On the explorer, each swap is a few writes to `GloamProofStage` from the relay, then
+`forward()` to it, which calls the router: the old note's nullifier is spent and a new note
+is deposited in the post-quantum vault (`0x0fC0…88A2`), and the router and the escrow hold
+nothing after. The new balance shows in Vault once it syncs. Who swapped stays private; the
+tokens and the amounts are public. A swap past a few hundred dollars of BNB is refused
+before anything is sent: that is the 2% impact stop, not a fault.
 
 ## What to review first
 

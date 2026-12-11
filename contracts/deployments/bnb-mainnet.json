@@ -61,5 +61,25 @@
       "perDeposit": "100000000000000",
       "total": "2000000000000000"
     }
+  },
+  "swapRouterPq": {
+    "note": "Private swaps on BNB Chain: GloamVaultSwapV4c, source unchanged, bound to the post-quantum vault (pq-plan.json pqVault), owned by the Gloam Owner Safe, over five hookless Uniswap v4 pools (bnbPools() in script/DeployVaultSwapV4c.s.sol). Deployed with script/DeployVaultSwapPQ.s.sol through the CREATE2 factory, at the address test/fixtures/router-pq.json pins, from the owner wallet (any funded account could send it; the constructor fixes the owner). Read back the same day: the script rerun without a key, cast keccak of its code against runtimeCodeHash, and app/scripts/check-pq-routers-live.mts 56. Internal review only (DEPLOY-ROUTER.md).",
+    "contract": "GloamVaultSwapV4c",
+    "address": "0x1Fb7C01bbB88CCd0A6574fA8517B219eE6c081BC",
+    "vault": "0x0fC0F7748907300C7f518aE6d5DA4d501b5888A2",
+    "owner": "0x8E74b2b85b40f36771f92392b42BBaeacDC75507",
+    "ownerKind": "Gloam Owner Safe, 2 of 3",
+    "treasury": "0xB3900ac9350903218e4c7597bAb0f008F01B30B8",
+    "poolManager": "0x28e2Ea090877bF75740558f6BFB36A5ffeE9e9dF",
+    "weth": "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c",
+    "pools": 5,
+    "deployer": "0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8",
+    "factory": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
+    "salt": "gloam.vault-swap.pq.v1",
+    "deployTx": "0x6af6037987f32979033f4590502c3b336d99e64ef5c4f3991e6ec64e9a251efd",
+    "deployBlock": 138800078,
+    "deployedAt": "2026-12-11T22:11:50Z",
+    "gasUsed": 3671828,
+    "runtimeCodeHash": "0x314b0f6c53d62e9fe61182117c7e7141813ec9e34afc728989182ff79c5eae00"
   }
 }
