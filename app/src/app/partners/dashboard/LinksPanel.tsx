@@ -27,7 +27,8 @@ function CodeRow({ c, origin, onChanged }: { c: LinkCodeView; origin: string; on
     setBusy(true);
     setErr(null);
     try {
-      await portal(`/link-codes/${c.code}`, { method: "DELETE" });
+      // a JSON body, as every change in the portal sends: the route refuses a change without one
+      await portal(`/link-codes/${c.code}`, { method: "DELETE", body: {} });
       setConfirm(false);
       onChanged();
     } catch (e) {

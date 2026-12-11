@@ -23,7 +23,9 @@ import { noteNullifierPoseidon } from "./notePoseidon";
 import { fieldToHex, hexToField } from "./poseidon";
 import { prepareBridgeNote } from "./bridgePrivate";
 import { moveRevertedNotes } from "./claimSweep";
-import { freshPath, networkOfNote, spendPlanFor, spendWaitMessage, splitForCashOut } from "./cashOutSplit";
+import { freshPath, networkOfNote, spendPlanFor, spendWaitMessage, splitNote } from "./cashOutSplit";
+import type { PoseidonMerklePath } from "./merklePoseidon";
+import { provingLine, stepStatus } from "./progressCopy";
 import { RelaySubmitError, relayNameClaim, waitForTx } from "./relay/client";
 import { publicClientFor } from "./rhClient";
 import { assertNoteOnNetwork, saveLocalNote, shieldPoolAbi, updateLocalNote, type LocalNote } from "./shield";
@@ -92,11 +94,14 @@ export async function runPrivateNameClaim(args: {
 
   // 1. A note of exactly what the claim needs (the rest stays a note of its own).
   let target = note;
+  // the split's own read of the new note's path, once it landed: step 2 proves against it
+  let splitPath: PoseidonMerklePath | null = null;
   const plan = spendPlanFor(note, amount);
+  const steps = plan === "direct" ? 1 : 2;
   if (plan !== "direct") {
     const start = await freshPath(note.commitment, network);
     if (!start) throw new Error("Could not read your private balance. Refresh and try again.");
-    target = await splitForCashOut({
+    const split = await splitNote({
       note,
       amount,
       path: start.path,
@@ -104,13 +109,15 @@ export async function runPrivateNameClaim(args: {
       relayOn: true,
       allowWhole: plan === "move",
       sendWithWallet: () => Promise.reject(new Error("Private claims go through the Gloam relay.")),
-      onStatus: args.onStatus,
+      onStatus: stepStatus(args.onStatus, 1, 2),
     });
+    target = split.part;
+    splitPath = split.partPath;
   }
   const targetWei = BigInt(target.amountWei);
 
   // 2. The price again: the claim pays exactly what the registry asks when it lands.
-  args.onStatus("Proving privately, this takes 10 to 30 seconds…");
+  stepStatus(args.onStatus, steps, steps)(provingLine("Proving privately", network.proofSystem));
   const price = await client.readContract({ address: names, abi: gloamNamesAbi, functionName: "priceOf", args: [args.claim.name, years] });
   if (price !== args.price) throw new Error("The price of this name just changed. Check it and try again.");
   if (targetWei < noteForPrice(price, args.feeBps)) throw new Error("This balance no longer covers the name. Refresh and try again.");
@@ -133,7 +140,7 @@ export async function runPrivateNameClaim(args: {
   if (registrarSays.toLowerCase() !== escrow.toLowerCase()) {
     throw new Error("This claim's address didn't check out, so nothing was sent. Refresh and try again.");
   }
-  const at = await freshPath(target.commitment, network);
+  const at = splitPath ? { path: splitPath } : await freshPath(target.commitment, network);
   if (!at) throw new Error("Could not read your private balance. Refresh and try again.");
   const w = await buildPoseidonUnshieldWitness({ secretHex: target.secret, amount: targetWei, asset: target.asset, to: escrow, path: at.path });
   if (!w.checks.commitmentMatches) throw new Error(w.blocker ?? "This balance does not match the vault.");

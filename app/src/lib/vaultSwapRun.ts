@@ -35,9 +35,10 @@ import { fieldToBytes32, proveShieldInBrowser, proveUnshieldInBrowser } from "./
 import { noteNullifierPoseidon } from "./notePoseidon";
 import { fieldToHex, hexToField } from "./poseidon";
 import type { PoseidonMerklePath } from "./merklePoseidon";
-import { prepareBridgeNote } from "./bridgePrivate";
+import { prepareBridgeNote, proveBridgeNote } from "./bridgePrivate";
 import { moveRevertedNotes } from "./claimSweep";
-import { freshPath, networkOfNote, spendPlanFor, spendWaitMessage, splitForCashOut } from "./cashOutSplit";
+import { freshPath, networkOfNote, spendPlanFor, spendWaitMessage, splitNote } from "./cashOutSplit";
+import { provingLine, stepStatus } from "./progressCopy";
 import { relayVaultSwap, relayVaultSwapExit, RelaySubmitError, waitForTx } from "./relay/client";
 import { publicClientFor } from "./rhClient";
 import { assertNoteOnNetwork, saveLocalNote, shieldPoolAbi, updateLocalNote, type LocalNote } from "./shield";
@@ -168,11 +169,15 @@ export async function runVaultSwap(args: {
   // of funds moves whole to a fresh note first, so the proof can't point at this swap, and
   // so does one whose last swap reverted, so that swap's proof can't be used.
   let target = note;
+  // the part's tree path, read by the split as it landed: the swap proves against it
+  // (every root the vault has had stays valid, so a path a moment old is as good)
+  let splitPath: PoseidonMerklePath | null = null;
   const spendPlan = spendPlanFor(note, amount);
+  const steps = spendPlan === "direct" ? 1 : 2;
   if (spendPlan !== "direct") {
     const start = await args.pathFor(note);
     if (!start) throw new Error("Could not read your private balance. Refresh and try again.");
-    target = await splitForCashOut({
+    const split = await splitNote({
       note,
       amount,
       path: start,
@@ -181,15 +186,18 @@ export async function runVaultSwap(args: {
       relayOn: true,
       allowWhole: spendPlan === "move",
       sendWithWallet: () => Promise.reject(new Error("Swaps go through the Gloam relay.")),
-      onStatus: args.onStatus,
+      onStatus: stepStatus(args.onStatus, 1, 2),
     });
+    target = split.part;
+    splitPath = split.partPath;
   }
   const targetWei = BigInt(target.amountWei);
+  const say = stepStatus(args.onStatus, steps, steps);
 
-  // 1. The refund note first (it doesn't depend on the price), then the price
-  //    again, as close to sending as the proofs allow: the new note and the
-  //    escrow below are bound to amountOut.
-  args.onStatus("Proving privately, this takes 10 to 30 seconds…");
+  // 1. The refund note (it doesn't depend on the price), the price again, the
+  //    chain's clock and the note's path, together: the new note and the escrow
+  //    below are bound to amountOut.
+  say(provingLine("Proving privately", network.proofSystem));
   const swapRouter = swapRouterFor(network.chainId, router);
   const withExit = swapRouter?.version === 3;
   // A post-quantum router takes this vault's post-quantum proofs, and an old router the old
@@ -198,25 +206,37 @@ export async function runVaultSwap(args: {
   if (pqRouter !== (network.proofSystem === "pq")) {
     throw new Error("This quote was for another swap router. Get a new quote and try again.");
   }
-  // Through a post-quantum router the refund proof rides as a placeholder: the router reads it
-  // only when refunding, and finishVaultSwapRefund proves it from the note's secret then. That
-  // keeps the swap's call small enough to send in parts, and saves a proof.
-  const back = await prepareBridgeNote(refundAmountFor(targetWei, withExit ? args.feeBps : undefined), target.asset, network, args.owner, {
-    prove: !pqRouter,
-  });
   if (args.plan.router.toLowerCase() !== router.toLowerCase()) {
     throw new Error("This quote was for another swap router. Get a new quote and try again.");
   }
-  const plan = await replanVaultSwap(
-    client,
-    network.chainId,
-    { assetIn: target.asset, assetOut: args.assetOut, amountIn: targetWei, feeBps: args.feeBps, router },
-    args.plan
-  );
-  const out = await prepareBridgeNote(plan.amountOut, args.assetOut, network, args.owner);
+  // Through a post-quantum router the refund proof rides as a placeholder: the router reads it
+  // only when refunding, and finishVaultSwapRefund proves it from the note's secret then. That
+  // keeps the swap's call small enough to send in parts, and saves a proof.
+  const backing = prepareBridgeNote(refundAmountFor(targetWei, withExit ? args.feeBps : undefined), target.asset, network, args.owner, {
+    prove: !pqRouter,
+  });
+  // an old router's refund proof takes 10 to 30 seconds: the price is read after it, as close to sending as it can be
+  if (!pqRouter) await backing;
+  const [back, plan, deadline, path] = await Promise.all([
+    backing,
+    replanVaultSwap(
+      client,
+      network.chainId,
+      { assetIn: target.asset, assetOut: args.assetOut, amountIn: targetWei, feeBps: args.feeBps, router },
+      args.plan
+    ),
+    // v3: a deadline, from the chain's clock rather than this device's
+    withExit ? client.getBlock().then((b) => b.timestamp + BigInt(swapDeadlineSeconds(network.chainId))) : Promise.resolve(undefined),
+    splitPath ? Promise.resolve(splitPath) : args.pathFor(target),
+  ]);
+  if (!path) throw new Error("Could not read your private balance. Refresh and try again.");
+  // the new note for exactly the price; its proof is made below, with the swap's own
+  const out = await prepareBridgeNote(plan.amountOut, args.assetOut, network, args.owner, { prove: false });
 
   // 2. The escrow the unshield must name: worked out here, and checked against
   //    the router's own answer, so a wrong RPC can't send the note elsewhere.
+  //    The proofs are made while that answer comes back; nothing is saved or
+  //    sent unless it matches.
   const nullifier =
     target.nullifier && target.nullifier !== "0x"
       ? target.nullifier
@@ -224,8 +244,6 @@ export async function runVaultSwap(args: {
   const routeBytes = encodeRoute(plan.route);
   // v3 names a one-time exit key, from the refund note's own secret, in the escrow key.
   const exitKey = withExit ? exitAccount(back.note.secret).address : undefined;
-  // and a deadline, from the chain's clock rather than this device's
-  const deadline = exitKey ? (await client.getBlock()).timestamp + BigInt(swapDeadlineSeconds(network.chainId)) : undefined;
   const key: EscrowKey = {
     nullifier,
     amountIn: targetWei,
@@ -238,26 +256,37 @@ export async function runVaultSwap(args: {
     ...(exitKey ? { exitKey, deadline } : {}),
   };
   const escrow = escrowAddress(router, target.asset, key);
-  const routerSays = exitKey
-    ? await client.readContract({ address: router, abi: vaultSwapV3Abi, functionName: "escrowFor", args: [target.asset, { ...key, exitKey, deadline: deadline! }] })
-    : await client.readContract({ address: router, abi: vaultSwapAbi, functionName: "escrowFor", args: [target.asset, key] });
-  if (routerSays.toLowerCase() !== escrow.toLowerCase()) {
-    throw new Error("This swap's address didn't check out, so nothing was sent. Refresh and try again.");
-  }
-  const path = await args.pathFor(target);
-  if (!path) throw new Error("Could not read your private balance. Refresh and try again.");
-  const w = await buildPoseidonUnshieldWitness({
-    secretHex: target.secret,
-    amount: targetWei,
-    asset: target.asset,
-    to: escrow,
-    path,
+  const checked = (
+    exitKey
+      ? client.readContract({ address: router, abi: vaultSwapV3Abi, functionName: "escrowFor", args: [target.asset, { ...key, exitKey, deadline: deadline! }] })
+      : client.readContract({ address: router, abi: vaultSwapAbi, functionName: "escrowFor", args: [target.asset, key] })
+  ).then((routerSays) => {
+    if (routerSays.toLowerCase() !== escrow.toLowerCase()) {
+      throw new Error("This swap's address didn't check out, so nothing was sent. Refresh and try again.");
+    }
   });
-  if (!w.checks.commitmentMatches) throw new Error(w.blocker ?? "This balance does not match the vault.");
-  if (fieldToBytes32(w.publicInputs.nullifier).toLowerCase() !== nullifier.toLowerCase()) {
-    throw new Error("This balance does not match the vault.");
-  }
-  const { proofBytes } = await proveUnshieldInBrowser(w.circomInput);
+  const proveOut = () => proveBridgeNote(out.note, plan.amountOut, args.assetOut);
+  const proveSpend = async () => {
+    const w = await buildPoseidonUnshieldWitness({
+      secretHex: target.secret,
+      amount: targetWei,
+      asset: target.asset,
+      to: escrow,
+      path,
+    });
+    if (!w.checks.commitmentMatches) throw new Error(w.blocker ?? "This balance does not match the vault.");
+    if (fieldToBytes32(w.publicInputs.nullifier).toLowerCase() !== nullifier.toLowerCase()) {
+      throw new Error("This balance does not match the vault.");
+    }
+    const { proofBytes } = await proveUnshieldInBrowser(w.circomInput);
+    return { proofBytes, root: fieldToBytes32(w.publicInputs.root) };
+  };
+  // post-quantum proofs take well under a second each and queue in the one prover
+  // worker; an old router's Groth16 proofs are made one after the other, as before
+  const proving = pqRouter
+    ? Promise.all([proveOut(), proveSpend()])
+    : proveOut().then(async (o) => [o, await proveSpend()] as const);
+  const [, [outProof, spent]] = await Promise.all([checked, proving]);
 
   // 3. Both saved before anything is sent. The refund note keeps what finishing
   //    a refund needs (finishVaultSwapRefund), in case it is ever wanted.
@@ -283,13 +312,13 @@ export async function runVaultSwap(args: {
   await saveLocalNote(refundNote);
 
   // 4. Through the relay only.
-  args.onStatus("Swapping through the Gloam relay…");
+  say("Swapping through the Gloam relay…");
   const hash = await sendVaultSwap(
     {
       chainId: network.chainId,
       router,
-      spend: { proof: proofBytes, root: fieldToBytes32(w.publicInputs.root), nullifier, asset: target.asset, amount: targetWei },
-      deposit: { proof: out.proof, commitment: outNote.commitment, asset: args.assetOut, amount: plan.amountOut },
+      spend: { proof: spent.proofBytes, root: spent.root, nullifier, asset: target.asset, amount: targetWei },
+      deposit: { proof: outProof, commitment: outNote.commitment, asset: args.assetOut, amount: plan.amountOut },
       refund: { proof: back.proof, commitment: refundNote.commitment, asset: target.asset, amount: BigInt(refundNote.amountWei) },
       route: plan.route,
       ...(exitKey ? { exitKey, deadline } : {}),
@@ -302,7 +331,7 @@ export async function runVaultSwap(args: {
       isSpent: (n) => client.readContract({ address: network.pool!, abi: shieldPoolAbi, functionName: "isSpent", args: [n] }),
       moveNote: () => void moveRevertedNotes().catch(() => {}),
     },
-    () => args.onStatus("Waiting for the swap to land…")
+    () => say("Waiting for the swap to land…")
   );
 
   // Landed: the new note, or (if someone sent the unshield on its own first)
@@ -317,14 +346,19 @@ export async function runVaultSwap(args: {
   const refunded = !outSeen;
   const landed = refunded ? refundNote : outNote;
   const unused = refunded ? outNote : refundNote;
-  const at = await freshPath(landed.commitment, network);
   updateLocalNote(target.id, { status: "recovered", movedBack: false, txHash: hash });
   updateLocalNote(unused.id, { status: "recovered", sweepPending: false });
-  updateLocalNote(landed.id, { status: "open", sweepPending: false, txHash: hash, ...(at ? { leafIndex: at.leafIndex } : {}) });
+  updateLocalNote(landed.id, { status: "open", sweepPending: false, txHash: hash });
+  // The vault holds it, so it counts now. Where it sits in the tree is only needed to
+  // spend it, which reads the tree itself when it is missing: found after the swap
+  // shows as done, not before.
+  void freshPath(landed.commitment, network)
+    .then((at) => (at ? updateLocalNote(landed.id, { leafIndex: at.leafIndex }) : undefined))
+    .catch(() => {});
   return {
     hash,
     refunded,
-    outNote: { ...landed, txHash: hash, sweepPending: false, ...(at ? { leafIndex: at.leafIndex } : {}) },
+    outNote: { ...landed, txHash: hash, sweepPending: false },
   };
 }
 

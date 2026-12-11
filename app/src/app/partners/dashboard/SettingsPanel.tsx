@@ -23,8 +23,6 @@ const FEE_CHAINS = partnerFeeChains();
 const feeToOf = (p: PartnerAccount) => Object.fromEntries(FEE_CHAINS.map((c) => [c.key, p.feeTo?.[c.key] ?? ""])) as Record<string, string>;
 
 export function SettingsPanel({ partner, onSaved }: { partner: PartnerAccount; onSaved: (p: PartnerAccount) => void }) {
-  const [name, setName] = useState(partner.name);
-  const [website, setWebsite] = useState(partner.website ?? "");
   const [flat, setFlat] = useState(hundredths(partner.fees.privatePaymentCents));
   const [cashout, setCashout] = useState(hundredths(partner.fees.cashoutBps));
   const [deposit, setDeposit] = useState(hundredths(partner.fees.depositBps));
@@ -47,22 +45,18 @@ export function SettingsPanel({ partner, onSaved }: { partner: PartnerAccount; o
     setSaved(false);
     if (cents == null) return setErr("The fee per private payment must be between $0.00 and $1.00.");
     if (cBps == null || dBps == null) return setErr("Cash out and deposit fees must be between 0% and 1%, in steps of 0.01%.");
-    if (Object.values(feeTo).some(badTag)) return setErr("A fee address is not a Gloam address. Copy it from Receive in the Gloam app (it starts with gloamr1.).");
+    if (Object.values(feeTo).some(badTag)) return setErr("A fee address is not a Gloam address. Copy it from Receive in the Gloam app (it starts with gloamr2.).");
     setBusy(true);
     try {
       const r = await portal<{ partner: PartnerAccount }>("/account", {
         method: "PUT",
         body: {
-          name,
-          website,
           fees: { privatePaymentCents: cents, cashoutBps: cBps, depositBps: dBps },
           feeTo: Object.fromEntries(Object.entries(feeTo).map(([k, v]) => [k, v.trim()])),
         },
       });
       onSaved(r.partner);
-      // Show what was stored (checksummed addresses, cleaned name and link).
-      setName(r.partner.name);
-      setWebsite(r.partner.website ?? "");
+      // Show what was stored.
       setFeeTo(feeToOf(r.partner));
       setSaved(true);
       window.setTimeout(() => setSaved(false), 2500);
@@ -125,12 +119,12 @@ export function SettingsPanel({ partner, onSaved }: { partner: PartnerAccount; o
                 key={key}
                 label={label}
                 htmlFor={`fee-to-${key}`}
-                hint={badTag(value) ? <span className="text-danger">Not a Gloam address.</span> : "Starts with gloamr1."}
+                hint={badTag(value) ? <span className="text-danger">Not a Gloam address.</span> : "Starts with gloamr2. An older gloamr1. address works too."}
               >
                 <input
                   id={`fee-to-${key}`}
                   className="gl-input tnum text-[14px]"
-                  placeholder="gloamr1.…"
+                  placeholder="gloamr2.…"
                   spellCheck={false}
                   autoComplete="off"
                   value={value}
@@ -139,17 +133,6 @@ export function SettingsPanel({ partner, onSaved }: { partner: PartnerAccount; o
               </Field>
             );
           })}
-        </div>
-      </Card>
-
-      <Card title="Your app">
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <Field label="Name" htmlFor="acct-name">
-            <input id="acct-name" className="gl-input" maxLength={32} value={name} onChange={(e) => setName(e.target.value)} />
-          </Field>
-          <Field label="Website" htmlFor="acct-site">
-            <input id="acct-site" className="gl-input" placeholder="https://" value={website} onChange={(e) => setWebsite(e.target.value)} />
-          </Field>
         </div>
       </Card>
 

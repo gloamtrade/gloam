@@ -75,6 +75,7 @@ import {
 } from "@/lib/payroll";
 import { holdsPendingPayment } from "@/lib/payrollStore";
 import { walletErrorForPeople } from "@/lib/walletErrors";
+import { useProverWarm } from "@/hooks/useProverWarm";
 import {
   cadenceLabel,
   dayLabel,
@@ -341,10 +342,15 @@ function Rail({
 
 const NO_BATCHES: PayrollBatch[] = [];
 
+/** What a payroll run proves: one private payment per person. */
+const PAYROLL_CIRCUITS = ["transfer"] as const;
+
 export function PayrollView() {
   const reduce = useReducedMotion();
   const { address, isConnected, chainId: walletChainId, demo } = useAppAccount();
   const { network, networkKey } = useNetwork();
+  // the prover's files on hand before a run starts
+  useProverWarm(network, PAYROLL_CIRCUITS, isConnected && !demo);
   const pool = network.pool;
   const { open, refresh: refreshNotes } = useLocalShieldNotes(address);
   // Runs are the signed-in account's own (lib/accountScope): read once its account is bound, gone on sign out.

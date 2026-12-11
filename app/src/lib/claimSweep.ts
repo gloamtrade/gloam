@@ -55,7 +55,7 @@ import {
   relayFor,
   relayPreferred,
   relayTransfer,
-  waitForTx,
+  waitForReceipt,
 } from "./relay/client";
 import { publicClientFor } from "./rhClient";
 import { dataKeyLocked, getAllNotes, noteOwnerProblem, syncFromDisk, unlockNoteVault } from "./noteVault";
@@ -154,6 +154,12 @@ export type ClaimEnv = {
   /** Where a commitment sits in the vault tree, once it is there. */
   leafIndexOf: (commitment: Hex) => Promise<number | undefined>;
   /**
+   * Look up a landed note's leaf index after the secure returns, not before it
+   * (the app: a spend reads the tree itself while it is missing). Left out: the
+   * secure waits for it.
+   */
+  leafIndexLater?: boolean;
+  /**
    * A spend and a commitment read at one block, so two answers from nodes a
    * block apart can't call a move that landed dead. Null fields: unread.
    */
@@ -249,7 +255,8 @@ export function appClaimEnv(onStage?: (text: string) => void, net: GloamNetwork 
       },
       waitForReceipt: async (hash) => {
         onStage?.("Waiting for it to land…");
-        return { status: await waitForTx(hash, undefined, client) };
+        // with its logs: the vault's own event for the fresh note settles it without one more read
+        return waitForReceipt(hash, undefined, client);
       },
     },
     prove: async (input) => {
@@ -258,6 +265,8 @@ export function appClaimEnv(onStage?: (text: string) => void, net: GloamNetwork 
     },
     relay: relayTransfer,
     leafIndexOf: async (commitment) => (await findLeaf(client, net, commitment).catch(() => null))?.idx,
+    // a secure shows as done once it landed: the tree is read for its leaf after that
+    leafIndexLater: true,
     stateAt: (nullifier, commitment) => readStateAt(client, pool!, nullifier, commitment),
     escrowWaiting: async (n, block) => {
       if (!n.sweptFrom) return false;
@@ -328,16 +337,20 @@ async function nullifierOf(n: LocalNote): Promise<Hex> {
 
 /** The move landed: count the fresh note and retire the claimed one. */
 async function finalize(env: ClaimEnv, fresh: LocalNote, txHash: Hex | null) {
-  const leafIndex = await env.leafIndexOf(fresh.commitment);
   // on disk before this returns: a restore or another tab that reads the store next must see the move
   await updateLocalNote(fresh.id, {
     // counted again even if an earlier sync gave it up (a refund that landed late)
     status: "open",
     sweepPending: false,
-    ...(leafIndex != null ? { leafIndex } : {}),
     ...(txHash ? { txHash } : {}),
   });
   if (fresh.sweptFrom) await updateLocalNote(fresh.sweptFrom.id, { status: "recovered", secured: true });
+  // where it sits in the tree: only needed to spend it, which reads the tree while it is missing
+  const leaf = env
+    .leafIndexOf(fresh.commitment)
+    .then((leafIndex) => (leafIndex != null ? updateLocalNote(fresh.id, { leafIndex }) : undefined))
+    .catch(() => {});
+  if (!env.leafIndexLater) await leaf;
 }
 
 /**

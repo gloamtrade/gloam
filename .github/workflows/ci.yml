@@ -92,6 +92,9 @@ jobs:
         working-directory: app
         run: |
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-pq-swap.mts
+          # how soon the flows see a receipt, step counts and proof times in the copy, a split's
+          # path reused, a swap's reads and proofs run together with its escrow check still first
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-flow-speed.mts
           # the read-back of the routers on chain (scripts/check-pq-routers-live.mts) against a stand-in chain
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-check-pq-routers.mts
 
@@ -110,6 +113,8 @@ jobs:
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-swaps.mts
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-remove.mts
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-admin-batch.mts
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-profile.mts
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-sent.mts
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-networks.mts
           NEXT_PUBLIC_ELYSIUM_ENABLED=0 ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-networks.mts
           NEXT_PUBLIC_SHOW_TESTNETS=1 NEXT_PUBLIC_BNB_ENABLED=1 NEXT_PUBLIC_BNB_POOL=0x89d3042390204f57b8b4F8949D3c2203E4002164 NEXT_PUBLIC_BNB_DEPLOY_BLOCK=134431196 NEXT_PUBLIC_BNB_LIVE_SINCE="19 November 2026" ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-networks.mts

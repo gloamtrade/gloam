@@ -14,6 +14,7 @@
  */
 import { erc20Abi, type Address, type Hex } from "viem";
 import { displayAmount } from "./amountShort";
+import { receiptPollMs } from "./receiptPoll";
 import type { Config } from "wagmi";
 import { getAccount, getTransactionReceipt, readContract, sendTransaction, switchChain, waitForTransactionReceipt } from "wagmi/actions";
 import type { GloamChainId } from "./networks";
@@ -51,7 +52,7 @@ export function wagmiPayActions(config: Config): PayActions {
     send: (tx) => sendTransaction(config, { ...tx, chainId: tx.chainId as GloamChainId }),
     // wagmi throws on a reverted receipt, with a reason decoded from raw bytes: read it plainly then
     receipt: (hash, chainId) =>
-      waitForTransactionReceipt(config, { hash, chainId: chainId as GloamChainId }).catch(async (e) => {
+      waitForTransactionReceipt(config, { hash, chainId: chainId as GloamChainId, pollingInterval: receiptPollMs(chainId) }).catch(async (e) => {
         const plain = await getTransactionReceipt(config, { hash, chainId: chainId as GloamChainId }).catch(() => null);
         if (plain) return plain;
         throw e;
