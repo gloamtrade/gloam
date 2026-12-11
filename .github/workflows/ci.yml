@@ -261,6 +261,15 @@ jobs:
         run: |
           ../mcp/node_modules/.bin/tsx scripts/selftest-payroll-import.mts
 
+      # Payroll for the books (lib/accountingExport, lib/accounting, app/api/accounting): the
+      # QuickBooks and Xero journal files to the byte; with NEXT_PUBLIC_ACCOUNTING_CONNECT off,
+      # every route a 404; sign-in state and cookie checks; tokens encrypted at rest; refresh;
+      # posting against mocked sandbox APIs; disconnect. No network.
+      - name: App accounting self-tests
+        working-directory: app
+        run: |
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-accounting.mts
+
       # Every token amount the app shows: two places, cut down and never rounded up,
       # "<0.01" for dust, "0.00" for zero, thousands separators, 6- and 18-decimal
       # tokens and bigints (lib/amountShort, lib/shield formatAssetAmount), and the

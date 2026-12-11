@@ -23,6 +23,7 @@ import { useApprovalCheck, usePayrollApprovals } from "./payroll/usePayrollAppro
 import type { ApprovalAsk } from "@/lib/payrollApprovalStore";
 import { nameChangeMessage, usePayrollNames } from "./payroll/usePayrollNames";
 import { PayrollImport, type ImportedList } from "./payroll/PayrollImport";
+import { BooksDialog } from "./payroll/BooksDialog";
 import { RelayToggle } from "./RelayToggle";
 import { TokenLogo } from "./TokenLogo";
 import { Select } from "@/components/ui/Select";
@@ -544,6 +545,29 @@ export function PayrollView() {
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   /** The finished run whose total is being proven (the Prove the total dialog). */
   const [proving, setProving] = useState<PayrollBatch | null>(null);
+  /** The finished run going to QuickBooks or Xero (the For your books dialog). */
+  const [booksFor, setBooksFor] = useState<PayrollBatch | null>(null);
+  /** How connecting QuickBooks or Xero went, after its sign-in sends the browser back. */
+  const [booksNote, setBooksNote] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Back from QuickBooks or Xero (lib/accounting): say how it went, once, and tidy the URL.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const outcome = url.searchParams.get("books");
+    if (!outcome) return;
+    const name = url.searchParams.get("with") === "xero" ? "Xero" : "QuickBooks";
+    const lines: Record<string, string> = {
+      connected: `${name} is connected. Open a paid run and choose For your books to post it.`,
+      denied: `${name} wasn't connected: the sign-in was cancelled.`,
+      expired: `${name} wasn't connected: the sign-in ran out, or finished in another browser. Try again.`,
+      failed: `${name} wasn't connected. Try again.`,
+    };
+    url.searchParams.delete("books");
+    url.searchParams.delete("with");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    const line = lines[outcome];
+    if (line) queueMicrotask(() => setBooksNote({ ok: outcome === "connected", text: line }));
+  }, []);
   const stopRef = useRef(false);
 
   // An open run belongs to its network: its claim links, explorer links and labels are
@@ -1026,6 +1050,18 @@ export function PayrollView() {
     />
   ) : null;
 
+  const booksNode = booksFor ? (
+    <BooksDialog
+      key={booksFor.id}
+      batch={booksFor}
+      symbol={assetOptions.find((o) => o.address === booksFor.asset)?.symbol ?? token.symbol}
+      decimals={assetDecimals(booksFor.asset)}
+      fiat={fiatByAsset.get(booksFor.asset.toLowerCase()) ?? null}
+      demo={demo}
+      onClose={() => setBooksFor(null)}
+    />
+  ) : null;
+
   const editorNode = editor ? (
     <ScheduleEditor
       key={editor.base.id}
@@ -1255,6 +1291,10 @@ export function PayrollView() {
                     <Icon name="download" />
                     Download results
                   </button>
+                  <button type="button" onClick={() => setBooksFor(b)} aria-haspopup="dialog" className="btn btn-ghost btn-block">
+                    <Icon name="file" />
+                    For your books
+                  </button>
                   {!runSched && (
                     <button type="button" onClick={() => repeatRun(b)} className="btn btn-ghost btn-block">
                       <ScheduleIcon name="repeat" />
@@ -1305,6 +1345,7 @@ export function PayrollView() {
         )}
         {editorNode}
         {proveNode}
+        {booksNode}
       </div>
     );
   }
@@ -1318,6 +1359,25 @@ export function PayrollView() {
 
   return (
     <div className="space-y-5 lg:space-y-6">
+      {booksNote && (
+        <div
+          role="status"
+          className={`flex items-start gap-2.5 rounded-[14px] py-1.5 pl-4 pr-1.5 text-[13px] leading-relaxed ${
+            booksNote.ok ? "bg-sealed-soft text-sealed" : "bg-warn-soft text-warn"
+          }`}
+        >
+          <Icon name={booksNote.ok ? "check" : "alert"} className="mt-[11px] h-4 w-4 shrink-0" />
+          <span className="min-w-0 flex-1 break-words py-2">{booksNote.text}</span>
+          <button
+            type="button"
+            onClick={() => setBooksNote(null)}
+            aria-label="Dismiss"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            <ScheduleIcon name="x" />
+          </button>
+        </div>
+      )}
       {approvals.linkResult && (
         <div
           role="status"
