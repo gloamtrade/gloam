@@ -134,7 +134,7 @@ export function ApprovalBox({
               <span className="block text-[13px] text-foreground">Show each line</span>
               <span className="block text-[12px] leading-relaxed text-mute">
                 {ask.withLines
-                  ? "The link carries every name, address and amount. Send it only to your approver."
+                  ? "The link carries every name, address and amount. Send it to your approver and no one else."
                   : "Off. The link shows the total and the number of people."}
               </span>
             </span>
@@ -174,7 +174,8 @@ export function ApprovalBox({
         </>
       )}
 
-      {result && (
+      {/* a pasted reply that was taken shows as the state above; only one that wasn't needs a line here */}
+      {result && state === "waiting" && (
         <p role="status" className={`mt-2 text-[12.5px] leading-relaxed ${result.ok ? "text-sealed" : "text-warn"}`}>
           {result.message}
         </p>

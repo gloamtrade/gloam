@@ -207,16 +207,23 @@ export function usePayrollApprovals({ demo }: { demo: boolean }) {
    * The latest list sent for approval from this network and vault, and whether
    * `candidate` (the list as it is now) is that same run.
    */
+  /** The latest list sent for approval from this network, vault and payer. */
+  const latestDraftAsk = useCallback(
+    (where: Pick<PayrollBatch, "chainId" | "pool" | "employer">): ApprovalAsk | null =>
+      state.asks.find(
+        (x) =>
+          x.source === "draft" &&
+          x.batch.chainId === where.chainId &&
+          x.batch.pool.toLowerCase() === where.pool.toLowerCase() &&
+          x.batch.employer.toLowerCase() === where.employer.toLowerCase()
+      ) ?? null,
+    [state.asks]
+  );
+
   const askForDraft = useCallback(
     (candidate: PayrollBatch | null): { ask: ApprovalAsk; matches: boolean } | null => {
       if (!candidate) return null;
-      const a = state.asks.find(
-        (x) =>
-          x.source === "draft" &&
-          x.batch.chainId === candidate.chainId &&
-          x.batch.pool.toLowerCase() === candidate.pool.toLowerCase() &&
-          x.batch.employer.toLowerCase() === candidate.employer.toLowerCase()
-      );
+      const a = latestDraftAsk(candidate);
       if (!a) return null;
       let matches = false;
       try {
@@ -226,7 +233,7 @@ export function usePayrollApprovals({ demo }: { demo: boolean }) {
       }
       return { ask: a, matches };
     },
-    [state.asks]
+    [latestDraftAsk]
   );
 
   // ------------------------------------------------------------ replies
@@ -262,17 +269,29 @@ export function usePayrollApprovals({ demo }: { demo: boolean }) {
     [keepReply, reload]
   );
 
-  // A reply link opened here (#approval=…): taken once the account's approvals are read, then cleared from the address bar.
+  // A reply link opened here (#approval=…), on load or pasted into this tab's address bar: taken
+  // once the account's approvals are read, then cleared from the address bar.
   const [linkResult, setLinkResult] = useWalletState<ReplyResult | null>(on ? shownAccount : null, null);
   useEffect(() => {
-    if (!on || !loaded || typeof window === "undefined") return;
-    const hash = window.location.hash;
-    if (!hasReply(hash)) return;
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    void keepReply(hash).then(async (r) => {
-      take(await loadApprovals());
-      setLinkResult(r);
-    });
+    if (!on || !loaded) return;
+    let live = true;
+    const fromHash = () => {
+      const hash = window.location.hash;
+      if (!hasReply(hash)) return;
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      void keepReply(hash).then(async (r) => {
+        const s = await loadApprovals();
+        if (!live) return;
+        take(s);
+        setLinkResult(r);
+      });
+    };
+    fromHash();
+    window.addEventListener("hashchange", fromHash);
+    return () => {
+      live = false;
+      window.removeEventListener("hashchange", fromHash);
+    };
   }, [on, loaded, keepReply, take, setLinkResult]);
 
   /** "@ada" when a listed name is pinned to this wallet, else the short address. */
@@ -304,6 +323,7 @@ export function usePayrollApprovals({ demo }: { demo: boolean }) {
     cancelAsk,
     askForRun,
     askForDraft,
+    latestDraftAsk,
     takeReply,
     linkResult,
     clearLinkResult: () => setLinkResult(null),

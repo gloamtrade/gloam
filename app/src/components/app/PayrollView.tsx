@@ -20,6 +20,7 @@ import { useSchedules } from "./payroll/useSchedules";
 import { ApprovalBox, approvalState, askLink } from "./payroll/ApprovalBox";
 import { ApprovalsCard } from "./payroll/ApprovalsCard";
 import { useApprovalCheck, usePayrollApprovals } from "./payroll/usePayrollApprovals";
+import type { ApprovalAsk } from "@/lib/payrollApprovalStore";
 import { nameChangeMessage, usePayrollNames } from "./payroll/usePayrollNames";
 import { RelayToggle } from "./RelayToggle";
 import { TokenLogo } from "./TokenLogo";
@@ -846,6 +847,31 @@ export function PayrollView() {
     }
   }
 
+  /** A list sent for approval, back in the draft (opened in another tab, or after a reload): as it was asked. */
+  function openAsk(a: ApprovalAsk) {
+    const b = a.batch;
+    setAsset(b.asset);
+    // a Gloam name goes back as the name, so the list reads the address it holds now, as when it was asked
+    setCsv(
+      scheduleCsv(
+        b.rows.map((r) => ({
+          name: r.name,
+          recipient: r.payName ? `@${r.payName}` : r.recipient,
+          kind: r.kind,
+          amount: r.amount,
+          ...(r.note ? { note: r.note } : {}),
+        })),
+        b.asset
+      )
+    );
+    setFile(null);
+    setPasteOpen(false);
+    setViewMode("you");
+    setTitle(b.title);
+    setFromSchedule(b.scheduleId && b.payday ? { id: b.scheduleId, payday: b.payday } : null);
+    if (fileRef.current) fileRef.current.value = "";
+  }
+
   /** Run now: put the schedule's list in the normal run flow, linked so the cap applies. */
   function runSchedule(s: PayrollSchedule) {
     const st = scheduleState(s, today);
@@ -1267,20 +1293,29 @@ export function PayrollView() {
         >
           <Icon name={approvals.linkResult.ok ? "check" : "alert"} className="mt-0.5 h-4 w-4 shrink-0" />
           <span className="min-w-0 flex-1 break-words">{approvals.linkResult.message}</span>
-          {approvals.linkResult.source === "run" &&
-            batches.some((x) => x.id === approvals.linkResult?.runId) && (
+          {(() => {
+            const id = approvals.linkResult.runId;
+            const run = approvals.linkResult.source === "run" ? batches.find((x) => x.id === id) : undefined;
+            // a list already on screen needs no button to open it
+            const asked =
+              approvals.linkResult.source === "draft" && !(draftAsk?.matches && draftAsk.ask.batch.id === id)
+                ? approvals.asks.find((x) => x.batch.id === id)
+                : undefined;
+            if (!run && !asked) return null;
+            return (
               <button
                 type="button"
                 onClick={() => {
-                  const run = batches.find((x) => x.id === approvals.linkResult?.runId);
                   if (run) setActive(run);
+                  else if (asked) openAsk(asked);
                   approvals.clearLinkResult();
                 }}
-                className="-my-1 shrink-0 font-medium underline underline-offset-2"
+                className="-my-2 inline-flex min-h-10 shrink-0 items-center font-medium underline underline-offset-2"
               >
                 Open the run
               </button>
-            )}
+            );
+          })()}
           <button
             type="button"
             onClick={approvals.clearLinkResult}
@@ -1834,6 +1869,23 @@ export function PayrollView() {
               {!blocker && validRows.length === 0 && (
                 <p className="mt-2.5 text-center text-[12.5px] text-mute">Add your team first, from a CSV or a pasted list.</p>
               )}
+              {approvals.on && validRows.length === 0 && address && pool && (() => {
+                const asked = approvals.latestDraftAsk({ chainId: network.chainId, pool, employer: address });
+                if (!asked) return null;
+                return (
+                  <div className="mt-4 flex items-center justify-between gap-3 rounded-[14px] border border-line py-2 pl-4 pr-2">
+                    <span className="min-w-0">
+                      <span className="block truncate text-[13.5px] text-foreground">{asked.batch.title}</span>
+                      <span className="block text-[12.5px] text-mute">
+                        {!asked.reply ? "Sent for approval" : asked.reply.decision === "approve" ? "Approval back" : "Rejected"}
+                      </span>
+                    </span>
+                    <button type="button" onClick={() => openAsk(asked)} className="btn btn-ghost btn-sm h-10 shrink-0">
+                      Open
+                    </button>
+                  </div>
+                );
+              })()}
               {badCount > 0 && validRows.length > 0 && (
                 <p className="mt-2 text-center text-[12.5px] text-warn">
                   {badCount} {badCount === 1 ? "line" : "lines"} will be skipped until fixed.
