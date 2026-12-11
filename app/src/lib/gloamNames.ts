@@ -101,6 +101,16 @@ export const gloamNamesAbi = [
     ],
     outputs: [],
   },
+  {
+    type: "function",
+    name: "transferName",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "name", type: "string" },
+      { name: "to", type: "address" },
+    ],
+    outputs: [],
+  },
 ] as const;
 
 /** GloamNamesPQ: the registry's record plus the ML-KEM-768 key, and the holder's two writes. */
