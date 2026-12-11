@@ -52,6 +52,7 @@ import { readCreatorFees, type CreatorFees } from "./creatorFees";
 import { MAINNET_LAUNCH_MS } from "./mainnet";
 import { errText, getLogsSafe } from "./logRange";
 import { EVERY_SWAP_ROUTER } from "./vaultSwap";
+import { RELAY_DEPOSIT_ROUTERS } from "./bridge";
 import { addChainPeople } from "./peopleStore";
 import { hasUiMultiplier, holdableTokens, SWAP_LANDABLE, swapTokenPrice } from "./vaultAssets";
 import { dailyMeans, priceAt, usdSeries } from "./priceHistory";
@@ -484,17 +485,18 @@ async function gated<T>(chainId: number, call: () => Promise<T>): Promise<T> {
 
 /**
  * Relay's router makes every private-bridge deposit (lib/bridge
- * privateBridgeable), so its address is not a person's wallet: such a deposit
- * counts as money in, but not as a wallet or a depositor. The same goes for a
- * private swap (lib/vaultSwap): its router puts the new note in, and the note
- * it spends goes out to a one-time escrow in the same transaction. Every router
- * counts, not only the one in use: its past deposits are still a router's.
+ * privateBridgeable, RELAY_DEPOSIT_ROUTERS), so its address is not a person's
+ * wallet: such a deposit counts as money in, but not as a wallet or a
+ * depositor. The same goes for a private swap (lib/vaultSwap): its router puts
+ * the new note in, and the note it spends goes out to a one-time escrow in the
+ * same transaction. Every router counts, not only the one in use: its past
+ * deposits are still a router's.
  */
-const RELAY_ROUTER = "0xb92fe925dc43a0ecde6c8b1a2709c170ec4fff4f";
+const RELAY_ROUTERS = new Set(RELAY_DEPOSIT_ROUTERS);
 const SWAP_ROUTERS = new Set(EVERY_SWAP_ROUTER.map((a) => a.toLowerCase()));
 function depositor(from: string | undefined): string | undefined {
   const w = from?.toLowerCase();
-  return w === RELAY_ROUTER || (w && SWAP_ROUTERS.has(w)) ? undefined : w;
+  return w && (RELAY_ROUTERS.has(w) || SWAP_ROUTERS.has(w)) ? undefined : w;
 }
 
 function ranges(from: bigint, to: bigint, step: bigint): [bigint, bigint][] {

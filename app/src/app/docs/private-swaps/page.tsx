@@ -631,7 +631,7 @@ export default function DocsPrivateSwapsPage() {
       </p>
       <ul>
         <li>
-          SDK (<code>@gloamtrade/sdk</code> {PQ ? `0.15.0 or later on the post-quantum vaults${NEW_BNB ? ", BNB Chain from the release after 0.15.0" : ""}` : "0.5.0"}): <code>quoteSwap</code>, <code>buildSwapIntent</code>,{" "}
+          SDK (<code>@gloamtrade/sdk</code> {PQ ? "0.15.0 or later on the post-quantum vaults" : "0.5.0"}): <code>quoteSwap</code>, <code>buildSwapIntent</code>,{" "}
           <code>sendSwap</code>, and <code>readSwapOutcome</code>, <code>buildSwapRefund</code> and{" "}
           <code>buildSwapExit</code> to always get the money back. See the{" "}
           <a href="https://github.com/gloamtrade/gloam/tree/main/packages/sdk#private-swaps">SDK README</a>.
@@ -642,7 +642,7 @@ export default function DocsPrivateSwapsPage() {
           <Link href="/docs/partners#swaps">the partner API</Link>.
         </li>
         <li>
-          MCP server (<code>@gloamtrade/mcp</code>{PQ ? ` 0.16.0 or later on the post-quantum vaults${NEW_BNB ? ", BNB Chain from the release after 0.16.0" : ""}` : ""}): <code>gloam_swap_quote</code>,{" "}
+          MCP server (<code>@gloamtrade/mcp</code>{PQ ? " 0.16.0 or later on the post-quantum vaults" : ""}): <code>gloam_swap_quote</code>,{" "}
           <code>gloam_execute_private_swap</code> (proved on your machine, sent through the relay, under
           the agent&apos;s spending limits) and <code>gloam_finish_swap</code>. The hosted server quotes only.
         </li>

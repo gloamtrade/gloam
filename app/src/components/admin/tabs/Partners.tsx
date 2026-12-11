@@ -2,18 +2,18 @@
 
 /**
  * The partner program, top to bottom: four figures, one table with every
- * partner and the program's total, the chosen partner's facts and actions
- * (name in links, messages, remove) over their breakdown, codes and addresses,
- * then the on-chain match.
+ * partner and the program's total (each row with Approve while something waits,
+ * and Delete), the chosen partner's facts and actions (name in links, messages,
+ * remove, delete) over their breakdown, codes and addresses, then the on-chain match.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { HowItWorks } from "@/components/ui/HowItWorks";
 import { PartnerMark, siteLabel, xProfileUrl } from "@/components/partners/PartnerMark";
 import { BusyLabel } from "@/components/ui/Spinner";
 import { shortAddress } from "@/lib/chain";
 import { feeChainsSet } from "@/lib/partnerNetworks";
 import { AdminBackfill, AdminPartnerDetail } from "../AdminPartnerDetail";
-import { useAdminResource, type Env } from "../data";
+import { useAdminResource, waitsForApproval, type Env } from "../data";
 import { fmtUsd, fmtUsdBig, n } from "../format";
 import { BigFigures, CsvLink, DataTable, LoadError, Note, Notice, Panel, PanelSkeleton } from "../ui";
 
@@ -93,6 +93,37 @@ const pct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
 /** A small pill button for a partner's actions. */
 const chip = "inline-flex h-8 items-center rounded-full border px-3 text-[12.5px] transition-colors disabled:opacity-50";
 
+/** What one Approve click approves, in words. */
+function approveWords(p: AdminPartner): string {
+  const what = [p.nameAwaitingApproval ? `the name "${p.name}"` : "", p.relayApproved ? "" : "messages"].filter(Boolean);
+  return `Approve ${what.join(" and ")}`;
+}
+
+type Saved = Partial<Pick<AdminPartner, "relayApproved" | "approvedName" | "nameAwaitingApproval" | "hidden" | "logo">>;
+
+type Envelope<T> = { ok?: boolean; data?: T; error?: { message?: string } };
+
+/** One admin change to a partner (POST /api/partners/admin). Throws an Error that says what went wrong. */
+async function postPartner<T>(body: Record<string, unknown>, failed: string, offline: string): Promise<T> {
+  let r: Response;
+  try {
+    r = await fetch("/api/partners/admin", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error(offline);
+  }
+  const json = (await r.json().catch(() => null)) as Envelope<T> | null;
+  if (!r.ok || !json?.ok || !json.data) throw new Error(json?.error?.message ?? `${failed} (${r.status})`);
+  return json.data;
+}
+
+/** "1 key", "3 keys". */
+const plural = (count: number, one: string, many = `${one}s`) => `${n(count)} ${count === 1 ? one : many}`;
+
 /** What is approved, waiting or hidden, said in words after the name. */
 function statusWords(p: AdminPartner): string[] {
   return [
@@ -103,6 +134,61 @@ function statusWords(p: AdminPartner): string[] {
 }
 
 const LOGO_WORDS: Record<"x" | "site" | "upload", string> = { x: "From their X profile", site: "From their website", upload: "Uploaded by them" };
+
+/**
+ * The in-page check before a delete: what goes, that it can't be undone, and a
+ * second button that deletes. Takes focus when it opens, so a keyboard and a
+ * screen reader land on it.
+ */
+function DeleteConfirm({ p, busy, onDelete, onCancel }: { p: AdminPartner; busy: boolean; onDelete: () => void; onCancel: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    box.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
+    box.current?.focus({ preventScroll: true });
+  }, []);
+  const keys = p.activeKeys;
+  const codes = p.liveCodes ?? 0;
+  const addrs = p.addresses?.total ?? 0;
+  return (
+    <div
+      ref={box}
+      tabIndex={-1}
+      role="group"
+      aria-labelledby={`delete-${p.id}-title`}
+      className="mt-4 rounded-[14px] border border-danger/40 bg-danger-soft px-4 py-4 text-[13.5px] leading-relaxed text-foreground outline-none focus-visible:ring-2 focus-visible:ring-danger/40"
+    >
+      <p id={`delete-${p.id}-title`} className="font-medium">
+        Delete {p.name} for good?
+      </p>
+      <p className="mt-1 text-soft">This deletes, from Gloam&apos;s records:</p>
+      <ul className="mt-1 list-disc pl-5 text-soft">
+        <li>the account, its profile and logo</li>
+        <li>
+          its API keys and link codes, which stop working at once ({plural(keys, "active key")}, {plural(codes, "live code")})
+        </li>
+        <li>its receiving addresses ({n(addrs)})</li>
+        <li>its activity, transaction log, fees and counters</li>
+      </ul>
+      <p className="mt-2 text-soft">
+        It can&apos;t be undone. On-chain history stays. The owner wallet ({shortAddress(p.owner, 4)}) can sign up again as a new account.
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onDelete}
+          className={`${chip} border-danger bg-danger text-white hover:opacity-90 dark:text-background`}
+        >
+          <BusyLabel busy={busy}>Delete for good</BusyLabel>
+        </button>
+        <button type="button" disabled={busy} onClick={onCancel} className={`${chip} border-transparent text-mute hover:text-foreground`}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function Fact({ k, children }: { k: string; children: ReactNode }) {
   return (
@@ -117,7 +203,7 @@ export function PartnersTab({ tier }: { tier: Env }) {
   const res = useAdminResource<PartnersPayload>(partnersUrl(tier), "Partners");
   const [saving, setSaving] = useState<string | null>(null);
   /** Which button of that partner is saving, for its spinner. */
-  const [savingWhat, setSavingWhat] = useState<"relay" | "name" | "remove" | "hidden" | "logo" | null>(null);
+  const [savingWhat, setSavingWhat] = useState<"relay" | "name" | "remove" | "hidden" | "logo" | "approve" | "delete" | null>(null);
   /** Hidden accounts (test accounts) show in the table only when asked. */
   const [showHidden, setShowHidden] = useState(false);
   const [logoNote, setLogoNote] = useState<string | null>(null);
@@ -125,7 +211,11 @@ export function PartnersTab({ tier }: { tier: Env }) {
   const [open, setOpen] = useState<string | null>(null);
   /** The account whose Remove was clicked once: a second click removes it. */
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  /** The account whose Delete was clicked, and where: its row in the list, or its open panel. */
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; from: "row" | "panel" } | null>(null);
   const [removedNote, setRemovedNote] = useState<string | null>(null);
+  /** What went wrong with a row's own button (Approve, Delete), shown under the list. */
+  const [rowErr, setRowErr] = useState<string | null>(null);
 
   // a partner picked in the table opens under it: bring its panel into view
   useEffect(() => {
@@ -172,6 +262,81 @@ export function PartnersTab({ tier }: { tier: Env }) {
     }
   };
 
+  /** A partner's row as the server now has it. */
+  const applySaved = (id: string, saved: Saved, hiddenChanged = false) =>
+    res.mutate((d) => ({
+      ...d,
+      partners: d.partners.map((q) =>
+        q.id === id
+          ? {
+              ...q,
+              relayApproved: saved.relayApproved === true,
+              approvedName: saved.approvedName ?? null,
+              nameAwaitingApproval: saved.nameAwaitingApproval,
+              hidden: hiddenChanged ? saved.hidden === true : q.hidden,
+              logo: saved.logo === undefined ? q.logo : saved.logo,
+            }
+          : q
+      ),
+    }));
+
+  /**
+   * Approve on a row: what the account waits for, in one click, through the same calls
+   * as the panel's buttons. The name first (it can be refused: renamed since the list
+   * loaded, or not a plain name), then messages; a refusal stops there and says why.
+   */
+  const approve = async (p: AdminPartner) => {
+    setSaving(p.id);
+    setSavingWhat("approve");
+    setRowErr(null);
+    setSaveErr(null);
+    try {
+      if (p.nameAwaitingApproval) {
+        const d = await postPartner<{ partner?: Saved }>({ id: p.id, approveName: true, name: p.name }, "Approving the name failed", "Network error approving the name");
+        applySaved(p.id, d.partner ?? {});
+      }
+      if (!p.relayApproved) {
+        const d = await postPartner<{ partner?: Saved }>({ id: p.id, relayApproved: true }, "Approving messages failed", "Network error approving messages");
+        applySaved(p.id, d.partner ?? {});
+      }
+    } catch (e) {
+      setRowErr(`${p.name}: ${e instanceof Error ? e.message : "Approving failed"}`);
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  /** Deletes an account for good (lib/partnerDelete), after the in-page check. */
+  const del = async (p: AdminPartner, from: "row" | "panel") => {
+    setSaving(p.id);
+    setSavingWhat("delete");
+    setRowErr(null);
+    setSaveErr(null);
+    setRemovedNote(null);
+    try {
+      const d = await postPartner<{ deleted?: { keys?: number; codes?: number; addresses?: number; activity?: number } }>(
+        { id: p.id, delete: true },
+        "Deleting failed",
+        "Network error deleting the partner"
+      );
+      const x = d.deleted ?? {};
+      setRemovedNote(
+        `Deleted ${p.name} for good: ${plural(x.keys ?? 0, "key")}, ${plural(x.codes ?? 0, "link code")}, ${plural(x.addresses ?? 0, "address", "addresses")} and ${plural(x.activity ?? 0, "activity record")}. The wallet can sign up again.`
+      );
+      setConfirmDelete(null);
+      res.mutate((dd) => ({ ...dd, partners: dd.partners.filter((q) => q.id !== p.id) }));
+      setOpen((o) => (o === p.id ? null : o));
+      // the program's totals no longer count it
+      res.reload();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Deleting failed";
+      if (from === "panel") setSaveErr(msg);
+      else setRowErr(`${p.name}: ${msg}`);
+    } finally {
+      setSaving(null);
+    }
+  };
+
   /**
    * Approves an account for the relay's larger message budget, or its name to show in
    * links, or takes either back; hides it from the list or shows it; or looks for its logo again.
@@ -185,48 +350,15 @@ export function PartnersTab({ tier }: { tier: Env }) {
     setSaveErr(null);
     setLogoNote(null);
     try {
-      const r = await fetch("/api/partners/admin", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, ...change }),
-      });
-      const json = (await r.json().catch(() => null)) as {
-        ok?: boolean;
-        data?: {
-          partner?: Partial<Pick<AdminPartner, "relayApproved" | "approvedName" | "nameAwaitingApproval" | "hidden" | "logo">>;
-          found?: boolean;
-          kept?: string;
-        };
-        error?: { message?: string };
-      } | null;
-      if (!r.ok || !json?.ok) {
-        setSaveErr(json?.error?.message ?? `Saving failed (${r.status})`);
-        return;
-      }
-      const saved = json.data?.partner ?? {};
+      const data = await postPartner<{ partner?: Saved; found?: boolean; kept?: string }>({ id, ...change }, "Saving failed", "Network error saving the partner");
       if ("refreshLogo" in change) {
-        setLogoNote(json.data?.kept === "upload" ? "They uploaded their own logo; it stays." : json.data?.found ? "Logo updated." : "No logo found on their X profile or website.");
+        setLogoNote(data.kept === "upload" ? "They uploaded their own logo; it stays." : data.found ? "Logo updated." : "No logo found on their X profile or website.");
       }
-      res.mutate((d) => ({
-        ...d,
-        partners: d.partners.map((p) =>
-          p.id === id
-            ? {
-                ...p,
-                relayApproved: saved.relayApproved === true,
-                approvedName: saved.approvedName ?? null,
-                nameAwaitingApproval: saved.nameAwaitingApproval,
-                hidden: "hidden" in change ? saved.hidden === true : p.hidden,
-                logo: saved.logo === undefined ? p.logo : saved.logo,
-              }
-            : p
-        ),
-      }));
+      applySaved(id, data.partner ?? {}, "hidden" in change);
       // a hidden account leaves the program's totals, a shown one comes back into them
       if ("hidden" in change) res.reload();
-    } catch {
-      setSaveErr("Network error saving the partner");
+    } catch (e) {
+      setSaveErr(e instanceof Error ? e.message : "Saving failed");
     } finally {
       setSaving(null);
     }
@@ -250,23 +382,61 @@ export function PartnersTab({ tier }: { tier: Env }) {
     const xt = x.totals;
     const on = open === x.id;
     const words = statusWords(x);
+    const busy = saving === x.id;
+    const deleting = confirmDelete?.id === x.id && confirmDelete.from === "row";
     return [
-      <button
-        key="n"
-        type="button"
-        aria-expanded={on}
-        onClick={() => {
-          setOpen(on ? null : x.id);
-          setConfirmRemove(null);
-        }}
-        className={`group flex min-w-0 max-w-[240px] items-center gap-2.5 text-left ${x.hidden ? "opacity-60" : ""}`}
-      >
-        <PartnerMark name={x.name} src={x.logo?.url} size={28} />
-        <span className="flex min-w-0 flex-col items-start">
-          <span className={`max-w-full truncate text-[14px] underline-offset-4 group-hover:underline ${on ? "font-medium text-foreground underline" : "text-foreground"}`}>{x.name}</span>
-          <span className="max-w-full truncate text-[12px] text-faint">{[x.id, ...words].join(" · ")}</span>
+      <div key="n" className="flex items-center gap-3">
+        <button
+          type="button"
+          aria-expanded={on}
+          onClick={() => {
+            setOpen(on ? null : x.id);
+            setConfirmRemove(null);
+            setConfirmDelete((c) => (c?.from === "panel" ? null : c));
+          }}
+          className={`group flex w-[220px] min-w-0 items-center gap-2.5 text-left ${x.hidden ? "opacity-60" : ""}`}
+        >
+          <PartnerMark name={x.name} src={x.logo?.url} size={28} />
+          <span className="flex min-w-0 flex-col items-start">
+            <span className={`max-w-full truncate text-[14px] underline-offset-4 group-hover:underline ${on ? "font-medium text-foreground underline" : "text-foreground"}`}>{x.name}</span>
+            {/* the state first, so a narrow row still shows it once an approval lands; the id after */}
+            <span className="max-w-full truncate text-[12px] text-faint" title={[...words, x.id].join(" · ")}>
+              {[...words, x.id].join(" · ")}
+            </span>
+          </span>
+        </button>
+        {/* Delete keeps its place on every row; Approve sits before it while something waits */}
+        <span className="flex w-[144px] shrink-0 items-center justify-end gap-1.5">
+          {waitsForApproval(x) && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void approve(x)}
+              className={`${chip} border-line-strong bg-panel text-foreground hover:border-foreground`}
+              aria-label={`${approveWords(x)} for ${x.name}`}
+              title={`${approveWords(x)}.${x.nameAwaitingApproval ? " Check it is the partner's real name, not Gloam or another brand." : ""}`}
+            >
+              <BusyLabel busy={busy && savingWhat === "approve"}>Approve</BusyLabel>
+            </button>
+          )}
+          <button
+            type="button"
+            id={`delete-row-${x.id}`}
+            disabled={busy}
+            aria-expanded={deleting}
+            onClick={() => {
+              setRowErr(null);
+              setConfirmRemove(null);
+              setConfirmDelete(deleting ? null : { id: x.id, from: "row" });
+            }}
+            className={`${chip} ${deleting ? "border-danger text-danger" : "border-transparent text-mute hover:border-danger hover:text-danger"}`}
+            aria-label={`Delete ${x.name}`}
+            title="Deletes the account and its records for good. Asks first."
+          >
+            Delete
+          </button>
         </span>
-      </button>,
+      </div>,
       n(xt?.privatePayments),
       n(xt?.cashOuts),
       n(xt?.deposits),
@@ -321,10 +491,30 @@ export function PartnersTab({ tier }: { tier: Env }) {
           headers={["Partner", "Payments", "Cash outs", "Deposits", "Swaps", "Public volume", "Vault fees", "Fees charged", "Last payment"]}
           rows={listed.length ? [...rows, totalRow] : []}
           empty={data.backend === "none" ? "Partner storage is not configured (set Upstash Redis)." : "No partners yet"}
-          minWidth={960}
+          minWidth={1080}
           total
           label="Every partner"
         />
+        {(() => {
+          const target = confirmDelete?.from === "row" ? data.partners.find((x) => x.id === confirmDelete.id) : undefined;
+          return target ? (
+            <DeleteConfirm
+              key={target.id}
+              p={target}
+              busy={saving === target.id && savingWhat === "delete"}
+              onDelete={() => void del(target, "row")}
+              onCancel={() => {
+                setConfirmDelete(null);
+                document.getElementById(`delete-row-${target.id}`)?.focus();
+              }}
+            />
+          ) : null;
+        })()}
+        {rowErr && (
+          <p className="mt-3 text-[13px] text-danger" role="alert">
+            {rowErr}
+          </p>
+        )}
         {removedNote && (
           <p className="mt-3 text-[13px] text-foreground" role="status">
             {removedNote}
@@ -345,7 +535,14 @@ export function PartnersTab({ tier }: { tier: Env }) {
           title={p.name}
           sub={[p.id, ...statusWords(p)].join(" · ")}
           action={
-            <button type="button" onClick={() => setOpen(null)} className="btn btn-quiet btn-sm">
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(null);
+                setConfirmDelete((c) => (c?.from === "panel" ? null : c));
+              }}
+              className="btn btn-quiet btn-sm"
+            >
               Close
             </button>
           }
@@ -463,6 +660,21 @@ export function PartnersTab({ tier }: { tier: Env }) {
               <BusyLabel busy={saving === p.id && savingWhat === "hidden"}>{p.hidden ? "Show in list" : "Hide from list"}</BusyLabel>
             </button>
             <span className="flex-1" aria-hidden />
+            <button
+              type="button"
+              id={`delete-panel-${p.id}`}
+              disabled={saving === p.id}
+              aria-expanded={confirmDelete?.id === p.id && confirmDelete.from === "panel"}
+              onClick={() => {
+                setConfirmRemove(null);
+                setSaveErr(null);
+                setConfirmDelete((c) => (c?.id === p.id && c.from === "panel" ? null : { id: p.id, from: "panel" }));
+              }}
+              className={`${chip} ${confirmDelete?.id === p.id && confirmDelete.from === "panel" ? "border-danger text-danger" : "border-transparent text-mute hover:border-danger hover:text-danger"}`}
+              title="Deletes the account and its records for good. Asks first."
+            >
+              Delete
+            </button>
             {confirmRemove === p.id ? (
               <>
                 <span className="text-[12.5px] text-mute">Keys and links stop at once.</span>
@@ -477,7 +689,10 @@ export function PartnersTab({ tier }: { tier: Env }) {
               <button
                 type="button"
                 disabled={saving === p.id}
-                onClick={() => setConfirmRemove(p.id)}
+                onClick={() => {
+                  setConfirmDelete(null);
+                  setConfirmRemove(p.id);
+                }}
                 className={`${chip} border-transparent text-mute hover:border-danger hover:text-danger`}
                 title="Ends the account. Keys and links stop at once."
               >
@@ -485,6 +700,18 @@ export function PartnersTab({ tier }: { tier: Env }) {
               </button>
             )}
           </div>
+          {confirmDelete?.id === p.id && confirmDelete.from === "panel" && (
+            <DeleteConfirm
+              key={p.id}
+              p={p}
+              busy={saving === p.id && savingWhat === "delete"}
+              onDelete={() => void del(p, "panel")}
+              onCancel={() => {
+                setConfirmDelete(null);
+                document.getElementById(`delete-panel-${p.id}`)?.focus();
+              }}
+            />
+          )}
           {saveErr && (
             <p className="mt-3 text-[13px] text-danger" role="alert">
               {saveErr}
@@ -514,7 +741,9 @@ export function PartnersTab({ tier }: { tier: Env }) {
           "Messages: approved keys get the relay's larger message budget.",
           "Fee setting: per private payment, cash out, deposit. Users pay it on top, as one private payment to the partner's Gloam address, added by the app (links) or the partner's app (API key).",
           "Fees charged: counted once each fee's private payment landed, with the amount reported beside it. Amounts are hidden on chain.",
+          "Approve on a row: approves what the account waits for, its name in links and messages, in one click.",
           "Remove ends the account: keys and links stop, history is kept but not counted. Hide the name keeps the account.",
+          "Delete erases the account and its records for good: keys, codes, profile, logo, activity and counters. It asks first. The wallet can sign up again.",
           "Hide from list: a test account leaves the list and the program's totals. It keeps working; nothing is deleted.",
           "Logo: from the partner's X profile, else its website, or their own upload.",
           "Only public transaction facts are kept. Never a payer's wallet or IP.",

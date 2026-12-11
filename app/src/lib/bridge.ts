@@ -22,6 +22,7 @@
  * public/brand so a browser never calls a third party to draw them.
  */
 import { formatUnits, isAddress } from "viem";
+import { PQ_PROOF_MAX_BYTES, type ProofSystem } from "@gloamtrade/sdk";
 import { displayAmount, displayAmountText } from "./amountShort";
 import type { ChainFamily, GloamNetwork } from "./networks";
 import { ELYSIUM } from "./elysium";
@@ -411,6 +412,57 @@ export function walletBridgeTxs(
  */
 export function privateBridgeable(chain: BridgeChain): boolean {
   return chain.kind === "svm" || chain.kind === "evm";
+}
+
+/**
+ * Relay's routers on a vault's chain: an order's payment goes to one, which
+ * then runs the order's calls, so a private landing's deposit comes from it
+ * (Shielded's `from`), never from a person's wallet. 0x0729… is the one in use
+ * (every quote of 2026-12-11, and the private landings on Base's old vault since
+ * block 63,000,000); 0xb92f… made the earlier ones. Lowercase.
+ */
+export const RELAY_DEPOSIT_ROUTERS: readonly string[] = [
+  "0x0729e2a4716d9f7dd17858d5d504426d228697f7",
+  "0xb92fe925dc43a0ecde6c8b1a2709c170ec4fff4f",
+];
+
+/** A Groth16 shield proof, packed (the old vaults): 8 words. */
+export const GROTH16_SHIELD_PROOF_BYTES = 256;
+
+/**
+ * The least a post-quantum shield proof can be. Real ones are about 60 KB
+ * (59,680 to 61,472 bytes measured); anything at Groth16's size or near it is
+ * not one. The vault's verifier makes the real check.
+ */
+export const PQ_SHIELD_PROOF_MIN_BYTES = 1024;
+
+/**
+ * Whether `proof` (0x hex) has the shape of a shield proof for a vault that
+ * checks `system` proofs: exactly 256 bytes for Groth16, 1 KB to
+ * PQ_PROOF_MAX_BYTES for post-quantum. "old" is a Groth16-sized proof sent for
+ * a post-quantum vault: a page from before the move, which should reload.
+ */
+export function shieldProofShape(proof: unknown, system: ProofSystem): "ok" | "old" | "bad" {
+  if (typeof proof !== "string" || !proof.startsWith("0x") || proof.length % 2 !== 0) return "bad";
+  const bytes = (proof.length - 2) / 2;
+  const sized =
+    system === "pq" ? bytes >= PQ_SHIELD_PROOF_MIN_BYTES && bytes <= PQ_PROOF_MAX_BYTES : bytes === GROTH16_SHIELD_PROOF_BYTES;
+  // checked on the size first, so a junk body of megabytes is never scanned
+  if (!sized) return system === "pq" && bytes === GROTH16_SHIELD_PROOF_BYTES && /^0x[0-9a-fA-F]*$/.test(proof) ? "old" : "bad";
+  return /^0x[0-9a-fA-F]*$/.test(proof) ? "ok" : "bad";
+}
+
+/** Said when a page from before the post-quantum move sends its old proof. Nothing was ordered. */
+export const PRIVATE_BRIDGE_STALE_MESSAGE = "This page is out of date. Reload it and try again. Nothing moved.";
+
+/**
+ * How long the private route waits for Relay's quote. With a post-quantum
+ * shield call (about 61 KB) Relay runs the whole deposit before it prices it:
+ * quotes on 2026-12-11 took 2 to 27 s, against 5 to 10 s with a Groth16-sized
+ * call at the same hour (scripts/sim-pq-private-landing.mts).
+ */
+export function privateQuoteTimeoutMs(system: ProofSystem): number {
+  return system === "pq" ? 50_000 : 20_000;
 }
 
 /** One transaction an EVM wallet signs for a private bridge order. */

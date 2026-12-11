@@ -711,7 +711,8 @@ node -e 'console.log(require("./test/fixtures/router-pq.json").chains["56"].runt
 `app/scripts/selftest-sdk-swap-parity.mts`, `app/scripts/selftest-check-pq-routers.mts`
 `liveChains`) pin it. The pages, `/verify`, the hosted MCP and Glim follow the switch and
 `NEXT_PUBLIC_PQ_SWAPS` (they name BNB Chain only in a build that shows it,
-`NEXT_PUBLIC_BNB_ENABLED`). The SDK and the local MCP swap there from their next release.
+`NEXT_PUBLIC_BNB_ENABLED`). The SDK and the local MCP swap there from `@gloamtrade/sdk` 0.15.0 and `@gloamtrade/mcp`
+0.16.0, as on the other five.
 
 **First swaps.** One small swap each way, in Vault > Swap on BNB Chain, from a note in the
 post-quantum vault (add about 0.045 BNB there first, in Vault > Add). Read on chain on 11

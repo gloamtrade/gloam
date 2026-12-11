@@ -42,6 +42,8 @@
  *   removed:<id>            an admin removed this account (JSON; lib/partnerRemove): it reads as
  *                           no account from then on, and its past activity stays under its id
  *   removed-owner:<address> the wallet's last removed account, for the notice in the portal (JSON)
+ *                           (an admin can also delete an account for good, lib/partnerDelete: every
+ *                           key here and in the partner modules that names it goes)
  *   tx:<chainId>:<hash>     partner id that a transaction is attributed to
  *   txrec:<chainId>:<hash>  that partner and the record, so a claim can be moved (JSON)
  *   events:<id>             newest-first list of activity records (capped)
@@ -883,15 +885,22 @@ export async function countedRecord(chainId: number, txHash: string): Promise<{ 
  * transaction reverted (lib/partnerRelay). Null when it was not counted.
  *
  * The record is taken with GETDEL, so of two reversals of one transaction at once only
- * one finds it, and its counters come off once.
+ * one finds it, and its counters come off once. An account deleted for good
+ * (lib/partnerDelete) has neither its record nor a removal mark: its counters are gone,
+ * and are never written back here, so only its claim is freed.
  */
 export async function reverseActivity(chainId: number, txHash: string): Promise<{ partnerId: string; record: ActivityRecord } | null> {
   const h = txTag(txHash);
   const raw = jsonOf<{ partnerId: string; json: string }>(await kv1(["GETDEL", k("txrec", chainId, h)]));
   const record = raw ? jsonOf<ActivityRecord>(raw.json) : null;
   if (!raw || !record) return null;
+  const [hasRecord, hasMark] = await kv([
+    ["EXISTS", k("partner", raw.partnerId)],
+    ["EXISTS", k("removed", raw.partnerId)],
+  ]);
+  const deleted = Number(hasRecord) === 0 && Number(hasMark) === 0;
   await kv([
-    ...counterCommands(raw.partnerId, normalized(record), -1n),
+    ...(deleted ? [] : counterCommands(raw.partnerId, normalized(record), -1n)),
     ["LREM", k("events", raw.partnerId), 0, raw.json],
     ["DEL", k("tx", chainId, h)],
   ]);

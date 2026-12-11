@@ -45,6 +45,7 @@ import { approvalIn, approvedTooLittle, fittedApproval, payRelayTxs, wagmiPayAct
 import { SealedField } from "@/components/ui/SealedField";
 import { Select } from "@/components/ui/Select";
 import { useModalFocus } from "@/hooks/useModalFocus";
+import { useProverWarm } from "@/hooks/useProverWarm";
 import { useNetwork } from "./NetworkProvider";
 import { useAccountScope } from "./AccountScope";
 import { AmountProblem } from "./AmountProblem";
@@ -64,6 +65,9 @@ const CHAINS = BRIDGE_CHAINS.filter((c) => !c.needsKey || process.env.NEXT_PUBLI
 const FEATURED = [1, 8453, 4663, 792703809, 56, 8253038, 42161, 728126428];
 
 const ADDRESS_NAME: Record<string, string> = { svm: "Solana", tvm: "Tron", bvm: "Bitcoin" };
+
+/** Paying in privately proves one shield. */
+const SHIELD_CIRCUITS = ["shield"] as const;
 
 type Stage =
   | { kind: "form"; error: string | null }
@@ -360,6 +364,8 @@ function BridgeSheet({
   // On by default, except the Holdings "Swap to USDG", which asks for a plain swap.
   const [privateOn, setPrivateOn] = useState(!startOnSwap);
   const privately = canPrivate && privateOn;
+  // On a post-quantum vault: the shield prover's files on hand before Continue.
+  useProverWarm(network, SHIELD_CIRCUITS, open && privately);
   const payerName = solWallet?.name ?? "your wallet";
   const [priv, setPriv] = useState<PrivateStage>({ kind: "idle" });
   // Paying in privately makes a note only this browser holds: offer a backup first, as Shield does.
@@ -875,7 +881,8 @@ function BridgeSheet({
         prepared.current = prep;
       }
       step = "price";
-      setPriv({ kind: "working", text: "Getting a price…" });
+      // A post-quantum deposit is about 60 KB, which Relay runs through once before it prices it.
+      setPriv({ kind: "working", text: network.proofSystem === "pq" ? "Getting a price. This can take half a minute…" : "Getting a price…" });
       const quote = await privateQuote(prep, amount, account?.address ?? recipient);
       setPriv({
         kind: "review",
