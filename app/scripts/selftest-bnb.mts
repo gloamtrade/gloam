@@ -157,7 +157,7 @@ ok(tokens.nativeTokenFor(CHAIN_ID).symbol === "BNB", "a wallet on 56 holds BNB, 
 ok(maxGasPriceWei(CHAIN_ID, {}) === 1_000_000_000n, "the relay's gas ceiling on BNB Chain: 1 gwei");
 ok(maxGasPriceWei(CHAIN_ID, { GLOAM_RELAY_MAX_GAS_GWEI_56: "0.5" }) === 500_000_000n && maxGasPriceWei(CHAIN_ID, { GLOAM_RELAY_MAX_GAS_GWEI_56: "off" }) === null, "the ceiling's env");
 ok(maxGasPriceWei(1, {}) === 3_000_000_000n && maxGasPriceWei(8453, {}) === null, "Ethereum keeps 3 gwei, Base none");
-ok(!VAULT_SWAP_ROUTERS[CHAIN_ID], "no swap router on BNB Chain");
+ok(!VAULT_SWAP_ROUTERS[CHAIN_ID], "no swap router on BNB Chain's old vault (its post-quantum one is the first there)");
 ok(PUBLIC_MEMPOOL_CHAINS.includes(CHAIN_ID), "a public mempool: only relay-sent link payments count");
 ok(sendGasMost(CHAIN_ID, "unshield") === 1_200_000n, "a relayed cash out may use up to 1.2M gas (0.46M to 0.83M on a BNB Chain fork)");
 ok(mainnet.liveMainnetCount() >= 5, "the other mainnets still count");

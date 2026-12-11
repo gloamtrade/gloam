@@ -1,0 +1,8 @@
+employee_id,employee_name,work_email,currency,gross_pay,net_pay,pay_date
+emp_1042,Maya Lindqvist,maya@example.com,USD,7500.00,5612.40,2026-11-28
+emp_1043,"Okafor, Chidi",chidi@example.com,USD,6200.00,4790.15,2026-11-28
+emp_1044,Lucía Fernández,lucia@example.com,EUR,5400.00,3866.72,2026-11-28
+emp_1045,Tomás Novak,tomas@example.com,EUR,4800.00,3511.09,2026-11-28
+emp_1046,Priya Raman,priya@example.com,GBP,5100.00,3720.55,2026-11-28
+emp_1047,Jonah Pierce,jonah@example.com,USD,0.00,0.00,2026-11-28
+emp_1048,Wei Chen,wei@example.com,usd,3000.00,2410.00,2026-11-28

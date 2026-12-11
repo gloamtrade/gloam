@@ -83,7 +83,7 @@ await test("each pinned chain's expectations agree across router-pq.json, the SD
 await test("the app and the SDK switch on the same routers", () => {
   assert.deepEqual(check.liveChains(), Object.keys(VAULT_SWAP_PQ_LIVE).map(Number).filter((id) => VAULT_SWAP_PQ_LIVE[id]).sort((a, b) => a - b));
   for (const id of check.liveChains()) assert.ok(same(sdk.VAULT_SWAP_PQ_LIVE[id]!, VAULT_SWAP_PQ_LIVE[id]!), `${id}`);
-  assert.deepEqual(check.liveChains(), [1, 4217, 4663, 8453, 99901], "all five, as it ships: BNB Chain's waits for its deploy");
+  assert.deepEqual(check.liveChains(), [1, 56, 4217, 4663, 8453, 99901], "all six, as it ships (BNB Chain's since 11 December 2026)");
   const saved = sdk.VAULT_SWAP_PQ_LIVE[8453];
   sdk.VAULT_SWAP_PQ_LIVE[8453] = null;
   try {

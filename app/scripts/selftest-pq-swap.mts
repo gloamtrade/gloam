@@ -5,8 +5,8 @@
  * (131,072 bytes) and Robinhood Chain (95,000) do. The proofs are the real fixtures
  * (contracts/test/fixtures/pq).
  *
- *  - the switches: what ships is the address on all five mainnets with the flag off, and none
- *    on BNB Chain, whose router is not deployed yet;
+ *  - the switches: what ships is the address on all six mainnets (BNB Chain's since its
+ *    deploy on 11 December 2026) with the flag off;
  *    an address in VAULT_SWAP_PQ_LIVE that is the pinned one makes the relay know the router
  *    (refunds, exits), and NEXT_PUBLIC_PQ_SWAPS on as well sends new swaps through it; an
  *    unpinned address, or a network that never moved, leaves it off
@@ -21,8 +21,8 @@
  *  - Base, with the flag off again: a waiting swap's exit through that router still goes
  *  - Robinhood Chain: a refund through the old router v2 reads the old vault, with Groth16
  *    proofs, as before the move; a new swap through it is refused (swap_router_old)
- *  - BNB Chain, switched on here as the deploy PR would: its own pools, WBNB, USDT and USDC at
- *    18 decimals, the checked-chain stops, and a swap call that fits in parts
+ *  - BNB Chain, as it ships with the flag on: its own pools, WBNB, USDT and USDC at 18
+ *    decimals, the checked-chain stops, and a swap call that fits in parts
  *
  * fetch is stubbed: nothing reaches any host. The relay key is a throwaway made here.
  *
@@ -251,8 +251,8 @@ function paidReceipt(hash: Hex, vault: Address, nullifier: Hex, asset: Address, 
 
 const SHIPPED_PQ = { ...VAULT_SWAP_PQ_LIVE };
 
-await test("what ships: the addresses on all five mainnets, the flag off, so new swaps wait and refunds and exits are known", () => {
-  for (const id of [4663, 4217, 8453, 1, 99901]) {
+await test("what ships: the addresses on all six mainnets, the flag off, so new swaps wait and refunds and exits are known", () => {
+  for (const id of [4663, 4217, 8453, 1, 99901, 56]) {
     assert.ok(same(VAULT_SWAP_PQ_LIVE[id] ?? "", VAULT_SWAP_PQ_ADDRESS[id]!), `the post-quantum router's address is in on ${id}`);
     assert.equal(swapPqLive(id), false, `no new swaps on ${id} while the flag is off`);
     const r = swapRouterFor(id, VAULT_SWAP_PQ_ADDRESS[id]);
@@ -260,30 +260,26 @@ await test("what ships: the addresses on all five mainnets, the flag off, so new
   }
   assert.equal(pqSwapsOn(), false);
   for (const id of [4663, 4217, 8453, 1, 99901, 56]) assert.equal(vaultSwapRouter(id), null, `no new swap on ${id}`);
-  // BNB Chain: the address is pinned, the router is not deployed, so nothing knows it yet
-  assert.ok(VAULT_SWAP_PQ_ADDRESS[56], "BNB Chain's router address is pinned");
-  assert.equal(VAULT_SWAP_PQ_LIVE[56], null, "and not switched on");
-  assert.equal(swapPqLive(56), false);
-  assert.equal(swapRouterFor(56, VAULT_SWAP_PQ_ADDRESS[56]), null, "not known by its address either");
-  assert.equal(swapRoutersOn(56).length, 0, "nothing on /verify");
+  // BNB Chain: deployed 11 December 2026 at the pinned address, its first router (none on its old vault)
+  assert.ok(same(VAULT_SWAP_PQ_LIVE[56]!, "0x1Fb7C01bbB88CCd0A6574fA8517B219eE6c081BC"), "BNB Chain's router, as deployed");
+  assert.equal(swapRoutersOn(56).length, 1, "the one router /verify lists there");
   assert.equal(swapsPausedForMove(), true);
   // the old vault's routers stay known by address, for their refunds
   assert.equal(swapRouterFor(4663, RH_V2)?.version, 2);
 });
 
-await test("what ships, with NEXT_PUBLIC_PQ_SWAPS on: new swaps on all five go through their post-quantum routers", () => {
+await test("what ships, with NEXT_PUBLIC_PQ_SWAPS on: new swaps on all six go through their post-quantum routers", () => {
   process.env.NEXT_PUBLIC_PQ_SWAPS = "1";
-  for (const id of [4663, 4217, 8453, 1, 99901]) {
+  for (const id of [4663, 4217, 8453, 1, 99901, 56]) {
     assert.equal(swapPqLive(id), true);
     assert.ok(same(vaultSwapRouter(id)!, VAULT_SWAP_PQ_ADDRESS[id]!), `new swaps on ${id} go through it`);
     assert.ok(swapRoutersOn(id)[0]!.pq, `listed first on ${id} for /verify`);
   }
   assert.equal(swapRouterFor(4217)?.venue, "tempo");
-  for (const id of [4663, 8453, 1, 99901]) assert.equal(swapRouterFor(id)?.venue, "v4", `Uniswap v4 on ${id}`);
+  for (const id of [4663, 8453, 1, 99901, 56]) assert.equal(swapRouterFor(id)?.venue, "v4", `Uniswap v4 on ${id}`);
+  // BNB Chain is hidden in this build (NEXT_PUBLIC_BNB_ENABLED off), so the sentence leaves it out
   assert.equal(liveSwapMainnets(), "Robinhood Chain, Tempo, Base, Ethereum and Elysium");
   assert.equal(swapsPausedForMove(), false);
-  assert.equal(swapPqLive(56), false, "BNB Chain waits for its deploy, flag or not");
-  assert.equal(vaultSwapRouter(56), null);
   delete process.env.NEXT_PUBLIC_PQ_SWAPS;
 });
 
@@ -291,9 +287,8 @@ const NATIVE = "0x0000000000000000000000000000000000000000" as Address;
 const BNB_USDT = "0x55d398326f99059fF775485246999027B3197955" as Address;
 const BNB_USDC = "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d" as Address;
 
-await test("BNB Chain switched on: GloamVaultSwapV4c over its own five pools, WBNB, USDT, USDC and BNB", () => {
+await test("BNB Chain as it ships, flag on: GloamVaultSwapV4c over its own five pools, WBNB, USDT, USDC and BNB", () => {
   process.env.NEXT_PUBLIC_PQ_SWAPS = "1";
-  VAULT_SWAP_PQ_LIVE[56] = VAULT_SWAP_PQ_ADDRESS[56]!;
   try {
     assert.equal(swapPqLive(56), true);
     assert.ok(same(vaultSwapRouter(56)!, VAULT_SWAP_PQ_ADDRESS[56]!), "new swaps go through it");
@@ -316,10 +311,10 @@ await test("BNB Chain switched on: GloamVaultSwapV4c over its own five pools, WB
     // BNB Chain is hidden in this build (NEXT_PUBLIC_BNB_ENABLED off), so the copy doesn't name it
     assert.ok(!liveSwapMainnets().includes("BNB Chain"));
   } finally {
-    VAULT_SWAP_PQ_LIVE[56] = null;
     delete process.env.NEXT_PUBLIC_PQ_SWAPS;
   }
-  assert.equal(swapRouterFor(56), null, "off again");
+  assert.equal(vaultSwapRouter(56), null, "flag off: no new swaps");
+  assert.ok(swapRouterFor(56, VAULT_SWAP_PQ_ADDRESS[56])?.pq, "and still known by its address, for refunds and exits");
 });
 
 await test("BNB Chain: a checked chain, and its dollars are 18 decimals on both sides", () => {

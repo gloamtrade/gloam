@@ -7,7 +7,7 @@ import { ELYSIUM, ELYSIUM_LIVE_SINCE } from "@/lib/elysium";
 import { BNB, BNB_LIVE_SINCE } from "@/lib/bnb";
 import { ARC, ARC_LIVE_SINCE } from "@/lib/arc";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
-import { liveSwapMainnets, pqSwapsLiveAnywhere, swapsPausedForMove } from "@/lib/vaultSwap";
+import { liveSwapMainnets, pqSwapsLiveAnywhere, swapPqLive, swapsPausedForMove } from "@/lib/vaultSwap";
 import { FINAL_KEY_TESTNET_NAMES, MAINNET_PROOFS_SENTENCE, PQ_BORN_NAMES, PQ_EVERY_MOVED, PQ_MAINNET, PQ_MOVED_NAMES, PQ_TESTNET_NAMES, agree } from "@/lib/proofSystemCopy";
 
 /** Base and Ethereum mainnet move from "still ahead" to live once their pools are in (lib/mainnet.ts). */
@@ -95,7 +95,7 @@ export default function DocsProductionPage() {
           {
             n: "5",
             title: "Private swap routers (deployed)",
-            body: `One router each on Robinhood Chain and Tempo mainnet, with no upgrade. Tempo's has no owner; Robinhood Chain's owner can add a pool with 3 days of public notice and take one off at once, and nothing else. They use only the vault's normal release and deposit calls, so the vault did not change. Reviewed internally before deploy, not externally audited.${swapsPausedForMove() ? " Both are bound to the original vaults, so private swaps are paused while balances move to the post-quantum vaults; new routers bound to the post-quantum vaults are deployed and not open for new swaps yet." : ""}${pqSwapsLiveAnywhere() ? ` New swaps now go through new routers bound to the post-quantum vaults on ${liveSwapMainnets()}, the same contracts with the new vault in place of the old one, owned by the Gloam Owner Safe on Robinhood Chain, Base and Ethereum, by the owner wallet on Elysium, and by nobody on Tempo. They were reviewed internally twice on 10 December 2026, not externally. The earlier routers stay for refunds of swaps made through them.` : ""}`,
+            body: `One router each on Robinhood Chain and Tempo mainnet, with no upgrade. Tempo's has no owner; Robinhood Chain's owner can add a pool with 3 days of public notice and take one off at once, and nothing else. They use only the vault's normal release and deposit calls, so the vault did not change. Reviewed internally before deploy, not externally audited.${swapsPausedForMove() ? " Both are bound to the original vaults, so private swaps are paused while balances move to the post-quantum vaults; new routers bound to the post-quantum vaults are deployed and not open for new swaps yet." : ""}${pqSwapsLiveAnywhere() ? ` New swaps now go through new routers bound to the post-quantum vaults on ${liveSwapMainnets()}, the same contracts with the new vault in place of the old one, owned by the Gloam Owner Safe on ${joinNames(["Robinhood Chain", "Base", "Ethereum", ...(BNB && swapPqLive(56) ? ["BNB Chain"] : [])])}, by the owner wallet on Elysium, and by nobody on Tempo.${BNB && swapPqLive(56) ? " BNB Chain's was deployed on 11 December 2026 from the same source; BNB Chain had no swap router before." : ""} They were reviewed internally twice on 10 December 2026, not externally. The earlier routers stay for refunds of swaps made through them.` : ""}`,
           },
           {
             n: "6",

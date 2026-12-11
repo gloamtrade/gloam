@@ -251,6 +251,16 @@ jobs:
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-quest.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-starknet-metrics.mts
 
+      # Pay-run import (lib/payrollImport): Deel, Gusto, Rippling, Remote and Request Finance
+      # exports (made-up sample files in scripts/fixtures/payroll-import) read into the payroll
+      # list, net pay as the amount; byte order marks, UTF-16, title lines, quoted commas and
+      # line breaks, totals rows; dollars and euros never converted, other currencies left out;
+      # addresses from contacts and past runs by exact name. Nothing reaches the network.
+      - name: App payroll import self-tests
+        working-directory: app
+        run: |
+          ../mcp/node_modules/.bin/tsx scripts/selftest-payroll-import.mts
+
       # Every token amount the app shows: two places, cut down and never rounded up,
       # "<0.01" for dust, "0.00" for zero, thousands separators, 6- and 18-decimal
       # tokens and bigints (lib/amountShort, lib/shield formatAssetAmount), and the

@@ -119,8 +119,8 @@ export const VAULT_SWAP_PQ_ADDRESS: Record<number, Address> = {
 /**
  * The post-quantum routers, chain by chain: null until the router is deployed and its
  * read-backs passed (DEPLOY-ROUTER.md, app/scripts/check-pq-routers-live.mts), then its
- * address (the SDK's VAULT_SWAP_PQ_LIVE holds the same). On for Robinhood Chain, Tempo, Base, Ethereum and Elysium;
- * BNB Chain's router is not deployed yet (DEPLOY-ROUTER.md, "BNB Chain"), so it stays null.
+ * address (the SDK's VAULT_SWAP_PQ_LIVE holds the same). On for Robinhood Chain, Tempo, Base, Ethereum and Elysium
+ * (deployed 11 December 2026), and BNB Chain (deployed 11 December 2026, block 138800078).
  * An address that isn't the one pinned in VAULT_SWAP_PQ_ADDRESS counts as off. With an
  * address here, the relay knows the router for refunds and exits; new swaps go through it
  * only while NEXT_PUBLIC_PQ_SWAPS is on as well. It only goes one way: back to null, a refund or an
@@ -132,7 +132,7 @@ export const VAULT_SWAP_PQ_LIVE: Record<number, Address | null> = {
   8453: "0x5a247cA472021d3C1DB876795072C71F459053f0",
   1: "0x14508a97617Fd9b0ac8909F5d09cB98A12911935",
   99901: "0x1983Ae1eF9310C0E75E75f6cDcaEd68AC286189c",
-  56: null,
+  56: "0x1Fb7C01bbB88CCd0A6574fA8517B219eE6c081BC",
 };
 
 const ON = new Set(["1", "true", "on", "yes"]);
@@ -235,7 +235,7 @@ export const VAULT_SWAP_ROUTERS: Record<number, Address | null> = {
   1: v3Address(1),
   99901: v3Address(99901),
   // BNB Chain (56): no router on its old vault (its id is not listed, which reads as null).
-  // New swaps there go through its post-quantum router alone, once VAULT_SWAP_PQ_LIVE has it.
+  // New swaps there go through its post-quantum router alone (VAULT_SWAP_PQ_LIVE).
 };
 
 /**

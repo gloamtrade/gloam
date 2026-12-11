@@ -3,6 +3,7 @@ import Link from "next/link";
 import { DocsLayout } from "@/components/DocsLayout";
 import { VAULT_SWAP_V2_ROUTER, pqSwapsLiveAnywhere, swapNewestLive } from "@/lib/vaultSwap";
 import { ELYSIUM_ENABLED } from "@/lib/elysium";
+import { BNB_ENABLED } from "@/lib/bnb";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 import { PQ_MAINNET } from "@/lib/proofSystemCopy";
 
@@ -12,7 +13,7 @@ const V2 = Boolean(VAULT_SWAP_V2_ROUTER[4663]);
  * The newest routers (lib/vaultSwap swapNewestLive: v3, or v3 bound to the post-quantum vault
  * once NEXT_PUBLIC_PQ_SWAPS is on): the page follows each chain's switch.
  */
-const V3_NEW_CHAINS = [...(swapNewestLive(8453) ? ["Base"] : []), ...(swapNewestLive(1) ? ["Ethereum"] : []), ...(ELYSIUM_ENABLED && swapNewestLive(99901) ? ["Elysium"] : [])];
+const V3_NEW_CHAINS = [...(swapNewestLive(8453) ? ["Base"] : []), ...(swapNewestLive(1) ? ["Ethereum"] : []), ...(ELYSIUM_ENABLED && swapNewestLive(99901) ? ["Elysium"] : []), ...(BNB_ENABLED && swapNewestLive(56) ? ["BNB Chain"] : [])];
 const and = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 const V3 = swapNewestLive(4663) || swapNewestLive(4217) || V3_NEW_CHAINS.length > 0;
 /** New swaps go through a router bound to a post-quantum vault somewhere: they are sent in parts. */

@@ -33,18 +33,17 @@
  * post-quantum vault (PQ_VAULTS) instead of the old one. A swap through one carries an
  * unshield proof of about 150 KB, so it goes out through GloamProofStage
  * (swapStagePlan), and its refund proof rides as a placeholder until a refund needs it.
- * On for Robinhood Chain, Tempo, Base, Ethereum and Elysium (VAULT_SWAP_PQ_LIVE,
+ * On for Robinhood Chain, Tempo, Base, Ethereum, Elysium and BNB Chain (VAULT_SWAP_PQ_LIVE,
  * DEPLOY-ROUTER.md). On a chain where it is on, new swaps go through it, and the routers on
  * the old vault stay known for their refunds. BNB Chain never had a router on its old vault:
- * its post-quantum router is the first there, with its own pools (BNB_SWAP_POOLS), and stays
- * off until it is deployed.
+ * its post-quantum router is the first there, with its own pools (BNB_SWAP_POOLS).
  *
  * The switches here are read on every call, so a test (or a fork) that fills one in
  * sees it at once. A switch only turns on the address pinned for that chain.
  *
- * Elysium testnet and Arc have no swap router (Elysium mainnet has its post-quantum one), and
- * BNB Chain's is not deployed yet: private swaps are not on them yet, and a swap asked for
- * there is refused by name (planVaultSwap).
+ * Elysium testnet and Arc have no swap router (Elysium mainnet and BNB Chain have their
+ * post-quantum ones): private swaps are not on them yet, and a swap asked for there is
+ * refused by name (planVaultSwap).
  */
 import {
   concatHex,
@@ -133,8 +132,8 @@ export const VAULT_SWAP_PQ_ADDRESS: Record<number, Address> = {
 /**
  * The switch for the post-quantum routers, chain by chain: null until the router is
  * deployed and its read-backs passed (DEPLOY-ROUTER.md), then its address. On for
- * Robinhood Chain, Tempo, Base, Ethereum and Elysium; new swaps there go through them. BNB
- * Chain's router is not deployed yet (DEPLOY-ROUTER.md, "BNB Chain"), so it stays null. An address that isn't the one pinned in
+ * Robinhood Chain, Tempo, Base, Ethereum and Elysium (deployed 11 December 2026) and BNB
+ * Chain (deployed 11 December 2026, block 138800078); new swaps there go through them. An address that isn't the one pinned in
  * VAULT_SWAP_PQ_ADDRESS counts as off, and so does a chain with no post-quantum vault in
  * PQ_VAULTS. Like v3's, it only goes one way: back to null, a refund or an exit of a swap
  * made through it is refused.
@@ -145,7 +144,7 @@ export const VAULT_SWAP_PQ_LIVE: Record<number, Address | null> = {
   8453: "0x5a247cA472021d3C1DB876795072C71F459053f0",
   1: "0x14508a97617Fd9b0ac8909F5d09cB98A12911935",
   99901: "0x1983Ae1eF9310C0E75E75f6cDcaEd68AC286189c",
-  56: null,
+  56: "0x1Fb7C01bbB88CCd0A6574fA8517B219eE6c081BC",
 };
 
 function pqOn(chainId: number): boolean {

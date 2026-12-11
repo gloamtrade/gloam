@@ -1,0 +1,11 @@
+Payroll register
+Pay run: Semi-monthly, 15 Nov 2026 to 30 Nov 2026
+
+Employee name,Employee ID,Check date,Gross pay,Net pay,Currency,Gloam address,Memo
+Hana Sato,R-201,2026-11-30,"6,000.00","4,512.18",USD,gloamr1.MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEorFtWjubHEm4p-thBynlojBG3GqPB7idevKedF0-YMWUspPTijG5xZHuCenu9mFWlhz_BTpwxauH3QII9-qNFw,
+Leo Okonkwo,R-202,2026-11-30,"5,200.00","3,987.40",USD,0x9a3F00000000000000000000000000000000bEEF,
+Amara Diallo,R-203,2026-11-30,"4,400.00","3,401.66",USD,,"Back pay for October,
+split over two runs"
+Ruth Kowalski,R-204,2026-11-30,0.00,(125.00),USD,,Clawback
+Ben Harlow,R-205,2026-11-30,"3,900.00","3,010.92",CAD,,
+,,,"19,500.00","14,787.16",,,

@@ -45,8 +45,11 @@ const PQ_TEMPO = swapPqLive(4217);
 const V3 = NEW_RH || NEW_TEMPO || NEW_BASE || NEW_ETHEREUM || NEW_ELYSIUM || NEW_BNB;
 /** The chains that joined with v3, and every chain with swaps, for the sentences that name them. */
 const NEW_CHAINS = [...(NEW_BASE ? ["Base"] : []), ...(NEW_ETHEREUM ? ["Ethereum"] : [])];
+/** The chains with two dollar stablecoins and the checked quotes: Base and Ethereum, and BNB Chain (USDT and USDC). */
+const DOLLAR_CHAINS = [...NEW_CHAINS, ...(NEW_BNB ? ["BNB Chain"] : [])];
 const and = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
-const WHERE = and(["Robinhood Chain", "Tempo", ...NEW_CHAINS, ...(NEW_ELYSIUM ? ["Elysium"] : []), ...(NEW_BNB ? ["BNB Chain"] : [])]);
+const WHERE_LIST = ["Robinhood Chain", "Tempo", ...NEW_CHAINS, ...(NEW_ELYSIUM ? ["Elysium"] : []), ...(NEW_BNB ? ["BNB Chain"] : [])];
+const WHERE = and(WHERE_LIST);
 const V4_WHERE = and(["Robinhood Chain", ...NEW_CHAINS, ...(NEW_ELYSIUM ? ["Elysium"] : []), ...(NEW_BNB ? ["BNB Chain"] : [])]);
 /** Who owns the post-quantum routers that take new swaps: the Gloam Owner Safe, the owner wallet on Elysium. */
 const PQ_SAFE_CHAINS = and([...(PQ_RH ? ["Robinhood Chain"] : []), ...(swapPqLive(8453) ? ["Base"] : []), ...(swapPqLive(1) ? ["Ethereum"] : []), ...(NEW_BNB ? ["BNB Chain"] : [])]);
@@ -81,7 +84,7 @@ export default function DocsPrivateSwapsPage() {
           : `Swap one token for another straight from your private balance, on ${WHERE} mainnet. Who swapped stays private. The tokens and the amounts are public, like any trade on a DEX.`
       }
       glance={[
-        { label: "Where", value: PAUSED ? "Paused for the move" : NEW_CHAINS.length ? `${2 + NEW_CHAINS.length} mainnets` : "RH + Tempo mainnet" },
+        { label: "Where", value: PAUSED ? "Paused for the move" : WHERE_LIST.length > 2 ? `${WHERE_LIST.length} mainnets` : "RH + Tempo mainnet" },
         { label: "Who swapped", value: "Private" },
         { label: "Amounts", value: "Public" },
         { label: "Sent by", value: "The Gloam relay" },
@@ -297,7 +300,7 @@ export default function DocsPrivateSwapsPage() {
           every swap is planned to leave about 0.5% of its input unspent.
           Whatever the trade does not use is not returned to you: it goes to
           the Gloam treasury.
-          {NEW_CHAINS.length > 0 && ` On ${and(NEW_CHAINS)} it is 0.1% between two dollar stablecoins and 0.5% otherwise.`}
+          {DOLLAR_CHAINS.length > 0 && ` On ${and(DOLLAR_CHAINS)} it is 0.1% between two dollar stablecoins and 0.5% otherwise.`}
         </li>
         <li>
           <strong>Pool fees</strong> are already in the quoted price.
@@ -328,9 +331,9 @@ export default function DocsPrivateSwapsPage() {
           " Every other token has its own limits, and a token the vault does not take yet can't be swapped into. A swap also spends no more than its refund could bring back in one deposit, so a larger part of your balance is split first."}
       </p>
 
-      {NEW_CHAINS.length > 0 && (
+      {DOLLAR_CHAINS.length > 0 && (
         <>
-          <h2 id="stablecoins">Stablecoin pairs on {and(NEW_CHAINS)}</h2>
+          <h2 id="stablecoins">Stablecoin pairs on {and(DOLLAR_CHAINS)}</h2>
           <p>
             Two stablecoins can be far apart for a moment, and a pool can hold
             far less than it looks like. A pool that runs out of liquidity at
@@ -343,6 +346,7 @@ export default function DocsPrivateSwapsPage() {
               its pool by more than 2% doesn&apos;t go, and the app names a size
               that would. From 1% it warns. EURC&apos;s pool on Base is thin, so
               large EURC swaps there are refused.
+              {NEW_BNB && " On BNB Chain the BNB pools are thin too: a swap between BNB and a dollar past a few hundred dollars is refused."}
             </li>
             <li>
               <strong>Two dollars stay close to a dollar.</strong> Below 98 cents
