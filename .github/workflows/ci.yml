@@ -92,6 +92,9 @@ jobs:
         working-directory: app
         run: |
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-pq-swap.mts
+          # how soon the flows see a receipt, step counts and proof times in the copy, a split's
+          # path reused, a swap's reads and proofs run together with its escrow check still first
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-flow-speed.mts
           # the read-back of the routers on chain (scripts/check-pq-routers-live.mts) against a stand-in chain
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-check-pq-routers.mts
 

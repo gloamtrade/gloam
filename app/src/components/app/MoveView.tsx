@@ -123,7 +123,9 @@ import {
   scheduledCashOutNotes,
   type CashOutWindow,
 } from "@/lib/cashOutLater";
-import { freshPath, networkOfNote, spendPlanFor, spendWaitMessage, splitForCashOut } from "@/lib/cashOutSplit";
+import { freshPath, networkOfNote, spendPlanFor, spendWaitMessage, splitNote } from "@/lib/cashOutSplit";
+import { useProverWarm } from "@/hooks/useProverWarm";
+import { provingLine, stepStatus } from "@/lib/progressCopy";
 import { CASH_OUT_EMPTY_HELP, readCashOutAmount } from "@/lib/cashOutAmount";
 import {
   findCashOutLink,
@@ -193,6 +195,9 @@ import { FitText } from "@/components/ui/FitText";
 type SweepStatus = SweepResult["status"] | "error";
 
 type Mode = "send" | "cashout" | "receive";
+
+const TRANSFER_CIRCUITS = ["transfer"] as const;
+const CASH_OUT_CIRCUITS = ["transfer", "unshield"] as const;
 
 /**
  * A payment code that can never be claimed: claimed already, carrying no value,
@@ -297,6 +302,9 @@ export function MoveView() {
   // ?mode=receive|cashout opens a specific action (e.g. "Cash out" links).
   const searchParams = useSearchParams();
   const [mode, setMode] = useState<Mode>(() => moveModeFromParam(searchParams.get("mode")));
+  // the prover's files on hand before the button is pressed: a send and securing a claim
+  // prove a transfer; a cash out an unshield, after a transfer that sets part of a note aside
+  useProverWarm(network, mode === "cashout" ? CASH_OUT_CIRCUITS : TRANSFER_CIRCUITS, isConnected);
   // Payment request links (lib/paymentRequest, mode=pay) open Send with the
   // recipient, amount and token filled in. Read once; the payer still sends.
   const [request, setRequest] = useState<PaymentRequest | null>(() =>
@@ -842,29 +850,26 @@ export function MoveView() {
         spentNoteId.current = null;
       }
 
-      // Resolve leaf index from chain tree (safe if others inserted mid-flight)
-      let changeLeaf: number | undefined;
+      // The change counts as soon as the payment landed. Its leaf index (read from the
+      // chain tree, safe if others inserted mid-flight) is only needed to spend it, and a
+      // spend reads the tree when it is missing: looked up after the payment shows as
+      // done, not before.
       if (pendingChange.current) {
-        try {
-          // the change note's own network, even if the page switched while the send landed
-          const changeNet = networkOfNote(pendingChange.current);
-          const tree = changeNet ? await syncShieldTree(publicClientFor(changeNet), changeNet) : null;
-          const idx = tree?.indexByCommitment.get(
-            pendingChange.current.commitment.toLowerCase()
-          );
-          if (idx != null) changeLeaf = idx;
-        } catch {
-          /* leafIndex optional, path resolved on next sync */
-        }
-      }
-
-      if (pendingChange.current) {
-        saveLocalNote({
-          ...pendingChange.current,
-          txHash,
-          leafIndex: changeLeaf,
-        });
+        const change: LocalNote = { ...pendingChange.current, txHash };
         pendingChange.current = null;
+        const saved = saveLocalNote(change);
+        // the change note's own network, even if the page switched while the send landed
+        const changeNet = networkOfNote(change);
+        if (changeNet) {
+          void Promise.all([saved, syncShieldTree(publicClientFor(changeNet), changeNet)])
+            .then(([, tree]) => {
+              const idx = tree?.indexByCommitment.get(change.commitment.toLowerCase());
+              if (idx != null) return updateLocalNote(change.id, { leafIndex: idx }).then(refreshNotes);
+            })
+            .catch(() => {
+              /* leafIndex optional, path resolved on next sync */
+            });
+        }
       }
 
       refreshNotes();
@@ -1472,7 +1477,7 @@ export function MoveView() {
       if (plan !== "direct") {
         const startPath = await basePath();
         if (!startPath) throw new Error("Could not read your private balance. Refresh and try again.");
-        target = await splitForCashOut({
+        const split = await splitNote({
           note: base,
           amount,
           path: startPath as PoseidonMerklePath,
@@ -1498,11 +1503,13 @@ export function MoveView() {
               chainId: network.chainId as never,
             });
           },
-          onStatus: setStatus,
+          onStatus: stepStatus(setStatus, 1, 2),
         });
+        target = split.part;
         splitDone = true;
         refreshNotes();
-        path = (await freshPath(target.commitment, network))?.path ?? null;
+        // read as the split landed: the cash out proves against it without reading the tree again
+        path = split.partPath;
       } else {
         path = await basePath();
       }
@@ -1536,7 +1543,9 @@ export function MoveView() {
         setXQuote(fresh);
       }
       spentNoteId.current = target.id;
-      setStatus("Proving privately, this takes 10 to 30 seconds…");
+      // after a split, the cash out is its second step
+      const cashOutStep = splitDone ? stepStatus(setStatus, 2, 2) : setStatus;
+      cashOutStep(provingLine("Proving privately", network.proofSystem));
       const call = await proveCashOut(target, to, path, network.chainId);
       // the proof binds where the money goes and how much: it must be exactly Relay's order
       if (xOrder && address) {
@@ -1555,7 +1564,7 @@ export function MoveView() {
       // From a partner's link to the request's own wallet: bound to the link's code before anything is sent.
       const fromLink = requestPartner(to);
       if (later) {
-        setStatus("Scheduling with the Gloam relay…");
+        cashOutStep("Scheduling with the Gloam relay…");
         // Out of the balance while it waits; the chain settles it once it goes out. The
         // address shown is the one the relay holds, not the one asked for (and when this
         // money already has a cash out waiting, the note shows that one).
@@ -1576,7 +1585,7 @@ export function MoveView() {
       }
       partnerSend.current = fromLink ? { chainId: network.chainId } : null;
       if (relayOn) {
-        setStatus("Sending through the Gloam relay…");
+        cashOutStep("Sending through the Gloam relay…");
         // the relay registers it under the code as it sends it
         const h = await relayUnshield({ ...call, ...(fromLink ? { partnerCode: fromLink.code } : {}) });
         if (xOrder) setXSent(xOrder);
@@ -1588,7 +1597,7 @@ export function MoveView() {
       }
       // from the wallet: registered under the code now, before the wallet is asked, bound to this cash out's proof
       if (fromLink) registerLinkSpend({ code: fromLink.code, chainId: network.chainId, nullifier: call.nullifier, proof: call.proof });
-      setStatus("Confirm the cash out in your wallet…");
+      cashOutStep("Confirm the cash out in your wallet…");
       // a post-quantum proof too large for one transaction: part of it first (lib/stagedWallet)
       const stagedCashOut = await stageWalletSpend(wagmiConfig, {
         chainId: network.chainId,
@@ -1873,7 +1882,7 @@ export function MoveView() {
     if (!(await checkCashOutTargets([tag.to], n.asset, null))) return;
     setLeftoverBusy(n.id);
     setBusy(true);
-    setStatus("Proving privately, this takes 10 to 30 seconds…");
+    setStatus(provingLine("Proving privately", network.proofSystem));
     try {
       const job = await schedulePiece(n, {}, liveFeeBps ?? undefined);
       setScheduledNotice({ at: job.sendAfter, label: formatAssetLabel(n.amountWei, n.asset) });
