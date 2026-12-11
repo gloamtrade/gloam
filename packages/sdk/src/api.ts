@@ -23,7 +23,7 @@
 import type { Address, Hex } from "viem";
 import type { GloamNetworkKey } from "./constants.js";
 import type { GloamIntent } from "./intents.js";
-import { RELAY_MAYBE_SENT } from "./relay.js";
+import { RELAY_MAYBE_SENT, postRelayBody } from "./relay.js";
 import type { SweepSubmitter } from "./sweep.js";
 import { assertSwapSendable, type SwapRelayCall } from "./swapIntent.js";
 
@@ -226,20 +226,26 @@ export class GloamApiClient {
 
   async request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
     let res: Response;
+    let answer: unknown;
+    const url = `${this.baseUrl}/api/v1${path}`;
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${this.apiKey}`,
+      Accept: "application/json",
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    };
+    const text = body === undefined ? undefined : JSON.stringify(body, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
     try {
-      res = await this.f(`${this.baseUrl}/api/v1${path}`, {
-        method,
-        headers: {
-          Authorization: `Bearer ${this.apiKey}`,
-          Accept: "application/json",
-          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-        },
-        body: body === undefined ? undefined : JSON.stringify(body, (_k, v) => (typeof v === "bigint" ? v.toString() : v)),
-      });
+      if (method === "POST" && path === "/relay" && text !== undefined) {
+        // a relay body long enough goes gzipped (postRelayBody)
+        ({ res, json: answer } = await postRelayBody(this.f, url, text, headers));
+      } else {
+        res = await this.f(url, { method, headers, body: text });
+        answer = await res.json().catch(() => null);
+      }
     } catch {
       throw new GloamApiError("Could not reach the Gloam API.", "network", 0, null);
     }
-    const json = (await res.json().catch(() => null)) as {
+    const json = answer as {
       ok?: boolean;
       data?: T;
       error?: { code?: string; message?: string };

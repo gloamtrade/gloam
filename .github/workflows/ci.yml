@@ -76,6 +76,9 @@ jobs:
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-relay-txgas.mts
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-relay-stage.mts
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-relay-staged-abort.mts
+          # relay requests gzipped: a zip bomb and a body over the cap refused, other codings
+          # refused, a swap's body read back the same, the clients' one retry as it is
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-relay-gzip.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-screening-routes.mts
           GLOAM_SELFTEST_OFFLINE=1 ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-screening-oracle.mts
           ../mcp/node_modules/.bin/tsx scripts/selftest-sweep-web.mts

@@ -302,7 +302,10 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   const url = (typeof input === "string" ? input : input instanceof URL ? input.href : input.url).replace(/\/$/, "");
   // the app's relay client (lib/relay/client) posts here: hand it to the route itself
   if (url === "/api/relay") {
-    return relayPost(new Request("http://localhost/api/relay", { method: init?.method ?? "GET", headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.200" }, body: init?.body }));
+    // with the client's own headers: a long body comes gzipped (Content-Encoding: gzip)
+    const headers = new Headers(init?.headers);
+    headers.set("x-forwarded-for", "198.51.100.200");
+    return relayPost(new Request("http://localhost/api/relay", { method: init?.method ?? "GET", headers, body: init?.body }));
   }
   if (url === REDIS_URL || url === `${REDIS_URL}/pipeline`) {
     if (redisState.mode === "down") throw new TypeError("fetch failed");

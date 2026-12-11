@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+**Relay requests gzipped.** A relay body of 8 kB or more (`RELAY_GZIP_MIN_BYTES`) goes with `Content-Encoding: gzip` when the runtime has `CompressionStream` (Node 18 and later, Deno, Bun, current browsers): a post-quantum private swap's 420 kB of JSON goes as about 228 kB. This covers `relayIntent`, `relayVaultMove`, `relayMemo`, `relaySwapCall` and `GloamApiClient`'s `relay`, `relaySwap` and `relayMemo`. A relay that refuses the gzipped body without reading it (a 415, or the 400 a relay from before gzip gives a body it can't parse) is sent the same body once more as it is, so a self-hosted relay keeps working; nothing else is ever sent twice. `RelayOptions.gzip: false` sends every body as it is. New exports: `postRelayBody`, `relayRefusedGzip`, `RELAY_GZIP_MIN_BYTES`.
+
 ## 0.15.0 (11 December 2026)
 
 **Private swaps on the post-quantum vaults.** The post-quantum swap routers are deployed and switched on in `VAULT_SWAP_PQ_LIVE`: `GloamVaultSwapV4c` on Robinhood Chain (`0x48d21225443146A7614978B24fbf29325c6d99A7`), Base (`0x5a247cA472021d3C1DB876795072C71F459053f0`) and Ethereum (`0x14508a97617Fd9b0ac8909F5d09cB98A12911935`), each owned by the Gloam Owner Safe, on Elysium (`0x1983Ae1eF9310C0E75E75f6cDcaEd68AC286189c`, owned by the owner wallet), and `GloamVaultSwapTempo2` on Tempo (`0x743396D7961c58a142cCC8454F2e00423338c1c3`, no owner), each bound to its chain's post-quantum vault. `quoteSwap`, `buildSwapIntent` and `sendSwap` swap there (again on Robinhood Chain and Tempo, for the first time on Base, Ethereum and Elysium), from a note in the post-quantum vault: the swap is sent in parts through `GloamProofStage` (the unshield proof is about 150 KB), and `intent.wallet.staged` carries the plan for a swap sent from your own wallet. Refunds and exits through them are one transaction each. The routers have had internal review only.

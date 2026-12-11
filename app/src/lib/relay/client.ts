@@ -3,7 +3,7 @@
  * and will not do. Everything here degrades to "send from your wallet".
  */
 import type { Address, Hex, Log, PublicClient } from "viem";
-import { PQ_PROOF_MAX_BYTES } from "@gloamtrade/sdk";
+import { PQ_PROOF_MAX_BYTES, postRelayBody } from "@gloamtrade/sdk";
 import { getRhPublicClient } from "@/lib/rhClient";
 import { receiptPollMs } from "@/lib/receiptPoll";
 import { readDemo } from "@/lib/demoFlag";
@@ -92,16 +92,19 @@ async function post(body: Record<string, unknown>): Promise<RelayReply> {
   if (typeof body.proof === "string") assertProofSize(body.proof as Hex);
   if (readDemo()) return { hash: await demoRelay(body) };
   let res: Response;
+  let answer: unknown;
   try {
-    res = await fetch("/api/relay", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body, (_k, v) => (typeof v === "bigint" ? v.toString() : v)),
-    });
+    // a long body (a post-quantum swap's proofs) goes gzipped, sent again as it is if refused unread
+    ({ res, json: answer } = await postRelayBody(
+      (input, init) => fetch(input, init),
+      "/api/relay",
+      JSON.stringify(body, (_k, v) => (typeof v === "bigint" ? v.toString() : v)),
+      { "Content-Type": "application/json" }
+    ));
   } catch {
     throw new RelaySubmitError(RELAY_UNREACHABLE_MESSAGE, "network");
   }
-  const json = (await res.json().catch(() => ({}))) as {
+  const json = (answer ?? {}) as {
     ok?: boolean;
     hash?: Hex;
     memoTicket?: string | null;

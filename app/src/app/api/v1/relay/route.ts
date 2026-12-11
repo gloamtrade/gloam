@@ -1,4 +1,4 @@
-import { jsonBody, requireKeyEnv, withApiKey } from "@/lib/partnersApi";
+import { relayJsonBody, requireKeyEnv, withApiKey } from "@/lib/partnersApi";
 import { keyEnvForNetwork } from "@/lib/apiKeys";
 import { clientIp } from "@/lib/mcpRemote/rateLimit";
 import { after } from "next/server";
@@ -18,7 +18,8 @@ export async function GET(req: Request) {
 
 /**
  * Submit an already-proven private action through the Gloam relay, attributed
- * to your partner account. Body is the same as /api/relay:
+ * to your partner account. Body is the same as /api/relay (JSON, as it is or
+ * gzipped with Content-Encoding: gzip):
  *   { chainId, action: "transfer", proof, root, nullifier, commitments: [c0, c1] }
  *   { chainId, action: "unshield", proof, root, nullifier, asset, to, amount }
  *   { chainId, action: "memo", paymentCommitment, memo }
@@ -31,7 +32,8 @@ export async function GET(req: Request) {
  */
 export async function POST(req: Request) {
   return withApiKey(req, async ({ key, partner }) => {
-    const body = await jsonBody(req);
+    // JSON as it is or gzipped, capped before and after decompression (lib/relay/body)
+    const body = await relayJsonBody(req);
     const net = networkForChain(body.chainId);
     requireKeyEnv(key, keyEnvForNetwork(net), net.label);
     // The relay's own per-sender caps, with the partner account as the sender: all its
