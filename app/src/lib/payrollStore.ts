@@ -190,6 +190,22 @@ export function saveBatch(batch: PayrollBatch): Promise<void> {
   return queue(() => mutate((all) => [batch, ...all.filter((b) => b.id !== batch.id)]));
 }
 
+/**
+ * Keep a second person's approval (lib/payrollApproval) with a stored run,
+ * changing nothing else in it: another tab may be paying it. False when this
+ * browser has no run with that id.
+ */
+export async function attachApproval(id: string, approval: NonNullable<PayrollBatch["approval"]>): Promise<boolean> {
+  let found = false;
+  await queue(() =>
+    mutate((all) => {
+      found = all.some((b) => b.id === id);
+      return found ? all.map((b) => (b.id === id ? { ...b, approval } : b)) : null;
+    })
+  );
+  return found;
+}
+
 export async function deleteBatch(id: string): Promise<void> {
   return queue(() => mutate((all) => all.filter((b) => b.id !== id)));
 }

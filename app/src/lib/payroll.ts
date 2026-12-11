@@ -63,6 +63,7 @@ import {
   type LocalNote,
 } from "@/lib/shield";
 import { accountShown, SIGNED_OUT_MESSAGE } from "@/lib/accountSlot";
+import type { StoredApproval } from "@/lib/payrollApproval";
 
 // ------------------------------------------------------------------ types
 
@@ -132,6 +133,8 @@ export type PayrollBatch = {
   /** Set when the run pays a saved schedule (lib/payrollSchedule): which one, and for which payday. */
   scheduleId?: string;
   payday?: string;
+  /** A second person's signed approval of this exact run (lib/payrollApproval), when approvals are on. */
+  approval?: StoredApproval;
 };
 
 export type DraftRow = {
@@ -591,6 +594,13 @@ export type PayrollEngineDeps = {
   /** The vault tree and the prover: the app's own unless a test passes its own (scripts/selftest-payroll.mts). */
   syncTree?: () => Promise<SyncedTree | null>;
   prove?: (input: TransferWitness["circomInput"]) => Promise<{ proofBytes: Hex }>;
+  /**
+   * Approvals (lib/payrollApproval approvalGate): why this run may not build a
+   * new payment, or null when it may. Asked once per run, before the first
+   * payment is proven; a payment already on record still settles or goes out
+   * again as it was. Left out when approvals are off, so nothing changes.
+   */
+  approval?: (batch: PayrollBatch) => Promise<string | null>;
 };
 
 export class PayrollStop extends Error {}
@@ -743,9 +753,13 @@ async function runHeld(batch: PayrollBatch, deps: PayrollEngineDeps): Promise<Pa
       const s = byId.get(row.id);
       if (s) takeStored(row, s);
     }
+    // an approval saved since this copy was read (lib/payrollApprovalStore attachApproval)
+    if (stored.approval) batch.approval = stored.approval;
   }
   batch.status = "running";
   await emit();
+  /** The approval checked out for this run (deps.approval): asked once, before the first new payment. */
+  let approved = !deps.approval;
 
   try {
     for (const row of batch.rows) {
@@ -767,6 +781,14 @@ async function runHeld(batch: PayrollBatch, deps: PayrollEngineDeps): Promise<Pa
         }
         if (outcome === "dead") discardDead(row);
         // Still pending past its window: payRow sends that same payment again.
+      }
+
+      // Nothing new is proven or sent until the run's approval checks out. A payment on
+      // record goes out again as it was: it can only land once, and it was built approved.
+      if (!approved && !row.spendNullifier) {
+        const refused = await deps.approval!(batch);
+        if (refused) throw new Error(refused);
+        approved = true;
       }
 
       await payRow(batch, row, deps, emit);
