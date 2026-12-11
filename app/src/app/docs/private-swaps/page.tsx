@@ -45,6 +45,12 @@ const NEW_CHAINS = [...(NEW_BASE ? ["Base"] : []), ...(NEW_ETHEREUM ? ["Ethereum
 const and = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 const WHERE = and(["Robinhood Chain", "Tempo", ...NEW_CHAINS, ...(NEW_ELYSIUM ? ["Elysium"] : [])]);
 const V4_WHERE = and(["Robinhood Chain", ...NEW_CHAINS, ...(NEW_ELYSIUM ? ["Elysium"] : [])]);
+/** Who owns the post-quantum routers that take new swaps: the Gloam Owner Safe, the owner wallet on Elysium. */
+const PQ_SAFE_CHAINS = and([...(PQ_RH ? ["Robinhood Chain"] : []), ...(swapPqLive(8453) ? ["Base"] : []), ...(swapPqLive(1) ? ["Ethereum"] : [])]);
+const PQ_OWNERS = [
+  ...(PQ_SAFE_CHAINS ? [`the Gloam Owner Safe (2 of 3) on ${PQ_SAFE_CHAINS}`] : []),
+  ...(NEW_ELYSIUM && swapPqLive(99901) ? ["the owner wallet on Elysium"] : []),
+].join(", and ");
 /** Every mainnet vault moved to post-quantum proofs and the swap routers still run through the old vaults. */
 const PAUSED = swapsPausedForMove();
 
@@ -68,7 +74,7 @@ export default function DocsPrivateSwapsPage() {
       title="Private swaps"
       lede={
         PAUSED
-          ? "Private swaps are paused while balances move to the post-quantum vaults, because the swap routers run through the old vaults. Here is how a swap works, for when they are back."
+          ? "Private swaps are paused while balances move to the post-quantum vaults. The earlier swap routers are bound to the old vaults, and the new ones are deployed and not open for new swaps yet. Here is how a swap works, for when they are back."
           : `Swap one token for another straight from your private balance, on ${WHERE} mainnet. Who swapped stays private. The tokens and the amounts are public, like any trade on a DEX.`
       }
       glance={[
@@ -431,7 +437,7 @@ export default function DocsPrivateSwapsPage() {
             <li>
               <strong>Allowed venues, changed in public.</strong>{" "}
               On {V4_WHERE} the router only uses Uniswap v4 pools on its
-              allowlist. Its owner{PQ_RH ? " (on Robinhood Chain's post-quantum router, the Gloam Owner Safe, 2 of 3)" : ""} can add a pool only with 3 days of public
+              allowlist. Its owner{PQ_OWNERS ? ` (for the post-quantum routers, ${PQ_OWNERS})` : ""} can add a pool only with 3 days of public
               notice on chain, and can take one off at once. A swap names its
               route in advance, so a pool added later can never be slipped into
               it. On Tempo the router only uses Tempo&apos;s stablecoin exchange{PQ_TEMPO ? ", and has no owner" : ""}.
@@ -567,7 +573,7 @@ export default function DocsPrivateSwapsPage() {
         )}
         <li>
           <strong>{PQ_ROUTERS.length ? "Vault the older routers use" : "Vault the routers use"}</strong>, the original vault, the same address on{" "}
-          {V3_ELYSIUM ? "the other swap chains" : "Robinhood Chain, Tempo, Base and Ethereum"},{" "}
+          {PQ_ROUTERS.length ? "Robinhood Chain and Tempo" : V3_ELYSIUM ? "the other swap chains" : "Robinhood Chain, Tempo, Base and Ethereum"},{" "}
           <code>{VAULT}</code>
         </li>
         {V3_ELYSIUM && (

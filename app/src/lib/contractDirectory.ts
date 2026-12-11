@@ -305,7 +305,7 @@ function appRows(n: GloamNetwork): DirectoryRow[] {
       source: "app",
     });
   }
-  // Swap routers: on Robinhood Chain and Tempo mainnet only (lib/vaultSwap). On a moved network the
+  // Swap routers: the mainnets lib/vaultSwap names (no testnet has one). On a moved network the
   // post-quantum router comes first once it is known; its text follows NEXT_PUBLIC_PQ_SWAPS.
   for (const [i, r] of swapRoutersOn(n.chainId).entries()) {
     rows.push({

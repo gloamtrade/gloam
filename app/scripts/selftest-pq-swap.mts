@@ -5,7 +5,7 @@
  * (131,072 bytes) and Robinhood Chain (95,000) do. The proofs are the real fixtures
  * (contracts/test/fixtures/pq).
  *
- *  - the switches: what ships is the address on Robinhood Chain and Tempo with the flag off;
+ *  - the switches: what ships is the address on all five mainnets with the flag off;
  *    an address in VAULT_SWAP_PQ_LIVE that is the pinned one makes the relay know the router
  *    (refunds, exits), and NEXT_PUBLIC_PQ_SWAPS on as well sends new swaps through it; an
  *    unpinned address, or a network that never moved, leaves it off
@@ -241,43 +241,36 @@ function paidReceipt(hash: Hex, vault: Address, nullifier: Hex, asset: Address, 
 
 const SHIPPED_PQ = { ...VAULT_SWAP_PQ_LIVE };
 
-await test("what ships: the addresses on Robinhood Chain and Tempo, the flag off, so new swaps wait and refunds and exits are known", () => {
-  for (const id of [4663, 4217]) {
+await test("what ships: the addresses on all five mainnets, the flag off, so new swaps wait and refunds and exits are known", () => {
+  for (const id of [4663, 4217, 8453, 1, 99901]) {
     assert.ok(same(VAULT_SWAP_PQ_LIVE[id] ?? "", VAULT_SWAP_PQ_ADDRESS[id]!), `the post-quantum router's address is in on ${id}`);
     assert.equal(swapPqLive(id), false, `no new swaps on ${id} while the flag is off`);
     const r = swapRouterFor(id, VAULT_SWAP_PQ_ADDRESS[id]);
     assert.ok(r?.pq && r.version === 3, `known by its address on ${id}, for refunds and exits`);
   }
-  for (const id of [8453, 1, 99901]) {
-    assert.equal(VAULT_SWAP_PQ_LIVE[id], null, `no post-quantum router address on ${id}`);
-    assert.equal(swapPqLive(id), false);
-    assert.equal(swapRouterFor(id, VAULT_SWAP_PQ_ADDRESS[id]), null, `a router that isn't live is unknown on ${id}`);
-  }
   assert.equal(pqSwapsOn(), false);
-  assert.equal(vaultSwapRouter(4663), null);
-  assert.equal(vaultSwapRouter(4217), null);
+  for (const id of [4663, 4217, 8453, 1, 99901]) assert.equal(vaultSwapRouter(id), null, `no new swap on ${id}`);
   assert.equal(swapsPausedForMove(), true);
   // the old vault's routers stay known by address, for their refunds
   assert.equal(swapRouterFor(4663, RH_V2)?.version, 2);
 });
 
-await test("what ships, with NEXT_PUBLIC_PQ_SWAPS on: new swaps on Robinhood Chain and Tempo go through their post-quantum routers", () => {
+await test("what ships, with NEXT_PUBLIC_PQ_SWAPS on: new swaps on all five go through their post-quantum routers", () => {
   process.env.NEXT_PUBLIC_PQ_SWAPS = "1";
-  for (const id of [4663, 4217]) {
+  for (const id of [4663, 4217, 8453, 1, 99901]) {
     assert.equal(swapPqLive(id), true);
     assert.ok(same(vaultSwapRouter(id)!, VAULT_SWAP_PQ_ADDRESS[id]!), `new swaps on ${id} go through it`);
     assert.ok(swapRoutersOn(id)[0]!.pq, `listed first on ${id} for /verify`);
   }
   assert.equal(swapRouterFor(4217)?.venue, "tempo");
-  assert.equal(vaultSwapRouter(8453), null);
-  assert.equal(liveSwapMainnets(), "Robinhood Chain and Tempo");
+  for (const id of [4663, 8453, 1, 99901]) assert.equal(swapRouterFor(id)?.venue, "v4", `Uniswap v4 on ${id}`);
+  assert.equal(liveSwapMainnets(), "Robinhood Chain, Tempo, Base, Ethereum and Elysium");
   assert.equal(swapsPausedForMove(), false);
   delete process.env.NEXT_PUBLIC_PQ_SWAPS;
 });
 
 // The checks below start from no address, as before the switch, and turn each one on themselves.
-VAULT_SWAP_PQ_LIVE[4663] = null;
-VAULT_SWAP_PQ_LIVE[4217] = null;
+for (const id of Object.keys(SHIPPED_PQ).map(Number)) VAULT_SWAP_PQ_LIVE[id] = null;
 
 await test("an address that is not the pinned one stays off", () => {
   process.env.NEXT_PUBLIC_PQ_SWAPS = "1";

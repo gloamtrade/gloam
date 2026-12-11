@@ -75,13 +75,15 @@ const word = (a: string) => `0x${lc(a).slice(2).padStart(64, "0")}` as Hex;
 const UNSHIELDED = keccak256(toHex("Unshielded(bytes32,address,address,uint256)"));
 
 /**
- * The SDK ships the post-quantum routers on for Robinhood Chain and Tempo. The tests below drive
+ * The SDK ships the post-quantum routers on for all five mainnets. The tests below drive
  * the old vault's routers, so this process starts with those switches off, as before they went
  * on; "with GLOAM_PQ_VAULTS=0" checks what ships, and the child process the new vault.
  */
 const SHIPPED_PQ = { ...VAULT_SWAP_PQ_LIVE };
-VAULT_SWAP_PQ_LIVE[4663] = null;
-VAULT_SWAP_PQ_LIVE[4217] = null;
+const allPqOff = () => {
+  for (const id of Object.keys(SHIPPED_PQ)) VAULT_SWAP_PQ_LIVE[Number(id)] = null;
+};
+allPqOff();
 
 after(() => {
   VAULT_SWAP_V3_LIVE[8453] = null;
@@ -364,15 +366,13 @@ test("with GLOAM_PQ_VAULTS=0 and the post-quantum routers on, as the SDK ships, 
   Object.assign(PQ_VAULTS, MOVED_PQ);
   Object.assign(VAULT_SWAP_PQ_LIVE, SHIPPED_PQ);
   try {
-    assert.equal(lc(VAULT_SWAP_PQ_LIVE[4663] ?? ""), lc(VAULT_SWAP_PQ_ADDRESS[4663]!));
-    assert.equal(lc(VAULT_SWAP_PQ_LIVE[4217] ?? ""), lc(VAULT_SWAP_PQ_ADDRESS[4217]!));
+    for (const id of [4663, 4217, 8453, 1, 99901]) assert.equal(lc(VAULT_SWAP_PQ_LIVE[id] ?? ""), lc(VAULT_SWAP_PQ_ADDRESS[id]!), `on ${id}`);
     const call = await connect(makeDeps(fakeChain(4663), swapEnv()).deps);
     const r = await call("gloam_swap_quote", { network: "robinhood-mainnet", from: "USDG", to: "GLOAM", amount: 1 });
     assert.equal(r.status, "not_live", JSON.stringify(r));
     assert.match(r.message, /post-quantum vault, which this server has off \(GLOAM_PQ_VAULTS\)/);
   } finally {
-    VAULT_SWAP_PQ_LIVE[4663] = null;
-    VAULT_SWAP_PQ_LIVE[4217] = null;
+    allPqOff();
     for (const id of [4663, 8453]) PQ_VAULTS[id] = { pool: null, deployBlock: null, router: null };
   }
 });

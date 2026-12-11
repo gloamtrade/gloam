@@ -10,9 +10,8 @@ had one. See [What to review first](#what-to-review-first).
 **The networks have moved to their post-quantum vaults.** New swaps there go through the
 same two contracts bound to the post-quantum vault instead, deployed from your own terminal
 with a forge script, not the page. See [On the post-quantum vaults](#on-the-post-quantum-vaults).
-Everything else below still holds for them. Robinhood Chain's and Tempo's are deployed (11
-December 2026) and in `VAULT_SWAP_PQ_LIVE`; new swaps through them follow
-`NEXT_PUBLIC_PQ_SWAPS`.
+Everything else below still holds for them. All five are deployed (11 December 2026) and in
+`VAULT_SWAP_PQ_LIVE`; new swaps through them follow `NEXT_PUBLIC_PQ_SWAPS`.
 
 ## What this adds
 
@@ -384,10 +383,16 @@ post-quantum vault (`contracts/deployments/pq-plan.json`, `pqVault`), owned as b
 everything else from `DeployVaultSwapV4c`: the treasury, the PoolManager, WETH (WHYPE on
 Elysium) and every pool list. So every fix and check above carries over: the exit, the
 deadline, `SwapEscrow2`, the escrow key, the pools. The same outside review covers them.
-Robinhood Chain's (`0x48d21225443146A7614978B24fbf29325c6d99A7`) and Tempo's
-(`0x743396D7961c58a142cCC8454F2e00423338c1c3`) went out on 11 December 2026 before it, after
-two internal reviews on 10 December 2026, and `check-pq-routers-live.mts` read both back as
-the reviewed build, wired as pinned. Base, Ethereum and Elysium are pinned and not deployed.
+All five went out on 11 December 2026 before it, after two internal reviews on 10 December
+2026, and `check-pq-routers-live.mts` read each back as the reviewed build, wired as pinned:
+
+| Chain | Router |
+| --- | --- |
+| Robinhood Chain | `0x48d21225443146A7614978B24fbf29325c6d99A7` |
+| Tempo | `0x743396D7961c58a142cCC8454F2e00423338c1c3` |
+| Base | `0x5a247cA472021d3C1DB876795072C71F459053f0` |
+| Ethereum | `0x14508a97617Fd9b0ac8909F5d09cB98A12911935` |
+| Elysium | `0x1983Ae1eF9310C0E75E75f6cDcaEd68AC286189c` |
 
 ### Who owns them
 

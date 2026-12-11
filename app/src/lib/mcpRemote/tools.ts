@@ -211,7 +211,7 @@ const SWAPS_TEXT = LIVE_SWAPS
         ? " They go through swap routers bound to the post-quantum vaults, sent in parts because the proof is about 150 KB; those routers have had internal review only."
         : ""
     } This server quotes them (gloam_swap_quote) and never makes one: swap in the app (Vault > Swap) or with the local server (${LOCAL_SERVER}${pqSwapsLiveAnywhere() ? ", 0.16.0 or later" : ""}).`
-  : " Private swaps are paused on the mainnets while balances move to the post-quantum vaults (the swap routers run through the old vaults).";
+  : " Private swaps are paused on the mainnets while balances move to the post-quantum vaults (the earlier swap routers are bound to the old vaults, and the new ones are deployed and not open for new swaps yet).";
 
 /** Where Gloam runs, as one honest line. Testnets only until a mainnet pool is filled in. */
 const STATUS = MAINNET_ENABLED

@@ -69,13 +69,12 @@ async function refused(p, code, msg) {
 }
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
-// The post-quantum routers ship on for Robinhood Chain and Tempo (swap.selftest.mjs pins that).
+// The post-quantum routers ship on for all five mainnets (swap.selftest.mjs pins that).
 // The sections below build through the old vault's routers first, so they start with those
 // switches off, and the post-quantum section turns Robinhood Chain's back on.
 const SHIPPED_PQ = { ...VAULT_SWAP_PQ_LIVE };
-assert(same(SHIPPED_PQ[4663], VAULT_SWAP_PQ_ADDRESS[4663]) && same(SHIPPED_PQ[4217], VAULT_SWAP_PQ_ADDRESS[4217]), "the post-quantum routers ship on");
-VAULT_SWAP_PQ_LIVE[4663] = null;
-VAULT_SWAP_PQ_LIVE[4217] = null;
+for (const id of [4663, 4217, 8453, 1, 99901]) assert(same(SHIPPED_PQ[id], VAULT_SWAP_PQ_ADDRESS[id]), `the post-quantum router ships on on ${id}`);
+for (const id of Object.keys(SHIPPED_PQ)) VAULT_SWAP_PQ_LIVE[id] = null;
 
 const VAULT = "0x39e28cde55cab798874746ac52cb4b5cc99a0194";
 const USDG = "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168";

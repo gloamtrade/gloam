@@ -33,15 +33,16 @@
  * post-quantum vault (PQ_VAULTS) instead of the old one. A swap through one carries an
  * unshield proof of about 150 KB, so it goes out through GloamProofStage
  * (swapStagePlan), and its refund proof rides as a placeholder until a refund needs it.
- * On for Robinhood Chain and Tempo; on the other chains, off until a router address is
- * filled into VAULT_SWAP_PQ_LIVE (DEPLOY-ROUTER.md). On a chain where it is on, new swaps go
- * through it, and the routers on the old vault stay known for their refunds.
+ * On for all five swap chains: Robinhood Chain, Tempo, Base, Ethereum and Elysium
+ * (VAULT_SWAP_PQ_LIVE, DEPLOY-ROUTER.md). On a chain where it is on, new swaps go through it,
+ * and the routers on the old vault stay known for their refunds.
  *
  * The switches here are read on every call, so a test (or a fork) that fills one in
  * sees it at once. A switch only turns on the address pinned for that chain.
  *
- * Elysium (mainnet and testnet), BNB Chain and Arc have no swap router: private swaps are not on
- * them yet, and a swap asked for there is refused by name (planVaultSwap).
+ * Elysium testnet, BNB Chain and Arc have no swap router (Elysium mainnet has its post-quantum
+ * one): private swaps are not on them yet, and a swap asked for there is refused by name
+ * (planVaultSwap).
  */
 import {
   concatHex,
@@ -127,8 +128,8 @@ export const VAULT_SWAP_PQ_ADDRESS: Record<number, Address> = {
 
 /**
  * The switch for the post-quantum routers, chain by chain: null until the router is
- * deployed and its read-backs passed (DEPLOY-ROUTER.md), then its address. On for Robinhood
- * Chain and Tempo: new swaps there go through them. An address that isn't the one pinned in
+ * deployed and its read-backs passed (DEPLOY-ROUTER.md), then its address. On for all five:
+ * Robinhood Chain, Tempo, Base, Ethereum and Elysium; new swaps there go through them. An address that isn't the one pinned in
  * VAULT_SWAP_PQ_ADDRESS counts as off, and so does a chain with no post-quantum vault in
  * PQ_VAULTS. Like v3's, it only goes one way: back to null, a refund or an exit of a swap
  * made through it is refused.
@@ -136,9 +137,9 @@ export const VAULT_SWAP_PQ_ADDRESS: Record<number, Address> = {
 export const VAULT_SWAP_PQ_LIVE: Record<number, Address | null> = {
   4663: "0x48d21225443146A7614978B24fbf29325c6d99A7",
   4217: "0x743396D7961c58a142cCC8454F2e00423338c1c3",
-  8453: null,
-  1: null,
-  99901: null,
+  8453: "0x5a247cA472021d3C1DB876795072C71F459053f0",
+  1: "0x14508a97617Fd9b0ac8909F5d09cB98A12911935",
+  99901: "0x1983Ae1eF9310C0E75E75f6cDcaEd68AC286189c",
 };
 
 function pqOn(chainId: number): boolean {

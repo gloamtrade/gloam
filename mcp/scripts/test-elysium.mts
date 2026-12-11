@@ -141,9 +141,19 @@ if (TESTNET) {
     assert.match(data.PRIVACY_STATUS.mainnetLimits, /500 and 25,000 for USDC on Elysium/);
   });
 
-  test("private swaps are refused by name on Elysium", async () => {
-    assert.ok(!sdk.swapChainIds().includes(id));
-    await assert.rejects(sdk.planVaultSwap({} as never, id, { assetIn: USDC, assetOut: USDC, amountIn: 1n, feeBps: 50 } as never), /not on Elysium yet/);
+  test("private swaps on Elysium go through its post-quantum router, and are refused by name with that switch off", async () => {
+    // as the SDK ships: Elysium's post-quantum router is on
+    assert.ok(sdk.swapChainIds().includes(id));
+    assert.equal(sdk.swapRouterFor(id)?.pq, true);
+    assert.equal(sdk.vaultSwapRouter(id)?.toLowerCase(), sdk.VAULT_SWAP_PQ_ADDRESS[id]!.toLowerCase());
+    const keep = sdk.VAULT_SWAP_PQ_LIVE[id] ?? null;
+    sdk.VAULT_SWAP_PQ_LIVE[id] = null;
+    try {
+      assert.ok(!sdk.swapChainIds().includes(id));
+      await assert.rejects(sdk.planVaultSwap({} as never, id, { assetIn: USDC, assetOut: USDC, amountIn: 1n, feeBps: 50 } as never), /not on Elysium yet/);
+    } finally {
+      sdk.VAULT_SWAP_PQ_LIVE[id] = keep;
+    }
   });
 
   test("a USDC limit can name Elysium", () => {

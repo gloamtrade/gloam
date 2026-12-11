@@ -26,7 +26,8 @@ jobs:
   app:
     name: App self-tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # it runs 15 to 20 minutes, the Solana steps about half of that: 20 cut runs off at the end
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:

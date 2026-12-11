@@ -88,8 +88,9 @@ only reaches the conversation when a retry fails. Always pass `maxAmount` with t
   how private something is. Never call Gloam audited or fully audited: it was reviewed internally
   before launch, and Kann Audits reviewed the vault contracts only (report: gloam.trade/security).
   Since 9 December 2026 each mainnet has a new vault with post-quantum proofs; notes made before
-  stay in the original vault until `gloam_move_to_new_vault` moves them. Private swaps are paused
-  while balances move (the swap routers run through the original vaults); never say they are live.
+  stay in the original vault until `gloam_move_to_new_vault` moves them. Private swaps go through
+  new routers bound to the post-quantum vaults on Robinhood Chain, Tempo, Base, Ethereum and
+  Elysium, once Gloam opens them: say a swap is open only when `gloam_swap_quote` gives a quote.
   Where swaps run, who swapped stays private, the tokens and amounts are public. Never call a swap
   anonymous, untraceable or a private trade.
   The old sealed trade is retired.

@@ -7,7 +7,7 @@
  *
  *  - every table: routers, the switches, pools, assets, escrow code, ABIs, limits and stops
  *  - the router each chain uses and every router either knows: as it ships (the post-quantum
- *    routers on Robinhood Chain and Tempo, with the app's NEXT_PUBLIC_PQ_SWAPS on, and what
+ *    routers on all five mainnets, with the app's NEXT_PUBLIC_PQ_SWAPS on, and what
  *    the app holds back while it is off), with each chain's v3 switch turned on, and with the
  *    routers bound to the post-quantum vaults live, so a switch flipped in one and not the
  *    other fails here
@@ -123,7 +123,7 @@ await test("the same floor where gas is dear (lib/relay/swapFloor)", () => {
 });
 
 /**
- * What ships: the post-quantum routers' addresses on Robinhood Chain and Tempo, in both. The SDK
+ * What ships: the post-quantum routers' addresses on all five mainnets, in both. The SDK
  * has no flag, so it matches the app as production builds it with NEXT_PUBLIC_PQ_VAULTS and
  * NEXT_PUBLIC_PQ_SWAPS on; with the swaps flag off the app holds new swaps (checked below).
  */
@@ -151,23 +151,22 @@ function asShipped(swapsFlag: string | undefined, fn: () => void) {
   }
 }
 
-await test("what ships: the post-quantum routers on Robinhood Chain and Tempo, in both", () => {
-  for (const c of [4663, 4217]) {
+await test("what ships: the post-quantum routers on all five mainnets, in both", () => {
+  for (const c of [4663, 4217, 8453, 1, 99901]) {
     assert.equal(app.VAULT_SWAP_PQ_LIVE[c], app.VAULT_SWAP_PQ_ADDRESS[c], `the app's switch on ${c}`);
     assert.equal(sdk.VAULT_SWAP_PQ_LIVE[c], app.VAULT_SWAP_PQ_ADDRESS[c], `the SDK's switch on ${c}`);
   }
-  for (const c of [8453, 1, 99901]) assert.equal(app.VAULT_SWAP_PQ_LIVE[c], null, `off on ${c}`);
 });
 
 await test("the same router per chain and every router known, today (the post-quantum vaults and swaps on)", () => {
   asShipped("1", () => {
-    for (const c of CHAINS) {
+    for (const c of [...CHAINS, 99901]) {
       sameRouters(c);
       // the app's static table is the old vault's: for a chain whose post-quantum router is live, the router's own list
       const appAssets = app.swapPqLive(c) ? app.vaultSwapAssets(c) : (app.VAULT_SWAP_ASSETS[c] ?? []);
       assert.deepEqual([...sdk.vaultSwapAssets(c)], [...appAssets], `assets on ${c}`);
     }
-    for (const c of [4663, 4217]) assert.equal(app.swapRouterFor(c)?.pq, true, `new swaps on ${c} go through its post-quantum router`);
+    for (const c of [4663, 4217, 8453, 1, 99901]) assert.equal(app.swapRouterFor(c)?.pq, true, `new swaps on ${c} go through its post-quantum router`);
     let n = 0;
     for (const c of SWAP_CHAINS) n += sameRoutes(c);
     assert.ok(n > 100, `routes compared: ${n}`);
@@ -176,7 +175,7 @@ await test("the same router per chain and every router known, today (the post-qu
 
 await test("the address alone, NEXT_PUBLIC_PQ_SWAPS off: the app holds new swaps the SDK would make, and both know the router", () => {
   asShipped(undefined, () => {
-    for (const c of [4663, 4217]) {
+    for (const c of [4663, 4217, 8453, 1, 99901]) {
       assert.equal(app.vaultSwapRouter(c), null, `the app takes no new swap on ${c}`);
       assert.equal(sdk.vaultSwapRouter(c), app.VAULT_SWAP_PQ_ADDRESS[c], `the SDK's new swaps on ${c} go through it`);
       const r = app.VAULT_SWAP_PQ_ADDRESS[c]!;

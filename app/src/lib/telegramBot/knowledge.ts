@@ -430,7 +430,7 @@ export function elysiumFacts(): string | null {
     head,
     `- Elysium mainnet (chain ID ${e.chainId}): live, joined after the 21 October launch. Elysium is Kinetiq's Hyperliquid L2. The vault takes USDC: 500 per deposit and 25,000 in total. HYPE (12 per deposit, 600 in total) and KNTQ (1,400 per deposit, 70,000 in total) can be added privately too. So can CLOAK, Cloak's token on Elysium (10,000,000 per deposit, 100,000,000 in total). Gas on Elysium is paid in HYPE, not ETH. Same ${CASH_OUT_FEE_PERCENT} cash-out fee as the other mainnets, same final keys. ${noTie}`,
     "- Elysium's vault is owned by a guard contract from the day it was deployed: nobody, the Gloam team included, can ever change its proof checkers. Limits and the fee still change only with three days of public notice, and can be lowered at once.",
-    `- There are no private swaps on Elysium yet; never give a date. Bring money over (the bridge) brings USDC into Elysium from other chains through Relay, and swaps HYPE into USDC on Elysium. In the network selector it shows as Elysium, with Mainnet beside it. Details, if someone adds the chain by hand: RPC ${ELYSIUM_RPC_DISPLAY}, chain ID ${e.chainId}, currency HYPE, explorer ${e.explorerUrl}.`,
+    `- ${swapNewestLive(99901) ? "Private swaps run on Elysium between HYPE, USDC and KNTQ, on Uniswap v4, like on the other swap chains." : "There are no private swaps on Elysium yet; never give a date."} Bring money over (the bridge) brings USDC into Elysium from other chains through Relay, and swaps HYPE into USDC on Elysium. In the network selector it shows as Elysium, with Mainnet beside it. Details, if someone adds the chain by hand: RPC ${ELYSIUM_RPC_DISPLAY}, chain ID ${e.chainId}, currency HYPE, explorer ${e.explorerUrl}.`,
     ...(testnet ? [testnet] : []),
   ].join("\n");
 }
@@ -634,7 +634,7 @@ export function pqVaultFacts(): string | null {
     "- Proofs are still made in the browser. They are bigger now: about 61 KB for a deposit and 152 KB for a payment or cash out.",
     pqSwapsLiveAnywhere()
       ? `- Private swaps are back on ${liveSwapMainnets()} mainnet, through new swap routers bound to the post-quantum vaults. A swap's proof is about 150 KB, too big for one transaction, so the relay first writes part of it on chain through GloamProofStage (a few transactions that move no money), then sends the swap itself in one transaction. A swap takes a little longer than before. The earlier routers only finish refunds of swaps made through them.`
-      : "- Private swaps are paused on the moved mainnets while balances move, because the swap routers run through the old vaults. Say they will come back, and never give a date.",
+      : "- Private swaps are paused on the moved mainnets while balances move: the earlier swap routers are bound to the old vaults, and new ones bound to the post-quantum vaults are deployed and not open for new swaps yet. Say they will come back, and never give a date.",
     "- The trusted setup (13 contributors) made the old vaults' keys. It still covers notes in the old vaults and nothing in the new ones.",
     `- Review: Kann Audits reviewed the original vault contracts, the ones the old vaults run. The new vaults run that same vault code with new proof checkers, so none of Kann's findings is fixed in them; I-02 and I-04 no longer apply because an owner guard holds each vault, and the rest are still open. The post-quantum verifiers, the move routers and GloamProofStage (which sends a large cash out or payment in parts) were not part of Kann's review and have not had an outside review yet; the team tested them, including fork tests against the live vaults with real proofs.${pqSwapsLiveAnywhere() ? " The post-quantum swap routers had two internal reviews on 10 December 2026 and no outside review; never call them audited." : ""} Never say Kann reviewed the new vaults, and never call a finding fixed. Each finding's status is on gloam.trade/security.`,
   ].join("\n");
@@ -689,7 +689,7 @@ function mainnetLiveFacts(): string {
     "",
     "PRIVATE SWAPS (mainnet only, Vault > Swap; overrides any line below that says private trading is off or underway)",
     ...(swapsPausedForMove()
-      ? ["- Right now private swaps are paused while balances move to the post-quantum vaults, because the swap routers run through the original vaults. Say they will come back, and never give a date. The lines below describe how swaps work when they run."]
+      ? ["- Right now private swaps are paused while balances move to the post-quantum vaults: the earlier swap routers are bound to the original vaults, and new ones bound to the post-quantum vaults are deployed and not open for new swaps yet. Say they will come back, and never give a date. The lines below describe how swaps work when they run."]
       : []),
     SWAPS_V2
       ? "- Private swaps are live on Robinhood Chain mainnet and Tempo mainnet, in Vault > Swap: swap straight from your private balance. They are not on the testnets (there is no swap router there)."

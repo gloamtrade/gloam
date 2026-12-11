@@ -6,7 +6,7 @@ import { BASE_MAINNET_TOKENS, BASE_SEPOLIA_TOKENS, BNB_MAINNET_TOKENS, ELYSIUM_M
 import { DEFAULT_MAX_GAS_GWEI } from "@/lib/relay/gasCeiling";
 import { getNetwork, type NetworkKey } from "@/lib/networks";
 import { BASE_SEPOLIA_PQ, MAINNET_PROOFS_SENTENCE, OLD_VAULTS_SENTENCE, PQ_MAINNET } from "@/lib/proofSystemCopy";
-import { VAULT_SWAP_ROUTERS, swapMainnets, swapNewestLive, swapsPausedForMove, vaultSwapRouter } from "@/lib/vaultSwap";
+import { VAULT_SWAP_ROUTERS, swapMainnets, swapNewestLive, swapRoutersOn, swapsPausedForMove } from "@/lib/vaultSwap";
 import { GLOAM_OWNER, GLOAM_OWNER_SAFE, GLOAM_RELAYERS, GLOAM_TREASURY, MAINNET_POSEIDON_T3 } from "@/lib/contractDirectory";
 import { ELYSIUM, ELYSIUM_FLAG, ELYSIUM_LIVE_SINCE, ELYSIUM_RPC_DISPLAY, ELYSIUM_TESTNET, ELYSIUM_TESTNET_FLAG } from "@/lib/elysium";
 import { BNB, BNB_LIVE_SINCE } from "@/lib/bnb";
@@ -150,9 +150,9 @@ function PqVaultRows() {
 }
 
 /** A mainnet swap router, or "Not deployed" where there is none. */
-function SwapRouterAddress({ chainId }: { chainId: MainnetChainId }) {
-  // the router new swaps use (on a network that moved, its post-quantum one), else the last one it had
-  const r = vaultSwapRouter(chainId) ?? VAULT_SWAP_ROUTERS[chainId];
+function SwapRouterAddress({ chainId }: { chainId: MainnetChainId | 99901 }) {
+  // the newest router (on a network that moved, its post-quantum one once its address is in), else the last one it had
+  const r = swapRoutersOn(chainId)[0]?.address ?? VAULT_SWAP_ROUTERS[chainId];
   return r ? <code>{r}</code> : <>Not deployed</>;
 }
 
@@ -227,9 +227,10 @@ export default function DocsNetworksPage() {
         <Link href="/docs/private-swaps">Private swaps</Link>{" "}
         {swapsPausedForMove() ? (
           <>
-            run through a separate router, which uses only the vault&apos;s normal calls. The
-            routers run through the old vaults, so private swaps are paused while balances move to
-            the post-quantum vaults.
+            run through a separate router, which uses only the vault&apos;s normal calls. Private
+            swaps are paused while balances move to the post-quantum vaults: the earlier routers
+            are bound to the old vaults, and the new ones, bound to the post-quantum vaults, are
+            deployed and not open for new swaps yet.
           </>
         ) : (
           <>
@@ -407,7 +408,11 @@ export default function DocsNetworksPage() {
               <td>
                 <SwapRouterAddress chainId={1} />
               </td>
-              {ELYSIUM && <td>{(vaultSwapRouter(99901) ?? VAULT_SWAP_ROUTERS[99901]) ? <code>{vaultSwapRouter(99901) ?? VAULT_SWAP_ROUTERS[99901]}</code> : "Not deployed"}</td>}
+              {ELYSIUM && (
+                <td>
+                  <SwapRouterAddress chainId={99901} />
+                </td>
+              )}
               {BNB && <td>Not deployed</td>}
             </tr>
             <tr>

@@ -9,7 +9,7 @@ import { BNB, BNB_LIVE_SINCE } from "@/lib/bnb";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 import { SHOW_TESTNETS } from "@/lib/showTestnets";
 import { PQ_BORN_NAMES, PQ_EVERY_MOVED, PQ_MAINNET, PQ_MOVED_NAMES } from "@/lib/proofSystemCopy";
-import { pqSwapsLiveAnywhere, swapsPausedForMove } from "@/lib/vaultSwap";
+import { pqSwapsLiveAnywhere, swapNewestLive, swapsPausedForMove } from "@/lib/vaultSwap";
 
 /** Base and Ethereum mainnet show as live once their pools are in (lib/mainnet.ts). */
 const BASE_LIVE = mainnetPool(8453) !== null;
@@ -105,7 +105,7 @@ export default function DocsProductPage() {
             ? {
                 n: "!",
                 title: "Private swaps (paused)",
-                body: "Paused while balances move to the post-quantum vaults: the swap routers run through the original vaults, and new routers come later. A swap goes from your private balance in one relayed transaction. Who swapped stays private; the amounts are public.",
+                body: "Paused while balances move to the post-quantum vaults: the earlier swap routers are bound to the original vaults, and the new ones, bound to the post-quantum vaults, are deployed and not open for new swaps yet. A swap goes from your private balance in one relayed transaction. Who swapped stays private; the amounts are public.",
               }
             : {
                 n: "●",
@@ -164,7 +164,7 @@ export default function DocsProductPage() {
                   n: ELYSIUM ? "●" : "○",
                   title: "Elysium",
                   body: ELYSIUM
-                    ? `The mainnet vault${KEYS} on Elysium, live since ${ELYSIUM_LIVE_SINCE}: USDC, HYPE, KNTQ and CLOAK, gas in HYPE, and money brought over from other chains. Private swaps are not on Elysium yet.`
+                    ? `The mainnet vault${KEYS} on Elysium, live since ${ELYSIUM_LIVE_SINCE}: USDC, HYPE, KNTQ and CLOAK, gas in HYPE, and money brought over from other chains. ${swapNewestLive(99901) ? "Private swaps between HYPE, USDC and KNTQ, on Uniswap v4." : "Private swaps are not on Elysium yet."}`
                     : `Coming: the mainnet vault${KEYS} on Elysium, USDC first, gas in HYPE.`,
                 },
               ]

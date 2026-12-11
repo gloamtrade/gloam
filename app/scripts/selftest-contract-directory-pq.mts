@@ -249,21 +249,29 @@ check("the post-quantum swap routers: listed first once their address is in, and
   const { VAULT_SWAP_PQ_ADDRESS } = PQ_SWAP;
   const routers = (key: string, list = entries) => list.find((e) => e.key === key)!.rows.filter((r) => r.role === "swap_router");
   const stage = (key: string, list = entries) => list.find((e) => e.key === key)!.rows.find((r) => r.role === "proof_stage")!;
-  // as it ships: the addresses on Robinhood Chain and Tempo, new swaps still off
-  for (const [key, id, contract] of [["robinhood-mainnet", 4663, "GloamVaultSwapV4c"], ["tempo-mainnet", 4217, "GloamVaultSwapTempo2"]] as const) {
+  // as it ships: the addresses on all five mainnets, new swaps still off
+  const FIVE = [
+    ["robinhood-mainnet", 4663, "GloamVaultSwapV4c", 2],
+    ["tempo-mainnet", 4217, "GloamVaultSwapTempo2", 1],
+    ["base-mainnet", 8453, "GloamVaultSwapV4c", 0],
+    ["ethereum-mainnet", 1, "GloamVaultSwapV4c", 0],
+    ["elysium-mainnet", 99901, "GloamVaultSwapV4c", 0],
+  ] as const;
+  for (const [key, id, contract, before] of FIVE) {
     const [first, ...earlier] = routers(key);
     assert.ok(first && same(first.address, VAULT_SWAP_PQ_ADDRESS[id]!), `${key}: the post-quantum router first`);
     assert.equal(first!.name, "Swap router");
     assert.equal(first!.contract, contract);
     assert.match(first!.what, /post-quantum vault.*Not open for new swaps yet/);
-    assert.ok(earlier.length >= 1, `${key}: the earlier routers stay for refunds`);
+    assert.equal(earlier.length, before, `${key}: the earlier routers stay for refunds`);
     for (const r of earlier) {
       assert.equal(r.name, "Earlier swap router");
       assert.match(r.what, /^Bound to the original vault\. Kept for refunds/);
     }
     assert.doesNotMatch(stage(key).what, /swap/);
   }
-  assert.equal(routers("base-mainnet").length, 0, "Base: no router yet");
+  // BNB Chain, when its flag lists it: no router
+  if (entries.some((e) => e.key === "bnb-mainnet")) assert.equal(routers("bnb-mainnet").length, 0, "BNB Chain: no router");
   // with new swaps on
   process.env.NEXT_PUBLIC_PQ_SWAPS = "1";
   try {
@@ -273,8 +281,12 @@ check("the post-quantum swap routers: listed first once their address is in, and
     assert.match(rh.what, /its owner, the Gloam Owner Safe, can only add a pool, with 3 days of public notice, or take one off/);
     const tempo = routers("tempo-mainnet", on)[0]!;
     assert.match(tempo.what, /Tempo's stablecoin exchange.*No owner, no admin, no upgrade/);
-    assert.match(stage("robinhood-mainnet", on).what, /cash out, private send or swap/);
-    assert.doesNotMatch(stage("base-mainnet", on).what, /swap/, "Base has no post-quantum router on");
+    for (const key of ["base-mainnet", "ethereum-mainnet"]) {
+      assert.match(routers(key, on)[0]!.what, /its owner, the Gloam Owner Safe, can only add a pool/, key);
+    }
+    assert.match(routers("elysium-mainnet", on)[0]!.what, /No upgrade; its owner can only add a pool/);
+    for (const [key] of FIVE) assert.match(stage(key, on).what, /cash out, private send or swap/, key);
+    if (on.some((e) => e.key === "bnb-mainnet")) assert.doesNotMatch(stage("bnb-mainnet", on).what, /swap/, "BNB Chain has no swap router");
   } finally {
     delete process.env.NEXT_PUBLIC_PQ_SWAPS;
   }
