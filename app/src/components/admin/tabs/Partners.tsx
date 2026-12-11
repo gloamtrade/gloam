@@ -8,6 +8,7 @@
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { HowItWorks } from "@/components/ui/HowItWorks";
+import { PartnerMark, siteLabel, xProfileUrl } from "@/components/partners/PartnerMark";
 import { BusyLabel } from "@/components/ui/Spinner";
 import { shortAddress } from "@/lib/chain";
 import { feeChainsSet } from "@/lib/partnerNetworks";
@@ -21,6 +22,12 @@ export type AdminPartner = {
   owner: string;
   name: string;
   website: string | null;
+  /** The partner's X handle, without the @. */
+  x?: string | null;
+  /** Its logo from Gloam's own route, and where it came from; null: initials. */
+  logo?: { source: "x" | "site" | "upload"; version: string; url: string } | null;
+  /** Hidden from this list's default view and the program's totals (a test account). */
+  hidden?: boolean;
   fees: { privatePaymentCents: number; cashoutBps: number; depositBps: number };
   relayApproved: boolean;
   /** The name approved to show in links, or null. */
@@ -86,10 +93,16 @@ const pct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
 /** A small pill button for a partner's actions. */
 const chip = "inline-flex h-8 items-center rounded-full border px-3 text-[12.5px] transition-colors disabled:opacity-50";
 
-/** What is approved or waiting, said in words after the name. */
+/** What is approved, waiting or hidden, said in words after the name. */
 function statusWords(p: AdminPartner): string[] {
-  return [p.nameAwaitingApproval ? "Name waiting" : p.approvedName ? "Name shown" : "", p.relayApproved ? "Messages approved" : ""].filter(Boolean);
+  return [
+    p.hidden ? "Hidden" : "",
+    p.nameAwaitingApproval ? "Name waiting" : p.approvedName ? "Name shown" : "",
+    p.relayApproved ? "Messages approved" : "",
+  ].filter(Boolean);
 }
+
+const LOGO_WORDS: Record<"x" | "site" | "upload", string> = { x: "From their X profile", site: "From their website", upload: "Uploaded by them" };
 
 function Fact({ k, children }: { k: string; children: ReactNode }) {
   return (
@@ -104,7 +117,10 @@ export function PartnersTab({ tier }: { tier: Env }) {
   const res = useAdminResource<PartnersPayload>(partnersUrl(tier), "Partners");
   const [saving, setSaving] = useState<string | null>(null);
   /** Which button of that partner is saving, for its spinner. */
-  const [savingWhat, setSavingWhat] = useState<"relay" | "name" | "remove" | null>(null);
+  const [savingWhat, setSavingWhat] = useState<"relay" | "name" | "remove" | "hidden" | "logo" | null>(null);
+  /** Hidden accounts (test accounts) show in the table only when asked. */
+  const [showHidden, setShowHidden] = useState(false);
+  const [logoNote, setLogoNote] = useState<string | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   /** The account whose Remove was clicked once: a second click removes it. */
@@ -156,11 +172,18 @@ export function PartnersTab({ tier }: { tier: Env }) {
     }
   };
 
-  /** Approves an account for the relay's larger message budget, or its name to show in links, or takes either back. */
-  const save = async (id: string, change: { relayApproved: boolean } | { approveName: boolean; name?: string }) => {
+  /**
+   * Approves an account for the relay's larger message budget, or its name to show in
+   * links, or takes either back; hides it from the list or shows it; or looks for its logo again.
+   */
+  const save = async (
+    id: string,
+    change: { relayApproved: boolean } | { approveName: boolean; name?: string } | { hidden: boolean } | { refreshLogo: true }
+  ) => {
     setSaving(id);
-    setSavingWhat("relayApproved" in change ? "relay" : "name");
+    setSavingWhat("relayApproved" in change ? "relay" : "hidden" in change ? "hidden" : "refreshLogo" in change ? "logo" : "name");
     setSaveErr(null);
+    setLogoNote(null);
     try {
       const r = await fetch("/api/partners/admin", {
         method: "POST",
@@ -170,7 +193,11 @@ export function PartnersTab({ tier }: { tier: Env }) {
       });
       const json = (await r.json().catch(() => null)) as {
         ok?: boolean;
-        data?: { partner?: { relayApproved?: boolean; approvedName?: string | null; nameAwaitingApproval?: boolean } };
+        data?: {
+          partner?: Partial<Pick<AdminPartner, "relayApproved" | "approvedName" | "nameAwaitingApproval" | "hidden" | "logo">>;
+          found?: boolean;
+          kept?: string;
+        };
         error?: { message?: string };
       } | null;
       if (!r.ok || !json?.ok) {
@@ -178,14 +205,26 @@ export function PartnersTab({ tier }: { tier: Env }) {
         return;
       }
       const saved = json.data?.partner ?? {};
+      if ("refreshLogo" in change) {
+        setLogoNote(json.data?.kept === "upload" ? "They uploaded their own logo; it stays." : json.data?.found ? "Logo updated." : "No logo found on their X profile or website.");
+      }
       res.mutate((d) => ({
         ...d,
         partners: d.partners.map((p) =>
           p.id === id
-            ? { ...p, relayApproved: saved.relayApproved === true, approvedName: saved.approvedName ?? null, nameAwaitingApproval: saved.nameAwaitingApproval }
+            ? {
+                ...p,
+                relayApproved: saved.relayApproved === true,
+                approvedName: saved.approvedName ?? null,
+                nameAwaitingApproval: saved.nameAwaitingApproval,
+                hidden: "hidden" in change ? saved.hidden === true : p.hidden,
+                logo: saved.logo === undefined ? p.logo : saved.logo,
+              }
             : p
         ),
       }));
+      // a hidden account leaves the program's totals, a shown one comes back into them
+      if ("hidden" in change) res.reload();
     } catch {
       setSaveErr("Network error saving the partner");
     } finally {
@@ -201,10 +240,13 @@ export function PartnersTab({ tier }: { tier: Env }) {
   const p = data.partners.find((x) => x.id === open) ?? null;
   const usd = (v: number | undefined) => (test ? "Not priced" : fmtUsd(v ?? 0));
   const feesCharged = (c: AdminPartner["feesCharged"]) => (test ? `${n(c?.count ?? 0)} fees` : `${fmtUsd(c?.usd ?? 0)} (${n(c?.count ?? 0)})`);
-  const allCharged = data.partners.reduce((s, x) => ({ count: s.count + (x.feesCharged?.count ?? 0), usd: s.usd + (x.feesCharged?.usd ?? 0) }), { count: 0, usd: 0 });
-  const waiting = data.partners.filter((x) => x.nameAwaitingApproval).length;
+  const inProgram = data.partners.filter((x) => !x.hidden);
+  const hiddenCount = data.partners.length - inProgram.length;
+  const listed = showHidden ? data.partners : inProgram;
+  const allCharged = inProgram.reduce((s, x) => ({ count: s.count + (x.feesCharged?.count ?? 0), usd: s.usd + (x.feesCharged?.usd ?? 0) }), { count: 0, usd: 0 });
+  const waiting = inProgram.filter((x) => x.nameAwaitingApproval).length;
 
-  const rows = data.partners.map((x) => {
+  const rows = listed.map((x) => {
     const xt = x.totals;
     const on = open === x.id;
     const words = statusWords(x);
@@ -217,10 +259,13 @@ export function PartnersTab({ tier }: { tier: Env }) {
           setOpen(on ? null : x.id);
           setConfirmRemove(null);
         }}
-        className="group flex min-w-0 max-w-[200px] flex-col items-start text-left"
+        className={`group flex min-w-0 max-w-[240px] items-center gap-2.5 text-left ${x.hidden ? "opacity-60" : ""}`}
       >
-        <span className={`truncate text-[14px] underline-offset-4 group-hover:underline ${on ? "font-medium text-foreground underline" : "text-foreground"}`}>{x.name}</span>
-        <span className="truncate text-[12px] text-faint">{[x.id, ...words].join(" · ")}</span>
+        <PartnerMark name={x.name} src={x.logo?.url} size={28} />
+        <span className="flex min-w-0 flex-col items-start">
+          <span className={`max-w-full truncate text-[14px] underline-offset-4 group-hover:underline ${on ? "font-medium text-foreground underline" : "text-foreground"}`}>{x.name}</span>
+          <span className="max-w-full truncate text-[12px] text-faint">{[x.id, ...words].join(" · ")}</span>
+        </span>
       </button>,
       n(xt?.privatePayments),
       n(xt?.cashOuts),
@@ -250,7 +295,7 @@ export function PartnersTab({ tier }: { tier: Env }) {
 
       <BigFigures
         items={[
-          { label: "Partners", value: n(data.partners.length) },
+          { label: "Partners", value: n(inProgram.length) },
           { label: "Private payments", value: n(t?.privatePayments) },
           { label: "Public volume", value: test ? "Not priced" : fmtUsdBig(t?.publicVolumeUsd ?? 0), title: test ? undefined : fmtUsd(t?.publicVolumeUsd ?? 0) },
           { label: "Vault fees", value: test ? "Not priced" : fmtUsdBig(t?.vaultFeeUsd ?? 0), title: test ? undefined : fmtUsd(t?.vaultFeeUsd ?? 0) },
@@ -259,9 +304,14 @@ export function PartnersTab({ tier }: { tier: Env }) {
 
       <Panel
         title="Every partner"
-        sub={`${n(data.partners.length)} ${data.partners.length === 1 ? "account" : "accounts"}, ${tier}${waiting ? `. ${n(waiting)} ${waiting === 1 ? "name is" : "names are"} waiting for approval` : ""}. Pick one to see it.`}
+        sub={`${n(inProgram.length)} ${inProgram.length === 1 ? "account" : "accounts"}, ${tier}${hiddenCount ? `, ${n(hiddenCount)} hidden` : ""}${waiting ? `. ${n(waiting)} ${waiting === 1 ? "name is" : "names are"} waiting for approval` : ""}. Pick one to see it.`}
         action={
           <>
+            {hiddenCount > 0 && (
+              <button type="button" aria-pressed={showHidden} onClick={() => setShowHidden((v) => !v)} className="btn btn-quiet btn-sm">
+                {showHidden ? "Leave out hidden" : `Show hidden (${n(hiddenCount)})`}
+              </button>
+            )}
             <CsvLink href={`/api/partners/admin/export?id=all&type=daily&tier=${tier}`}>Daily CSV</CsvLink>
             <CsvLink href={`/api/partners/admin/export?id=all&type=transactions&tier=${tier}`}>Transactions CSV</CsvLink>
           </>
@@ -269,7 +319,7 @@ export function PartnersTab({ tier }: { tier: Env }) {
       >
         <DataTable
           headers={["Partner", "Payments", "Cash outs", "Deposits", "Swaps", "Public volume", "Vault fees", "Fees charged", "Last payment"]}
-          rows={data.partners.length ? [...rows, totalRow] : []}
+          rows={listed.length ? [...rows, totalRow] : []}
           empty={data.backend === "none" ? "Partner storage is not configured (set Upstash Redis)." : "No partners yet"}
           minWidth={960}
           total
@@ -285,6 +335,7 @@ export function PartnersTab({ tier }: { tier: Env }) {
           Gloam&apos;s cash-out fee on partner flows. Fees charged are partners&apos; own fees, as reported.{" "}
           {test ? "Testnet: counted, never valued." : "Mainnet only; testnet is counted apart."}
           {data.partners.some((x) => x.migration) ? " Some older activity could not be split into mainnet and testnet; the partner's panel says how much." : ""}
+          {hiddenCount ? " Hidden accounts (test accounts) are left out of the Program row and the figures above." : ""}
         </Note>
       </Panel>
 
@@ -299,6 +350,25 @@ export function PartnersTab({ tier }: { tier: Env }) {
             </button>
           }
         >
+          <div className="mb-4 flex flex-wrap items-center gap-4">
+            <PartnerMark name={p.name} src={p.logo?.url} size={56} />
+            <div className="min-w-0 text-[13.5px] text-mute">
+              <p>{p.logo ? LOGO_WORDS[p.logo.source] : "No logo: initials show"}</p>
+              <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                {p.website && (
+                  <a href={p.website} target="_blank" rel="noreferrer" className="underline decoration-line-strong underline-offset-4 hover:decoration-foreground">
+                    {siteLabel(p.website)}
+                  </a>
+                )}
+                {p.x && (
+                  <a href={xProfileUrl(p.x)} target="_blank" rel="noreferrer" className="underline decoration-line-strong underline-offset-4 hover:decoration-foreground">
+                    @{p.x}
+                  </a>
+                )}
+                {!p.website && !p.x && <span className="text-faint">No site or X given</span>}
+              </p>
+            </div>
+          </div>
           <dl className="grid grid-cols-1 gap-x-8 sm:grid-cols-2 xl:grid-cols-3">
             <Fact k="Owner">
               <span title={p.owner}>{shortAddress(p.owner, 4)}</span>
@@ -307,6 +377,15 @@ export function PartnersTab({ tier }: { tier: Env }) {
               {p.website ? (
                 <a href={p.website} target="_blank" rel="noreferrer" className="underline decoration-line-strong underline-offset-4 hover:decoration-foreground">
                   {p.website.replace(/^https?:\/\//, "")}
+                </a>
+              ) : (
+                <span className="text-faint">None</span>
+              )}
+            </Fact>
+            <Fact k="X">
+              {p.x ? (
+                <a href={xProfileUrl(p.x)} target="_blank" rel="noreferrer" className="underline decoration-line-strong underline-offset-4 hover:decoration-foreground">
+                  @{p.x}
                 </a>
               ) : (
                 <span className="text-faint">None</span>
@@ -363,6 +442,26 @@ export function PartnersTab({ tier }: { tier: Env }) {
             >
               <BusyLabel busy={saving === p.id && savingWhat === "relay"}>{p.relayApproved ? "Take back messages" : "Approve messages"}</BusyLabel>
             </button>
+            {(p.x || p.website) && p.logo?.source !== "upload" && (
+              <button
+                type="button"
+                disabled={saving === p.id}
+                onClick={() => void save(p.id, { refreshLogo: true })}
+                className={`${chip} border-line bg-panel text-mute hover:border-line-strong hover:text-foreground`}
+                title="Look for their logo on their X profile, then their website"
+              >
+                <BusyLabel busy={saving === p.id && savingWhat === "logo"}>Fetch logo</BusyLabel>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={saving === p.id}
+              onClick={() => void save(p.id, { hidden: !p.hidden })}
+              className={`${chip} border-line bg-panel text-mute hover:border-line-strong hover:text-foreground`}
+              title={p.hidden ? "Show it in the list and count it in the program again" : "Leave it out of the list and the program's totals (a test account). The account keeps working."}
+            >
+              <BusyLabel busy={saving === p.id && savingWhat === "hidden"}>{p.hidden ? "Show in list" : "Hide from list"}</BusyLabel>
+            </button>
             <span className="flex-1" aria-hidden />
             {confirmRemove === p.id ? (
               <>
@@ -391,6 +490,11 @@ export function PartnersTab({ tier }: { tier: Env }) {
               {saveErr}
             </p>
           )}
+          {logoNote && (
+            <p className="mt-3 text-[13px] text-mute" role="status">
+              {logoNote}
+            </p>
+          )}
 
           <div className="mt-6 border-t border-line pt-6">
             <AdminPartnerDetail key={`${p.id}-${tier}`} id={p.id} tier={tier} onChanged={res.reload} />
@@ -411,6 +515,8 @@ export function PartnersTab({ tier }: { tier: Env }) {
           "Fee setting: per private payment, cash out, deposit. Users pay it on top, as one private payment to the partner's Gloam address, added by the app (links) or the partner's app (API key).",
           "Fees charged: counted once each fee's private payment landed, with the amount reported beside it. Amounts are hidden on chain.",
           "Remove ends the account: keys and links stop, history is kept but not counted. Hide the name keeps the account.",
+          "Hide from list: a test account leaves the list and the program's totals. It keeps working; nothing is deleted.",
+          "Logo: from the partner's X profile, else its website, or their own upload.",
           "Only public transaction facts are kept. Never a payer's wallet or IP.",
           `Store: ${data.backend}.`,
         ]}

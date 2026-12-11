@@ -3,7 +3,7 @@
 import { HowItWorks } from "@/components/ui/HowItWorks";
 import type { ReactNode } from "react";
 import { partnerNet } from "@/lib/partnerNetworks";
-import type { ActivityKind, ActivitySource, PartnerStats } from "@/lib/partners";
+import type { ActivityKind, ActivitySource, PartnerNetworkKey, PartnerStats } from "@/lib/partners";
 import { displayAmountText } from "@/lib/amountShort";
 
 /**
@@ -98,7 +98,8 @@ function Section({ title, action, foot, children }: { title: string; action?: Re
   );
 }
 
-export type BreakdownStats = Pick<PartnerStats, "tier" | "totals" | "byKind" | "bySource" | "byAsset" | "daily">;
+export type BreakdownStats = Pick<PartnerStats, "tier" | "totals" | "byKind" | "bySource" | "byAsset" | "daily"> &
+  Partial<Pick<PartnerStats, "byNetwork" | "byNetworkValue">>;
 
 export function PartnerBreakdown({
   stats,
@@ -109,7 +110,7 @@ export function PartnerBreakdown({
 }: {
   stats: BreakdownStats;
   /** Download links for this partner's CSV files. */
-  csv: { daily: string; transactions: string };
+  csv: { daily: string; transactions: string; relay?: string };
   /** Why past private payments and swaps can't be matched on chain, from the server. */
   notMatched?: { privatePayments: string; swaps: string };
   days: number;
@@ -122,6 +123,11 @@ export function PartnerBreakdown({
   const money = (n: number) => (testnet ? "Not priced" : fmtUsd(n));
   const sources: ActivitySource[] = ["api", "link", "chain"];
   const active = stats.daily.filter((d) => d.privatePayments + d.cashOuts + d.deposits + d.swaps > 0).reverse();
+  // networks that brought anything in, the busiest first
+  const networks = (Object.entries(stats.byNetwork ?? {}) as [PartnerNetworkKey, Record<ActivityKind, number>][])
+    .map(([net, counts]) => ({ net, counts, total: KINDS.reduce((n, [kind]) => n + counts[kind], 0), value: stats.byNetworkValue?.[net] }))
+    .filter((x) => x.total > 0)
+    .sort((a, b) => b.total - a.total);
 
   return (
     <div className="space-y-4">
@@ -135,6 +141,11 @@ export function PartnerBreakdown({
             <a href={csv.transactions} className="btn btn-ghost btn-sm" download>
               Transactions CSV
             </a>
+            {csv.relay && (
+              <a href={csv.relay} className="btn btn-ghost btn-sm" download title="What the relay sent with this partner's keys, this month (UTC)">
+                Relay CSV
+              </a>
+            )}
           </span>
         }
         foot={
@@ -173,6 +184,21 @@ export function PartnerBreakdown({
           minWidth={760}
         />
       </Section>
+
+      {stats.byNetwork && (
+        <Section title="By network" foot="All time. Volume is deposits, cash outs and swap inputs; private payments never show an amount.">
+          <Table
+            headers={["Network", ...KINDS.map(([, label]) => label), "Volume"]}
+            rows={networks.map((x) => [
+              partnerNet(x.net).name,
+              ...KINDS.map(([kind]) => int.format(x.counts[kind])),
+              testnet ? "Not priced" : `${fmtUsd(x.value?.volumeUsd ?? 0)}${x.value?.unpriced ? ` (${int.format(x.value.unpriced)} not priced)` : ""}`,
+            ])}
+            empty="Nothing on any network yet."
+            minWidth={720}
+          />
+        </Section>
+      )}
 
       <Section title="By kind" foot={t.vaultFeeUnpriced ? `${int.format(t.vaultFeeUnpriced)} vault fees have no dollar price (a stock token, say); they are in the token CSV.` : undefined}>
         <Table

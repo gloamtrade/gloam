@@ -6,8 +6,11 @@ import { CodeBlock } from "@/components/ui/CodeBlock";
 import { ELYSIUM } from "@/lib/elysium";
 import { BNB } from "@/lib/bnb";
 import { ARC } from "@/lib/arc";
-import type { Stats } from "./client";
-import { fmtInt, fmtUsd, shortAddr } from "./ui";
+import { PartnerMark, siteLabel, xProfileUrl } from "@/components/partners/PartnerMark";
+import { feeChainsSet, partnerFeeChains } from "@/lib/partnerNetworks";
+import type { LinkCodeView, PartnerAccount, Stats } from "./client";
+import { ActivityList } from "./Reports";
+import { ago, Card, CopyButton, fmtInt, fmtUsd, shortAddr } from "./ui";
 
 function Check({ done }: { done: boolean }) {
   return done ? (
@@ -21,32 +24,58 @@ function Check({ done }: { done: boolean }) {
   );
 }
 
-/** Until the first payment is counted: what is done, and the one thing to do next. */
-function GettingStarted({ steps }: { steps: { label: string; done: boolean; action: string; go: () => void }[] }) {
-  const next = steps.findIndex((x) => !x.done);
-  if (next === -1) return null;
+type Step = {
+  id: string;
+  label: string;
+  done: boolean;
+  /** Nice to have: the list never points at it while a needed step is open. */
+  optional?: boolean;
+  /** What is set now, one quiet line. */
+  status?: ReactNode;
+  /** Shown under the step while it is the next one: what to do, and its code. */
+  detail?: ReactNode;
+  action: string;
+  go: () => void;
+};
+
+/** Every setup step, what is done, and the next one opened with its snippet. */
+function Setup({ steps }: { steps: Step[] }) {
+  const open = steps.find((x) => !x.done && !x.optional) ?? steps.find((x) => !x.done) ?? null;
+  const doneCount = steps.filter((x) => x.done).length;
   return (
-    <section aria-labelledby="getting-started" className="gl-card overflow-hidden">
+    <section aria-labelledby="setup" className="gl-card overflow-hidden">
       <div className="flex items-baseline justify-between gap-3 px-5 pt-5 sm:px-6">
-        <h2 id="getting-started" className="text-[15px] font-medium text-foreground">
-          Get started
+        <h2 id="setup" className="text-[15px] font-medium text-foreground">
+          {open ? "Get set up" : "Setup"}
         </h2>
         <p className="tnum text-[12.5px] text-mute">
-          {steps.filter((x) => x.done).length} of {steps.length} done
+          {doneCount} of {steps.length} done
         </p>
       </div>
       <ol className="mt-3 divide-y divide-line border-t border-line">
-        {steps.map((x, i) => (
-          <li key={x.label} className="flex min-h-[60px] items-center gap-3 px-5 py-2.5 sm:px-6">
-            <Check done={x.done} />
-            <span className={`min-w-0 flex-1 text-[14.5px] ${x.done ? "text-mute line-through decoration-line-strong" : "text-foreground"}`}>{x.label}</span>
-            {i === next && (
-              <button type="button" onClick={x.go} className="btn btn-ink btn-sm shrink-0">
-                {x.action}
-              </button>
-            )}
-          </li>
-        ))}
+        {steps.map((x) => {
+          const isNext = open?.id === x.id;
+          return (
+            <li key={x.id} className="px-5 py-3 sm:px-6">
+              <div className="flex min-h-[40px] items-center gap-3">
+                <Check done={x.done} />
+                <span className="min-w-0 flex-1">
+                  <span className={`block text-[14.5px] ${x.done ? "text-soft" : "text-foreground"}`}>
+                    {x.label}
+                    {x.optional && !x.done && <span className="ml-2 text-[12px] text-mute">Optional</span>}
+                  </span>
+                  {x.status && <span className="mt-0.5 block text-[12.5px] leading-snug text-mute">{x.status}</span>}
+                </span>
+                {!x.done && (
+                  <button type="button" onClick={x.go} className={`btn btn-sm shrink-0 ${isNext ? "btn-ink" : "btn-quiet"}`}>
+                    {x.action}
+                  </button>
+                )}
+              </div>
+              {isNext && x.detail && <div className="mt-3 min-w-0 sm:pl-9">{x.detail}</div>}
+            </li>
+          );
+        })}
       </ol>
     </section>
   );
@@ -211,8 +240,39 @@ curl ${base}/api/v1/relay \\
   );
 }
 
+const usd2 = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+const pct2 = (bps: number) => `${(bps / 100).toFixed(2)}%`;
+
+const FEE_CHAINS = partnerFeeChains();
+
+/** Every fee chain, set or not: "Robinhood Chain" with a check, "Tempo" without. */
+function FeeChains({ feeTo }: { feeTo: PartnerAccount["feeTo"] }) {
+  const set = new Set(feeChainsSet(feeTo, FEE_CHAINS));
+  return (
+    <span className="mt-1 flex flex-wrap gap-1.5">
+      {FEE_CHAINS.map((c) => {
+        const on = set.has(c.label);
+        return (
+          <span
+            key={c.key}
+            className={`inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11.5px] ${on ? "bg-sealed-soft text-sealed" : "border border-dashed border-line-strong text-mute"}`}
+            title={on ? `Fees arrive on ${c.label}` : `No address on ${c.label}: no fee is added there`}
+          >
+            {on && (
+              <svg width="9" height="9" viewBox="0 0 24 24" fill="none" aria-hidden>
+                <path d="M5 12.5l4.2 4.2L19 7" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            )}
+            {c.label}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 export function Home({
-  name,
+  partner,
   wallet,
   stats,
   statsLoading,
@@ -220,13 +280,15 @@ export function Home({
   maxKeys,
   keysLoaded,
   liveKeys,
-  feesSet,
+  codes,
   origin,
   onReports,
   onKeys,
   onPayouts,
+  onProfile,
+  onLinks,
 }: {
-  name: string;
+  partner: PartnerAccount;
   wallet: string;
   /** Mainnet figures. */
   stats: Stats | null;
@@ -235,22 +297,131 @@ export function Home({
   maxKeys: number;
   keysLoaded: boolean;
   liveKeys: boolean;
-  /** The fee setting was saved at least once (or is above zero). */
-  feesSet: boolean;
+  /** The account's link codes, null while loading. */
+  codes: LinkCodeView[] | null;
   origin: string;
   onReports: () => void;
   onKeys: () => void;
   onPayouts: () => void;
+  onProfile: () => void;
+  onLinks: () => void;
 }) {
   const t = stats?.totals;
   const counted = Boolean(stats && (t!.privatePayments + t!.cashOuts + t!.deposits + t!.privateSwaps > 0 || stats.recent.length > 0));
   const loading = statsLoading && !stats;
+  const base = origin || "https://gloam.trade";
+  const f = partner.fees;
+  const anyFee = f.privatePaymentCents + f.cashoutBps + f.depositBps > 0;
+  const feeChains = feeChainsSet(partner.feeTo, FEE_CHAINS);
+  const live = (codes ?? []).filter((c) => c.state === "live");
+  const chainId = liveKeys ? 4663 : 46630;
+  const toToolkit = () => document.getElementById("toolkit")?.scrollIntoView({ behavior: "smooth", block: "start" });
+
+  const steps: Step[] = [
+    {
+      id: "profile",
+      label: "Add your site and X",
+      done: Boolean(partner.website || partner.x),
+      status:
+        partner.website || partner.x
+          ? [partner.website ? siteLabel(partner.website) : null, partner.x ? `@${partner.x}` : null].filter(Boolean).join(" · ")
+          : "Your logo comes from them.",
+      detail: <p className="text-[13.5px] leading-relaxed text-mute">Your logo is taken from your X profile, or your site. You can upload one instead.</p>,
+      action: "Add them",
+      go: onProfile,
+    },
+    {
+      id: "key",
+      label: "Create an API key",
+      done: activeKeys > 0,
+      status: `${fmtInt(activeKeys)} active, of ${fmtInt(maxKeys)} at most.`,
+      detail: <CodeBlock title="Check your key" lang="bash" code={`curl ${base}/api/v1/me \\\n  -H "Authorization: Bearer $GLOAM_API_KEY"`} />,
+      action: "Create a key",
+      go: onKeys,
+    },
+    {
+      id: "fee",
+      label: "Set your fee",
+      optional: true,
+      done: anyFee,
+      status: `${usd2(f.privatePaymentCents)} per private payment · ${pct2(f.cashoutBps)} per cash out · ${pct2(f.depositBps)} per deposit`,
+      detail: <p className="text-[13.5px] leading-relaxed text-mute">Your users pay it on top, as one private payment to you. Zero is fine.</p>,
+      action: "Set your fee",
+      go: onPayouts,
+    },
+    {
+      id: "fee-to",
+      label: "Add where fees arrive",
+      optional: !anyFee,
+      done: feeChains.length > 0,
+      status: <FeeChains feeTo={partner.feeTo} />,
+      detail: (
+        <p className="text-[13.5px] leading-relaxed text-mute">
+          Your Gloam address on each chain, from Receive in the Gloam app. No address on a chain: no fee is added there.
+        </p>
+      ),
+      action: "Add addresses",
+      go: onPayouts,
+    },
+    {
+      id: "link",
+      label: "Make a link code",
+      optional: true,
+      done: live.length > 0,
+      status: codes === null ? undefined : live.length > 0 ? `${fmtInt(live.length)} live.` : "For pay and swap links that count to you.",
+      detail: (
+        <CodeBlock
+          title="A pay link with your code"
+          lang="bash"
+          code={`${base}/app/vault?tab=move&mode=pay#to=<address>&amount=25&asset=USDG&chain=robinhood-mainnet&p=<your code>`}
+        />
+      ),
+      action: "Make a code",
+      go: onLinks,
+    },
+    {
+      id: "first",
+      label: "First payment counted",
+      done: counted,
+      status: counted && stats?.lastActivity ? `Latest public activity ${ago(stats.lastActivity)}.` : "Mainnet. Private payments show once their day (UTC) ends.",
+      detail: (
+        <CodeBlock
+          title="server.ts"
+          meta="@gloamtrade/sdk"
+          lang="ts"
+          code={`const gloam = new GloamApiClient({ apiKey: process.env.GLOAM_API_KEY! });\nawait gloam.relay(sendIntent); // counts to you\nawait gloam.attributeDeposit({ chainId: ${chainId}, txHash });`}
+        />
+      ),
+      action: "See how",
+      go: toToolkit,
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <div className="gl-pagehead gap-4 border-b border-line pb-6">
-        <div className="min-w-0">
-          <h1 className="t-display-m text-foreground">Welcome back, {name}</h1>
-          <p className="mt-2 text-[15px] leading-relaxed text-mute">Your keys, your links, and what they brought in.</p>
+        <div className="flex min-w-0 items-center gap-4">
+          <PartnerMark name={partner.name} src={partner.logo?.url} size={52} />
+          <div className="min-w-0">
+            <h1 className="t-display-m truncate text-foreground">Welcome back, {partner.name}</h1>
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13.5px] text-mute">
+              {partner.website && (
+                <a href={partner.website} target="_blank" rel="noreferrer" className="gl-arrowlink">
+                  {siteLabel(partner.website)}
+                </a>
+              )}
+              {partner.x && (
+                <a href={xProfileUrl(partner.x)} target="_blank" rel="noreferrer" className="gl-arrowlink">
+                  @{partner.x}
+                </a>
+              )}
+              {!partner.website && !partner.x && (
+                <button type="button" onClick={onProfile} className="underline decoration-line-strong underline-offset-4 hover:text-foreground">
+                  Add your site and X
+                </button>
+              )}
+            </p>
+          </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <button type="button" onClick={onReports} className="btn btn-ghost btn-sm">
@@ -270,18 +441,18 @@ export function Home({
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatCard
-          label="API keys"
-          value={keysLoaded ? fmtInt(activeKeys) : "0"}
-          loading={!keysLoaded}
-          icon={ico("M10.5 13.5a4 4 0 1 1-1-4.9l7-7m-2.5 2.5l2 2m-4.5.5l2 2")}
-          sub={`Active, of ${maxKeys} at most.`}
-        />
-        <StatCard
           label="Private payments"
           value={fmtInt(t?.privatePayments ?? 0)}
           loading={loading}
           icon={ico("M6.5 11V8a5.5 5.5 0 0 1 11 0v3M5 11h14v9.5H5z")}
           sub="Mainnet, counted per day once the day (UTC) ends."
+        />
+        <StatCard
+          label="Volume"
+          value={fmtUsd((t?.publicVolumeUsd ?? 0) + (t?.swapVolumeUsd ?? 0))}
+          loading={loading}
+          icon={ico("M12 3.5v17M16.5 7.5c0-1.7-2-3-4.5-3s-4.5 1.3-4.5 3 2 2.6 4.5 3 4.5 1.4 4.5 3.3-2 3.2-4.5 3.2-4.5-1.4-4.5-3.2")}
+          sub={`Mainnet cash outs, deposits and swap inputs${t?.unpriced ? `. ${fmtInt(t.unpriced)} not priced` : ""}.`}
         />
         <StatCard
           label="Fees earned"
@@ -291,22 +462,68 @@ export function Home({
           sub={`Mainnet, ${fmtInt(stats?.feesCharged?.count ?? 0)} ${stats?.feesCharged?.count === 1 ? "fee" : "fees"} landed in your Gloam app.`}
         />
         <StatCard
-          label="Members"
-          value="1"
-          icon={ico("M8.5 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5M16 4.3a3.5 3.5 0 0 1 0 6.4M17.5 14.7c2 .6 3.4 2.5 3.9 5.3")}
-          sub={<span className="tnum">The wallet that owns this account, {shortAddr(wallet)}.</span>}
+          label="API keys"
+          value={keysLoaded ? fmtInt(activeKeys) : "0"}
+          loading={!keysLoaded}
+          icon={ico("M10.5 13.5a4 4 0 1 1-1-4.9l7-7m-2.5 2.5l2 2m-4.5.5l2 2")}
+          sub={<span className="tnum">Active, of {fmtInt(maxKeys)}. Owned by {shortAddr(wallet)}.</span>}
         />
       </div>
 
-      {keysLoaded && (
-        <GettingStarted
-          steps={[
-            { label: "Create an API key", done: activeKeys > 0, action: "Create a key", go: onKeys },
-            { label: "Set your fee and where it arrives", done: feesSet, action: "Set fees", go: onPayouts },
-            { label: "Relay your first payment", done: counted, action: "See how", go: () => document.getElementById("toolkit")?.scrollIntoView({ behavior: "smooth", block: "start" }) },
-          ]}
-        />
-      )}
+      {keysLoaded && <Setup steps={steps} />}
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <Card
+          title="Latest activity"
+          flush
+          action={
+            <button type="button" onClick={onReports} className="gl-arrowlink text-[13px]">
+              All in Reports
+            </button>
+          }
+          foot="Mainnet cash outs, deposits and swaps, as the chain shows them. Private payments are counted, never listed."
+        >
+          {loading ? (
+            <div className="h-[204px] motion-safe:animate-pulse" aria-busy="true" />
+          ) : (stats?.recent.length ?? 0) === 0 ? (
+            <p className="px-5 py-10 text-center text-[13.5px] text-mute sm:px-6">Nothing public yet. It shows here once it lands.</p>
+          ) : (
+            <ActivityList items={stats!.recent.slice(0, 5)} />
+          )}
+        </Card>
+        <Card
+          title="Link codes"
+          flush
+          action={
+            <button type="button" onClick={onLinks} className="gl-arrowlink text-[13px]">
+              Manage
+            </button>
+          }
+        >
+          {codes === null ? (
+            <div className="h-[160px] motion-safe:animate-pulse" aria-busy="true" />
+          ) : live.length === 0 ? (
+            <div className="px-5 py-10 text-center sm:px-6">
+              <p className="text-[13.5px] text-mute">No live codes.</p>
+              <button type="button" onClick={onLinks} className="btn btn-ghost btn-sm mt-3">
+                Make a code
+              </button>
+            </div>
+          ) : (
+            <ul className="divide-y divide-line">
+              {live.slice(0, 4).map((c) => (
+                <li key={c.code} className="flex min-h-[56px] items-center gap-3 px-5 py-2 sm:px-6">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14px] text-foreground">{c.label || "Link code"}</span>
+                    <span className="tnum block truncate text-[12.5px] text-mute">p={c.code}</span>
+                  </span>
+                  <CopyButton text={c.code} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
 
       <Toolkit origin={origin} liveKeys={liveKeys} hasKey={activeKeys > 0} onKeys={onKeys} />
     </div>
