@@ -33,9 +33,9 @@
  * post-quantum vault (PQ_VAULTS) instead of the old one. A swap through one carries an
  * unshield proof of about 150 KB, so it goes out through GloamProofStage
  * (swapStagePlan), and its refund proof rides as a placeholder until a refund needs it.
- * Off until a router address is filled into VAULT_SWAP_PQ_LIVE, chain by chain
- * (DEPLOY-ROUTER.md); on a chain where it is on, new swaps go through it, and the routers
- * on the old vault stay known for their refunds.
+ * On for Robinhood Chain and Tempo; on the other chains, off until a router address is
+ * filled into VAULT_SWAP_PQ_LIVE (DEPLOY-ROUTER.md). On a chain where it is on, new swaps go
+ * through it, and the routers on the old vault stay known for their refunds.
  *
  * The switches here are read on every call, so a test (or a fork) that fills one in
  * sees it at once. A switch only turns on the address pinned for that chain.
@@ -127,13 +127,19 @@ export const VAULT_SWAP_PQ_ADDRESS: Record<number, Address> = {
 
 /**
  * The switch for the post-quantum routers, chain by chain: null until the router is
- * deployed and its read-backs passed (DEPLOY-ROUTER.md), then its address. Nothing is
- * deployed yet, so merging this turns nothing on. An address that isn't the one pinned in
+ * deployed and its read-backs passed (DEPLOY-ROUTER.md), then its address. On for Robinhood
+ * Chain and Tempo: new swaps there go through them. An address that isn't the one pinned in
  * VAULT_SWAP_PQ_ADDRESS counts as off, and so does a chain with no post-quantum vault in
  * PQ_VAULTS. Like v3's, it only goes one way: back to null, a refund or an exit of a swap
  * made through it is refused.
  */
-export const VAULT_SWAP_PQ_LIVE: Record<number, Address | null> = { 4663: null, 4217: null, 8453: null, 1: null, 99901: null };
+export const VAULT_SWAP_PQ_LIVE: Record<number, Address | null> = {
+  4663: "0x48d21225443146A7614978B24fbf29325c6d99A7",
+  4217: "0x743396D7961c58a142cCC8454F2e00423338c1c3",
+  8453: null,
+  1: null,
+  99901: null,
+};
 
 function pqOn(chainId: number): boolean {
   const at = VAULT_SWAP_PQ_LIVE[chainId];

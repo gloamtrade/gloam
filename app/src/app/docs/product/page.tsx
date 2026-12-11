@@ -9,7 +9,7 @@ import { BNB, BNB_LIVE_SINCE } from "@/lib/bnb";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 import { SHOW_TESTNETS } from "@/lib/showTestnets";
 import { PQ_BORN_NAMES, PQ_EVERY_MOVED, PQ_MAINNET, PQ_MOVED_NAMES } from "@/lib/proofSystemCopy";
-import { swapsPausedForMove } from "@/lib/vaultSwap";
+import { pqSwapsLiveAnywhere, swapsPausedForMove } from "@/lib/vaultSwap";
 
 /** Base and Ethereum mainnet show as live once their pools are in (lib/mainnet.ts). */
 const BASE_LIVE = mainnetPool(8453) !== null;
@@ -110,7 +110,7 @@ export default function DocsProductPage() {
             : {
                 n: "●",
                 title: "Private swaps",
-                body: "Mainnet on Robinhood Chain (USDG, $GLOAM, PONS, CASHCAT, WETH, stock tokens and more) and Tempo (its stablecoins). Swap from your private balance in one relayed transaction. Who swapped stays private; the amounts are public.",
+                body: `Mainnet on Robinhood Chain (USDG, $GLOAM, PONS, CASHCAT, ${pqSwapsLiveAnywhere() ? "ETH, " : ""}WETH, stock tokens and more) and Tempo (its stablecoins). Swap from your private balance ${pqSwapsLiveAnywhere() ? "through the Gloam relay, on the post-quantum vaults" : "in one relayed transaction"}. Who swapped stays private; the amounts are public.`,
               },
           {
             n: "●",

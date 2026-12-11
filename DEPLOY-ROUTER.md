@@ -10,7 +10,9 @@ had one. See [What to review first](#what-to-review-first).
 **The networks have moved to their post-quantum vaults.** New swaps there go through the
 same two contracts bound to the post-quantum vault instead, deployed from your own terminal
 with a forge script, not the page. See [On the post-quantum vaults](#on-the-post-quantum-vaults).
-Everything else below still holds for them.
+Everything else below still holds for them. Robinhood Chain's and Tempo's are deployed (11
+December 2026) and in `VAULT_SWAP_PQ_LIVE`; new swaps through them follow
+`NEXT_PUBLIC_PQ_SWAPS`.
 
 ## What this adds
 
@@ -381,8 +383,11 @@ routers are `GloamVaultSwapV4c` and `GloamVaultSwapTempo2`, source unchanged, bu
 post-quantum vault (`contracts/deployments/pq-plan.json`, `pqVault`), owned as below, and
 everything else from `DeployVaultSwapV4c`: the treasury, the PoolManager, WETH (WHYPE on
 Elysium) and every pool list. So every fix and check above carries over: the exit, the
-deadline, `SwapEscrow2`, the escrow key, the pools. The same outside review covers them,
-and **they don't go out before it either.**
+deadline, `SwapEscrow2`, the escrow key, the pools. The same outside review covers them.
+Robinhood Chain's (`0x48d21225443146A7614978B24fbf29325c6d99A7`) and Tempo's
+(`0x743396D7961c58a142cCC8454F2e00423338c1c3`) went out on 11 December 2026 before it, after
+two internal reviews on 10 December 2026, and `check-pq-routers-live.mts` read both back as
+the reviewed build, wired as pinned. Base, Ethereum and Elysium are pinned and not deployed.
 
 ### Who owns them
 
@@ -537,7 +542,11 @@ Add `--network tempo` on Tempo. Afterwards:
 1. Run the dry run again, without the key. On a chain where the router is deployed it reads
    it back and sends nothing: the vault, treasury, venue, owner (the Safe, or the owner wallet
    on Elysium) with no handover pending, every pool and `escrowFor` against `SwapEscrow2`.
-2. Compare the runtime code with the reviewed build: `cast keccak $(cast code <router> --rpc-url <rpc>)`.
+2. Compare the runtime code with the reviewed build: `cast keccak $(cast code <router> --rpc-url <rpc>)`
+   against `runtimeCodeHash` in `test/fixtures/router-pq.json` (written by
+   `launch/router-pq-fixture.mjs` through `script/PQRouterCodeHash.s.sol`, a simulated
+   deploy; `VaultSwapPQDeploy.t.sol` checks it). `app/scripts/check-pq-routers-live.mts`
+   does this and the read-backs below in one go.
 
 ### Switch a chain on
 
@@ -553,9 +562,28 @@ Deploying changes nothing. Two switches, both off:
    alone turns new swaps on, so publish the SDK and MCP when you want agents to swap.
 
 In the same PR as the address, update the lines that pin what ships:
-`app/scripts/selftest-pq-swap.mts` (`nothing is on by default`) and
-`packages/sdk/test/swap.selftest.mjs` (`the post-quantum router is off`). The parity test
-(`app/scripts/selftest-sdk-swap-parity.mts`) fails if the app and the SDK disagree.
+`app/scripts/selftest-pq-swap.mts` (`what ships`) and `packages/sdk/test/swap.selftest.mjs`
+(`what ships`). The parity test (`app/scripts/selftest-sdk-swap-parity.mts`) fails if the
+app and the SDK disagree.
+
+Before that PR merges, read every router in it back, from `app/`:
+
+```sh
+../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/check-pq-routers-live.mts           # every chain in VAULT_SWAP_PQ_LIVE
+../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/check-pq-routers-live.mts 8453      # or name chains, live or not
+```
+
+It reads only (`eth_getCode`, `eth_call`, public RPCs; `GLOAM_RPC_URL_<chainId>` for
+another) and exits 1 unless each router has code, that code hashes to the fixture's
+`runtimeCodeHash`, `vault()` is the chain's post-quantum vault (the SDK's `PQ_VAULTS`, the
+fixture and `pq-plan.json` agree), `treasury()` is the treasury, and the owner is as above:
+the Safe with no handover pending and at least 2 signatures on Robinhood Chain, Base and
+Ethereum, the owner wallet on Elysium, none on Tempo (where `dex()` is the stablecoin
+exchange). CI runs only its offline self-test (`scripts/selftest-check-pq-routers.mts`).
+
+Publish the SDK and MCP versions the PR bumps once `NEXT_PUBLIC_PQ_SWAPS` is on: until then
+the relay refuses a new swap through a post-quantum router, so an agent on the new versions
+would get a refusal (nothing moves).
 
 Then make one small swap each way and read it on the explorer: the writes to
 `GloamProofStage`, then `forward()`, and the new note in the vault.

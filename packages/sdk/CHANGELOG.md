@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.0 (11 December 2026)
+
+**Private swaps on the post-quantum vaults.** The post-quantum swap routers are deployed and switched on in `VAULT_SWAP_PQ_LIVE`: `GloamVaultSwapV4c` on Robinhood Chain (`0x48d21225443146A7614978B24fbf29325c6d99A7`, owned by the Gloam Owner Safe) and `GloamVaultSwapTempo2` on Tempo (`0x743396D7961c58a142cCC8454F2e00423338c1c3`, no owner), each bound to its chain's post-quantum vault. `quoteSwap`, `buildSwapIntent` and `sendSwap` swap there again, from a note in the post-quantum vault: the swap is sent in parts through `GloamProofStage` (the unshield proof is about 150 KB), and `intent.wallet.staged` carries the plan for a swap sent from your own wallet. Refunds and exits through them are one transaction each. Base, Ethereum and Elysium stay off until their routers are switched on. The routers have had internal review only.
+
+The Gloam relay sends new swaps through these routers once Gloam opens them; until then it refuses one before anything moves.
+
+- Once a chain's vault moved (`PQ_VAULTS`), the old vault's routers take no new swaps, as the relay has it (`swap_router_old`). `vaultSwapRouter` and `swapRouterFor` with no address give the post-quantum router or nothing, and `vaultSwapAssets` is empty while it is off. `planVaultSwap` and `buildSwapIntent` refuse a quote through an old router (`router_old`). A refund or an exit names its router and still goes. New exports: `takesNewSwaps` and `SWAP_ROUTER_OLD_MESSAGE`.
+
 ## 0.14.1 (10 December 2026)
 
 **Elysium lists HYPE and KNTQ.** The Elysium mainnet vault has taken native HYPE (12 per deposit, 600 in total) and KNTQ (1,400 / 70,000) since 12 November 2026, but the SDK's Elysium config still listed USDC alone with `nativeShield: false`, so a HYPE or KNTQ deposit built without a `client` was refused before it reached the chain. `elysiumMainnetAssets` now lists USDC, HYPE (`NATIVE_ASSET`) and KNTQ (`ELYSIUM_MAINNET_KNTQ`, 18 decimals), and Elysium mainnet has `nativeShield: true`. The same holds for `pqNetwork(mainnetNetwork("elysium"))`. Elysium testnet is unchanged.

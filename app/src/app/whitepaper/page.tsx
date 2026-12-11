@@ -1,4 +1,4 @@
-import { swapMainnets, swapV3Live, swapsPausedForMove } from "@/lib/vaultSwap";
+import { pqSwapsLiveAnywhere, swapMainnets, swapNewestLive, swapsPausedForMove } from "@/lib/vaultSwap";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AppLink } from "@/components/AppLink";
@@ -236,7 +236,7 @@ export default function WhitepaperPage() {
                   { term: "Memo board", body: "An encrypted message contract that lets a recipient find payments sent to them. It holds no funds." },
                   {
                     term: "Swap routers",
-                    body: `One each on Robinhood Chain and Tempo mainnet. A router takes one note to a one-time escrow, buys an exact amount on a fixed venue and deposits the output as a new note, in one transaction. No upgrade; Robinhood Chain's can add a pool with 3 days' public notice.${swapsPausedForMove() ? " Both are bound to the original vaults, so private swaps are paused while balances move to the post-quantum vaults." : ""}`,
+                    body: `One each on Robinhood Chain and Tempo mainnet. A router takes one note to a one-time escrow, buys an exact amount on a fixed venue and deposits the output as a new note, in one transaction. No upgrade; Robinhood Chain's can add a pool with 3 days' public notice.${swapsPausedForMove() ? " Both are bound to the original vaults, so private swaps are paused while balances move to the post-quantum vaults." : ""}${pqSwapsLiveAnywhere() ? " New swaps go through routers bound to the post-quantum vaults, sent in parts because the proof is about 150 KB; the earlier routers stay for refunds." : ""}`,
                   },
                 ]}
               />
@@ -489,7 +489,7 @@ export default function WhitepaperPage() {
                     term: "Swap",
                     body: swapsPausedForMove()
                       ? "Private swaps, paused while balances move to the post-quantum vaults: who swapped stays private, the amounts are public."
-                      : `Private swaps on ${swapMainnets()}${swapV3Live(8453) || swapV3Live(1) ? ", including Uniswap v4 on Base and Ethereum" : ""}: who swapped stays private, the amounts are public.`,
+                      : `Private swaps on ${swapMainnets()}${swapNewestLive(8453) || swapNewestLive(1) ? ", including Uniswap v4 on Base and Ethereum" : ""}: who swapped stays private, the amounts are public.`,
                   },
                   { term: "Cash out", body: "To any wallet, or across chains." },
                 ]}

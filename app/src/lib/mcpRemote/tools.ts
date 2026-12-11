@@ -13,7 +13,7 @@ import { EMBEDDED_WALLETS } from "@/lib/embeddedWallet";
 import { MAINNET_ENABLED, getNetwork, NETWORK_KEYS, isNetworkKey, networkName, type GloamNetwork, type NetworkKey } from "@/lib/networks";
 import { MAINNET_LAUNCH_ISO } from "@/lib/mainnet";
 import { parseUnits, type Address } from "viem";
-import { liveSwapMainnets, swapRouterFor, vaultSwapRouter } from "@/lib/vaultSwap";
+import { liveSwapMainnets, pqSwapsLiveAnywhere, swapRouterFor, vaultSwapRouter } from "@/lib/vaultSwap";
 import { SWAP_PUBLIC_LINE, SWAP_QUOTE_PER_MINUTE, SwapQuoteError, quoteSwapServer, type SwapQuote } from "@/lib/swapQuote";
 import { knownTokens, shieldTokensFor } from "@/lib/tokens";
 import { SDK_VERSION, STARKNET_FEES, STARKNET_PRIVACY, STARKNET_PRIVACY_NOTE, redactRpcUrl } from "@gloamtrade/sdk";
@@ -206,7 +206,11 @@ const NOT_REVIEWED = PQ_MAINNETS.length
   : "the swap routers, circuits, app and relay were not part of it";
 const LIVE_SWAPS = liveSwapMainnets();
 const SWAPS_TEXT = LIVE_SWAPS
-  ? ` Private swaps are live on ${LIVE_SWAPS} mainnet: who swapped stays private, the tokens and amounts are public. This server quotes them (gloam_swap_quote) and never makes one: swap in the app (Vault > Swap) or with the local server (${LOCAL_SERVER}).`
+  ? ` Private swaps are live on ${LIVE_SWAPS} mainnet: who swapped stays private, the tokens and amounts are public.${
+      pqSwapsLiveAnywhere()
+        ? " They go through swap routers bound to the post-quantum vaults, sent in parts because the proof is about 150 KB; those routers have had internal review only."
+        : ""
+    } This server quotes them (gloam_swap_quote) and never makes one: swap in the app (Vault > Swap) or with the local server (${LOCAL_SERVER}${pqSwapsLiveAnywhere() ? ", 0.16.0 or later" : ""}).`
   : " Private swaps are paused on the mainnets while balances move to the post-quantum vaults (the swap routers run through the old vaults).";
 
 /** Where Gloam runs, as one honest line. Testnets only until a mainnet pool is filled in. */

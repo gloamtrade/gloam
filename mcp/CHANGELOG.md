@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.0 (11 December 2026)
+
+**Private swaps on the post-quantum vaults.** `gloam_swap_quote`, `gloam_execute_private_swap` and `gloam_finish_swap` work again on Robinhood Chain and Tempo mainnet, through the post-quantum swap routers (`GloamVaultSwapV4c` and `GloamVaultSwapTempo2`, bound to the post-quantum vaults; internal review only). A swap spends a note in the post-quantum vault and goes through the relay in parts (`GloamProofStage`). With `GLOAM_PQ_VAULTS=0` a swap there says it needs the new vault. Base, Ethereum and Elysium stay off until their routers are switched on.
+
+- On a moved network where no router takes new swaps, the swap tools say swaps are paused for the move (`gloam_move_to_new_vault`), not that swaps are not live there.
+- Built with `@gloamtrade/sdk` 0.15.0.
+
 ## 0.15.0 (10 December 2026)
 
 **Post-quantum private sends from the agent's wallet.** A post-quantum private send carries a proof too large for one transaction, so a private send from the agent's own wallet (not through the relay) now writes part of it through `GloamProofStage` first and then sends the rest with `forward()`, waiting for each step. Through the relay, the relay does the same. On a chain where the contract is not deployed the send is refused before anything is sent.

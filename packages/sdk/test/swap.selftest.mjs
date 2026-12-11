@@ -84,7 +84,26 @@ const BASE_EURC = "0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42";
 const ETH_USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
 const ETH_USDT = "0xdAC17F958D2ee523a2206206994597C13D831ec7";
 
-// ── a chain whose vault moved: its old vault's routers take no new swaps ──
+// ── what ships: the post-quantum routers on Robinhood Chain and Tempo ──
+const SHIPPED_PQ = { ...VAULT_SWAP_PQ_LIVE };
+for (const id of [4663, 4217]) {
+  assert(same(VAULT_SWAP_PQ_LIVE[id], VAULT_SWAP_PQ_ADDRESS[id]), `the post-quantum router is on on ${id}`);
+  assert(swapPqLive(id) && same(vaultSwapRouter(id), VAULT_SWAP_PQ_ADDRESS[id]), `new swaps on ${id} go through the post-quantum router`);
+  assert(swapRouterFor(id).pq === true && swapRouterFor(id).version === 3, `it is v3's contract on ${id}, marked post-quantum`);
+}
+for (const id of [8453, 1, 99901]) {
+  assert(VAULT_SWAP_PQ_LIVE[id] === null && !swapPqLive(id), `the post-quantum router is off on ${id}`);
+}
+for (const id of [8453, 1]) assert(vaultSwapRouter(id) === null && swapRouterFor(id) === null, `chain ${id}: moved, so no new swaps until its post-quantum router is on`);
+assert(swapRouterFor(4217).venue === "tempo", "Tempo's is GloamVaultSwapTempo2, on its DEX");
+assert(swapRoutersOn(4663).map((r) => r.version).join(",") === "3,2,1", "Robinhood Chain: v2 and v1 stay known for their refunds");
+assert(swapRoutersOn(4217).map((r) => r.version).join(",") === "3,1", "Tempo: the first router stays known for its refunds");
+assert(swapChainIds().join(",") === "4663,4217", "live swap chains");
+
+// ── a chain whose vault moved, with its post-quantum router off, as before it went on: its
+// old vault's routers take no new swaps ──
+VAULT_SWAP_PQ_LIVE[4663] = null;
+VAULT_SWAP_PQ_LIVE[4217] = null;
 const RH_V2 = "0xfCa1887e77f738ef9C5751974b3f3873d029F2DC";
 const RH_V1 = "0x34AB06208586A737Bf1607fa996Bc9162271c52d";
 const TEMPO_V1 = "0xfCa1887e77f738ef9C5751974b3f3873d029F2DC";
@@ -123,7 +142,7 @@ const unmove = () => {
 const remove = () => Object.assign(PQ_VAULTS, MOVED);
 unmove();
 
-// ── switches and routers ──
+// ── switches and routers, each router on its own: the post-quantum switches off ──
 assert(same(vaultSwapRouter(4663), "0xfCa1887e77f738ef9C5751974b3f3873d029F2DC"), "Robinhood Chain: router v2 is what new swaps use");
 assert(swapRouterFor(4663).version === 2, "Robinhood Chain router is v2");
 assert(swapRoutersOn(4663).length === 2 && swapRoutersOn(4663)[1].version === 1, "v1 stays known for its refunds");
@@ -151,7 +170,7 @@ assert(vaultSwapRouter(8453) === null, "switched back off");
 // ── the post-quantum routers ──
 remove();
 for (const id of [4663, 4217, 8453, 1, 99901]) {
-  assert(VAULT_SWAP_PQ_LIVE[id] === null, `the post-quantum router is off on ${id} until Duke deploys it`);
+  assert(VAULT_SWAP_PQ_LIVE[id] === null, `switched off on ${id} for these checks`);
   assert(!swapPqLive(id), `nothing uses it on ${id}`);
   assert(!same(VAULT_SWAP_PQ_ADDRESS[id], VAULT_SWAP_V3_ADDRESS[id]), `bound to another vault than v3 on ${id}, so at another address`);
 }
@@ -323,5 +342,9 @@ VAULT_SWAP_V3_LIVE[1] = VAULT_SWAP_V3_ADDRESS[1];
 assert(swapRouterFor(1).pools.length === ETHEREUM_SWAP_POOLS.length && isSwapAsset(1, ETH_USDT), "Ethereum on: its pools and assets");
 VAULT_SWAP_V3_LIVE[1] = null;
 remove();
+
+// back to what ships
+Object.assign(VAULT_SWAP_PQ_LIVE, SHIPPED_PQ);
+assert(swapPqLive(4663) && swapPqLive(4217), "the post-quantum routers back on");
 
 console.log(`swap selftest: ${checks} checks passed`);

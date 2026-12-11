@@ -1,5 +1,5 @@
 {
-  "note": "What the post-quantum swap routers are pinned to: GloamVaultSwapV4c and GloamVaultSwapTempo2, source unchanged, bound to each chain's post-quantum vault (deployments/pq-plan.json), owned by the Gloam Owner Safe (0x8E74b2b85b40f36771f92392b42BBaeacDC75507) on Robinhood Chain, Base and Ethereum and by the owner wallet on Elysium, where that Safe is not deployed (pqOwnerOf; Tempo's router has no owner), with DeployVaultSwapV4c's treasury, venue and pools (the lists in router-next.json), through the CREATE2 factory with salt keccak256(\"gloam.vault-swap.pq.v1\"). From launch/router-pq-fixture.mjs; VaultSwapPQDeploy.t.sol checks it, and script/DeployVaultSwapPQ.s.sol refuses to send a compile that lands elsewhere.",
+  "note": "What the post-quantum swap routers are pinned to: GloamVaultSwapV4c and GloamVaultSwapTempo2, source unchanged, bound to each chain's post-quantum vault (deployments/pq-plan.json), owned by the Gloam Owner Safe (0x8E74b2b85b40f36771f92392b42BBaeacDC75507) on Robinhood Chain, Base and Ethereum and by the owner wallet on Elysium, where that Safe is not deployed (pqOwnerOf; Tempo's router has no owner), with DeployVaultSwapV4c's treasury, venue and pools (the lists in router-next.json), through the CREATE2 factory with salt keccak256(\"gloam.vault-swap.pq.v1\"). runtimeCodeHash is keccak256 of the code a deploy leaves at the address (script/PQRouterCodeHash.s.sol). From launch/router-pq-fixture.mjs; VaultSwapPQDeploy.t.sol checks it, script/DeployVaultSwapPQ.s.sol refuses to send a compile that lands elsewhere, and app/scripts/check-pq-routers-live.mts compares deployed routers with it.",
   "salt": "gloam.vault-swap.pq.v1",
   "escrowCodeHash": "0x929521c51ece2df1d9b72eb6ff3b7e94b036bfe9d7c70d18cea088fcb6a079c6",
   "chains": {
@@ -11,14 +11,16 @@
       "owner": "0x8E74b2b85b40f36771f92392b42BBaeacDC75507",
       "poolManager": "0x000000000004444c5dc75cB358380D2e3dE08A90",
       "weth": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
-      "pools": 13
+      "pools": 13,
+      "runtimeCodeHash": "0xe12d63abea35ae59b9073908b0a039ea99b922d54f5fa5be82f95062117e639b"
     },
     "4217": {
       "name": "Tempo",
       "venue": "tempo",
       "vault": "0x9D32C9412d7766D303f33f8188B786d0aB2D1a09",
       "address": "0x743396D7961c58a142cCC8454F2e00423338c1c3",
-      "dex": "0xDEc0000000000000000000000000000000000000"
+      "dex": "0xDEc0000000000000000000000000000000000000",
+      "runtimeCodeHash": "0x4b64d3d00595460d8d99a68406f26584e0df1ae634afd65c85a6b785ccb01081"
     },
     "4663": {
       "name": "Robinhood Chain",
@@ -28,7 +30,8 @@
       "owner": "0x8E74b2b85b40f36771f92392b42BBaeacDC75507",
       "poolManager": "0x8366a39CC670B4001A1121B8F6A443A643e40951",
       "weth": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
-      "pools": 45
+      "pools": 45,
+      "runtimeCodeHash": "0xd17c25f8ea7f1d29d61daadcb624230c54b5c08daa08d8eb17ba86d136b996ea"
     },
     "8453": {
       "name": "Base",
@@ -38,7 +41,8 @@
       "owner": "0x8E74b2b85b40f36771f92392b42BBaeacDC75507",
       "poolManager": "0x498581fF718922c3f8e6A244956aF099B2652b2b",
       "weth": "0x4200000000000000000000000000000000000006",
-      "pools": 7
+      "pools": 7,
+      "runtimeCodeHash": "0xea05b80326bf064e674cc2a786fd1e5a56b19006cad9f1babd280099c0d51722"
     },
     "99901": {
       "name": "Elysium",
@@ -48,7 +52,8 @@
       "owner": "0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8",
       "poolManager": "0xE2e105d3F7209A9DA11f83cCf3E7398a753823F1",
       "weth": "0xbA876237B0F021A6c6D852d6c26E107997cC5E81",
-      "pools": 3
+      "pools": 3,
+      "runtimeCodeHash": "0xfcb668a877b7e0c2daa0235817049b385a330e37fb99937a408d046a3d0f45f6"
     }
   }
 }

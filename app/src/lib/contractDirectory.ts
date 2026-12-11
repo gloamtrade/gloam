@@ -21,7 +21,7 @@
 import { PROOF_STAGE_ADDRESS } from "@gloamtrade/sdk";
 import { getAddress, isAddressEqual, parseAbi, zeroAddress, type Address, type PublicClient } from "viem";
 import { getNetwork, isNetworkKey, networkName, type GloamNetwork, type NetworkKey } from "./networks";
-import { swapRoutersOn } from "./vaultSwap";
+import { swapPqLive, swapRoutersOn } from "./vaultSwap";
 import { ELYSIUM_FLAG, ELYSIUM_TESTNET_FLAG } from "./elysium";
 import { BNB_FLAG } from "./bnb";
 import { ARC_FLAG } from "./arc";
@@ -288,7 +288,7 @@ function appRows(n: GloamNetwork): DirectoryRow[] {
       role: "proof_stage",
       name: "Proof stage",
       contract: "GloamProofStage",
-      what: "Sends a post-quantum cash out or private send that is too large for one transaction, in parts. Holds nothing. No owner, no admin, no upgrade. The same address on every chain.",
+      what: `Sends a post-quantum cash out${swapPqLive(n.chainId) ? ", private send or swap" : " or private send"} that is too large for one transaction, in parts. Holds nothing. No owner, no admin, no upgrade. The same address on every chain.`,
       address: GLOAM_PROOF_STAGE,
       deployBlock: null,
       source: "app",
@@ -305,7 +305,8 @@ function appRows(n: GloamNetwork): DirectoryRow[] {
       source: "app",
     });
   }
-  // Swap routers: on Robinhood Chain and Tempo mainnet only (lib/vaultSwap).
+  // Swap routers: on Robinhood Chain and Tempo mainnet only (lib/vaultSwap). On a moved network the
+  // post-quantum router comes first once it is known; its text follows NEXT_PUBLIC_PQ_SWAPS.
   for (const [i, r] of swapRoutersOn(n.chainId).entries()) {
     rows.push({
       role: "swap_router",
@@ -314,8 +315,14 @@ function appRows(n: GloamNetwork): DirectoryRow[] {
       what:
         i > 0
           ? original
-            ? "Kept for refunds of swaps made through it."
+            ? "Bound to the original vault. Kept for refunds of swaps made through it."
             : "Kept for refunds of swaps made through it. New swaps use the router above."
+          : r.pq
+            ? !swapPqLive(n.chainId)
+              ? "Swaps a note in the post-quantum vault through a public DEX and back. Not open for new swaps yet."
+              : r.venue === "v4"
+                ? `Swaps one note in the post-quantum vault through a public DEX and back into it, sent in parts through the proof stage. No upgrade; its owner${n.chainId === 99901 ? "" : ", the Gloam Owner Safe,"} can only add a pool, with 3 days of public notice, or take one off.`
+                : "Swaps one note in the post-quantum vault through Tempo's stablecoin exchange and back into it, sent in parts through the proof stage. No owner, no admin, no upgrade."
           : original
             ? "Swaps a note in the original vault through a public DEX and back. New swaps are paused while balances move to the post-quantum vault."
             : r.venue === "v4" && r.version >= 2

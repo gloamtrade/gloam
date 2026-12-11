@@ -27,7 +27,7 @@ import { ARC, ARC_LIVE_SINCE } from "@/lib/arc";
 import { RINGS_PAYROLL_NOTE, RINGS_PRIVACY_NOTE, SOLANA_CLAIM_LINKS_ENABLED, SOLANA_NAME, SOLANA_RINGS_ENABLED, ringsAssets } from "@/lib/solanaRings/config";
 import { STARKNET_PRIVACY, STARKNET_PRIVACY_NOTE } from "@gloamtrade/sdk";
 import { STARKNET_CASHOUT_SOLANA, STARKNET_ENABLED, STARKNET_NETWORK, starknetConfig } from "@/lib/starknetPrivacy/config";
-import { VAULT_SWAP_V2_ROUTER, swapV3Live, swapsPausedForMove } from "@/lib/vaultSwap";
+import { VAULT_SWAP_V2_ROUTER, liveSwapMainnets, pqSwapsLiveAnywhere, swapNewestLive, swapsPausedForMove } from "@/lib/vaultSwap";
 import { PQ_MAINNET } from "@/lib/proofSystemCopy";
 import { movedToPq } from "@/lib/pqVaults";
 import { voteFacts } from "@/lib/vote/glim";
@@ -376,7 +376,7 @@ function baseFacts(): string | null {
     );
   }
   lines.push(
-    (swapV3Live(8453)
+    (swapNewestLive(8453)
       ? "- Bring money over (the bridge) brings USDC into Base mainnet."
       : "- Bring money over (the bridge) brings USDC into Base mainnet. There are no private swaps on Base yet; they are planned, never give a date.") +
       " Passkey sign-in is not on Base: connect a browser wallet or a wallet app. In the network selector Base shows as Base, with Mainnet or Testnet beside it."
@@ -396,7 +396,7 @@ function ethereumFacts(): string | null {
     "- Ethereum mainnet (chain ID 1): live, joined after the 21 October launch. The vault takes USDC, USDT, USDG, PYUSD, EURC and ETH, with no deposit limit on any of them today. Same fees as the other mainnets, same final keys. " + (ethereumSepoliaPool() ? "Its testnet is Ethereum Sepolia (see ETHEREUM SEPOLIA)." : "Ethereum has no Gloam testnet; Base Sepolia is the place to practise.") + " EURC is a euro stablecoin, never count it as dollars. Details, if someone asks: chain ID 1, currency ETH, explorer https://etherscan.io.",
     "- Gas on Ethereum costs far more than on the other chains. The Gloam relay pays it for private payments and cash outs, so while Ethereum gas is above the relay's limit (3 gwei unless the team changes it) the relay waits and the app says \"Ethereum gas is high right now; try again shortly\". A cash out for later still schedules and goes out once gas is back under the limit. Turning off Hide my wallet sends from the wallet instead, which pays its own gas and shows the wallet as the sender.",
     "- Depositing USDT on Ethereum can take two approvals in the wallet: Tether's token makes an old approval go to zero before a new one. That is expected.",
-    (swapV3Live(1)
+    (swapNewestLive(1)
       ? "- Bring money over (the bridge) brings USDC into Ethereum mainnet."
       : "- Bring money over (the bridge) brings USDC into Ethereum mainnet. There are no private swaps on Ethereum yet; never give a date.") +
       " Passkey sign-in is not on Ethereum: connect a browser wallet or a wallet app. In the network selector it shows as Ethereum, with Mainnet beside it.",
@@ -632,9 +632,11 @@ export function pqVaultFacts(): string | null {
     "- Why now: on 6 December 2026 the Ethereum Foundation said BN254, the curve the old vaults' Groth16 proofs use, should be treated as insecure even against ordinary computers. Someone who broke it could forge new proofs. Old proofs hold nothing about anyone to pull out.",
     "- New deposits go to the new vaults. Money added before the move stays in the old vault until its owner moves it: the Vault home shows Move to the new vault, which moves each note to a fresh note in the new vault in one transaction. The old vault's cash-out fee comes off on the way. A move needs the note's own proof, so only its owner can start one.",
     "- Proofs are still made in the browser. They are bigger now: about 61 KB for a deposit and 152 KB for a payment or cash out.",
-    "- Private swaps are paused on the moved mainnets while balances move, because the swap routers run through the old vaults. Say they will come back, and never give a date.",
+    pqSwapsLiveAnywhere()
+      ? `- Private swaps are back on ${liveSwapMainnets()} mainnet, through new swap routers bound to the post-quantum vaults. A swap's proof is about 150 KB, too big for one transaction, so the relay first writes part of it on chain through GloamProofStage (a few transactions that move no money), then sends the swap itself in one transaction. A swap takes a little longer than before. The earlier routers only finish refunds of swaps made through them.`
+      : "- Private swaps are paused on the moved mainnets while balances move, because the swap routers run through the old vaults. Say they will come back, and never give a date.",
     "- The trusted setup (13 contributors) made the old vaults' keys. It still covers notes in the old vaults and nothing in the new ones.",
-    "- Review: Kann Audits reviewed the original vault contracts, the ones the old vaults run. The new vaults run that same vault code with new proof checkers, so none of Kann's findings is fixed in them; I-02 and I-04 no longer apply because an owner guard holds each vault, and the rest are still open. The post-quantum verifiers, the move routers and GloamProofStage (which sends a large cash out or payment in parts) were not part of Kann's review and have not had an outside review yet; the team tested them, including fork tests against the live vaults with real proofs. Never say Kann reviewed the new vaults, and never call a finding fixed. Each finding's status is on gloam.trade/security.",
+    `- Review: Kann Audits reviewed the original vault contracts, the ones the old vaults run. The new vaults run that same vault code with new proof checkers, so none of Kann's findings is fixed in them; I-02 and I-04 no longer apply because an owner guard holds each vault, and the rest are still open. The post-quantum verifiers, the move routers and GloamProofStage (which sends a large cash out or payment in parts) were not part of Kann's review and have not had an outside review yet; the team tested them, including fork tests against the live vaults with real proofs.${pqSwapsLiveAnywhere() ? " The post-quantum swap routers had two internal reviews on 10 December 2026 and no outside review; never call them audited." : ""} Never say Kann reviewed the new vaults, and never call a finding fixed. Each finding's status is on gloam.trade/security.`,
   ].join("\n");
 }
 
@@ -706,19 +708,19 @@ function mainnetLiveFacts(): string {
     "- Swaps only go through the Gloam relay, never from the wallet. If the button says The Gloam relay is off, try again a bit later.",
     "- Swap links: a trading app can link to gloam.trade/app/vault?tab=swap#from=USDG&to=TSLA&amount=100&chain=robinhood-mainnet&p=<their link code>. It opens Vault > Swap with that swap filled in and, with a live partner code, the partner's name as Gloam approved it (From Motion); only tokens the swap router lists on that chain are filled in, and nothing swaps until the person checks the quote and taps Swap privately. Like any swap it hides who swapped, not the tokens or the amounts. Guide: gloam.trade/docs/partners#swap-link.",
     "- Partner link codes: a partner puts p=<code> in their pay and swap links. The Gloam app ties each payment, cash out or swap from the link to the code before it is sent (through the relay, or registered from the payer's wallet), and Gloam counts it to that partner once it lands, checked on chain, keeping only public transaction facts (hash, chain, kind, token, amount, time), never the payer's wallet or IP. Partners see private payments only as counts for days that have ended. If the partner set a fee, the app shows it as Partner fee to <name> before the payer confirms and sends it privately to the partner. Guide: gloam.trade/docs/partners#link-codes.",
-    ...(swapV3Live(4663) ? ["- On Robinhood Chain a swap can use a native ETH note as well as a WETH note, on either side, wherever the vault takes ETH."] : []),
-    ...(swapV3Live(8453) ? ["- Private swaps are live on Base mainnet too: USDC, USDT, EURC and ETH, any one for another, on Uniswap v4. The price buffer there is 0.1% between two dollar stablecoins and 0.5% otherwise."] : []),
-    ...(swapV3Live(1)
+    ...(swapNewestLive(4663) ? ["- On Robinhood Chain a swap can use a native ETH note as well as a WETH note, on either side, wherever the vault takes ETH."] : []),
+    ...(swapNewestLive(8453) ? ["- Private swaps are live on Base mainnet too: USDC, USDT, EURC and ETH, any one for another, on Uniswap v4. The price buffer there is 0.1% between two dollar stablecoins and 0.5% otherwise."] : []),
+    ...(swapNewestLive(1)
       ? [
           "- Private swaps are live on Ethereum mainnet too: USDC, USDT, USDG, EURC and ETH, any one for another, on Uniswap v4. The price buffer there is 0.1% between two dollar stablecoins and 0.5% otherwise. PYUSD can be held and sent but not swapped: its plain Uniswap v4 pools return about $10 for $100.",
           "- On Ethereum a swap has a smallest size. The relay pays the gas, so a swap's vault fee has to cover it, and the step that sets part of a note aside when there is one. The swap tab shows the smallest one right now. It moves with gas, so never give a number; point to the swap tab. \"Smallest swap right now\" means swap more, or wait for gas to fall. A refund isn't held to it, though a small one can wait for the next hour when the relay's hourly budget for small refunds is used up.",
         ]
       : []),
-    ...(swapV3Live(8453) || swapV3Live(1)
+    ...(swapNewestLive(8453) || swapNewestLive(1)
       ? ["- On Base and Ethereum the app won't send a swap that moves its pool by more than 2%, or that gives less than 98 cents on the dollar between two dollar stablecoins. \"This pool is too thin for that amount\" comes with a size that fits. EURC's pool on Base is thin, so large EURC swaps there are refused."]
       : []),
-    ...(swapV3Live(4663) || swapV3Live(4217) || swapV3Live(8453) || swapV3Live(1)
-      ? ["- A refund through the newest routers comes back less the vault's cash-out fee and 0.1%, not the 1% it can be through an earlier one.", "- If the vault's limit keeps a refund from landing, the money waits at the swap's escrow and comes back privately once there is room. The person can also take it out now, from the held line in Portfolio, to a wallet they pick. That pays a public address, so that money stops being private. Only they can do it. A swap through an earlier router has no exit.", `- A swap through the newest routers carries a deadline, ${swapV3Live(8453) || swapV3Live(1) ? "10 minutes after it is made on Base and Ethereum and 30 minutes elsewhere" : "30 minutes after it is made"}, and can't land after that. A refund and an exit have no deadline.`]
+    ...(swapNewestLive(4663) || swapNewestLive(4217) || swapNewestLive(8453) || swapNewestLive(1)
+      ? ["- A refund through the newest routers comes back less the vault's cash-out fee and 0.1%, not the 1% it can be through an earlier one.", "- If the vault's limit keeps a refund from landing, the money waits at the swap's escrow and comes back privately once there is room. The person can also take it out now, from the held line in Portfolio, to a wallet they pick. That pays a public address, so that money stops being private. Only they can do it. A swap through an earlier router has no exit.", `- A swap through the newest routers carries a deadline, ${swapNewestLive(8453) || swapNewestLive(1) ? "10 minutes after it is made on Base and Ethereum and 30 minutes elsewhere" : "30 minutes after it is made"}, and can't land after that. A refund and an exit have no deadline.`]
       : []),
     SWAPS_V2
       ? "- The swap routers cannot be upgraded and have no function that moves money, and the vault itself did not change. On Robinhood Chain the router's owner can add a pool only with 3 days of public notice and can take one off at once, and can do nothing else. They were reviewed internally, not externally audited. Their addresses are on gloam.trade/docs/private-swaps; point there instead of writing them out. Full guide: gloam.trade/docs/private-swaps."

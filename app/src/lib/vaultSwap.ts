@@ -114,14 +114,20 @@ export const VAULT_SWAP_PQ_ADDRESS: Record<number, Address> = {
 
 /**
  * The post-quantum routers, chain by chain: null until the router is deployed and its
- * read-backs passed (DEPLOY-ROUTER.md), then its address (the SDK's VAULT_SWAP_PQ_LIVE
- * holds the same). Nothing is deployed yet, so merging this turns nothing on. An address
- * that isn't the one pinned in VAULT_SWAP_PQ_ADDRESS counts as off. With an address here,
- * the relay knows the router for refunds and exits; new swaps go through it only while
- * NEXT_PUBLIC_PQ_SWAPS is on as well. It only goes one way: back to null, a refund or an
+ * read-backs passed (DEPLOY-ROUTER.md, app/scripts/check-pq-routers-live.mts), then its
+ * address (the SDK's VAULT_SWAP_PQ_LIVE holds the same). On for Robinhood Chain and Tempo.
+ * An address that isn't the one pinned in VAULT_SWAP_PQ_ADDRESS counts as off. With an
+ * address here, the relay knows the router for refunds and exits; new swaps go through it
+ * only while NEXT_PUBLIC_PQ_SWAPS is on as well. It only goes one way: back to null, a refund or an
  * exit of a swap made through it is refused. To stop new swaps, turn NEXT_PUBLIC_PQ_SWAPS off.
  */
-export const VAULT_SWAP_PQ_LIVE: Record<number, Address | null> = { 4663: null, 4217: null, 8453: null, 1: null, 99901: null };
+export const VAULT_SWAP_PQ_LIVE: Record<number, Address | null> = {
+  4663: "0x48d21225443146A7614978B24fbf29325c6d99A7",
+  4217: "0x743396D7961c58a142cCC8454F2e00423338c1c3",
+  8453: null,
+  1: null,
+  99901: null,
+};
 
 const ON = new Set(["1", "true", "on", "yes"]);
 
@@ -155,6 +161,21 @@ export const EVERY_SWAP_ROUTER: readonly Address[] = [
 
 /** Whether v3 is what new swaps use on a chain. Docs and Glim follow this, so they stay true either side of a switch. */
 export const swapV3Live = v3On;
+
+/**
+ * Whether new swaps on a chain go through one of the newest routers: v3 on the original
+ * vault, or the post-quantum router (v3's contracts bound to the post-quantum vault, so it
+ * follows NEXT_PUBLIC_PQ_SWAPS too). Both take native ETH notes and carry the exit, the
+ * deadline and the 0.1% refund margin, so the pages and Glim describe those by this.
+ */
+export function swapNewestLive(chainId: number): boolean {
+  return v3On(chainId) || swapPqLive(chainId);
+}
+
+/** Whether new swaps go through a post-quantum router on any mainnet: the pages and Glim add how such a swap is sent. */
+export function pqSwapsLiveAnywhere(): boolean {
+  return Object.keys(VAULT_SWAP_PQ_ADDRESS).some((id) => swapPqLive(Number(id)));
+}
 
 /**
  * The mainnets with private swaps now, for the sentences that name them: "Robinhood Chain and

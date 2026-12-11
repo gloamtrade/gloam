@@ -69,6 +69,14 @@ async function refused(p, code, msg) {
 }
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 
+// The post-quantum routers ship on for Robinhood Chain and Tempo (swap.selftest.mjs pins that).
+// The sections below build through the old vault's routers first, so they start with those
+// switches off, and the post-quantum section turns Robinhood Chain's back on.
+const SHIPPED_PQ = { ...VAULT_SWAP_PQ_LIVE };
+assert(same(SHIPPED_PQ[4663], VAULT_SWAP_PQ_ADDRESS[4663]) && same(SHIPPED_PQ[4217], VAULT_SWAP_PQ_ADDRESS[4217]), "the post-quantum routers ship on");
+VAULT_SWAP_PQ_LIVE[4663] = null;
+VAULT_SWAP_PQ_LIVE[4217] = null;
+
 const VAULT = "0x39e28cde55cab798874746ac52cb4b5cc99a0194";
 const USDG = "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168";
 const GLOAM = "0xDcD885F5c60b3aD49F6D58718696417314e8724d";
@@ -530,6 +538,17 @@ VAULT_SWAP_PQ_LIVE[4663] = VAULT_SWAP_PQ_ADDRESS[4663];
 }
 VAULT_SWAP_PQ_LIVE[4663] = null;
 
+// ── Tempo's post-quantum router (GloamVaultSwapTempo2 on its post-quantum vault) ──
+VAULT_SWAP_PQ_LIVE[4217] = VAULT_SWAP_PQ_ADDRESS[4217];
+{
+  const tempo = fakeChain(4217);
+  const usdce = "0x20c000000000000000000000b9537d11c60e8b50";
+  const pathUsd = "0x20c0000000000000000000000000000000000000";
+  const q = await quoteSwap({ client: tempo, chainId: 4217, assetIn: usdce, assetOut: pathUsd, amountIn: 100_000_000n });
+  assert(q.stop === null && same(q.router, VAULT_SWAP_PQ_ADDRESS[4217]) && same(q.pool, PQ_VAULTS[4217].pool) && q.routerVersion === 3, "Tempo quotes through its post-quantum router and vault");
+}
+VAULT_SWAP_PQ_LIVE[4217] = null;
+
 // ── the partner API client ──
 {
   const KEY = "gloam_live_" + "a".repeat(43);
@@ -558,5 +577,7 @@ VAULT_SWAP_PQ_LIVE[4663] = null;
   assert(u.plan.feeBps === 40 && u.plan.feeWei === 4_000n && u.plan.receivesWei === 996_000n, "the cash out's plan has the fee read live");
   assert(u.execution.includes("0.4% now"), "and says it");
 }
+
+Object.assign(VAULT_SWAP_PQ_LIVE, SHIPPED_PQ);
 
 console.log(`swapIntent selftest: ${checks} checks passed`);
