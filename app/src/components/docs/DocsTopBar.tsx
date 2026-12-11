@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { AppLink } from "@/components/AppLink";
 import { usePathname } from "next/navigation";
@@ -7,10 +8,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Logo } from "@/components/Logo";
 import { ThemeSegmented, ThemeToggle } from "@/components/ThemeToggle";
 import { DOCS_TABS, DocsNavList, activeTab } from "./DocsNav";
-import { SearchField, SearchIconButton, SearchPalette, useSearchShortcut } from "./DocsSearch";
+import { SearchField, SearchIconButton, useSearchShortcut } from "./DocsSearchTriggers";
 import { CloseIcon, GitHubIcon, MenuIcon } from "./docsUi";
 
 const GITHUB_URL = "https://github.com/gloamtrade/gloam";
+
+// The search index and palette load apart from the page: fetched once the page
+// is idle, so they are there by the time someone searches, and never in the
+// way of the page itself.
+const loadSearch = () => import("./DocsSearch");
+const SearchPalette = dynamic(() => loadSearch().then((m) => m.SearchPalette), { ssr: false });
 
 /** Desktop and mobile header heights, so sticky rails can sit right under it. */
 export const DOCS_HEADER_OFFSET = "top-[100px] lg:top-[112px]";
@@ -193,6 +200,16 @@ export function DocsTopBar() {
   const toggleSearch = useCallback(() => setSearchOpen((v) => !v), []);
   const closeSheet = useCallback(() => setSheetFor(null), []);
   useSearchShortcut(toggleSearch, openSearch);
+  useEffect(() => {
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    const warm = () => void loadSearch().catch(() => {});
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(warm, { timeout: 4000 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const t = window.setTimeout(warm, 2000);
+    return () => window.clearTimeout(t);
+  }, []);
 
   return (
     <>

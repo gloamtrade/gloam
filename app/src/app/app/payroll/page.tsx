@@ -4,8 +4,7 @@ import { AppShell } from "@/components/app/AppShell";
 import { PayrollView } from "@/components/app/PayrollView";
 import { ClientOnly } from "@/components/app/ClientOnly";
 import { SolanaOr } from "@/components/app/SolanaOr";
-import { SolanaPayrollPage } from "@/components/app/SolanaPayrollView";
-import { StarknetPayrollPage } from "@/components/app/StarknetPayrollView";
+import { SolanaPayrollSide, StarknetPayrollSide } from "@/components/app/NetworkSides";
 
 export const metadata: Metadata = {
   title: "Payroll",
@@ -26,7 +25,7 @@ export default function PayrollPage() {
     >
       {/* Balances, runs and the network all live in this browser. */}
       <ClientOnly>
-        <SolanaOr solana={<SolanaPayrollPage />} starknet={<StarknetPayrollPage />}>
+        <SolanaOr solana={<SolanaPayrollSide />} starknet={<StarknetPayrollSide />}>
           <PayrollView />
         </SolanaOr>
       </ClientOnly>

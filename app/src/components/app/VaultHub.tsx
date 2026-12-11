@@ -19,11 +19,9 @@ import {
 import { SOLANA_VAULT_ACTIONS, missingOnSolana } from "@/lib/solanaRings/vaultActions";
 import { solanaLinkKind } from "@/lib/solanaRings/claimLink";
 import { SOLANA_RINGS_ENABLED } from "@/lib/solanaRings/config";
-import { SolanaVaultHome, SolanaVaultPanel } from "./SolanaVault";
 import { STARKNET_VAULT_ACTIONS, missingOnStarknet } from "@/lib/starknetPrivacy/vaultActions";
 import { starknetLinkKind } from "@/lib/starknetPrivacy/requestLink";
 import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
-import { StarknetVaultHome, StarknetVaultPanel } from "./StarknetVault";
 
 /**
  * The Vault: every private money move, each a page of its own. With no action
@@ -80,6 +78,24 @@ const SendView = dynamic(() => import("./SendView").then((m) => m.SendView), {
   loading: PanelSkeleton,
 });
 const AgentTopUpsView = dynamic(() => import("./AgentTopUpsView").then((m) => m.AgentTopUpsView), {
+  ssr: false,
+  loading: PanelSkeleton,
+});
+// Solana's and Starknet's vaults the same way: fetched once that network is
+// picked, so a visitor on an EVM network never downloads them (or @solana/kit).
+const SolanaVaultHome = dynamic(() => import("./SolanaVault").then((m) => m.SolanaVaultHome), {
+  ssr: false,
+  loading: HomeSkeleton,
+});
+const SolanaVaultPanel = dynamic(() => import("./SolanaVault").then((m) => m.SolanaVaultPanel), {
+  ssr: false,
+  loading: PanelSkeleton,
+});
+const StarknetVaultHome = dynamic(() => import("./StarknetVault").then((m) => m.StarknetVaultHome), {
+  ssr: false,
+  loading: HomeSkeleton,
+});
+const StarknetVaultPanel = dynamic(() => import("./StarknetVault").then((m) => m.StarknetVaultPanel), {
   ssr: false,
   loading: PanelSkeleton,
 });
