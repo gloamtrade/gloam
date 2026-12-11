@@ -11,6 +11,7 @@
  * Run after build:  node test/pq.selftest.mjs
  */
 import assert from "node:assert/strict";
+import { gunzipSync } from "node:zlib";
 import { decodeFunctionData, encodeAbiParameters, keccak256 } from "viem";
 import {
   PQ_VAULTS,
@@ -198,12 +199,16 @@ ok(await stub.verify("shield", fd.proof, [c, 995_000n, toField(BigInt(USDC))]), 
 // --- the relay gets the move as flat fields, with both proofs
 {
   let sent = null;
+  let gzipped = false;
   const fakeFetch = async (_url, init) => {
-    sent = JSON.parse(init.body);
+    // a move carries two post-quantum proofs: long enough to go gzipped (postRelayBody)
+    gzipped = init.headers["Content-Encoding"] === "gzip";
+    sent = JSON.parse(gzipped ? gunzipSync(init.body).toString("utf8") : init.body);
     return new Response(JSON.stringify({ ok: true, hash: "0x" + "ab".repeat(32) }), { status: 200 });
   };
   const h = await relayVaultMove(8453, mv.call, { url: "http://relay.test", fetch: fakeFetch });
   eq(h, "0x" + "ab".repeat(32), "relayVaultMove returns the relay's hash");
+  ok(gzipped, "sent gzipped");
   const [ms, md] = mv.call.args;
   eq(
     [sent.action, sent.chainId, sent.unshieldProof, sent.root, sent.nullifier, sent.asset, sent.amount, sent.newCommitment, sent.newAmount, sent.shieldProof],

@@ -27,6 +27,7 @@ import { logSafe } from "./logSafe";
 import { KvUnavailableError } from "./partnersKv";
 import { clientIp, hitRateLimit } from "./mcpRemote/rateLimit";
 import { RelayError } from "./relay/server";
+import { RelayBodyError, readRelayBody } from "./relay/body";
 
 export const API_VERSION = 1;
 
@@ -103,6 +104,25 @@ export async function jsonBody(req: Request, maxBytes?: number): Promise<Record<
     }
   } else {
     body = (await req.json().catch(() => null)) as unknown;
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new ApiError(400, "invalid_json", "The request body must be a JSON object.");
+  }
+  return body as Record<string, unknown>;
+}
+
+/**
+ * A relay request's body as an object, or the envelope's error: JSON as it is or
+ * gzipped, capped before and after decompression (lib/relay/body), a 413 or 415
+ * from there, and a 400 for anything that is not a JSON object, as jsonBody says.
+ */
+export async function relayJsonBody(req: Request): Promise<Record<string, unknown>> {
+  let body: unknown;
+  try {
+    body = await readRelayBody(req);
+  } catch (e) {
+    if (e instanceof RelayBodyError) throw new ApiError(e.status, e.code, e.message);
+    throw e;
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     throw new ApiError(400, "invalid_json", "The request body must be a JSON object.");

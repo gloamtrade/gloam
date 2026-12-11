@@ -1,5 +1,6 @@
 import { NextResponse, after } from "next/server";
 import { logSafe } from "@/lib/logSafe";
+import { RelayBodyError, readRelayBody } from "@/lib/relay/body";
 import { clientIp } from "@/lib/mcpRemote/rateLimit";
 import { afterRelaySend, bindRelaySpend, relayFlowOf, unbindRelaySpend, type BoundSpend } from "@/lib/partnerAttribution";
 import { FeeReportError, feeProblem, readPartnerFee, settleFeeAfterSend } from "@/lib/partnerFees";
@@ -39,6 +40,8 @@ export async function GET() {
 
 /**
  * Submit an already-proven private action through the Gloam relay.
+ * The body is JSON, sent as it is or gzipped (Content-Encoding: gzip), up to
+ * RELAY_MAX_BODY before and after decompression (lib/relay/body).
  * Body: { chainId, action: "transfer" | "unshield" | "memo" | "swap" | "swapExit" | "nameClaim" | "montraLaunch" | "montraBuy" | "montraExit", ...args }
  * Returns { ok: true, hash } as soon as the transaction is sent; the client
  * waits for the receipt itself. A transfer also returns `memoTicket` for its
@@ -64,7 +67,11 @@ export async function GET() {
  */
 export async function POST(req: Request) {
   try {
-    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+    // JSON as it is or gzipped, capped before and after decompression (lib/relay/body)
+    const body = (await readRelayBody(req).catch((e: unknown) => {
+      if (e instanceof RelayBodyError) throw new RelayError(e.message, e.status, e.code);
+      throw e;
+    })) as Record<string, unknown> | null;
     if (!body || typeof body !== "object") throw new RelayError("Invalid request.");
     // a link's code is read now, bound just before the send goes out, counted after it (lib/partnerAttribution)
     const takenAt = Date.now();

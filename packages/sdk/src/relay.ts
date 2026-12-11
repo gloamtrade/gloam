@@ -20,6 +20,92 @@ export interface RelayOptions {
   url?: string;
   /** Custom fetch (tests, edge runtimes). */
   fetch?: typeof fetch;
+  /**
+   * Gzip a long body (default true): see postRelayBody. A relay that does not
+   * take gzip is sent the body again as it is, so this is only needed for one
+   * that answers a gzipped body some other way.
+   */
+  gzip?: boolean;
+}
+
+/**
+ * Relay bodies at least this long go gzipped (Content-Encoding: gzip). A
+ * post-quantum swap carries about 0.4 MB of hex proofs, which gzip brings to
+ * about half; a Groth16 send is under 2 KB and goes as it is.
+ */
+export const RELAY_GZIP_MIN_BYTES = 8 * 1024;
+
+/**
+ * `json` gzipped for the relay, or null to send it as it is: a short body, or a
+ * runtime with no CompressionStream (Node 18 and later, Deno, Bun and current
+ * browsers have it).
+ */
+async function gzipRelayBody(json: string) {
+  const Gzip = (globalThis as { CompressionStream?: typeof CompressionStream }).CompressionStream;
+  if (!Gzip || json.length < RELAY_GZIP_MIN_BYTES) return null;
+  try {
+    const gz = new Gzip("gzip");
+    const writer = gz.writable.getWriter();
+    // written while it is read below: the stream holds only a chunk or two
+    const written = writer.write(new TextEncoder().encode(json)).then(() => writer.close());
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    const reader = gz.readable.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      size += value.byteLength;
+    }
+    await written;
+    const out = new Uint8Array(size);
+    let at = 0;
+    for (const p of parts) {
+      out.set(p, at);
+      at += p.byteLength;
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The relay refused a gzipped body without reading it, so nothing was sent and
+ * the same body can go again as it is: a 415 (a coding it does not take), or the
+ * 400 a relay from before gzip gives a body it can't parse as JSON (`/api/relay`:
+ * "Invalid request."; `/api/v1/relay`: invalid_json).
+ */
+export function relayRefusedGzip(status: number, json: unknown): boolean {
+  if (status === 415) return true;
+  if (status !== 400 || !json || typeof json !== "object") return false;
+  const error = (json as { error?: unknown }).error;
+  if (error === "Invalid request.") return true;
+  return !!error && typeof error === "object" && (error as { code?: unknown }).code === "invalid_json";
+}
+
+/**
+ * POST a relay body (JSON text) and read the answer. A body of RELAY_GZIP_MIN_BYTES
+ * or more goes gzipped when the runtime can (`gzip` not false); if the relay
+ * refused that copy unread (relayRefusedGzip), the same body goes once more as it
+ * is. Nothing else is ever sent twice: a fetch that throws is passed on, since the
+ * relay may have taken it. `json` is the answer's JSON, or null when it has none.
+ */
+export async function postRelayBody(
+  f: typeof fetch,
+  url: string,
+  body: string,
+  headers: Record<string, string>,
+  gzip = true
+): Promise<{ res: Response; json: unknown }> {
+  const gz = gzip ? await gzipRelayBody(body) : null;
+  if (gz) {
+    const res = await f(url, { method: "POST", headers: { ...headers, "Content-Encoding": "gzip" }, body: gz });
+    const json: unknown = await res.json().catch(() => null);
+    if (!relayRefusedGzip(res.status, json)) return { res, json };
+  }
+  const res = await f(url, { method: "POST", headers, body });
+  return { res, json: await res.json().catch(() => null) };
 }
 
 export interface RelayNetworkStatus {
@@ -52,13 +138,14 @@ async function post(body: Record<string, unknown>, opts: RelayOptions = {}): Pro
   const f = opts.fetch ?? fetch;
   const payload = JSON.stringify(body, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
   let res: Response;
+  let answer: unknown;
   try {
-    res = await f(opts.url ?? GLOAM_RELAY_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: payload });
+    ({ res, json: answer } = await postRelayBody(f, opts.url ?? GLOAM_RELAY_URL, payload, { "Content-Type": "application/json" }, opts.gzip !== false));
   } catch (e) {
     // A dropped connection can come after the relay took the request and sent it.
     throw new GloamRelayError(`No answer from the relay: ${e instanceof Error ? e.message : String(e)}`, "maybe_sent");
   }
-  const json = (await res.json().catch(() => ({}))) as { ok?: boolean; hash?: Hex; error?: string; code?: string };
+  const json = (answer ?? {}) as { ok?: boolean; hash?: Hex; error?: string; code?: string };
   if (!res.ok || !json.ok || !json.hash) {
     throw new GloamRelayError(json.error ?? `Relay error (${res.status})`, json.code ?? "error");
   }
