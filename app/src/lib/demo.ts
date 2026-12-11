@@ -28,6 +28,7 @@ import { useNetwork } from "@/components/app/NetworkProvider";
 import type { ActivityTx } from "@/hooks/useActivity";
 import { erc20Abi } from "@/lib/dex";
 import { readDemo } from "@/lib/demoFlag";
+import { receiptPollMs } from "@/lib/receiptPoll";
 import type { GloamChainId } from "@/lib/networks";
 import {
   DEMO_ADDRESS,
@@ -315,7 +316,8 @@ export function useAppTxReceipt(q: { hash?: Hex; chainId: GloamChainId }): {
 } {
   const demo = useDemo();
   useDemoStore();
-  const real = useWaitForTransactionReceipt({ hash: demo ? undefined : q.hash, chainId: q.chainId });
+  // looked for at the chain's pace: every 250 ms where a block comes every 0.1 to 0.5 s (lib/receiptPoll)
+  const real = useWaitForTransactionReceipt({ hash: demo ? undefined : q.hash, chainId: q.chainId, pollingInterval: receiptPollMs(q.chainId) });
   if (!demo) return { isLoading: real.isLoading, isSuccess: real.isSuccess, isError: real.isError, data: real.data };
   const status = q.hash ? demoTxStatus(q.hash) : undefined;
   return {

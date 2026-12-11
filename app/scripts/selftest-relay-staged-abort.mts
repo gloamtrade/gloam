@@ -18,6 +18,9 @@
  *  - a write the node may have taken (it timed out): every hold stays, and the note counts it
  *  - a refund through the post-quantum router is weighed against that router's swap floor, so
  *    one worth less than a post-quantum swap's gas counts the gas it used (finding E)
+ *  - a swap's two parts go out back to back, before either receipt is read, and forward() only
+ *    once both landed; a second part the node refuses leaves the first waited for and counted;
+ *    a first part that reverts while the second went out counts both
  *
  * fetch is stubbed: nothing reaches any host. The relay key is a throwaway made here.
  *
@@ -96,6 +99,14 @@ const chain = {
   spent: new Set<string>(),
   /** receipts the test made up (an unshield that paid an escrow) */
   receipts: new Map<string, unknown>(),
+  /** the node refuses the next write that is not the first of its swap (the relay ran out of gas meanwhile) */
+  secondWriteRefused: false,
+  /** the next write lands reverted */
+  nextWriteReverts: false,
+  /** what the relay asked the node, in order: a write sent, forward() sent, a receipt read */
+  events: [] as string[],
+  /** writes since the last forward() or reset */
+  writesThisTry: 0,
 };
 const sent: { data: Hex }[] = [];
 type RpcReq = { id: number; method: string; params?: unknown[] };
@@ -140,13 +151,27 @@ function answer(r: RpcReq): unknown {
         chain.writeTimesOut = false;
         throw new Error("request timed out");
       }
+      if (tx.data!.startsWith(SEL.stageMany) && chain.secondWriteRefused && chain.writesThisTry === 1) {
+        chain.secondWriteRefused = false;
+        throw new Error("insufficient funds for gas * price + value");
+      }
       sent.push({ data: tx.data! });
       if (tx.data!.startsWith(SEL.stageMany)) {
-        const parts = decodeFunctionData({ abi: PROOF_STAGE_ABI, data: tx.data! }).args[0] as readonly Hex[];
-        for (const p of parts) chain.written.add(proofPartAddress(p).toLowerCase());
+        chain.events.push(`write:${hash}`);
+        chain.writesThisTry++;
         chain.gasUsed.set(hash, WRITE_GAS);
+        if (chain.nextWriteReverts) {
+          // a reverted write leaves nothing written
+          chain.nextWriteReverts = false;
+          chain.reverted.add(hash);
+        } else {
+          const parts = decodeFunctionData({ abi: PROOF_STAGE_ABI, data: tx.data! }).args[0] as readonly Hex[];
+          for (const p of parts) chain.written.add(proofPartAddress(p).toLowerCase());
+        }
       }
       if (tx.data!.startsWith(SEL.forward)) {
+        chain.events.push("forward");
+        chain.writesThisTry = 0;
         chain.gasUsed.set(hash, FORWARD_GAS);
         if (chain.forwardLandsReverted) chain.reverted.add(hash);
       }
@@ -156,6 +181,7 @@ function answer(r: RpcReq): unknown {
     }
     case "eth_getTransactionReceipt": {
       const hash = String(r.params?.[0]).toLowerCase();
+      chain.events.push(`receipt:${hash}`);
       const made = chain.receipts.get(hash);
       if (made) return made;
       return {
@@ -397,6 +423,67 @@ await test("a refund through the post-quantum router is weighed against that rou
   assert.equal((await hour("chain:1", "relay-waiting-gas")) - waiting, Number(DIRECT_GAS), "a refund under the post-quantum floor counts the gas it used");
 });
 
+// the tests below run two hours on: the ones above used this hour's swap gas budget
+const realNow = Date.now.bind(Date);
+Date.now = () => realNow() + 2 * 3600_000;
+
+await test("a swap's two parts go out back to back, before either receipt is read, then forward() once both landed", async () => {
+  chain.forwardFailsEstimate = false;
+  chain.events.length = 0;
+  chain.writesThisTry = 0;
+  const before = sent.length;
+  assert.equal(typeof (await relayVaultSwap(eth, swapBody(h32(0xf30)), "192.0.2.50")), "string");
+  await settled();
+  assert.equal(writesOf(before), 2);
+  assert.equal(forwardsOf(before), 1);
+  const writes = chain.events.filter((e) => e.startsWith("write:")).map((e) => e.slice(6));
+  assert.equal(writes.length, 2);
+  const firstReceipt = chain.events.findIndex((e) => writes.some((w) => e === `receipt:${w}`));
+  assert.ok(firstReceipt > chain.events.indexOf(`write:${writes[1]}`), "both parts sent before any of their receipts is read");
+  for (const w of writes) {
+    assert.ok(chain.events.indexOf(`receipt:${w}`) < chain.events.indexOf("forward"), "forward() only once every part's receipt showed");
+  }
+  chain.forwardFailsEstimate = true;
+});
+
+await test("a second part the node refuses: the first is waited for and counted, forward() never sent", async () => {
+  const ip = "192.0.2.51";
+  const nullifier = h32(0xf40);
+  const spendBefore = await hour("chain:1", "relay-spend");
+  const gasBefore = await hour("chain:1", "relay-swap-gas");
+  chain.events.length = 0;
+  chain.writesThisTry = 0;
+  chain.secondWriteRefused = true;
+  const before = sent.length;
+  const err = await refusal(relayVaultSwap(eth, swapBody(nullifier), ip));
+  assert.ok(err instanceof RelayError && err.code === "relay_empty", `the second part's refusal is what is said (${err?.code})`);
+  assert.equal(writesOf(before), 1, "one part went out");
+  assert.equal(forwardsOf(before), 0, "forward() never sent");
+  const [first] = chain.events.filter((e) => e.startsWith("write:")).map((e) => e.slice(6));
+  assert.ok(chain.events.includes(`receipt:${first}`), "its receipt was read before the relay answered");
+  assert.equal((await hour("chain:1", "relay-spend")) - spendBefore, gweiOf(WRITE_GAS * chain.gasPrice), "the hourly cap keeps what it cost");
+  assert.equal((await hour("chain:1", "relay-swap-gas")) - gasBefore, Number(WRITE_GAS), "the swap gas budget its gas");
+  assert.equal(await hour(nullifier, "relay-note-reverts"), 1, "the note counts a revert");
+});
+
+await test("a first part that reverts while the second went out: refused, both counted, forward() never sent", async () => {
+  const ip = "192.0.2.52";
+  const nullifier = h32(0xf50);
+  const spendBefore = await hour("chain:1", "relay-spend");
+  const gasBefore = await hour("chain:1", "relay-swap-gas");
+  chain.writesThisTry = 0;
+  chain.nextWriteReverts = true;
+  const before = sent.length;
+  const err = await refusal(relayVaultSwap(eth, swapBody(nullifier), ip));
+  assert.ok(err instanceof RelayError && err.code === "stage_failed", `refused (${err?.code})`);
+  assert.equal(writesOf(before), 2, "both parts went out before the revert showed");
+  assert.equal(forwardsOf(before), 0, "forward() never sent");
+  assert.equal((await hour("chain:1", "relay-spend")) - spendBefore, gweiOf(2n * WRITE_GAS * chain.gasPrice), "the hourly cap keeps both");
+  assert.equal((await hour("chain:1", "relay-swap-gas")) - gasBefore, Number(2n * WRITE_GAS), "so does the swap gas budget");
+  assert.equal(await hour(nullifier, "relay-note-reverts"), 1, "the note counts a revert");
+});
+
+Date.now = realNow;
 vs.VAULT_SWAP_PQ_LIVE[1] = null;
 delete process.env.GLOAM_RELAY_HOURLY_SPEND_1;
 console.log(`\n${passed} passed (the relay paid ${Number(paidWei) / 1e18} ETH for writes in the first two, under the cap ${Number(parseEther("0.05")) / 1e18})`);

@@ -9,6 +9,8 @@
  *    every raw transaction fits; forward() rebuilds the very unshield the dry run checked
  *  - a retry with the part already written sends forward() only
  *  - Robinhood Chain: a private send writes about 57 KB first, then forward(), all under 95,000
+ *  - Robinhood Chain: a part whose receipt shows a moment after it went out is seen within a
+ *    second (lib/receiptPoll), not after viem's 4 s
  *  - GloamProofStage not deployed: refused (stage_missing) before anything is sent
  *  - a write that reverts: refused (stage_failed), forward() never sent
  *  - a Groth16-sized call is never staged
@@ -65,6 +67,9 @@ const chain = {
   nonce: 0,
   stageDeployed: true,
   writeReverts: false,
+  /** a write's receipt shows only this long after it was sent (0: at once); blocks then keep coming */
+  receiptAfterMs: 0,
+  block: 1,
   /** part addresses with code */
   written: new Set<string>(),
   /** what the direct dry run saw (the whole vault call) */
@@ -73,6 +78,9 @@ const chain = {
 type Sent = { to: string; data: Hex; raw: number; gas: bigint };
 const sent: Sent[] = [];
 const reverted = new Set<string>();
+/** when each write went out, and its transaction as a node shows one still pending */
+const sentAt = new Map<string, number>();
+const pendingTx = new Map<string, unknown>();
 
 type RpcReq = { id: number; method: string; params?: unknown[] };
 function answer(r: RpcReq, chainId: number): unknown {
@@ -80,13 +88,13 @@ function answer(r: RpcReq, chainId: number): unknown {
     case "eth_chainId":
       return toHex(chainId);
     case "eth_blockNumber":
-      return "0x1";
+      return chain.receiptAfterMs ? toHex(++chain.block) : "0x1";
     case "eth_getBlockByNumber":
       return { ...BLOCK, baseFeePerGas: toHex(chain.gasPrice) };
     case "eth_getTransactionCount":
       return toHex(chain.nonce);
     case "eth_getTransactionByHash":
-      return null;
+      return pendingTx.get(String(r.params?.[0]).toLowerCase()) ?? null;
     case "eth_maxPriorityFeePerGas":
       return "0x1";
     case "eth_gasPrice":
@@ -118,6 +126,12 @@ function answer(r: RpcReq, chainId: number): unknown {
       const hash = keccak256(raw);
       sent.push({ to: String(tx.to).toLowerCase(), data: tx.data!, raw: size(raw), gas: tx.gas! });
       if (tx.data!.startsWith(SEL.stageMany)) {
+        sentAt.set(hash.toLowerCase(), Date.now());
+        pendingTx.set(hash.toLowerCase(), {
+          hash, blockHash: null, blockNumber: null, transactionIndex: null, from: `0x${"00".repeat(20)}`, to: tx.to, input: tx.data, value: "0x0",
+          gas: toHex(tx.gas!), maxFeePerGas: toHex(tx.maxFeePerGas ?? 1n), maxPriorityFeePerGas: toHex(tx.maxPriorityFeePerGas ?? 1n), nonce: toHex(tx.nonce ?? 0),
+          chainId: toHex(chainId), type: "0x2", accessList: [], r: "0x1", s: "0x1", v: "0x0", yParity: "0x0",
+        });
         if (chain.writeReverts) reverted.add(hash);
         else {
           const parts = decodeFunctionData({ abi: PROOF_STAGE_ABI, data: tx.data! }).args[0] as readonly Hex[];
@@ -129,6 +143,8 @@ function answer(r: RpcReq, chainId: number): unknown {
     }
     case "eth_getTransactionReceipt": {
       const hash = String(r.params?.[0]);
+      const at = sentAt.get(hash.toLowerCase());
+      if (chain.receiptAfterMs && at !== undefined && Date.now() - at < chain.receiptAfterMs) return null;
       return {
         transactionHash: hash, transactionIndex: "0x0", blockHash: BLOCK.hash, blockNumber: "0x1", from: `0x${"00".repeat(20)}`, to: `0x${"00".repeat(20)}`,
         cumulativeGasUsed: "0x1", gasUsed: "0x1", effectiveGasPrice: toHex(chain.gasPrice), contractAddress: null, logs: [],
@@ -241,6 +257,23 @@ await test("Robinhood Chain: a private send writes about 57 KB, then forward(), 
   const parts = writes.flatMap((w) => decodeFunctionData({ abi: PROOF_STAGE_ABI, data: w.data }).args[0] as readonly Hex[]);
   assert.equal(joinPlan({ data: f.args[1] as Hex, at: Number(f.args[2]), parts: [...parts] }), chain.dryRuns[0]);
   assert.equal(decodeFunctionData({ abi: shieldPoolAbi, data: chain.dryRuns[0]! }).functionName, "transfer");
+});
+
+await test("Robinhood Chain: a part whose receipt shows a moment after it went out is seen within a second, not after 4 s", async () => {
+  reset();
+  n += 3;
+  chain.written.clear();
+  // a block every 0.1 s, the part mined about 0.2 s after it was sent
+  chain.receiptAfterMs = 200;
+  const body = { proof: transferProof, root, nullifier: h32(n), commitments: [h32(n + 0x10000), h32(n + 0x20000)] };
+  const t0 = performance.now();
+  assert.equal(typeof (await relayTransfer(rh, body)), "string");
+  const ms = performance.now() - t0;
+  chain.receiptAfterMs = 0;
+  await settled();
+  assert.equal(sent.filter((s) => s.data.startsWith(SEL.forward)).length, 1, "forward() once the part landed");
+  // viem looks every 4 s on a chain that sets no block time; the relay looks every 250 ms here (lib/receiptPoll)
+  assert.ok(ms < 2_000, `the part's receipt was seen ${Math.round(ms)} ms after the send started`);
 });
 
 await test("GloamProofStage not deployed: refused before anything is sent", async () => {

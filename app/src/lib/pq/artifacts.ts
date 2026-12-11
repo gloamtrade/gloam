@@ -36,21 +36,36 @@ function hex(buf: ArrayBuffer): string {
 
 const cache = new Map<string, Promise<Uint8Array>>();
 
+async function load(url: string, fetcher: typeof fetch, mode: RequestCache): Promise<ArrayBuffer> {
+  const res = await fetcher(url, { cache: mode });
+  if (!res.ok) throw new Error(`Missing prover file ${url} (${res.status}).`);
+  return res.arrayBuffer();
+}
+
 /**
  * The bytes of `url`, only if their SHA-256 is `sha256`. Kept per URL and pin
  * for the life of the worker; a failed fetch or a mismatch is not kept, so the
  * next proof tries again.
+ *
+ * The browser's own copy is used when it is fresh (the files keep for a day:
+ * next.config headers), so a proof on a later visit asks the server nothing.
+ * The bytes are checked either way: a copy from before a deploy that changed a
+ * file fails its pin, and is fetched once more past the cache before anything
+ * is refused.
  */
 export function fetchPinned(url: string, sha256: string, fetcher: typeof fetch = fetch): Promise<Uint8Array> {
   const key = `${url}:${sha256}`;
   const hit = cache.get(key);
   if (hit) return hit;
+  const want = sha256.toLowerCase();
   const p = (async () => {
-    const res = await fetcher(url, { cache: "no-cache" });
-    if (!res.ok) throw new Error(`Missing prover file ${url} (${res.status}).`);
-    const buf = await res.arrayBuffer();
-    const got = hex(await crypto.subtle.digest("SHA-256", buf));
-    if (got !== sha256.toLowerCase()) {
+    let buf = await load(url, fetcher, "default");
+    let got = hex(await crypto.subtle.digest("SHA-256", buf));
+    if (got !== want) {
+      buf = await load(url, fetcher, "reload");
+      got = hex(await crypto.subtle.digest("SHA-256", buf));
+    }
+    if (got !== want) {
       throw new Error(`Prover file hash mismatch for ${url}. Expected ${sha256.slice(0, 12)}... got ${got.slice(0, 12)}..., refuse to prove.`);
     }
     return new Uint8Array(buf);

@@ -6,6 +6,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { erc20Abi, formatUnits, isAddress, parseUnits, type Address, type Hex } from "viem";
 import { useAccount, useBalance, useConfig, useReadContract } from "wagmi";
 import { getAccount, getTransactionReceipt, readContract, sendTransaction, switchChain, waitForTransactionReceipt } from "wagmi/actions";
+import { receiptPollMs } from "@/lib/receiptPoll";
 import {
   BRIDGE_CHAINS,
   bridgeSources,
@@ -707,7 +708,7 @@ function BridgeSheet({
     void (async () => {
       const chainId = network.chainId as GloamChainId;
       // wagmi throws on a reverted receipt, so the failed branch below needs the receipt read once more
-      const rec = await waitForTransactionReceipt(config, { hash, chainId }).catch(() =>
+      const rec = await waitForTransactionReceipt(config, { hash, chainId, pollingInterval: receiptPollMs(chainId) }).catch(() =>
         getTransactionReceipt(config, { hash, chainId }).catch(() => null)
       );
       if (!live) return;
@@ -1012,7 +1013,7 @@ function BridgeSheet({
           hash = sent;
         } else {
           // wagmi throws on a reverted receipt, with a reason decoded from raw bytes: read it plainly then
-          const rec = await waitForTransactionReceipt(config, { hash: sent, chainId }).catch(async (e) => {
+          const rec = await waitForTransactionReceipt(config, { hash: sent, chainId, pollingInterval: receiptPollMs(chainId) }).catch(async (e) => {
             const plain = await getTransactionReceipt(config, { hash: sent, chainId }).catch(() => null);
             if (plain) return plain;
             throw e;

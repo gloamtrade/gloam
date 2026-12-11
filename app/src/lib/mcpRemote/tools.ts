@@ -129,7 +129,7 @@ const MAINNET_PROP_TEXT: Partial<Record<NetworkKey, string>> = {
   "robinhood-mainnet": '"robinhood-mainnet" (Robinhood Chain mainnet: USDG, GLOAM, PONS, CASHCAT, ETH, AI and ORBIO)',
   "base-mainnet": '"base-mainnet" (Base mainnet: USDC, EURC, USDT, ETH)',
   "ethereum-mainnet": '"ethereum-mainnet" (Ethereum mainnet: USDC, USDT, USDG, PYUSD, EURC, ETH)',
-  "elysium-mainnet": '"elysium-mainnet" (Elysium mainnet: USDC, HYPE and KNTQ, and CLOAK once its queued deposit limit lands; gas in HYPE)',
+  "elysium-mainnet": '"elysium-mainnet" (Elysium mainnet: USDC, HYPE, KNTQ and CLOAK; gas in HYPE)',
   "bnb-mainnet": '"bnb-mainnet" (BNB Chain mainnet: USDT and USDC with 18 decimals, BNB, and BDX capped at 100,000 per deposit; gas in BNB)',
   "arc-mainnet": '"arc-mainnet" (Arc mainnet: USDC through its ERC-20 0x3600...0000, 6 decimals; gas in USDC)',
 };

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+**On Elysium, only USDC counts as a stablecoin in the spending limits.** Every asset the SDK lists for Elysium mainnet was marked a stablecoin, which was right while that was USDC alone. Since HYPE and KNTQ were listed (0.14.1), one agent-wide `maxPerPayment` / `maxPerDay` could cover USDC and HYPE together, and `"50"` then meant 50 HYPE. Now only USDC is a stablecoin there: HYPE, KNTQ and anything listed later count as themselves, so a config that puts them under one number with a stablecoin is refused with the reason, as ETH beside USDC is. Caps set on each asset's own entry work as before.
+
 **VEYA checks x402 `gloam-cashout` payments too.** `gloam_fetch_paid` paying a `gloam-cashout` price (a cash out to a public payee on Robinhood Chain) went through the spending limits but never asked VEYA, since it was added in 0.8.0. With `GLOAM_VEYA_KEY` set it now asks VEYA as a private payment does, after the spending limits and before any note is split or sent, with the cash out's chain, asset (USDG), amount and public payee. Only an allow pays; anything else answers `veya_refused` and leaves the note as it was. A cash out has no receipt, so with VEYA receipts on (`GLOAM_VEYA_ANCHOR_URL`) a `gloam-cashout` price is refused before VEYA is asked.
 
 - A payment priced in a moved network's old vault builds its VEYA receipt from the old vault's tree read from that vault's own deploy block, as `gloam_retry_veya_receipts` already did. The kept tree hid this in a running server; a tree that is not kept would have read from the new vault's deploy block and missed the payment.

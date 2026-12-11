@@ -12,7 +12,7 @@ import { pqProver, stubPqBackend, type PqBackend, type PqCircuit } from "@gloamt
 import { readDemo } from "@/lib/demoFlag";
 import { DEMO_MS, jitter, sleep } from "@/lib/demo/store";
 
-type Reply = { id: number; proof?: Uint8Array | Hex; publicInputs?: string[]; ms?: number; error?: string };
+type Reply = { id: number; proof?: Uint8Array | Hex; publicInputs?: string[]; ms?: number; error?: string; warmed?: boolean };
 
 let worker: Worker | null = null;
 let nextId = 1;
@@ -64,6 +64,39 @@ const workerBackend: PqBackend = {
 };
 
 const NO_FILES = async () => ({ blob: new Uint8Array(0), wasm: new Uint8Array(0) });
+
+/** Circuits warmed (or warming) in this tab; one that failed is dropped, so the next warm-up tries it again. */
+const warmed = new Map<PqCircuit, Promise<void>>();
+
+/**
+ * Gets the worker ready to prove `circuits` before anyone asks for a proof: it
+ * fetches and checks their files (about 1 MB each, the prover 150 KB, kept by
+ * the browser for a day) and starts the prover, so a flow's first proof starts
+ * at once instead of after the downloads. Called when a screen that proves
+ * opens. Nothing is proved and no input goes to the worker. Best effort: a
+ * warm-up that fails changes nothing, and the proof fetches what it needs as
+ * before. Skipped in the recording demo and when the browser asks to save data.
+ */
+export function warmPqProver(circuits: readonly PqCircuit[]): void {
+  if (typeof window === "undefined" || typeof Worker === "undefined" || readDemo()) return;
+  if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return;
+  const todo = circuits.filter((c, i) => circuits.indexOf(c) === i && !warmed.has(c));
+  if (!todo.length) return;
+  const id = nextId++;
+  const done = new Promise<void>((resolve, reject) => {
+    waiting.set(id, { resolve: () => resolve(), reject });
+  });
+  for (const c of todo) warmed.set(c, done);
+  done.catch(() => {
+    for (const c of todo) if (warmed.get(c) === done) warmed.delete(c);
+  });
+  try {
+    getWorker().postMessage({ id, warm: todo, base: `${self.location.origin}/circuits` });
+  } catch {
+    waiting.delete(id);
+    for (const c of todo) if (warmed.get(c) === done) warmed.delete(c);
+  }
+}
 
 let proving = 0;
 

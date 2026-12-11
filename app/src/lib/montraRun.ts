@@ -25,7 +25,9 @@ import { noteNullifierPoseidon } from "./notePoseidon";
 import { fieldToHex, hexToField } from "./poseidon";
 import { prepareBridgeNote } from "./bridgePrivate";
 import { moveRevertedNotes } from "./claimSweep";
-import { freshPath, networkOfNote, spendPlanFor, spendWaitMessage, splitForCashOut } from "./cashOutSplit";
+import { freshPath, networkOfNote, spendPlanFor, spendWaitMessage, splitNote } from "./cashOutSplit";
+import type { PoseidonMerklePath } from "./merklePoseidon";
+import { provingLine, stepStatus } from "./progressCopy";
 import { RelaySubmitError, relayMontra, relayMontraExit, waitForTx } from "./relay/client";
 import { publicClientFor } from "./rhClient";
 import { assertNoteOnNetwork, saveLocalNote, shieldPoolAbi, updateLocalNote, type LocalNote } from "./shield";
@@ -114,11 +116,14 @@ async function prepare(args: Common & {
 
   // 1. A note of exactly what this needs (the rest stays a note of its own).
   let target = note;
+  // the split's own read of the new note's path, once it landed: step 2 proves against it
+  let splitPath: PoseidonMerklePath | null = null;
   const plan = spendPlanFor(note, amount);
+  const steps = plan === "direct" ? 1 : 2;
   if (plan !== "direct") {
     const start = await freshPath(note.commitment, network);
     if (!start) throw new Error("Could not read your private balance. Refresh and try again.");
-    target = await splitForCashOut({
+    const split = await splitNote({
       note,
       amount,
       path: start.path,
@@ -126,13 +131,15 @@ async function prepare(args: Common & {
       relayOn: true,
       allowWhole: plan === "move",
       sendWithWallet: () => Promise.reject(new Error("Private launches go through the Gloam relay.")),
-      onStatus: args.onStatus,
+      onStatus: stepStatus(args.onStatus, 1, 2),
     });
+    target = split.part;
+    splitPath = split.partPath;
   }
   const targetWei = BigInt(target.amountWei);
 
   // 2. The refund note, the exit key it carries, the escrow, and the proof to it.
-  args.onStatus("Proving privately, this takes 10 to 30 seconds…");
+  stepStatus(args.onStatus, steps, steps)(provingLine("Proving privately", network.proofSystem));
   const back = await prepareBridgeNote(montraRefundAmount(targetWei), args.asset, network, args.owner);
   const exitKey = montraExitAccount(back.note.secret).address;
   const nullifier =
@@ -151,7 +158,7 @@ async function prepare(args: Common & {
   if (launcherSays.toLowerCase() !== escrow.toLowerCase() || hashSays.toLowerCase() !== actionHash.toLowerCase()) {
     throw new Error("This didn't check out against the launcher, so nothing was sent. Refresh and try again.");
   }
-  const at = await freshPath(target.commitment, network);
+  const at = splitPath ? { path: splitPath } : await freshPath(target.commitment, network);
   if (!at) throw new Error("Could not read your private balance. Refresh and try again.");
   const w = await buildPoseidonUnshieldWitness({ secretHex: target.secret, amount: targetWei, asset: target.asset, to: escrow, path: at.path });
   if (!w.checks.commitmentMatches) throw new Error(w.blocker ?? "This balance does not match the vault.");

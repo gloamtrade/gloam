@@ -102,6 +102,7 @@ import { LockStoreDown, RECEIPT_WATCH_MS, forgetNonce, inSendLanes, inflightKey,
 import { jobKeyReady } from "@/lib/relay/jobSeal";
 import { datedOff } from "@/lib/relay/scheduled";
 import { WrongChainRpcError, assertServerRpc, hasServerRpc, serverTransport } from "@/lib/serverRpc";
+import { receiptPollMs } from "@/lib/receiptPoll";
 import { SWAP_SEND_MARGIN_SECONDS, encodeRoute, escrowAddress, isKnownRoute, isSwapAsset, receiptPaysEscrow, refundAmountFor, swapExpired, swapRouterFor, swapRoutersOn, vaultFeeOf, vaultSwapAbi, vaultSwapRouter, vaultSwapV3Abi, type EscrowKey, type PoolKey } from "@/lib/vaultSwap";
 import { knownTokens } from "@/lib/tokens";
 import { NAMES_REGISTRAR_ADDRESS, NAME_CLAIM_CHAIN_ID, claimArgs, claimEscrowKey, nameClaimRefundAmount, nameEscrowAddress, namesRegistrarAbi } from "@/lib/nameClaim";
@@ -1364,8 +1365,17 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
   if (plan) {
     const stage = plan;
     try {
-      if (!(await proofStageReady(pub, stage.stage))) throw new RelayError(PROOF_STAGE_NOT_READY_MESSAGE, 503, "stage_missing");
-      const left = remainingWrites(stage, await writtenParts(pub, stage));
+      // both reads at once; GloamProofStage missing is still what is said first
+      const [ready, done] = await Promise.all([
+        proofStageReady(pub, stage.stage),
+        writtenParts(pub, stage).then(
+          (parts) => ({ parts }),
+          (error: unknown) => ({ error })
+        ),
+      ]);
+      if (!ready) throw new RelayError(PROOF_STAGE_NOT_READY_MESSAGE, 503, "stage_missing");
+      if ("error" in done) throw done.error;
+      const left = remainingWrites(stage, done.parts);
       writes = await Promise.all(left.map(async (w) => ({ data: w.data, gas: await pub.estimateGas({ account, to: stage.stage, data: w.data }) })));
     } catch (e) {
       if (e instanceof RelayError) throw e;
@@ -1412,34 +1422,57 @@ async function submit(net: GloamNetwork, call: Call, opts: SubmitOpts = {}): Pro
     }));
     let usedLane: string | null = null;
 
-    // A staged send: its parts go out first, each waited for (a later part or the send
-    // reads them), then the send is estimated again as forward(). Writing is idempotent:
-    // a part that lands stays for a retry, so a failure here only asks for one. Once a
-    // part went out the relay has paid for it: if the send then never goes out (forward()
-    // fails its estimate, a part reverts or is slow, the deadline is too close), the holds
-    // keep what the parts cost and the note and its sender count a revert (below).
+    // A staged send: its parts go out first, then the send is estimated again as
+    // forward(), which reads them. Each part is its own contract on GloamProofStage, written
+    // in any order, so they go out back to back (each through a lane, with its own nonce)
+    // and their receipts are awaited together: one block for all of them instead of one
+    // each. Writing is idempotent: a part that lands stays for a retry, so a failure here
+    // only asks for one. Once a part went out the relay has paid for it: if the send then
+    // never goes out (forward() fails its estimate, a part reverts or is slow, a later part
+    // could not be sent, the deadline is too close), the holds keep what the parts cost
+    // and the note and its sender count a revert (below).
     if (plan) {
+      const outs: Hex[] = [];
+      let sendError: unknown = null;
       for (const w of writes) {
-        const out = await inSendLanes(lanes, (i, nonce) =>
-          walletFor(net, accounts[i]!).sendTransaction({ to: plan!.stage, data: w.data, gas: padGas(w.gas, net.chainId), nonce, chain: net.chain, account: accounts[i]!, ...fees })
-        ).catch((e: unknown) => {
-          if (e instanceof LockStoreDown) throw relayOff();
-          // one the node may have taken counts as out, its cost unknown
-          const failure = sendFailure(e);
-          if (failure.code === "maybe_sent" || failure.code === "rpc") written.out = written.unseen = true;
-          throw explain(e, "Could not prepare this payment. Try again.");
-        });
-        if (!out) throw new RelayError(RELAY_BUSY_MESSAGE, 503, "busy");
+        let out: { value: Hex } | null = null;
+        try {
+          out = await inSendLanes(lanes, (i, nonce) =>
+            walletFor(net, accounts[i]!).sendTransaction({ to: plan!.stage, data: w.data, gas: padGas(w.gas, net.chainId), nonce, chain: net.chain, account: accounts[i]!, ...fees })
+          );
+        } catch (e) {
+          if (e instanceof LockStoreDown) sendError = relayOff();
+          else {
+            // one the node may have taken counts as out, its cost unknown
+            const failure = sendFailure(e);
+            if (failure.code === "maybe_sent" || failure.code === "rpc") written.out = written.unseen = true;
+            sendError = explain(e, "Could not prepare this payment. Try again.");
+          }
+        }
+        if (!sendError && !out) sendError = new RelayError(RELAY_BUSY_MESSAGE, 503, "busy");
+        // no part after one that did not go out: what went out is waited for below
+        if (sendError || !out) break;
         written.out = true;
-        const receipt = await pub.waitForTransactionReceipt({ hash: out.value, timeout: STAGE_RECEIPT_MS }).catch(() => null);
+        outs.push(out.value);
+      }
+      // every part that went out is waited for, whatever happened after it, so the holds
+      // keep what each one cost; looked for at the chain's pace (lib/receiptPoll)
+      const receipts = await Promise.all(
+        outs.map((hash) => pub.waitForTransactionReceipt({ hash, timeout: STAGE_RECEIPT_MS, pollingInterval: receiptPollMs(net.chainId) }).catch(() => null))
+      );
+      let failed = false;
+      for (const receipt of receipts) {
         if (!receipt) {
           written.unseen = true;
-          throw new RelayError(STAGE_SLOW_MESSAGE, 504, "stage_slow");
+          continue;
         }
         written.wei += receipt.gasUsed * (receipt.effectiveGasPrice ?? 0n) + l1FeeOf(receipt);
         written.gas += receipt.gasUsed;
-        if (receipt.status !== "success") throw new RelayError("Could not prepare this payment. Try again.", 502, "stage_failed");
+        if (receipt.status !== "success") failed = true;
       }
+      if (sendError) throw sendError;
+      if (receipts.some((r) => !r)) throw new RelayError(STAGE_SLOW_MESSAGE, 504, "stage_slow");
+      if (failed) throw new RelayError("Could not prepare this payment. Try again.", 502, "stage_failed");
       // the deadline came closer while the parts went out: a send now could land after it
       if (landBy !== undefined && nowSec() + BigInt(SWAP_SEND_MARGIN_SECONDS) > landBy) {
         throw new RelayError(REVERT_MESSAGES.SwapExpired!, 409, "SwapExpired");
