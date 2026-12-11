@@ -539,5 +539,17 @@ await test("left to itself, it reads the note's own vault even while the page sh
   assert.equal(getAllNotes().find((n: any) => n.id === "bridge-two").sweepPending, false);
 });
 
+await test("Ethereum mainnet's post-quantum vault: private landing starts at 25, said before any order", () => {
+  const eth = { key: "ethereum-mainnet", proofSystem: "pq" };
+  assert.equal(bridge.privateBridgeMinUsd(eth), 25);
+  assert.match(bridge.privateBridgeMinNote(eth, "USDC"), /starts at 25 USDC/);
+  assert.equal(bridge.privateBridgeMinUsd({ key: "ethereum-mainnet", proofSystem: "groth16" }), bridge.BRIDGE_MIN_USD);
+  for (const key of ["base-mainnet", "robinhood-mainnet", "tempo-mainnet", "bnb-mainnet", "elysium-mainnet"]) {
+    assert.equal(bridge.privateBridgeMinUsd({ key, proofSystem: "pq" }), bridge.BRIDGE_MIN_USD, key);
+    assert.equal(bridge.privateBridgeMinNote({ key, proofSystem: "pq" }, "USDC"), null, key);
+  }
+  assert.ok(!/\u2014/.test(bridge.privateBridgeMinNote(eth, "USDC")), "no em dash");
+});
+
 console.log(`\nbridge private (post-quantum): ${passed} passed`);
 process.exit(0);
