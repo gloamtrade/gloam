@@ -8,6 +8,7 @@ import { kvBackend } from "@/lib/partnersKv";
 import { linkCodeState, listLinkCodesFor } from "@/lib/partnerLinks";
 import { countAddresses, getPartnerAddressesFor } from "@/lib/partnerAddresses";
 import { removePartner } from "@/lib/partnerRemove";
+import { deletePartner } from "@/lib/partnerDelete";
 import { readAllFeesCharged } from "@/lib/partnerFees";
 import { setLogo } from "@/lib/partnerLogo";
 import { findLogo } from "@/lib/partnerLogoFetch";
@@ -74,6 +75,10 @@ export async function GET(req: NextRequest) {
  *   { id, remove: true }            removes the account for good (lib/partnerRemove): its keys and
  *                                   link codes stop working at once, its addresses and approvals go,
  *                                   and it leaves the list and the totals
+ *   { id, delete: true }            deletes the account for good (lib/partnerDelete): the record, its keys,
+ *                                   link codes, profile and logo, activity, transaction log and counters,
+ *                                   and every index entry that names it; the wallet can sign up again.
+ *                                   A second call, or an unknown id, is a 404
  *   { id, hidden: boolean }         hides the account from the list's default view and the program's
  *                                   totals (a test account), or shows it again; nothing else changes
  *   { id, refreshLogo: true }       finds the account's logo on its X profile or website again
@@ -84,7 +89,9 @@ export async function POST(req: NextRequest) {
     if (!sameSiteJson(req)) throw new ApiError(403, "bad_origin", "Change partners from the Gloam site.");
     if (!(await isAdminAuthenticated())) throw new ApiError(401, "unauthorized", "Admin session required.");
     const body = await jsonBody(req);
-    if (typeof body.id !== "string") throw new ApiError(400, "bad_request", "Send { id, relayApproved }, { id, approveName }, { id, hidden }, { id, refreshLogo: true } or { id, remove: true }.");
+    if (typeof body.id !== "string") {
+      throw new ApiError(400, "bad_request", "Send { id, relayApproved }, { id, approveName }, { id, hidden }, { id, refreshLogo: true }, { id, remove: true } or { id, delete: true }.");
+    }
     if (typeof body.relayApproved === "boolean") {
       const partner = await setRelayApproved(body.id, body.relayApproved);
       if (!partner) throw new ApiError(404, "not_found", "No partner with that id.");
@@ -116,10 +123,15 @@ export async function POST(req: NextRequest) {
       if (!removed) throw new ApiError(404, "not_found", "No partner with that id.");
       return { data: { removed } };
     }
+    if (body.delete === true) {
+      const deleted = await deletePartner(body.id);
+      if (!deleted) throw new ApiError(404, "not_found", "No partner with that id.");
+      return { data: { deleted } };
+    }
     throw new ApiError(
       400,
       "bad_request",
-      "Send { id, relayApproved: true | false }, { id, approveName: true | false }, { id, hidden: true | false }, { id, refreshLogo: true } or { id, remove: true }."
+      "Send { id, relayApproved: true | false }, { id, approveName: true | false }, { id, hidden: true | false }, { id, refreshLogo: true }, { id, remove: true } or { id, delete: true }."
     );
   });
 }

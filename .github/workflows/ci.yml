@@ -99,7 +99,8 @@ jobs:
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-check-pq-routers.mts
 
       # Partners: accounts, keys, fees, link codes, attribution bound before the send, the
-      # on-chain match, swaps, removal and the admin's batched reads, against the in-process
+      # on-chain match, swaps, removal, the admin's Approve and delete for good (nothing left
+      # that names the account), and the admin's batched reads, against the in-process
       # store and fake chains. The networks the dashboard asks for fee addresses on follow the
       # app's own list (Elysium on, as production builds it, and off; BNB Chain and the testnets
       # shown), and partner counts read both vaults of a network that moved to its
@@ -112,6 +113,7 @@ jobs:
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-fees.mts
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-swaps.mts
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-remove.mts
+          ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-delete.mts
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-admin-batch.mts
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-profile.mts
           ../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/selftest-partner-sent.mts
