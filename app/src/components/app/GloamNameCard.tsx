@@ -211,8 +211,9 @@ function NameCard({ tag, registry }: { tag: string; registry: `0x${string}` }) {
           if (stale) return;
           if (record === "failed") throw new Error("read failed");
           if (record) {
-            if (record.classicTag === classic && address && record.holder.toLowerCase() === address.toLowerCase()) {
-              // A name typed here that pays this address and is held by this wallet is simply this browser's.
+            if (address && record.holder.toLowerCase() === address.toLowerCase()) {
+              // A name typed here that this wallet holds is this browser's, even when it pays an earlier
+              // Gloam address (another device, cleared storage, a new key): the card then offers to point it here.
               rememberMyName(record.name);
               setMine(record);
               setReadAt(Date.now() / 1000);
