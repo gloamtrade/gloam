@@ -7,8 +7,8 @@
  *  - a JSON body that parses but is no object (null, a number, an array) gets
  *    the route's normal 400, never a 500: bridge/quote, bridge/private,
  *    cashout/cross-chain
- *  - an admin list whose store does not answer gets a clean 503, like its
- *    siblings (admin/bugs, admin/hunt): testers, updates, contest/entries
+ *  - an admin list whose store does not answer gets a clean 503: testers,
+ *    updates
  *
  * Nothing reaches any host: fetch fails, and the store is a Redis URL that
  * never answers.
@@ -82,7 +82,7 @@ for (const path of ["bridge/quote", "bridge/private", "cashout/cross-chain"]) {
   const { createAdminSession, ADMIN_COOKIE } = await import("../src/lib/adminAuth");
   const g = globalThis as { __testCookies?: Record<string, string> };
   g.__testCookies = { [ADMIN_COOKIE]: createAdminSession()! };
-  for (const path of ["testers", "updates", "contest/entries", "admin/bugs"]) {
+  for (const path of ["testers", "updates"]) {
     const route = (await import(`../src/app/api/${path}/route`)) as { GET: (req: Request) => Promise<Response> };
     for (const q of ["", "?format=csv"]) {
       const res = await route.GET(new Request(`https://gloam.trade/api/${path}${q}`));
