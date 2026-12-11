@@ -93,7 +93,7 @@ await test("the same tables: routers, switches, pools, assets, escrow code, ABIs
   assert.deepEqual(sdk.VAULT_SWAP_PQ_LIVE, app.VAULT_SWAP_PQ_LIVE, "the post-quantum switches: flip both together");
   for (const k of [
     "RH_POOL_MANAGER", "RH_V4_QUOTER", "RH_MULTICALL3", "RH_WETH", "RH_SWAP_POOLS", "RH_SWAP_POOLS_V2", "RH_SWAP_POOLS_V2_QUEUED",
-    "RH_SWAP_ASSETS_V2", "RH_SWAP_ASSETS_V2_QUEUED", "BASE_SWAP_POOLS", "ETHEREUM_SWAP_POOLS", "DOLLARS", "TEMPO_STABLE_DEX",
+    "RH_SWAP_ASSETS_V2", "RH_SWAP_ASSETS_V2_QUEUED", "BASE_SWAP_POOLS", "ETHEREUM_SWAP_POOLS", "BNB_SWAP_POOLS", "DOLLARS", "TEMPO_STABLE_DEX",
     "SWAP_ESCROW_INIT_CODE", "SWAP_ESCROW_CODE_HASH", "SWAP_ESCROW2_INIT_CODE", "SWAP_ESCROW2_CODE_HASH", "SWAP_DEADLINE_SECONDS",
     "SWAP_SEND_MARGIN_SECONDS", "MAX_QUOTED_ROUTES", "IMPACT_WARN_BPS", "IMPACT_STOP_BPS", "PEG_WARN_BPS", "PEG_STOP_BPS",
     "VALUE_WARN_BPS", "VALUE_STOP_BPS", "QUOTE_TTL_MS", "SWAP_TOO_THIN", "SWAP_OFF_PEG", "UNSHIELDED_EVENT", "vaultSwapAbi", "vaultSwapV3Abi",
@@ -183,6 +183,24 @@ await test("the address alone, NEXT_PUBLIC_PQ_SWAPS off: the app holds new swaps
       assert.deepEqual(plain(sdk.swapRoutersOn(c)), plain(app.swapRoutersOn(c)), `every router on ${c}`);
     }
   });
+});
+
+await test("BNB Chain: off in both as it ships, and the same router, assets and routes once switched on in both", () => {
+  asShipped("1", () => {
+    assert.equal(app.VAULT_SWAP_PQ_LIVE[56], null);
+    assert.equal(sdk.VAULT_SWAP_PQ_LIVE[56], null);
+    sameRouters(56);
+    assert.equal(app.swapRouterFor(56), null, "not deployed: no swaps");
+    const at = app.VAULT_SWAP_PQ_ADDRESS[56]!;
+    app.VAULT_SWAP_PQ_LIVE[56] = at;
+    sdk.VAULT_SWAP_PQ_LIVE[56] = at;
+    sameRouters(56);
+    assert.equal(app.swapRouterFor(56)?.pq, true);
+    assert.ok(sameRoutes(56) >= 9, "every pair of USDT, USDC and BNB");
+    assert.equal(sdk.swapChecked(56), app.swapChecked(56));
+    assert.equal(sdk.swapDeadlineSeconds(56), app.swapDeadlineSeconds(56));
+  });
+  assert.equal(app.VAULT_SWAP_PQ_LIVE[56], null, "set back");
 });
 
 // From here on, the old vault's routers on their own: the post-quantum switches off in both, as

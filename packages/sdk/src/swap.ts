@@ -33,16 +33,18 @@
  * post-quantum vault (PQ_VAULTS) instead of the old one. A swap through one carries an
  * unshield proof of about 150 KB, so it goes out through GloamProofStage
  * (swapStagePlan), and its refund proof rides as a placeholder until a refund needs it.
- * On for all five swap chains: Robinhood Chain, Tempo, Base, Ethereum and Elysium
- * (VAULT_SWAP_PQ_LIVE, DEPLOY-ROUTER.md). On a chain where it is on, new swaps go through it,
- * and the routers on the old vault stay known for their refunds.
+ * On for Robinhood Chain, Tempo, Base, Ethereum and Elysium (VAULT_SWAP_PQ_LIVE,
+ * DEPLOY-ROUTER.md). On a chain where it is on, new swaps go through it, and the routers on
+ * the old vault stay known for their refunds. BNB Chain never had a router on its old vault:
+ * its post-quantum router is the first there, with its own pools (BNB_SWAP_POOLS), and stays
+ * off until it is deployed.
  *
  * The switches here are read on every call, so a test (or a fork) that fills one in
  * sees it at once. A switch only turns on the address pinned for that chain.
  *
- * Elysium testnet, BNB Chain and Arc have no swap router (Elysium mainnet has its post-quantum
- * one): private swaps are not on them yet, and a swap asked for there is refused by name
- * (planVaultSwap).
+ * Elysium testnet and Arc have no swap router (Elysium mainnet has its post-quantum one), and
+ * BNB Chain's is not deployed yet: private swaps are not on them yet, and a swap asked for
+ * there is refused by name (planVaultSwap).
  */
 import {
   concatHex,
@@ -116,7 +118,8 @@ function v3On(chainId: number): boolean {
  * chain's post-quantum vault in place of the old one, owned by the Gloam Owner Safe (the
  * owner wallet on Elysium, where that Safe is not deployed; none on Tempo), through the
  * CREATE2 factory with the salt "gloam.vault-swap.pq.v1" (contracts/test/fixtures/router-pq.json pins these, and
- * contracts/script/DeployVaultSwapPQ.s.sol refuses a compile that lands elsewhere).
+ * contracts/script/DeployVaultSwapPQ.s.sol refuses a compile that lands elsewhere). BNB
+ * Chain's is GloamVaultSwapV4c too, over BNB_SWAP_POOLS, owned by the Safe.
  */
 export const VAULT_SWAP_PQ_ADDRESS: Record<number, Address> = {
   4663: "0x48d21225443146A7614978B24fbf29325c6d99A7",
@@ -124,12 +127,14 @@ export const VAULT_SWAP_PQ_ADDRESS: Record<number, Address> = {
   8453: "0x5a247cA472021d3C1DB876795072C71F459053f0",
   1: "0x14508a97617Fd9b0ac8909F5d09cB98A12911935",
   99901: "0x1983Ae1eF9310C0E75E75f6cDcaEd68AC286189c",
+  56: "0x1Fb7C01bbB88CCd0A6574fA8517B219eE6c081BC",
 };
 
 /**
  * The switch for the post-quantum routers, chain by chain: null until the router is
- * deployed and its read-backs passed (DEPLOY-ROUTER.md), then its address. On for all five:
- * Robinhood Chain, Tempo, Base, Ethereum and Elysium; new swaps there go through them. An address that isn't the one pinned in
+ * deployed and its read-backs passed (DEPLOY-ROUTER.md), then its address. On for
+ * Robinhood Chain, Tempo, Base, Ethereum and Elysium; new swaps there go through them. BNB
+ * Chain's router is not deployed yet (DEPLOY-ROUTER.md, "BNB Chain"), so it stays null. An address that isn't the one pinned in
  * VAULT_SWAP_PQ_ADDRESS counts as off, and so does a chain with no post-quantum vault in
  * PQ_VAULTS. Like v3's, it only goes one way: back to null, a refund or an exit of a swap
  * made through it is refused.
@@ -140,6 +145,7 @@ export const VAULT_SWAP_PQ_LIVE: Record<number, Address | null> = {
   8453: "0x5a247cA472021d3C1DB876795072C71F459053f0",
   1: "0x14508a97617Fd9b0ac8909F5d09cB98A12911935",
   99901: "0x1983Ae1eF9310C0E75E75f6cDcaEd68AC286189c",
+  56: null,
 };
 
 function pqOn(chainId: number): boolean {
@@ -205,7 +211,7 @@ export function vaultSwapRouter(chainId: number): Address | null {
 
 /** The chains where a new private swap can be made right now. */
 export function swapChainIds(): number[] {
-  return [4663, 4217, 8453, 1, 99901].filter((id) => vaultSwapRouter(id) !== null);
+  return [4663, 4217, 8453, 1, 99901, 56].filter((id) => vaultSwapRouter(id) !== null);
 }
 
 // ---------------------------------------------------------------- Robinhood Chain (Uniswap v4)
@@ -217,6 +223,8 @@ const BASE_V4_QUOTER: Address = "0x0d5e0f971ed27fbff6c2837bf31316121532048d";
 const ETHEREUM_V4_QUOTER: Address = "0x52f0e24d1c21c8a0cb1e5a5dd6198556bd9e1203";
 /** Uniswap's V4Quoter on Elysium (Uniswap/contracts deployments/99901.md): its poolManager() names the PoolManager v3 is fixed to (checked 2026-12-02). */
 const ELYSIUM_V4_QUOTER: Address = "0x379f556c5a748bd7cc9baf0f7a344094ac1814f5";
+/** Uniswap's V4Quoter on BNB Chain: its poolManager() names the PoolManager BNB Chain's router is fixed to (checked 2026-12-11). */
+const BNB_V4_QUOTER: Address = "0x9F75dD27D6664c475B90e105573E550ff69437B0";
 
 export const RH_MULTICALL3: Address = "0xcA11bde05977b3631167028862bE2a173976CA11";
 
@@ -438,6 +446,11 @@ const ELY_USDC: Address = "0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65";
 const ELY_KNTQ: Address = "0xe45a355d9e9cAd2aD85F2d03E3eE3102A036acF0";
 /** WHYPE, the PositionManager's WETH9() on Elysium. No vault asset: every Elysium pool holds native HYPE. */
 const ELY_WHYPE: Address = "0xbA876237B0F021A6c6D852d6c26E107997cC5E81";
+/** USDT and USDC on BNB Chain: 18 decimals each there, not 6. */
+const BNB_USDT: Address = "0x55d398326f99059fF775485246999027B3197955";
+const BNB_USDC: Address = "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d";
+/** WBNB, the PositionManager's WETH9() on BNB Chain. No vault asset: every BNB Chain pool holds native BNB. */
+const BNB_WBNB: Address = "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c";
 
 const hookless = (currency0: Address, currency1: Address, fee: number, tickSpacing: number): PoolKey => ({
   currency0,
@@ -495,8 +508,28 @@ export const ELYSIUM_SWAP_POOLS: readonly PoolKey[] = [
   hookless(NATIVE, ELY_KNTQ, 3000, 60),
 ];
 
-/** The dollar stablecoins, whose pairs barely move, so a swap between two asks a thinner buffer. 6 decimals each. */
-export const DOLLARS: readonly Address[] = [RH_USDG, BASE_USDC, BASE_USDT, ETH_USDC, ETH_USDT, ETH_USDG, ELY_USDC];
+/**
+ * BNB Chain's post-quantum router's pools, in DeployVaultSwapV4c.s.sol's order (bnbPools();
+ * contracts/test/fixtures/router-pq.json pins the router they land in). Hookless only,
+ * quoted on chain 2026-12-11: BNB / USDT at 0.05% (the hub) and 0.3%, within 3% at $500
+ * both ways, and USDT / USDC at 0.0006%, 0.0002% and 0.0001%, within 0.1% to $10,000.
+ * USDC reaches BNB through USDT. Left out: BNB / USDC (its pools lose 5% to 33% at $100 to
+ * $500), the near-empty pools, every pool with a hook, and BDX (about $290 in v4).
+ */
+export const BNB_SWAP_POOLS: readonly PoolKey[] = [
+  hookless(NATIVE, BNB_USDT, 500, 10),
+  hookless(NATIVE, BNB_USDT, 3000, 60),
+  hookless(BNB_USDT, BNB_USDC, 6, 1),
+  hookless(BNB_USDT, BNB_USDC, 2, 1),
+  hookless(BNB_USDT, BNB_USDC, 1, 1),
+];
+
+/**
+ * The dollar stablecoins, whose pairs barely move, so a swap between two asks a thinner
+ * buffer. The two sides of a pair always share decimals (6 each, 18 each on BNB Chain):
+ * pegGapBps compares raw amounts.
+ */
+export const DOLLARS: readonly Address[] = [RH_USDG, BASE_USDC, BASE_USDT, ETH_USDC, ETH_USDT, ETH_USDG, ELY_USDC, BNB_USDT, BNB_USDC];
 
 // ---------------------------------------------------------------- Tempo (Stablecoin DEX)
 
@@ -515,10 +548,12 @@ const BASE_SWAP_ASSETS: readonly Address[] = [BASE_USDC, BASE_USDT, BASE_EURC, N
 const ETHEREUM_SWAP_ASSETS: readonly Address[] = [ETH_USDC, ETH_USDT, ETH_USDG, ETH_EURC, NATIVE];
 /** Elysium: native HYPE is address(0). */
 const ELYSIUM_SWAP_ASSETS: readonly Address[] = [ELY_USDC, NATIVE, ELY_KNTQ];
+/** BNB Chain: native BNB is address(0). BDX has no pool deep enough to swap through. */
+const BNB_SWAP_ASSETS: readonly Address[] = [BNB_USDT, BNB_USDC, NATIVE];
 
 /** The assets a new swap can go between on a chain (the current router's list; the app's VAULT_SWAP_ASSETS). */
 export function vaultSwapAssets(chainId: number): readonly Address[] {
-  if (pqOn(chainId)) return routerV3(chainId)?.assets ?? [];
+  if (pqOn(chainId)) return routerPq(chainId)?.assets ?? [];
   // a chain whose vault moved takes new swaps through its post-quantum router alone
   if (movedToPq(chainId)) return [];
   if (chainId === 4663) {
@@ -580,9 +615,15 @@ function routerV3(chainId: number): SwapRouter | null {
   };
 }
 
-/** The post-quantum router on a chain, deployed or not: v3's, bound to the post-quantum vault. */
+/**
+ * The post-quantum router on a chain, deployed or not: v3's, bound to the post-quantum vault.
+ * BNB Chain has no v3: its router is GloamVaultSwapV4c over its own pools.
+ */
 function routerPq(chainId: number): SwapRouter | null {
   const address = VAULT_SWAP_PQ_ADDRESS[chainId];
+  if (address && chainId === 56) {
+    return { address, venue: "v4", version: 3, pools: BNB_SWAP_POOLS, maxHops: 3, weth: BNB_WBNB, assets: BNB_SWAP_ASSETS, quoter: BNB_V4_QUOTER, pq: true };
+  }
   const v3 = routerV3(chainId);
   return address && v3 ? { ...v3, address, pq: true } : null;
 }
@@ -1411,7 +1452,8 @@ export function valueGapBps(payUsd: number, getUsd: number): number | null {
   return Math.max(0, Math.round((1 - getUsd / payUsd) * 10_000));
 }
 
-const CHECKED_CHAINS: readonly number[] = [8453, 1, 99901];
+/** Base, Ethereum, Elysium and BNB Chain: pools there run thin past a few hundred dollars. */
+const CHECKED_CHAINS: readonly number[] = [8453, 1, 99901, 56];
 
 /** Whether quotes on a chain are held to IMPACT_STOP_BPS and PEG_STOP_BPS. */
 export function swapChecked(chainId: number): boolean {

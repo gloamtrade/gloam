@@ -27,7 +27,7 @@ import { ARC, ARC_LIVE_SINCE } from "@/lib/arc";
 import { RINGS_PAYROLL_NOTE, RINGS_PRIVACY_NOTE, SOLANA_CLAIM_LINKS_ENABLED, SOLANA_NAME, SOLANA_RINGS_ENABLED, ringsAssets } from "@/lib/solanaRings/config";
 import { STARKNET_PRIVACY, STARKNET_PRIVACY_NOTE } from "@gloamtrade/sdk";
 import { STARKNET_CASHOUT_SOLANA, STARKNET_ENABLED, STARKNET_NETWORK, starknetConfig } from "@/lib/starknetPrivacy/config";
-import { VAULT_SWAP_V2_ROUTER, liveSwapMainnets, pqSwapsLiveAnywhere, swapNewestLive, swapsPausedForMove } from "@/lib/vaultSwap";
+import { VAULT_SWAP_V2_ROUTER, liveSwapMainnets, pqSwapsLiveAnywhere, swapNewestLive, swapPqLive, swapsPausedForMove } from "@/lib/vaultSwap";
 import { PQ_MAINNET } from "@/lib/proofSystemCopy";
 import { movedToPq } from "@/lib/pqVaults";
 import { voteFacts } from "@/lib/vote/glim";
@@ -449,7 +449,7 @@ export function bnbFacts(): string | null {
     `- BDX on BNB Chain is Beldex's own BEP-20, ${b.bdx.address}. Beldex's BDX exists only on BNB Chain; Gloam does not offer BDX on Base or Ethereum. Gloam has no partnership with BNB Chain, Binance or Beldex; never say or suggest one.`,
     "- BNB Chain's vault is owned by a guard contract from the day it was deployed: nobody, the Gloam team included, can ever change its proof checkers. A 2 of 3 multisig runs the guard. Limits and the fee still change only with three days of public notice, and can be lowered at once.",
     "- Bring money over works on BNB Chain and lands as USDT (18 decimals there). From an EVM wallet on another chain, or a Solana wallet, with Land in private balance on, Relay makes the private deposit into the BNB Chain vault when the money arrives. From an exchange, Bitcoin or Tron it lands in the wallet, and the person adds it privately from there. BNB already in the wallet on BNB Chain can be swapped into USDT and added privately in one transaction. Relay's fee shows before anything is sent; bridging is public, like any deposit.",
-    `- There are no private swaps on BNB Chain yet; never give a date. In the network selector it shows as BNB Chain, with Mainnet beside it. Details, if someone adds the chain by hand: RPC ${b.rpcUrls[0]}, chain ID ${b.chainId}, currency BNB, explorer ${b.explorerUrl}.`,
+    `- ${swapPqLive(56) ? "Private swaps run on BNB Chain between USDT, USDC and BNB, on Uniswap v4, like on the other swap chains. USDC reaches BNB through USDT. Who swapped stays private; the tokens and the amounts are public." : "There are no private swaps on BNB Chain yet; never give a date."} In the network selector it shows as BNB Chain, with Mainnet beside it. Details, if someone adds the chain by hand: RPC ${b.rpcUrls[0]}, chain ID ${b.chainId}, currency BNB, explorer ${b.explorerUrl}.`,
   ].join("\n");
 }
 

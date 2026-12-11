@@ -6,7 +6,7 @@ import { BASE_MAINNET_TOKENS, BASE_SEPOLIA_TOKENS, BNB_MAINNET_TOKENS, ELYSIUM_M
 import { DEFAULT_MAX_GAS_GWEI } from "@/lib/relay/gasCeiling";
 import { getNetwork, type NetworkKey } from "@/lib/networks";
 import { BASE_SEPOLIA_PQ, MAINNET_PROOFS_SENTENCE, OLD_VAULTS_SENTENCE, PQ_MAINNET } from "@/lib/proofSystemCopy";
-import { VAULT_SWAP_ROUTERS, swapMainnets, swapNewestLive, swapRoutersOn, swapsPausedForMove } from "@/lib/vaultSwap";
+import { VAULT_SWAP_ROUTERS, swapMainnets, swapNewestLive, swapPqLive, swapRoutersOn, swapsPausedForMove } from "@/lib/vaultSwap";
 import { GLOAM_OWNER, GLOAM_OWNER_SAFE, GLOAM_RELAYERS, GLOAM_TREASURY, MAINNET_POSEIDON_T3 } from "@/lib/contractDirectory";
 import { ELYSIUM, ELYSIUM_FLAG, ELYSIUM_LIVE_SINCE, ELYSIUM_RPC_DISPLAY, ELYSIUM_TESTNET, ELYSIUM_TESTNET_FLAG } from "@/lib/elysium";
 import { BNB, BNB_LIVE_SINCE } from "@/lib/bnb";
@@ -69,6 +69,8 @@ const ELYSIUM_SAME_VAULT = ELYSIUM !== null && ELYSIUM.pool.toLowerCase() === "0
 
 /** The v3 chains still waiting for their swap router, for the overview sentence. */
 const SWAPLESS = [...(swapNewestLive(8453) ? [] : ["Base"]), ...(swapNewestLive(1) ? [] : ["Ethereum"]), ...(ELYSIUM && !swapNewestLive(99901) ? ["Elysium"] : [])];
+/** BNB Chain's swaps: through its post-quantum router alone, once that is live (lib/vaultSwap VAULT_SWAP_PQ_LIVE). */
+const BNB_SWAPS = swapPqLive(56);
 
 /**
  * The newer mainnets that share one vault address of their own (not the first
@@ -150,7 +152,7 @@ function PqVaultRows() {
 }
 
 /** A mainnet swap router, or "Not deployed" where there is none. */
-function SwapRouterAddress({ chainId }: { chainId: MainnetChainId | 99901 }) {
+function SwapRouterAddress({ chainId }: { chainId: MainnetChainId | 99901 | 56 }) {
   // the newest router (on a network that moved, its post-quantum one once its address is in), else the last one it had
   const r = swapRoutersOn(chainId)[0]?.address ?? VAULT_SWAP_ROUTERS[chainId];
   return r ? <code>{r}</code> : <>Not deployed</>;
@@ -413,7 +415,11 @@ export default function DocsNetworksPage() {
                   <SwapRouterAddress chainId={99901} />
                 </td>
               )}
-              {BNB && <td>Not deployed</td>}
+              {BNB && (
+                <td>
+                  <SwapRouterAddress chainId={56} />
+                </td>
+              )}
             </tr>
             <tr>
               <td>Swaps on</td>
@@ -422,7 +428,7 @@ export default function DocsNetworksPage() {
               <td>{swapNewestLive(8453) ? "Uniswap v4 (USDC, USDT, EURC, ETH)" : "Not yet"}</td>
               <td>{swapNewestLive(1) ? "Uniswap v4 (USDC, USDT, USDG, EURC, ETH)" : "Not yet"}</td>
               {ELYSIUM && <td>{swapNewestLive(99901) ? "Uniswap v4 (HYPE, USDC, KNTQ)" : "Not yet"}</td>}
-              {BNB && <td>Not yet</td>}
+              {BNB && <td>{BNB_SWAPS ? "Uniswap v4 (USDT, USDC, BNB)" : "Not yet"}</td>}
             </tr>
             <tr>
               <td>Gas</td>
@@ -1189,9 +1195,9 @@ export default function DocsNetworksPage() {
               back, so a missing history fails loudly instead of showing no payments.
             </li>
             <li>
-              <strong>Not on BNB Chain yet.</strong> Private swaps and bringing money over into
-              the vault there. Payments, payroll, payment requests, claim links and proofs work as
-              on the other chains.
+              <strong>Not on BNB Chain yet.</strong> {BNB_SWAPS ? "Bringing money over into the vault there." : "Private swaps and bringing money over into the vault there."}{" "}
+              Payments, payroll, payment requests, claim links and proofs work as on the other
+              chains.
             </li>
           </ul>
         </>

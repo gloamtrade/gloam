@@ -9,7 +9,7 @@ import { BNB, BNB_LIVE_SINCE } from "@/lib/bnb";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 import { SHOW_TESTNETS } from "@/lib/showTestnets";
 import { PQ_BORN_NAMES, PQ_EVERY_MOVED, PQ_MAINNET, PQ_MOVED_NAMES } from "@/lib/proofSystemCopy";
-import { pqSwapsLiveAnywhere, swapNewestLive, swapsPausedForMove } from "@/lib/vaultSwap";
+import { pqSwapsLiveAnywhere, swapNewestLive, swapPqLive, swapsPausedForMove } from "@/lib/vaultSwap";
 
 /** Base and Ethereum mainnet show as live once their pools are in (lib/mainnet.ts). */
 const BASE_LIVE = mainnetPool(8453) !== null;
@@ -175,7 +175,7 @@ export default function DocsProductPage() {
                 {
                   n: "●",
                   title: "BNB Chain",
-                  body: `The mainnet vault${KEYS} on BNB Chain, live since ${BNB_LIVE_SINCE}: USDT, USDC, BNB and BDX, gas in BNB. Private swaps are not on BNB Chain yet.`,
+                  body: `The mainnet vault${KEYS} on BNB Chain, live since ${BNB_LIVE_SINCE}: USDT, USDC, BNB and BDX, gas in BNB. ${swapPqLive(56) ? "Private swaps between USDT, USDC and BNB, on Uniswap v4." : "Private swaps are not on BNB Chain yet."}`,
                 },
               ]
             : []),

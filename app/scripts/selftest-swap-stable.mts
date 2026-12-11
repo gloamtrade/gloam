@@ -79,6 +79,7 @@ const { resetGasReads } = await import("../src/lib/relay/gasCeiling");
 const { getNetwork } = await import("../src/lib/networks");
 const { knownTokens } = await import("../src/lib/tokens");
 const { ELYSIUM_ENABLED } = await import("../src/lib/elysium");
+const { BNB_MAINNET } = await import("@gloamtrade/sdk");
 
 let passed = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
@@ -146,13 +147,21 @@ await test("nothing is on until a router address is filled in, and only the pinn
   VAULT_SWAP_V3_LIVE[1] = null;
 });
 
-await test("every dollar stablecoin is 6 decimals, and EURC is not a dollar", () => {
+await test("every dollar stablecoin is 6 decimals, BNB Chain's two are 18, and EURC is not a dollar", () => {
+  // BNB Chain's USDT and USDC have 18 decimals: both sides of a pair there match, as pegGapBps needs
+  const bnb = new Map([BNB_MAINNET.usdt, BNB_MAINNET.usdc].map((t) => [t.address.toLowerCase(), t.decimals]));
   for (const a of DOLLARS) {
+    if (bnb.has(a.toLowerCase())) {
+      assert.equal(bnb.get(a.toLowerCase()), 18, a);
+      continue;
+    }
     const t = knownTokens(99901).find((x) => x.address.toLowerCase() === a.toLowerCase());
     // Elysium off: its tokens aren't listed, and nothing swaps there
     if (!t && !ELYSIUM_ENABLED && a.toLowerCase() === "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65") continue;
     assert.equal(t?.decimals, 6, a);
   }
+  assert.equal(bnb.size, 2);
+  assert.ok([...bnb.keys()].every((a) => DOLLARS.some((d) => d.toLowerCase() === a)), "both of BNB Chain's are dollars");
   assert.ok(!DOLLARS.some((d) => d.toLowerCase() === B.EURC.toLowerCase() || d.toLowerCase() === E.EURC.toLowerCase()));
   assert.equal(swapBufferBps(1, E.USDC, E.USDT), 10);
   assert.equal(swapBufferBps(1, E.USDT, E.USDG), 10);

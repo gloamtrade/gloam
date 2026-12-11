@@ -26,6 +26,8 @@ const NEW_BASE = swapNewestLive(8453);
 const NEW_ETHEREUM = swapNewestLive(1);
 /** Elysium: HYPE, USDC and KNTQ. One dollar there, so it joins none of the stablecoin sentences. */
 const NEW_ELYSIUM = ELYSIUM_ENABLED && swapNewestLive(99901);
+/** BNB Chain: USDT, USDC and BNB, through its post-quantum router alone (it had none on its old vault). */
+const NEW_BNB = BNB_ENABLED && swapPqLive(56);
 /** The chains whose new swaps go through a router bound to their post-quantum vault. */
 const PQ_ROUTERS = (
   [
@@ -34,19 +36,20 @@ const PQ_ROUTERS = (
     [8453, "Base", "GloamVaultSwapV4c"],
     [1, "Ethereum", "GloamVaultSwapV4c"],
     [99901, "Elysium", "GloamVaultSwapV4c"],
+    [56, "BNB Chain", "GloamVaultSwapV4c"],
   ] as const
-).filter(([id]) => swapPqLive(id) && (id !== 99901 || ELYSIUM_ENABLED));
+).filter(([id]) => swapPqLive(id) && (id !== 99901 || ELYSIUM_ENABLED) && (id !== 56 || BNB_ENABLED));
 const PQ = PQ_ROUTERS.length > 0;
 const PQ_RH = swapPqLive(4663);
 const PQ_TEMPO = swapPqLive(4217);
-const V3 = NEW_RH || NEW_TEMPO || NEW_BASE || NEW_ETHEREUM || NEW_ELYSIUM;
+const V3 = NEW_RH || NEW_TEMPO || NEW_BASE || NEW_ETHEREUM || NEW_ELYSIUM || NEW_BNB;
 /** The chains that joined with v3, and every chain with swaps, for the sentences that name them. */
 const NEW_CHAINS = [...(NEW_BASE ? ["Base"] : []), ...(NEW_ETHEREUM ? ["Ethereum"] : [])];
 const and = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
-const WHERE = and(["Robinhood Chain", "Tempo", ...NEW_CHAINS, ...(NEW_ELYSIUM ? ["Elysium"] : [])]);
-const V4_WHERE = and(["Robinhood Chain", ...NEW_CHAINS, ...(NEW_ELYSIUM ? ["Elysium"] : [])]);
+const WHERE = and(["Robinhood Chain", "Tempo", ...NEW_CHAINS, ...(NEW_ELYSIUM ? ["Elysium"] : []), ...(NEW_BNB ? ["BNB Chain"] : [])]);
+const V4_WHERE = and(["Robinhood Chain", ...NEW_CHAINS, ...(NEW_ELYSIUM ? ["Elysium"] : []), ...(NEW_BNB ? ["BNB Chain"] : [])]);
 /** Who owns the post-quantum routers that take new swaps: the Gloam Owner Safe, the owner wallet on Elysium. */
-const PQ_SAFE_CHAINS = and([...(PQ_RH ? ["Robinhood Chain"] : []), ...(swapPqLive(8453) ? ["Base"] : []), ...(swapPqLive(1) ? ["Ethereum"] : [])]);
+const PQ_SAFE_CHAINS = and([...(PQ_RH ? ["Robinhood Chain"] : []), ...(swapPqLive(8453) ? ["Base"] : []), ...(swapPqLive(1) ? ["Ethereum"] : []), ...(NEW_BNB ? ["BNB Chain"] : [])]);
 const PQ_OWNERS = [
   ...(PQ_SAFE_CHAINS ? [`the Gloam Owner Safe (2 of 3) on ${PQ_SAFE_CHAINS}`] : []),
   ...(NEW_ELYSIUM && swapPqLive(99901) ? ["the owner wallet on Elysium"] : []),
@@ -126,7 +129,7 @@ export default function DocsPrivateSwapsPage() {
         next to the swap, so the app does not offer it.
       </p>
       {ELYSIUM_ENABLED && !NEW_ELYSIUM && <p>Private swaps are not on Elysium yet: there is no swap router there.</p>}
-      {BNB_ENABLED && <p>Private swaps are not on BNB Chain yet: there is no swap router there.</p>}
+      {BNB_ENABLED && !NEW_BNB && <p>Private swaps are not on BNB Chain yet: there is no swap router there.</p>}
 
       <h2 id="pairs">What you can swap</h2>
       <div className="overflow-x-auto">
@@ -188,6 +191,13 @@ export default function DocsPrivateSwapsPage() {
                 <td>Elysium</td>
                 <td>HYPE, USDC and KNTQ, any one for another</td>
                 <td>Uniswap v4, over hookless pools, KNTQ and USDC through HYPE</td>
+              </tr>
+            )}
+            {NEW_BNB && (
+              <tr>
+                <td>BNB Chain</td>
+                <td>USDT, USDC and BNB, any one for another</td>
+                <td>Uniswap v4, over hookless pools, BNB and USDC through USDT</td>
               </tr>
             )}
           </tbody>

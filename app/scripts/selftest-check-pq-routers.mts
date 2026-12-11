@@ -61,7 +61,7 @@ const SAFE_CODE: Hex = "0x60016002";
 const ZERO = "0x0000000000000000000000000000000000000000" as Address;
 
 await test("each pinned chain's expectations agree across router-pq.json, the SDK and the plan, with a runtime code hash", () => {
-  for (const id of [4663, 4217, 8453, 1, 99901]) {
+  for (const id of [4663, 4217, 8453, 1, 99901, 56]) {
     const e = check.expectedFor(id);
     assert.ok(same(e.address, VAULT_SWAP_PQ_ADDRESS[id]!), `${id}: the pinned address`);
     assert.ok(same(e.vault, sdk.PQ_VAULTS[id]!.pool!), `${id}: the SDK's post-quantum vault`);
@@ -70,15 +70,20 @@ await test("each pinned chain's expectations agree across router-pq.json, the SD
   }
   assert.equal(check.expectedFor(4217).venue, "tempo");
   assert.equal(check.expectedFor(4217).owner, undefined, "Tempo: no owner");
-  for (const id of [4663, 8453, 1]) assert.ok(check.expectedFor(id).safe && same(check.expectedFor(id).owner!, check.OWNER_SAFE), `${id}: the Safe`);
+  for (const id of [4663, 8453, 1, 56]) assert.ok(check.expectedFor(id).safe && same(check.expectedFor(id).owner!, check.OWNER_SAFE), `${id}: the Safe`);
   assert.ok(!check.expectedFor(99901).safe, "Elysium: the owner wallet");
-  assert.throws(() => check.expectedFor(56), /no post-quantum router is pinned/);
+  // BNB Chain: Uniswap v4 there, with WBNB
+  const bnb = check.expectedFor(56);
+  assert.equal(bnb.venue, "v4");
+  assert.ok(same(bnb.poolManager!, "0x28e2Ea090877bF75740558f6BFB36A5ffeE9e9dF") && same(bnb.weth!, "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c"));
+  assert.ok(check.PUBLIC_RPC[56], "a public RPC to read it from");
+  assert.throws(() => check.expectedFor(5042), /no post-quantum router is pinned/);
 });
 
 await test("the app and the SDK switch on the same routers", () => {
   assert.deepEqual(check.liveChains(), Object.keys(VAULT_SWAP_PQ_LIVE).map(Number).filter((id) => VAULT_SWAP_PQ_LIVE[id]).sort((a, b) => a - b));
   for (const id of check.liveChains()) assert.ok(same(sdk.VAULT_SWAP_PQ_LIVE[id]!, VAULT_SWAP_PQ_LIVE[id]!), `${id}`);
-  assert.deepEqual(check.liveChains(), [1, 4217, 4663, 8453, 99901], "all five, as it ships");
+  assert.deepEqual(check.liveChains(), [1, 4217, 4663, 8453, 99901], "all five, as it ships: BNB Chain's waits for its deploy");
   const saved = sdk.VAULT_SWAP_PQ_LIVE[8453];
   sdk.VAULT_SWAP_PQ_LIVE[8453] = null;
   try {

@@ -13,7 +13,7 @@
  *  - vault() is the chain's post-quantum vault: the SDK's PQ_VAULTS, the fixture and
  *    contracts/deployments/pq-plan.json, which must agree first
  *  - treasury() is the Gloam treasury
- *  - Robinhood Chain, Base and Ethereum: owner() is the Gloam Owner Safe, with no handover
+ *  - Robinhood Chain, Base, Ethereum and BNB Chain: owner() is the Gloam Owner Safe, with no handover
  *    pending, and the Safe has code and needs at least 2 signatures; Elysium: owner() is the
  *    owner wallet. poolManager() and weth() as pinned.
  *  - Tempo: dex() is Tempo's stablecoin exchange, and the router has no owner()
@@ -43,7 +43,7 @@ import {
 import { PQ_VAULTS, VAULT_SWAP_PQ_ADDRESS as SDK_PQ_ADDRESS, VAULT_SWAP_PQ_LIVE as SDK_PQ_LIVE } from "@gloamtrade/sdk";
 import { VAULT_SWAP_PQ_ADDRESS, VAULT_SWAP_PQ_LIVE } from "../src/lib/vaultSwap";
 
-/** The Gloam Owner Safe (2 of 3): owns the routers on Robinhood Chain, Base and Ethereum. */
+/** The Gloam Owner Safe (2 of 3): owns the routers on Robinhood Chain, Base, Ethereum and BNB Chain. */
 export const OWNER_SAFE: Address = "0x8E74b2b85b40f36771f92392b42BBaeacDC75507";
 
 /** Public RPCs, one per chain (the ones DEPLOY-ROUTER.md dry-runs against). */
@@ -53,6 +53,7 @@ export const PUBLIC_RPC: Record<number, string> = {
   8453: "https://mainnet.base.org",
   1: "https://ethereum-rpc.publicnode.com",
   99901: "https://rpc.elysium.kinetiq.xyz",
+  56: "https://bsc-rpc.publicnode.com",
 };
 
 const ABI = parseAbi([
