@@ -1,7 +1,8 @@
 /**
  * A cash out from Starknet to another chain, in the browser
  * (lib/starknetPrivacy/cctpOut says the whole transaction and what is public):
- * screen an EVM recipient (/api/screen, as every cash out is), pick the next
+ * screen the recipient (an EVM one at /api/screen, a Solana one in Gloam's look
+ * at it, /api/starknet/cctp/solana-recipient), pick the next
  * unused one-time account, prove the cash out to it, sign that
  * account's burn once the proof is made, hand both to Gloam's relay
  * (/api/starknet/cctp/burn), then follow Circle's signature and its delivery
@@ -143,6 +144,7 @@ export async function cashOutToChain(input: {
   let hook: Uint8Array | undefined;
   let setup = false;
   if (dest.kind === "svm") {
+    // Gloam's look at the address screens it too: a listed one throws "screened" here, before anything is proved or signed.
     ({ recipient, hook, setup } = await solanaBurnRecipient(input.recipient, origin));
   } else if (!/^0x[0-9a-fA-F]{40}$/.test(input.recipient) || BigInt(input.recipient) === 0n) {
     throw new Error("That isn't an address on " + dest.name + ".");

@@ -11,7 +11,8 @@ import "server-only";
  *    mint_recipient is the USDC account of the owner its hook names, or, when
  *    the hook asks for no account, an existing USDC token account. Anything
  *    else Circle couldn't deliver, so it is never sent. A Solana node that
- *    doesn't answer refuses too (fail closed).
+ *    doesn't answer refuses too (fail closed). What passes comes back as the
+ *    account and its owner, the two addresses the relay screens.
  */
 import type { Address } from "@solana/kit";
 import { heliusRpcUrl } from "@/lib/solanaRings/server";
@@ -40,6 +41,13 @@ function isUsdcTokenAccount(a: RpcAccount): boolean {
   return info?.type === "account" && info.info?.mint === SOLANA_USDC_MINT;
 }
 
+/** The wallet that owns a USDC token account (its `owner` field), or null when it isn't one. */
+function usdcAccountOwner(a: RpcAccount): Address | null {
+  if (!isUsdcTokenAccount(a)) return null;
+  const owner = (a!.data as { parsed?: { info?: { owner?: unknown } } }).parsed?.info?.owner;
+  return typeof owner === "string" ? solanaAddress(owner) : null;
+}
+
 /** Owned by a token program (a token account or a mint), or a program itself: Circle can't open a wallet's USDC account for it. */
 function notAWallet(a: RpcAccount): boolean {
   return Boolean(a && (a.executable || a.owner === SOLANA_TOKEN_PROGRAM || a.owner === SOLANA_TOKEN_2022_PROGRAM));
@@ -65,7 +73,8 @@ export async function solanaRecipientState(text: string, rpc: SolRpcCall = cctpS
   return { ok: true, owner, ata, hasAccount: isUsdcTokenAccount(got[1]!) };
 }
 
-export type SolanaBurnCheck = "ok" | "unavailable" | { refused: string };
+/** "unavailable", a refusal, or the two addresses the burn pays: the USDC account Circle mints into and its owner. */
+export type SolanaBurnCheck = "unavailable" | { refused: string } | { recipient: Address; owner: Address };
 
 /** The relay's check of a burn to Solana (after checkCctpBurn), against Solana. */
 export async function checkSolanaBurn(decision: { recipient: string; setupOwner: string | null }, rpc: SolRpcCall = cctpSolanaRpc()): Promise<SolanaBurnCheck> {
@@ -82,10 +91,11 @@ export async function checkSolanaBurn(decision: { recipient: string; setupOwner:
     if ((await solanaUsdcAta(owner)) !== recipient) return { refused: "solana_not_owners_account" };
     const got = await accounts(rpc, [owner]);
     if (!got) return "unavailable";
-    return notAWallet(got[0]!) ? { refused: "solana_owner_not_a_wallet" } : "ok";
+    return notAWallet(got[0]!) ? { refused: "solana_owner_not_a_wallet" } : { recipient, owner };
   }
   // No account asked for: Circle mints into an existing USDC token account, or can't deliver.
   const got = await accounts(rpc, [recipient]);
   if (!got) return "unavailable";
-  return isUsdcTokenAccount(got[0]!) ? "ok" : { refused: "solana_no_usdc_account" };
+  const holder = usdcAccountOwner(got[0]!);
+  return holder ? { recipient, owner: holder } : { refused: "solana_no_usdc_account" };
 }

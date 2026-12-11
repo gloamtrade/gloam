@@ -27,6 +27,12 @@
  *    the neutral line (403 "screened") before anything is counted or sent; the
  *    oracle down leaves the list's answer standing; a Solana burn never reaches
  *    the EVM screen; the browser asks /api/screen before it proves or signs.
+ *    To Solana, against OFAC's Solana addresses: the check against Solana
+ *    hands back the USDC account and its owner (from the hook, or the
+ *    account's own owner field), and the relay refuses a listed owner or
+ *    account the same way; Gloam's look at the address refuses a listed
+ *    wallet before Solana is asked, and the browser stops there, before it
+ *    proves anything.
  *  - Circle's answer about a cash out: pending, signed, delivered.
  *  - to Solana: the recipient is the wallet's USDC token account (derived as
  *    @solana/web3.js derives it), Circle's hook in its 32-byte form or the
@@ -63,6 +69,7 @@ env.NEXT_PUBLIC_STARKNET_NETWORK = "mainnet";
 env.NEXT_PUBLIC_STARKNET_CASHOUT_SOLANA = "1";
 env.STARKNET_RPC_URL = "https://node.selftest/rpc";
 env.STARKNET_RELAY_FEE = "0.25";
+env.GLOAM_RATE_LIMIT_KEY = "ab".repeat(32); // the Solana look counts per IP
 const RELAY = "0x25a6c9f0c15ef30c139065096b4b8e563e6b86191fd600a4f0616df8f22fb77";
 env.GLOAM_STARKNET_RELAYER_ADDRESS = RELAY;
 env.GLOAM_STARKNET_RELAYER_SECRET = "0x0" + randomBytes(30).toString("hex");
@@ -79,6 +86,7 @@ const account = await import("../src/lib/starknetPrivacy/account");
 const { PrivacyPoolABI } = await import("@starkware-libs/starknet-privacy-sdk/abi");
 const { SCREEN_BLOCKED_MESSAGE } = await import("../src/lib/screening");
 const { setSanctionsOracleReader } = await import("../src/lib/sanctionsOracle");
+const ofacSol = (await import("../src/lib/solanaRings/ofacSolana.json", { with: { type: "json" } })).default.addresses as string[];
 
 // Chainalysis's sanctions oracle, answered here (no Ethereum read): what `says` decides. Each
 // call forgets the answers kept so far.
@@ -441,7 +449,11 @@ const send = (chain: CctpChain, over: Partial<Parameters<typeof outServer.cctpBu
 
   // Against Solana: a faked node.
   type Acc = { owner: string; executable: boolean; data: unknown } | null;
-  const usdcAccount = (mint = USDC_MINT.toBase58()): Acc => ({ owner: TOKEN.toBase58(), executable: false, data: { parsed: { type: "account", info: { mint } } } });
+  const usdcAccount = (mint = USDC_MINT.toBase58(), holder: string | null = owner.toBase58()): Acc => ({
+    owner: TOKEN.toBase58(),
+    executable: false,
+    data: { parsed: { type: "account", info: { mint, ...(holder ? { owner: holder } : {}) } } },
+  });
   const rpcOf = (state: Record<string, Acc>, fail = false) =>
     (async <T,>(method: string, params: unknown[]): Promise<T> => {
       if (fail) throw new Error("node down");
@@ -449,11 +461,16 @@ const send = (chain: CctpChain, over: Partial<Parameters<typeof outServer.cctpBu
       return { value: (params[0] as string[]).map((k) => state[k] ?? null) } as T;
     }) as never;
   const wallet = owner.toBase58();
-  eq(await outSolServer.checkSolanaBurn({ recipient: ATA32, setupOwner: OWNER32 }, rpcOf({})), "ok", "a new wallet: Circle opens its account");
+  // What passes comes back as the two addresses the relay screens: the USDC account and its owner.
+  const paid = { recipient: ata, owner: wallet as typeof ata };
+  eq(await outSolServer.checkSolanaBurn({ recipient: ATA32, setupOwner: OWNER32 }, rpcOf({})), paid, "a new wallet: Circle opens its account");
   eq(await outSolServer.checkSolanaBurn({ recipient: outSol.solanaToBytes32(web3Ata(offCurve) as never), setupOwner: OWNER32 }, rpcOf({})), { refused: "solana_not_owners_account" }, "an account that isn't the owner's");
   eq(await outSolServer.checkSolanaBurn({ recipient: ATA32, setupOwner: OWNER32 }, rpcOf({ [wallet]: usdcAccount() })), { refused: "solana_owner_not_a_wallet" }, "a token account named as the owner");
   eq(await outSolServer.checkSolanaBurn({ recipient: ATA32, setupOwner: OWNER32 }, rpcOf({ [wallet]: { owner: "BPFLoaderUpgradeab1e11111111111111111111111", executable: true, data: null } })), { refused: "solana_owner_not_a_wallet" }, "a program named as the owner"); // ggignore
-  eq(await outSolServer.checkSolanaBurn({ recipient: ATA32, setupOwner: null }, rpcOf({ [ata]: usdcAccount() })), "ok", "an existing USDC account");
+  eq(await outSolServer.checkSolanaBurn({ recipient: ATA32, setupOwner: null }, rpcOf({ [ata]: usdcAccount() })), paid, "an existing USDC account, with the wallet that owns it");
+  const otherHolder = offCurve.toBase58();
+  eq(await outSolServer.checkSolanaBurn({ recipient: ATA32, setupOwner: null }, rpcOf({ [ata]: usdcAccount(undefined, otherHolder) })), { recipient: ata, owner: otherHolder as typeof ata }, "its owner as Solana says, whoever that is");
+  eq(await outSolServer.checkSolanaBurn({ recipient: ATA32, setupOwner: null }, rpcOf({ [ata]: usdcAccount(undefined, null) })), { refused: "solana_no_usdc_account" }, "a token account with no owner to screen: not sent");
   eq(await outSolServer.checkSolanaBurn({ recipient: ATA32, setupOwner: null }, rpcOf({})), { refused: "solana_no_usdc_account" }, "no account and none asked for: Circle couldn't deliver");
   eq(await outSolServer.checkSolanaBurn({ recipient: ATA32, setupOwner: null }, rpcOf({ [ata]: usdcAccount("Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB") })), { refused: "solana_no_usdc_account" }, "a token account of another mint"); // ggignore
   eq(await outSolServer.checkSolanaBurn({ recipient: ATA32, setupOwner: null }, rpcOf({}, true)), "unavailable", "a node that doesn't answer refuses");
@@ -472,18 +489,37 @@ const send = (chain: CctpChain, over: Partial<Parameters<typeof outServer.cctpBu
   };
   eq(await solSend(async () => ({ refused: "solana_no_usdc_account" })), "not_relayable", "Solana says no: not sent");
   {
-    const r = await send(fakeChain(), { apply: solApply, outside: outside(solCalls()), solana: async () => "ok", env: { ...ENV, NEXT_PUBLIC_STARKNET_CASHOUT_SOLANA: "" } });
+    const r = await send(fakeChain(), { apply: solApply, outside: outside(solCalls()), solana: async () => paid, env: { ...ENV, NEXT_PUBLIC_STARKNET_CASHOUT_SOLANA: "" } });
     eq(r.ok ? "sent" : r.code, "solana_off", "cashing out to Solana switched off: not sent");
   }
   eq(await solSend(async () => "unavailable"), "upstream_unavailable", "Solana doesn't answer: not sent");
+
+  // Screened like the Solana paths (OFAC's Solana addresses): the account's owner, from the hook or from Solana.
+  {
+    const listed = ofacSol[0]!;
+    const listedAta = await outSol.solanaUsdcAta(listed as never);
+    const listedHook = out.forwardHook(new PublicKey(listed).toBytes());
+    const toListed = outside(calls({ domain: 5, recipient: outSol.solanaToBytes32(listedAta), hook: listedHook }));
+    for (const [why, o, check] of [
+      ["a listed wallet whose USDC account Circle would open", toListed, (d: Parameters<typeof outSolServer.checkSolanaBurn>[0]) => outSolServer.checkSolanaBurn(d, rpcOf({}))],
+      ["an existing USDC account a listed wallet owns", outside(solCalls()), (d: Parameters<typeof outSolServer.checkSolanaBurn>[0]) => outSolServer.checkSolanaBurn(d, rpcOf({ [ata]: usdcAccount(undefined, listed) }))],
+      ["a listed address as the account itself", outside(solCalls()), async () => ({ recipient: listed, owner: wallet })],
+    ] as const) {
+      const chain = fakeChain();
+      let counted = 0;
+      const x = await send(chain, { apply: solApply, outside: o, solana: check as never, rate: async () => (counted++, "ok"), outRate: async () => (counted++, "ok") });
+      eq(x.ok ? "sent" : [x.status, x.code, x.message], [403, "screened", SCREEN_BLOCKED_MESSAGE], `to Solana, ${why}: refused with the neutral line`);
+      eq([chain.sent.length, counted], [0, 0], `${why}: nothing sent, nothing counted`);
+    }
+  }
   let seen: unknown = null;
-  // An oracle that names everything: a Solana burn names a USDC token account, never an EVM address, so it isn't asked.
+  // An oracle that names everything: a Solana burn has no EVM address, so it isn't asked (OFAC's Solana list allows these).
   oracle(async () => true);
   oracleAsked.length = 0;
   eq(
     await solSend(async (d) => {
       seen = d;
-      return "ok";
+      return paid as never;
     }, outside(solCalls(out.forwardHook(ownerBytes)))),
     "sent",
     "Solana agrees: sent"
@@ -511,6 +547,9 @@ const send = (chain: CctpChain, over: Partial<Parameters<typeof outServer.cctpBu
     await assert.rejects(outClient.solanaBurnRecipient(ata), /not a wallet/);
     pass++;
     await assert.rejects(outClient.solanaBurnRecipient("0x" + "ab".repeat(20)), /isn't an address on Solana/);
+    pass++;
+    answer({ ok: false, error: { code: "screened", message: SCREEN_BLOCKED_MESSAGE } }, 403);
+    await assert.rejects(outClient.solanaBurnRecipient(wallet), (e: Error & { code?: string }) => e.code === "screened" && e.message === SCREEN_BLOCKED_MESSAGE);
     pass++;
   } finally {
     globalThis.fetch = realFetch;
@@ -559,6 +598,22 @@ const send = (chain: CctpChain, over: Partial<Parameters<typeof outServer.cctpBu
   eq((await solLook("0xabc")).status, 400, "the Solana look refuses what isn't an address");
   eq((await solLook("11111111111111111111111111111111", { "sec-fetch-site": "cross-site" })).status, 403, "the Solana look: same site only");
   eq((await solRoute.GET()).status, 405, "the Solana look takes the address in a body, never the URL");
+  {
+    // A listed Solana wallet: refused with the neutral line before Solana is asked (no network here).
+    const realFetch = globalThis.fetch;
+    let asked = 0;
+    globalThis.fetch = (async () => {
+      asked++;
+      throw new Error("no network in this self-test");
+    }) as typeof fetch;
+    try {
+      const r = await solLook(ofacSol[1]!);
+      eq([r.status, ((await r.json()) as { error?: { code?: string; message?: string } }).error], [403, { code: "screened", message: SCREEN_BLOCKED_MESSAGE }], "the Solana look screens the address: a listed wallet is refused");
+      eq(asked, 0, "and Solana isn't asked about it");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  }
 
   eq(out.irisOutboundFrom({ messages: [{ status: "pending_confirmations", decodedMessage: { sourceDomain: "25", destinationDomain: "6" } }] }), { status: "pending" }, "not signed yet");
   eq(
@@ -621,6 +676,9 @@ const send = (chain: CctpChain, over: Partial<Parameters<typeof outServer.cctpBu
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
     const u = String(url);
+    if (u === "https://gloam.test/api/starknet/cctp/solana-recipient") {
+      return Response.json({ ok: false, error: { code: "screened", message: SCREEN_BLOCKED_MESSAGE } }, { status: 403 });
+    }
     if (u === "https://gloam.test/api/screen") {
       screened.push(JSON.parse(String(init?.body)));
       return Response.json(screenAllows ? { ok: true, allowed: true } : { ok: true, allowed: false, message: SCREEN_BLOCKED_MESSAGE });
@@ -695,6 +753,24 @@ const send = (chain: CctpChain, over: Partial<Parameters<typeof outServer.cctpBu
     );
     pass++;
     eq(screened.length, asked, "the OFAC list stops it in the browser");
+    // To Solana: Gloam's look at the address screens it, and a listed one stops before anything is proved.
+    log.length = 0;
+    await assert.rejects(
+      outClient.cashOutToChain({
+        session: session as never,
+        token: cfg.tokens[0]!,
+        info: info as never,
+        dest: out.cctpDestinationByDomain(5)!,
+        recipient: ofacSol[0]!,
+        amount: 5_000_000n,
+        step: () => {},
+        origin: "https://gloam.test",
+        pollMs: 1,
+      }),
+      (e: Error & { code?: string }) => e.code === "screened" && e.message === SCREEN_BLOCKED_MESSAGE
+    );
+    pass++;
+    eq([log, burn], [[], null], "a screened Solana recipient: no proof, no burn sent");
   } finally {
     globalThis.fetch = realFetch;
   }

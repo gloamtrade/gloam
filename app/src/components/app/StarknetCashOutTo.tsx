@@ -97,11 +97,16 @@ export function StarknetCashOutTo({
       }).catch(() => null);
       const body = (res ? await res.json().catch(() => null) : null) as (SolanaRecipientState & { error?: { code?: string; message?: string } }) | null;
       if (!live) return;
+      const code = body?.error?.code;
       setSol({
         to: toText,
         state: body?.ok
           ? body
-          : { ok: false, code: body?.error?.code === "not_a_wallet" ? "not_a_wallet" : "unavailable", message: body?.error?.message ?? "Solana is slow to answer. Try again." },
+          : {
+              ok: false,
+              code: code === "not_a_wallet" || code === "screened" ? code : "unavailable",
+              message: body?.error?.message ?? "Solana is slow to answer. Try again.",
+            },
       });
     }, 350);
     return () => {
@@ -119,7 +124,8 @@ export function StarknetCashOutTo({
   const working = sn.task?.kind === "cashout";
   const problem = starkAmountProblem(amount, token, sn.privateBalance, gloamFee);
   const badTo = toText !== "" && !validTo;
-  const notWallet = solNow?.ok === false && solNow.code === "not_a_wallet" ? solNow.message : null;
+  // An address it can't pay: not a wallet, or screened (the neutral line).
+  const notWallet = solNow?.ok === false && (solNow.code === "not_a_wallet" || solNow.code === "screened") ? solNow.message : null;
   const stop =
     !sn.relay?.funded || sn.relay.moves === "off"
       ? "Paused for a moment"
