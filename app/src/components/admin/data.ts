@@ -254,6 +254,15 @@ export function revenueTotals(rev: CombinedRevenue) {
 export type RevenueTotals = ReturnType<typeof revenueTotals>;
 
 /**
+ * A partner waits for an admin (Admin > Partners, the row's Approve): its name is
+ * not yet approved to show in links, or its keys don't have the relay's larger
+ * message budget yet.
+ */
+export function waitsForApproval(p: { nameAwaitingApproval?: boolean; relayApproved: boolean }): boolean {
+  return p.nameAwaitingApproval === true || !p.relayApproved;
+}
+
+/**
  * Last 7 full UTC days against the 7 before them, from a daily series ending
  * today (oldest first). Today is left out: half a day against a whole one
  * would always read as a drop. Null when the series doesn't cover both
