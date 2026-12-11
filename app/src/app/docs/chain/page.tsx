@@ -71,6 +71,8 @@ const ELYSIUM_SAME_VAULT = ELYSIUM !== null && ELYSIUM.pool.toLowerCase() === "0
 const SWAPLESS = [...(swapNewestLive(8453) ? [] : ["Base"]), ...(swapNewestLive(1) ? [] : ["Ethereum"]), ...(ELYSIUM && !swapNewestLive(99901) ? ["Elysium"] : [])];
 /** BNB Chain's swaps: through its post-quantum router alone, once that is live (lib/vaultSwap VAULT_SWAP_PQ_LIVE). */
 const BNB_SWAPS = swapPqLive(56);
+/** The swap chains with two dollar stablecoins, where a swap between them asks the 0.1% buffer. */
+const DOLLAR_SWAP_CHAINS = [...(swapNewestLive(8453) ? ["Base"] : []), ...(swapNewestLive(1) ? ["Ethereum"] : []), ...(BNB && BNB_SWAPS ? ["BNB Chain"] : [])];
 
 /**
  * The newer mainnets that share one vault address of their own (not the first
@@ -565,7 +567,7 @@ export default function DocsNetworksPage() {
           <strong>Fees.</strong> Direct deposits and private payments are free. A
           cash out costs {CASH_OUT_FEE_PERCENT}, kept by the pool. A private swap pays the same {CASH_OUT_FEE_PERCENT}{" "}
           on the amount swapped, plus a price buffer (0.5% on Robinhood Chain{swapNewestLive(99901) ? " and Elysium" : ""},
-          0.1% on Tempo{swapNewestLive(8453) || swapNewestLive(1) ? ", and on Base and Ethereum 0.1% between two dollar stablecoins and 0.5% otherwise" : ""})
+          0.1% on Tempo{DOLLAR_SWAP_CHAINS.length ? `, and on ${joinNames(DOLLAR_SWAP_CHAINS)} 0.1% between two dollar stablecoins and 0.5% otherwise` : ""})
           whose unused part goes to the swap treasury. Money{" "}
           <Link href="/docs/bridge#costs">bridged in from another chain</Link> pays
           the bridge&apos;s fees.

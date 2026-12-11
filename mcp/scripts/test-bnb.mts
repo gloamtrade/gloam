@@ -150,8 +150,9 @@ if (!FILLED && !LIVE) {
     );
   });
 
-  test("private swaps are refused by name on BNB Chain", async () => {
-    assert.ok(!sdk.swapChainIds().includes(56));
-    await assert.rejects(sdk.planVaultSwap({} as never, 56, { assetIn: USDT, assetOut: USDC, amountIn: 1n, feeBps: 50 } as never), /not on BNB Chain yet/);
+  test("private swaps on BNB Chain go through its post-quantum router, USDT, USDC and BNB only", async () => {
+    assert.ok(sdk.swapChainIds().includes(56));
+    assert.equal(String(sdk.vaultSwapRouter(56)).toLowerCase(), "0x1fb7c01bbb88ccd0a6574fa8517b219ee6c081bc");
+    await assert.rejects(sdk.planVaultSwap({} as never, 56, { assetIn: USDT, assetOut: BDX, amountIn: 1n, feeBps: 50 } as never), /no swap between these two/);
   });
 }

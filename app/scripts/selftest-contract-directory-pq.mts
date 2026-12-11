@@ -270,8 +270,13 @@ check("the post-quantum swap routers: listed first once their address is in, and
     }
     assert.doesNotMatch(stage(key).what, /swap/);
   }
-  // BNB Chain, when its flag lists it: no router
-  if (entries.some((e) => e.key === "bnb-mainnet")) assert.equal(routers("bnb-mainnet").length, 0, "BNB Chain: no router");
+  // BNB Chain, when its flag lists it: its post-quantum router alone (it had none on its old vault)
+  if (entries.some((e) => e.key === "bnb-mainnet")) {
+    const bnb = routers("bnb-mainnet");
+    assert.equal(bnb.length, 1, "BNB Chain: one router");
+    assert.ok(same(bnb[0]!.address, VAULT_SWAP_PQ_ADDRESS[56]!) && bnb[0]!.contract === "GloamVaultSwapV4c");
+    assert.match(bnb[0]!.what, /post-quantum vault.*Not open for new swaps yet/);
+  }
   // with new swaps on
   process.env.NEXT_PUBLIC_PQ_SWAPS = "1";
   try {
@@ -286,7 +291,10 @@ check("the post-quantum swap routers: listed first once their address is in, and
     }
     assert.match(routers("elysium-mainnet", on)[0]!.what, /No upgrade; its owner can only add a pool/);
     for (const [key] of FIVE) assert.match(stage(key, on).what, /cash out, private send or swap/, key);
-    if (on.some((e) => e.key === "bnb-mainnet")) assert.doesNotMatch(stage("bnb-mainnet", on).what, /swap/, "BNB Chain has no swap router");
+    if (on.some((e) => e.key === "bnb-mainnet")) {
+      assert.match(stage("bnb-mainnet", on).what, /cash out, private send or swap/, "BNB Chain");
+      assert.match(routers("bnb-mainnet", on)[0]!.what, /its owner, the Gloam Owner Safe, can only add a pool/, "BNB Chain");
+    }
   } finally {
     delete process.env.NEXT_PUBLIC_PQ_SWAPS;
   }

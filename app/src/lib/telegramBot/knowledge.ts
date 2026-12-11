@@ -47,6 +47,19 @@ import { BUYBACKS, buybackBurnedUnits } from "@/lib/buybacks";
 import { EMBEDDED_WALLETS } from "@/lib/embeddedWallet";
 import { huntEnabled } from "@/lib/hunt";
 
+/**
+ * The swap chains whose quotes are held to the 2% impact and dollar-peg stops and a 10-minute
+ * deadline (lib/vaultSwap swapChecked): Base, Ethereum, Elysium and BNB Chain, where swaps run.
+ */
+function checkedSwapChains(): string[] {
+  return [
+    ...(swapNewestLive(8453) ? ["Base"] : []),
+    ...(swapNewestLive(1) ? ["Ethereum"] : []),
+    ...(ELYSIUM && swapNewestLive(99901) ? ["Elysium"] : []),
+    ...(BNB && swapNewestLive(56) ? ["BNB Chain"] : []),
+  ];
+}
+
 /** Private swaps v2 on Robinhood Chain (lib/vaultSwap VAULT_SWAP_V2_ROUTER): the facts follow the switch. */
 const SWAPS_V2 = Boolean(VAULT_SWAP_V2_ROUTER[4663]);
 
@@ -449,7 +462,7 @@ export function bnbFacts(): string | null {
     `- BDX on BNB Chain is Beldex's own BEP-20, ${b.bdx.address}. Beldex's BDX exists only on BNB Chain; Gloam does not offer BDX on Base or Ethereum. Gloam has no partnership with BNB Chain, Binance or Beldex; never say or suggest one.`,
     "- BNB Chain's vault is owned by a guard contract from the day it was deployed: nobody, the Gloam team included, can ever change its proof checkers. A 2 of 3 multisig runs the guard. Limits and the fee still change only with three days of public notice, and can be lowered at once.",
     "- Bring money over works on BNB Chain and lands as USDT (18 decimals there). From an EVM wallet on another chain, or a Solana wallet, with Land in private balance on, Relay makes the private deposit into the BNB Chain vault when the money arrives. From an exchange, Bitcoin or Tron it lands in the wallet, and the person adds it privately from there. BNB already in the wallet on BNB Chain can be swapped into USDT and added privately in one transaction. Relay's fee shows before anything is sent; bridging is public, like any deposit.",
-    `- ${swapPqLive(56) ? "Private swaps run on BNB Chain between USDT, USDC and BNB, on Uniswap v4, like on the other swap chains. USDC reaches BNB through USDT. Who swapped stays private; the tokens and the amounts are public." : "There are no private swaps on BNB Chain yet; never give a date."} In the network selector it shows as BNB Chain, with Mainnet beside it. Details, if someone adds the chain by hand: RPC ${b.rpcUrls[0]}, chain ID ${b.chainId}, currency BNB, explorer ${b.explorerUrl}.`,
+    `- ${swapPqLive(56) ? "Private swaps run on BNB Chain between USDT, USDC and BNB, on Uniswap v4, like on the other swap chains (since 11 December 2026; BNB Chain had no swap router before). USDC reaches BNB through USDT. BDX can be held and sent, not swapped. Who swapped stays private; the tokens and the amounts are public." : "There are no private swaps on BNB Chain yet; never give a date."} In the network selector it shows as BNB Chain, with Mainnet beside it. Details, if someone adds the chain by hand: RPC ${b.rpcUrls[0]}, chain ID ${b.chainId}, currency BNB, explorer ${b.explorerUrl}.`,
   ].join("\n");
 }
 
@@ -716,11 +729,14 @@ function mainnetLiveFacts(): string {
           "- On Ethereum a swap has a smallest size. The relay pays the gas, so a swap's vault fee has to cover it, and the step that sets part of a note aside when there is one. The swap tab shows the smallest one right now. It moves with gas, so never give a number; point to the swap tab. \"Smallest swap right now\" means swap more, or wait for gas to fall. A refund isn't held to it, though a small one can wait for the next hour when the relay's hourly budget for small refunds is used up.",
         ]
       : []),
-    ...(swapNewestLive(8453) || swapNewestLive(1)
-      ? ["- On Base and Ethereum the app won't send a swap that moves its pool by more than 2%, or that gives less than 98 cents on the dollar between two dollar stablecoins. \"This pool is too thin for that amount\" comes with a size that fits. EURC's pool on Base is thin, so large EURC swaps there are refused."]
+    ...(BNB && swapPqLive(56)
+      ? ["- Private swaps are live on BNB Chain mainnet too: USDT, USDC and BNB, any one for another, on Uniswap v4 (USDC reaches BNB through USDT). The price buffer there is 0.1% between USDT and USDC and 0.5% otherwise. USDT and USDC have 18 decimals there; the app handles it. The BNB pools there are thin: a swap between BNB and a dollar past a few hundred dollars is refused, with a size that fits. USDT to USDC is fine far beyond that."]
       : []),
-    ...(swapNewestLive(4663) || swapNewestLive(4217) || swapNewestLive(8453) || swapNewestLive(1)
-      ? ["- A refund through the newest routers comes back less the vault's cash-out fee and 0.1%, not the 1% it can be through an earlier one.", "- If the vault's limit keeps a refund from landing, the money waits at the swap's escrow and comes back privately once there is room. The person can also take it out now, from the held line in Portfolio, to a wallet they pick. That pays a public address, so that money stops being private. Only they can do it. A swap through an earlier router has no exit.", `- A swap through the newest routers carries a deadline, ${swapNewestLive(8453) || swapNewestLive(1) ? "10 minutes after it is made on Base and Ethereum and 30 minutes elsewhere" : "30 minutes after it is made"}, and can't land after that. A refund and an exit have no deadline.`]
+    ...(checkedSwapChains().length
+      ? [`- On ${joinNames(checkedSwapChains())} the app won't send a swap that moves its pool by more than 2%, or that gives less than 98 cents on the dollar between two dollar stablecoins. "This pool is too thin for that amount" comes with a size that fits.${swapNewestLive(8453) ? " EURC's pool on Base is thin, so large EURC swaps there are refused." : ""}`]
+      : []),
+    ...(swapNewestLive(4663) || swapNewestLive(4217) || checkedSwapChains().length
+      ? ["- A refund through the newest routers comes back less the vault's cash-out fee and 0.1%, not the 1% it can be through an earlier one.", "- If the vault's limit keeps a refund from landing, the money waits at the swap's escrow and comes back privately once there is room. The person can also take it out now, from the held line in Portfolio, to a wallet they pick. That pays a public address, so that money stops being private. Only they can do it. A swap through an earlier router has no exit.", `- A swap through the newest routers carries a deadline, ${checkedSwapChains().length ? `10 minutes after it is made on ${joinNames(checkedSwapChains())} and 30 minutes elsewhere` : "30 minutes after it is made"}, and can't land after that. A refund and an exit have no deadline.`]
       : []),
     SWAPS_V2
       ? "- The swap routers cannot be upgraded and have no function that moves money, and the vault itself did not change. On Robinhood Chain the router's owner can add a pool only with 3 days of public notice and can take one off at once, and can do nothing else. They were reviewed internally, not externally audited. Their addresses are on gloam.trade/docs/private-swaps; point there instead of writing them out. Full guide: gloam.trade/docs/private-swaps."

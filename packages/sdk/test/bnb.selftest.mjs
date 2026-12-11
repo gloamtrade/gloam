@@ -169,7 +169,9 @@ if (MODE === "filled" || MODE === "filled-memo" || MODE === "live") {
   assert(sdk.cashOutTargetProblem(bnb.BNB_WBNB, { chainId: 56 }) === sdk.CASH_OUT_TO_TOKEN_MESSAGE, "cash out to WBNB refused");
   assert(sdk.cashOutTargetProblem("0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8", { chainId: 56 }) === null, "a wallet is fine");
   assert(sdk.treeLogRange(56) === 50_000n, "50,000 blocks a log read (publicnode)");
-  await rejects(sdk.planVaultSwap(null, 56, { assetIn: USDT, assetOut: USDC, amountIn: 1n, feeBps: 50 }), /not on BNB Chain yet/, "a swap on BNB Chain is refused by name");
+  // private swaps: through BNB Chain's post-quantum router (deployed 11 December 2026), USDT, USDC and BNB only
+  assert(String(sdk.vaultSwapRouter(56)).toLowerCase() === "0x1fb7c01bbb88ccd0a6574fa8517b219ee6c081bc" && sdk.swapChainIds().includes(56), "swaps on BNB Chain go through its router");
+  await rejects(sdk.planVaultSwap(null, 56, { assetIn: USDT, assetOut: BDX, amountIn: 1n, feeBps: 50 }), /no swap between these two/, "BDX can be held, not swapped");
   if (MODE === "filled") assert(n.payMemo === null && !sdk.PAY_MEMO_BOARDS[56], "no board until it is in");
   if (MODE === "filled-memo") {
     assert(n.payMemo === MEMO, "board on the network");

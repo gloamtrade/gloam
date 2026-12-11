@@ -146,7 +146,8 @@ const { CSP_CONNECT_SOURCES, bnbConnectSources } = await import("../csp.config.m
 const { knowledgeBlock, bnbFacts } = await import("../src/lib/telegramBot/knowledge");
 const { chainFix } = await import("../src/lib/telegramBot/rules");
 const { TOOLS, callTool } = await import("../src/lib/mcpRemote/tools");
-const { vaultSwapRouter, swapMainnets } = await import("../src/lib/vaultSwap");
+const { VAULT_SWAP_PQ_LIVE, vaultSwapRouter, swapMainnets, pqSwapsOn } = await import("../src/lib/vaultSwap");
+const { movedToPq } = await import("../src/lib/pqVaults");
 const { relayNetworks, networkForChain } = await import("../src/lib/relay/server");
 const { MARKED_BY_CHAIN, hasCoingeckoMarks } = await import("../src/lib/markedTokens");
 const { presetsFor, BNB_PRESETS } = await import("../src/lib/cashOutPrivacy");
@@ -163,9 +164,17 @@ const toolText = JSON.stringify(TOOLS);
 const mainnetKeys = () => nets.NETWORK_KEYS.filter((k) => !nets.getNetwork(k).testnet);
 const PUBLIC_RPC_HOSTS = ["https://bsc-rpc.publicnode.com", "https://bsc.drpc.org", "https://1rpc.io/bnb", "https://bsc-dataseed.bnbchain.org"];
 
-// Every run: no private swaps on BNB Chain, and the flag's words.
-ok(vaultSwapRouter(CHAIN_ID) === null, "no swap router on BNB Chain");
-ok(!swapMainnets().includes("BNB Chain"), "the swap chains leave BNB Chain out");
+// Every run: BNB Chain's swap router is in (deployed 11 December 2026), new swaps through it
+// follow NEXT_PUBLIC_PQ_SWAPS and the move to the post-quantum vault (both off in CI, on in
+// production), and the flag's words.
+ok(VAULT_SWAP_PQ_LIVE[CHAIN_ID]?.toLowerCase() === "0x1fb7c01bbb88ccd0a6574fa8517b219ee6c081bc", "BNB Chain's post-quantum swap router, as deployed");
+if (pqSwapsOn() && movedToPq(CHAIN_ID)) {
+  ok(vaultSwapRouter(CHAIN_ID)?.toLowerCase() === "0x1fb7c01bbb88ccd0a6574fa8517b219ee6c081bc", "NEXT_PUBLIC_PQ_SWAPS on: new swaps on BNB Chain go through it");
+  ok(swapMainnets().includes("BNB Chain") === bnb.BNB_ENABLED, "and the swap chains name BNB Chain exactly when it is shown");
+} else {
+  ok(vaultSwapRouter(CHAIN_ID) === null, "no new swap on BNB Chain while NEXT_PUBLIC_PQ_SWAPS is off");
+  ok(!swapMainnets().includes("BNB Chain"), "and the swap chains leave it out until then");
+}
 for (const raw of ["1", "true", "TRUE", "on", "yes", " 1 "]) {
   ok(bnb.bnbFlagFrom(raw), `${JSON.stringify(raw)} turns it on`);
   ok(bnbConnectSources({ NEXT_PUBLIC_BNB_ENABLED: raw, NEXT_PUBLIC_BNB_POOL: "0x89d3042390204f57b8b4F8949D3c2203E4002164" } as unknown as NodeJS.ProcessEnv).length === 4, `${JSON.stringify(raw)} with a pool: the CSP allows its four public RPCs`);
