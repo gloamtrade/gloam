@@ -20,6 +20,8 @@ import { changePolicy, type ApprovalPolicy, type Approver, type RunApproval } fr
 export type ApprovalAsk = {
   /** The run as it will pay (for a draft) or as stored (a paused run asking again). */
   batch: PayrollBatch;
+  /** A list not paid yet (it becomes a run once approved), or a stored run asking again. */
+  source: "draft" | "run";
   salt: Hex;
   askedAt: number;
   /** Whether the link shows the approver each line (the payer's choice). */

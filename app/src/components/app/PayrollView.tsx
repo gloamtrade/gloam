@@ -17,6 +17,9 @@ import { ScheduleEditor } from "./payroll/ScheduleEditor";
 import { ScheduleList } from "./payroll/ScheduleList";
 import { ScheduleIcon } from "./payroll/scheduleUi";
 import { useSchedules } from "./payroll/useSchedules";
+import { ApprovalBox, approvalState, askLink } from "./payroll/ApprovalBox";
+import { ApprovalsCard } from "./payroll/ApprovalsCard";
+import { useApprovalCheck, usePayrollApprovals } from "./payroll/usePayrollApprovals";
 import { nameChangeMessage, usePayrollNames } from "./payroll/usePayrollNames";
 import { RelayToggle } from "./RelayToggle";
 import { TokenLogo } from "./TokenLogo";
@@ -508,6 +511,11 @@ export function PayrollView() {
     };
   }, [network.chainId, demo]);
 
+  // ---------------------------------------------------------------- approvals
+  // A second person approves each run before it pays (lib/payrollApproval), behind
+  // NEXT_PUBLIC_PAYROLL_APPROVALS. Off, in the demo, or with no approvers, nothing here changes a run.
+  const approvals = usePayrollApprovals({ demo });
+
   // ---------------------------------------------------------------- runs
   const [batches, setBatches] = useWalletState<PayrollBatch[]>(demo ? "demo" : shownAccount, NO_BATCHES);
   const [active, setActive] = useState<PayrollBatch | null>(null);
@@ -582,6 +590,39 @@ export function PayrollView() {
             ? "Syncing your private balance…"
             : null;
   const canRun = !blocker && validRows.length > 0 && plan.shortfall === 0n && !running;
+
+  // The list as a run, to match it against the one sent for approval. Only while approvals are required.
+  const draftSchedule = loaded && fromSchedule ? fromSchedule : undefined;
+  const draftRun = useMemo(
+    () =>
+      approvals.required && address && pool && validRows.length > 0
+        ? newBatch({
+            title: title.trim() || "Payroll",
+            chainId: network.chainId,
+            pool,
+            asset,
+            employer: address,
+            relay: relayOn,
+            rows: parsed.rows,
+            schedule: draftSchedule,
+          })
+        : null,
+    [approvals.required, address, pool, validRows.length, title, network.chainId, asset, relayOn, parsed.rows, draftSchedule]
+  );
+  const draftAsk = approvals.askForDraft(draftRun);
+  const draftApproval = draftAsk?.ask.reply ? { salt: draftAsk.ask.salt, reply: draftAsk.ask.reply } : undefined;
+  const draftCheck = useApprovalCheck(approvals, draftAsk?.ask.batch ?? null, draftApproval);
+  const draftState = approvalState(draftAsk?.ask ?? null, draftAsk?.matches ?? false, draftAsk?.matches ? draftCheck : null, Boolean(draftApproval));
+  /** The list is exactly what a listed approver signed, and it hasn't expired. */
+  const draftApproved = approvals.required && draftAsk?.matches === true && draftCheck?.ok === true;
+  const needsApproval = approvals.required && !draftApproved;
+  const canAsk =
+    isConnected && Boolean(pool) && validRows.length > 0 && !namesPending && !(loaded && (wrongAsset || capOver > 0n)) && !running;
+
+  // A paused run and its approval: kept with the run, or asked for again.
+  const runAsk = active ? approvals.askForRun(active.id) : null;
+  const runApproval = runAsk?.reply ? { salt: runAsk.salt, reply: runAsk.reply } : active?.approval;
+  const runCheck = useApprovalCheck(approvals, active, runApproval);
 
   async function execute(batch: PayrollBatch) {
     if (!address || !pool) return;
@@ -660,8 +701,11 @@ export function PayrollView() {
         waitForTx: (h: Hex) => waitForTx(h, undefined, runClient),
         onUpdate: (b) => setActive(b),
         shouldStop: () => stopRef.current,
+        // approvals on: nothing new is proven or sent without a listed approver's signature on this run
+        ...(approvals.gate ? { approval: approvals.gate } : {}),
       });
       setActive({ ...done });
+      if (done.status === "done" && approvals.on) void approvals.cancelAsk(done.id).catch(() => undefined);
       if (done.status === "done") {
         if (done.rows.some((r) => r.status === "paid")) countPerson("payroll", address, network.testnet);
         // How many and where, never amounts or names.
@@ -704,17 +748,28 @@ export function PayrollView() {
           return;
         }
       }
-      batch = newBatch({
-      title: title.trim() || "Payroll",
-      chainId: network.chainId,
-      pool,
-      asset,
-      employer: address,
-      relay: relayOn,
-      rows: parsed.rows,
-      schedule: loaded && fromSchedule ? fromSchedule : undefined,
-      });
+      if (approvals.required) {
+        // The run that pays is the one the approver signed, never a fresh copy of the list.
+        const approved = draftAsk?.ask;
+        if (!draftApproved || !approved?.reply) {
+          setStartError("This run needs an approval before anything is sent.");
+          return;
+        }
+        batch = { ...approved.batch, relay: relayOn, approval: { salt: approved.salt, reply: approved.reply } };
+      } else {
+        batch = newBatch({
+          title: title.trim() || "Payroll",
+          chainId: network.chainId,
+          pool,
+          asset,
+          employer: address,
+          relay: relayOn,
+          rows: parsed.rows,
+          schedule: loaded && fromSchedule ? fromSchedule : undefined,
+        });
+      }
       if (!demo) await saveBatch(batch);
+      if (batch.approval) await approvals.cancelAsk(batch.id).catch(() => undefined);
     } catch {
       setStartError("Couldn't save this run in the browser, so nothing was paid. Free up some space or leave private browsing, then try again.");
       return;
@@ -725,6 +780,70 @@ export function PayrollView() {
     track("payroll_run_started", { people: batch.rows.length, chainId: batch.chainId, relay: batch.relay && relayAvailable });
     if (batch.scheduleId) track("schedule_run", { people: batch.rows.length, chainId: batch.chainId });
     await execute(batch);
+  }
+
+  /** Approvals: keep the list as a run and make the link for an approver. Nothing is paid. */
+  async function askForApproval() {
+    if (!address || !pool || !canAsk || startGate.current) return;
+    startGate.current = true;
+    setStarting(true);
+    setStartError(null);
+    try {
+      // the approver signs the Gloam addresses the names hold now
+      const changes = await names.confirm(parsed.rows);
+      if (changes.length) {
+        setStartError(nameChangeMessage(changes));
+        return;
+      }
+      await approvals.ask(
+        newBatch({
+          title: title.trim() || "Payroll",
+          chainId: network.chainId,
+          pool,
+          asset,
+          employer: address,
+          relay: relayOn,
+          rows: parsed.rows,
+          schedule: loaded && fromSchedule ? fromSchedule : undefined,
+        }),
+        "draft"
+      );
+    } catch {
+      setStartError("Couldn't save the request in this browser. Free up some space or leave private browsing, then try again.");
+    } finally {
+      startGate.current = false;
+      setStarting(false);
+    }
+  }
+
+  const [askingRun, setAskingRun] = useState(false);
+  /** A paused run asking again (its approval expired, or approvals came on after it started). */
+  async function askForRun(b: PayrollBatch) {
+    if (askingRun) return;
+    setAskingRun(true);
+    try {
+      // only what the approval covers: the run's payment records stay with the run
+      await approvals.ask(
+        {
+          ...b,
+          rows: b.rows.map((r) => ({
+            id: r.id,
+            name: r.name,
+            recipient: r.recipient,
+            kind: r.kind,
+            amount: r.amount,
+            status: "queued" as const,
+            ...(r.payName ? { payName: r.payName } : {}),
+            ...(r.note ? { note: r.note } : {}),
+          })),
+        },
+        "run"
+      );
+    } catch {
+      setRunError("Couldn't save the request in this browser. Try again.");
+    } finally {
+      setAskingRun(false);
+    }
   }
 
   /** Run now: put the schedule's list in the normal run flow, linked so the cap applies. */
@@ -994,6 +1113,9 @@ export function PayrollView() {
             <dl className="mt-5 divide-y divide-line border-y border-line text-[13.5px]">
               <Line k="Paid" v={`${paid.length} of ${b.rows.length}`} />
               <Line k="Sent by" v={b.relay ? "Gloam, wallet hidden" : "Your wallet"} />
+              {approvals.on && b.approval?.reply.decision === "approve" && (
+                <Line k="Approved by" v={approvals.labelFor(b.approval.reply.approver)} />
+              )}
               {runSched && (
                 <Line
                   k="Schedule"
@@ -1026,6 +1148,22 @@ export function PayrollView() {
                   Add {opt.symbol} privately
                 </Link>
                 , then resume.
+              </div>
+            )}
+
+            {approvals.required && !done && !running && remaining > 0 && (
+              <div className="mt-4">
+                <ApprovalBox
+                  approvals={approvals}
+                  state={approvalState(runAsk, true, runCheck, Boolean(runApproval))}
+                  ask={runAsk}
+                  check={runCheck}
+                  actions
+                  asking={askingRun}
+                  onAsk={() => void askForRun(b)}
+                  copied={copied}
+                  onCopy={copy}
+                />
               </div>
             )}
 
@@ -1120,6 +1258,39 @@ export function PayrollView() {
 
   return (
     <div className="space-y-5 lg:space-y-6">
+      {approvals.linkResult && (
+        <div
+          role="status"
+          className={`flex items-start gap-2.5 rounded-[14px] px-4 py-3 text-[13px] leading-relaxed ${
+            approvals.linkResult.ok ? "bg-sealed-soft text-sealed" : "bg-warn-soft text-warn"
+          }`}
+        >
+          <Icon name={approvals.linkResult.ok ? "check" : "alert"} className="mt-0.5 h-4 w-4 shrink-0" />
+          <span className="min-w-0 flex-1 break-words">{approvals.linkResult.message}</span>
+          {approvals.linkResult.source === "run" &&
+            batches.some((x) => x.id === approvals.linkResult?.runId) && (
+              <button
+                type="button"
+                onClick={() => {
+                  const run = batches.find((x) => x.id === approvals.linkResult?.runId);
+                  if (run) setActive(run);
+                  approvals.clearLinkResult();
+                }}
+                className="-my-1 shrink-0 font-medium underline underline-offset-2"
+              >
+                Open the run
+              </button>
+            )}
+          <button
+            type="button"
+            onClick={approvals.clearLinkResult}
+            aria-label="Dismiss"
+            className="-my-2 -mr-2 grid h-9 w-9 shrink-0 place-items-center rounded-full hover:bg-black/5 dark:hover:bg-white/5"
+          >
+            <Icon name="x" className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
       {!bannerHidden && dueItems.length > 0 && (
         <DueBanner
           items={dueItems}
@@ -1592,8 +1763,51 @@ export function PayrollView() {
               </label>
             )}
 
+            {approvals.required && validRows.length > 0 && isConnected && (
+              <div className="mt-4">
+                <ApprovalBox
+                  approvals={approvals}
+                  state={draftState}
+                  ask={draftAsk?.ask ?? null}
+                  check={draftAsk?.matches ? draftCheck : null}
+                  actions={false}
+                  copied={copied}
+                  onCopy={copy}
+                />
+              </div>
+            )}
+
             <div className="mt-5">
-              {validRows.length > 0 && plan.shortfall > 0n && isConnected ? (
+              {needsApproval && validRows.length > 0 && isConnected ? (
+                draftState === "waiting" && draftAsk ? (
+                  <button
+                    type="button"
+                    onClick={() => void copy("approval-link", askLink(draftAsk.ask))}
+                    className="btn btn-ink btn-lg btn-block"
+                  >
+                    <Icon name={copied === "approval-link" ? "check" : "link"} />
+                    {copied === "approval-link" ? "Copied" : "Copy approval link"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!canAsk || starting || draftState === "checking"}
+                    onClick={() => void askForApproval()}
+                    className="btn btn-ink btn-lg btn-block"
+                  >
+                    {starting ? (
+                      <>
+                        <Spinner className="h-4 w-4" />
+                        Saving…
+                      </>
+                    ) : draftState === "none" ? (
+                      "Ask for approval"
+                    ) : (
+                      "Ask again"
+                    )}
+                  </button>
+                )
+              ) : validRows.length > 0 && plan.shortfall > 0n && isConnected ? (
                 <Link href="/app/vault?tab=shield" className="btn btn-ink btn-lg btn-block">
                   Add {formatAssetAmountExact(plan.shortfall, asset)} {token.symbol} privately
                 </Link>
@@ -1663,6 +1877,7 @@ export function PayrollView() {
               onNew={newScheduleFromDraft}
             />
           )}
+          {approvals.on && pool && <ApprovalsCard approvals={approvals} payer={address} />}
 
           {batches.length > 0 && (
             <section className="gl-card max-sm:p-5 sm:p-6">

@@ -332,7 +332,7 @@ await test("approvers: on at once from none, every later change waits a day", as
 await test("approvers and asks are kept sealed in this browser, per account", async () => {
   const run = runFor(payer.address, [10n]);
   await Store.setApprovers(listed);
-  await Store.saveAsk({ batch: run, salt: A.newSalt(), askedAt: Date.now(), withLines: false });
+  await Store.saveAsk({ batch: run, source: "draft", salt: A.newSalt(), askedAt: Date.now(), withLines: false });
   const raw = globalThis.localStorage.getItem(Store.STORE_KEY) ?? "";
   assert.ok(raw.length > 0, "stored");
   assert.equal(raw.includes(approver.address.slice(2)), false, "approvers are sealed");
