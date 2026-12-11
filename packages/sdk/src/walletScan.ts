@@ -84,6 +84,8 @@ export interface WalletScanEvents {
   transfers: TransferEvent[];
   unshields: UnshieldEvent[];
   memos?: MemoEvent[];
+  /** The retired sealed trade's spends (old vaults): they spend a note and insert two leaves. */
+  sealedSwaps?: TransferEvent[];
 }
 
 export interface WalletScanParams {
@@ -105,7 +107,10 @@ export interface WalletScanParams {
   /**
    * Notes the account already holds (random ones from before wallet notes, on
    * the device or in the backup). Their spends are followed like a found note's,
-   * so a derived change made from a random note is found too.
+   * so a derived change made from a random note is found too. A known note
+   * spent before wallet notes were on has a random change, which the scan can't
+   * tell from an unread derived one: it shows in `unread`, so drop the ones you
+   * hold.
    */
   known?: readonly { secret: Hex; amount: bigint; asset: Address }[];
   /**
@@ -204,6 +209,8 @@ export async function scanWalletNotes(p: WalletScanParams): Promise<WalletScanRe
   for (const t of events.transfers) transfersBy.set(low(t.nullifier), t);
   const unshieldsBy = new Map<string, UnshieldEvent>();
   for (const u of events.unshields) unshieldsBy.set(low(u.nullifier), u);
+  const sealedBy = new Map<string, TransferEvent>();
+  for (const t of events.sealedSwaps ?? []) sealedBy.set(low(t.nullifier), t);
   const shieldsByTx = new Map<string, ShieldEvent[]>();
   const shieldsByFrom = new Map<string, ShieldEvent[]>();
   for (const s of events.shields) {
@@ -341,6 +348,13 @@ export async function scanWalletNotes(p: WalletScanParams): Promise<WalletScanRe
         )
       )) as [Rec, Rec];
       splits.push({ parent: r, outs, memos: memosBy.get(low(t.commitments[0])) ?? [], tx: t.tx });
+      continue;
+    }
+    const sealed = sealedBy.get(nk);
+    if (sealed) {
+      // spent by the retired sealed trade: its outputs were never the scan's to find
+      r.spentBy = "transfer";
+      r.spentTx = sealed.tx;
       continue;
     }
     const u = unshieldsBy.get(nk);
@@ -492,8 +506,9 @@ function leafIndices(events: WalletScanEvents): Map<string, number> {
     out.set(low(s.commitment), s.leafIndex);
     if (s.block !== undefined && s.logIndex !== undefined) ins.push({ block: s.block, li: s.logIndex, shield: s });
   }
-  if (events.transfers.some((t) => t.block === undefined || t.logIndex === undefined)) return out;
-  for (const t of events.transfers) ins.push({ block: t.block!, li: t.logIndex!, transfer: t });
+  const pairs = [...events.transfers, ...(events.sealedSwaps ?? [])];
+  if (pairs.some((t) => t.block === undefined || t.logIndex === undefined)) return out;
+  for (const t of pairs) ins.push({ block: t.block!, li: t.logIndex!, transfer: t });
   ins.sort((a, b) => (a.block === b.block ? a.li - b.li : a.block < b.block ? -1 : 1));
   let next: number | null = ins.length && ins[0]!.transfer ? null : 0;
   for (const i of ins) {
@@ -513,6 +528,7 @@ const POOL_EVENTS_ABI = parseAbi([
   "event Shielded(bytes32 indexed commitment, address indexed asset, uint256 amount, uint256 leafIndex, address indexed from)",
   "event Transferred(bytes32 indexed nullifier, bytes32[2] newCommitments)",
   "event Unshielded(bytes32 indexed nullifier, address indexed asset, address indexed to, uint256 amount)",
+  "event SealedSwapped(bytes32 indexed nullifier, address indexed assetIn, address indexed assetOut, bytes32 newCommitmentOut, bytes32 newCommitmentChange)",
 ]);
 const WANTED = new Set(POOL_EVENTS_ABI.map((e) => low(toEventSelector(e))));
 
@@ -528,7 +544,7 @@ export async function readWalletScanEvents(
     ...(p.chunkSize !== undefined ? { chunkSize: p.chunkSize } : {}),
     ...(p.concurrency !== undefined ? { concurrency: p.concurrency } : {}),
   });
-  const out: WalletScanEvents & { toBlock: bigint } = { shields: [], transfers: [], unshields: [], memos: [], toBlock };
+  const out: WalletScanEvents & { toBlock: bigint } = { shields: [], transfers: [], unshields: [], memos: [], sealedSwaps: [], toBlock };
   for (const log of logs as Log[]) {
     if (log.removed || low(log.address ?? p.pool) !== low(p.pool)) continue;
     const t0 = log.topics?.[0];
@@ -545,6 +561,8 @@ export async function readWalletScanEvents(
       out.transfers.push({ nullifier: ev.args.nullifier, commitments: [ev.args.newCommitments[0], ev.args.newCommitments[1]], ...meta });
     } else if (ev.eventName === "Unshielded") {
       out.unshields.push({ nullifier: ev.args.nullifier, asset: ev.args.asset, to: ev.args.to, amount: ev.args.amount, ...meta });
+    } else if (ev.eventName === "SealedSwapped") {
+      out.sealedSwaps!.push({ nullifier: ev.args.nullifier, commitments: [ev.args.newCommitmentOut, ev.args.newCommitmentChange], ...meta });
     }
   }
   if (p.board) {

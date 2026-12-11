@@ -476,7 +476,8 @@ export async function rebuildFromChain(
   return {
     added,
     found: scan.unspent.length,
-    unread: scan.unread.length,
+    // a change this browser holds is not unread (a note spent before wallet notes has a random one)
+    unread: scan.unread.filter((u) => !held.has(u.commitment.toLowerCase())).length,
     received: scan.notes.filter((n) => n.origin === "received").length,
   };
 }
