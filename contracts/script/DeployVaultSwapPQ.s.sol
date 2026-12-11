@@ -37,14 +37,14 @@ interface ISafeOwners {
 
 /**
  * Private swaps on the post-quantum vaults. The routers are the next swap routers
- * (GloamVaultSwapV4c on Robinhood Chain, Base, Ethereum and Elysium, GloamVaultSwapTempo2
- * on Tempo), their source as the next router's (with the review of 10 December 2026: an
+ * (GloamVaultSwapV4c on Robinhood Chain, Base, Ethereum, Elysium and BNB Chain,
+ * GloamVaultSwapTempo2 on Tempo), their source as the next router's (with the review of 10 December 2026: an
  * exit never pays GloamProofStage), bound to each chain's post-quantum vault
  * (deployments/pq-plan.json, pqVault) instead of the old one, and owned by the Gloam Owner
  * Safe where that Safe is deployed (pqOwnerOf). Before anything is sent, checkVault reads
  * the vault and refuses one whose proof checks are not in front of the plan's post-quantum
  * verifiers (pqVerifiers), or whose cash-out fee or fee recipient is not the plan's. Everything else is DeployVaultSwapV4c's,
- * which this script extends: the treasury, the PoolManager, WETH (WHYPE on Elysium), every
+ * which this script extends: the treasury, the PoolManager, WETH (WHYPE on Elysium, WBNB on BNB Chain), every
  * pool list and the checks on them. A swap's
  * call carries an unshield proof of about 150 KB, so it goes through GloamProofStage
  * (part of that proof written first, then forward()), which must already be on the chain.
@@ -65,6 +65,13 @@ interface ISafeOwners {
  * Tempo: add --network tempo to both. Base: a dry run also needs --sender with any address
  * that holds ETH there (forge charges Base's L1 data fee to the sender, and its default
  * sender has none); with DEPLOYER_PK set the deployer is the sender.
+ *
+ * BNB Chain, from a wallet that signs each transaction itself (no key in the environment):
+ *
+ *   DEPLOYER=0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8 forge script script/DeployVaultSwapPQ.s.sol \
+ *     --rpc-url https://bsc-rpc.publicnode.com --interactives 1 \
+ *     --sender 0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8 --broadcast --slow
+ *
  * With neither DEPLOYER_PK nor DEPLOYER set it is a
  * dry run: every check runs and the deploy is simulated through the factory, nothing is
  * sent. On a chain where the router is already deployed it reads it back and sends
@@ -87,7 +94,7 @@ contract DeployVaultSwapPQ is DeployerBroadcast, DeployVaultSwapV4c {
     /// GloamProofStage, the same address on every chain (script/DeployProofStage.s.sol).
     address public constant PROOF_STAGE = 0x2c00706190Ea23f8c56Fe6f8706e83b5F9D177d2;
     /// The Gloam Owner Safe (Safe 1.5.0, 2 of 3), at this address on Robinhood Chain, Tempo,
-    /// Base and Ethereum. Not deployed on Elysium.
+    /// Base, Ethereum and BNB Chain. Not deployed on Elysium.
     address public constant OWNER_SAFE = 0x8E74b2b85b40f36771f92392b42BBaeacDC75507;
     /// pathUSD on Tempo: the asset the read-back's escrow check uses there.
     address internal constant PATH_USD = 0x20C0000000000000000000000000000000000000;
@@ -105,6 +112,7 @@ contract DeployVaultSwapPQ is DeployerBroadcast, DeployVaultSwapV4c {
         if (chainId == 8453) return "base-mainnet";
         if (chainId == 1) return "ethereum-mainnet";
         if (chainId == 99901) return "elysium-mainnet";
+        if (chainId == 56) return "bnb-mainnet";
         revert("no post-quantum swap router on this chain");
     }
 
@@ -121,7 +129,7 @@ contract DeployVaultSwapPQ is DeployerBroadcast, DeployVaultSwapV4c {
     /// deployed, the owner wallet (DeployVaultSwapV4c's OWNER), which runs Elysium's vault
     /// guard too. Zero on Tempo: GloamVaultSwapTempo2 has no owner.
     function pqOwnerOf(uint256 chainId) public pure returns (address) {
-        if (chainId == 4663 || chainId == 8453 || chainId == 1) return OWNER_SAFE;
+        if (chainId == 4663 || chainId == 8453 || chainId == 1 || chainId == 56) return OWNER_SAFE;
         if (chainId == 99901) return OWNER;
         if (chainId == 4217) return address(0);
         revert("no post-quantum swap router on this chain");
