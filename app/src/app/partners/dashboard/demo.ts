@@ -32,15 +32,18 @@ function sourceTotals(counts: Partial<Record<ActivityKind, number>> = {}, usd = 
   };
 }
 
-function account(): PartnerAccount {
+function account(fresh = false): PartnerAccount {
   const now = Date.now();
   return {
     id: "ptn_demo",
     owner: WALLET,
     name: "Acme Pay",
-    website: "https://acmepay.example",
+    website: fresh ? null : "https://acmepay.example",
+    x: fresh ? null : "acmepay",
+    logo: null,
     payout: { robinhood: WALLET },
-    fees: { privatePaymentCents: 5, cashoutBps: 25, depositBps: 0 },
+    fees: fresh ? { privatePaymentCents: 0, cashoutBps: 0, depositBps: 0 } : { privatePaymentCents: 5, cashoutBps: 25, depositBps: 0 },
+    feeTo: fresh ? {} : { robinhood: "gloamr1.demo", base: "gloamr1.demo" },
     approvedName: "Acme Pay",
     nameAwaitingApproval: false,
     createdAt: now - 30 * DAY,
@@ -170,7 +173,13 @@ function stats(fresh: boolean, tier: "mainnet" | "testnet", n = 14): Stats {
       private_swap: kind(0, 0, 0),
     },
     bySource: { api: sourceTotals({ private_payment: pp, cash_out: co, deposit: dep }, vol), link: sourceTotals(), chain: sourceTotals() },
-    byNetwork: {},
+    byNetwork: fresh
+      ? {}
+      : {
+          robinhood: { private_payment: Math.round(pp * 0.7), cash_out: Math.round(co * 0.6), deposit: Math.round(dep * 0.6), private_swap: 0 },
+          base: { private_payment: pp - Math.round(pp * 0.7), cash_out: co - Math.round(co * 0.6), deposit: dep - Math.round(dep * 0.6), private_swap: 0 },
+        },
+    byNetworkValue: fresh || testnet ? {} : { robinhood: { volumeUsd: vol * 0.6, unpriced: 0 }, base: { volumeUsd: vol * 0.4, unpriced: 0 } },
     byAsset: fresh || testnet
       ? []
       : [
@@ -193,7 +202,7 @@ export async function demoPortal<T>(path: string, init: { method?: string; body?
   const method = init.method ?? "GET";
   await new Promise((r) => setTimeout(r, 250));
   const p = path.split("?")[0];
-  if (p === "/session") return { wallet: WALLET, partner: account() } as T;
+  if (p === "/session") return { wallet: WALLET, partner: account(fresh) } as T;
   if (p === "/stats") {
     const q = new URLSearchParams(path.split("?")[1] ?? "");
     const n = Number(q.get("days"));
@@ -209,6 +218,7 @@ export async function demoPortal<T>(path: string, init: { method?: string; body?
     } as T;
   }
   if (p === "/link-codes" && method === "GET") return { codes: codes(fresh), maxLive: 20 } as T;
-  if (p === "/account") return { partner: account() } as T;
+  if (p === "/account") return { partner: { ...account(fresh), ...((init.body ?? {}) as Partial<PartnerAccount>), logo: null } } as T;
+  if (p === "/logo") return { partner: account(fresh), found: false } as T;
   return {} as T;
 }
