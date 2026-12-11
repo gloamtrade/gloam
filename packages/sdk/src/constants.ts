@@ -7,6 +7,7 @@ import type { HistoryRpc, LogCanary } from "./rpc.js";
 import { pqVaultFor } from "./pq.js";
 import { PROOF_STAGE_ADDRESS } from "./proofStage.js";
 import {
+  ELYSIUM_MAINNET_CLOAK,
   ELYSIUM_MAINNET_KNTQ,
   ELYSIUM_NATIVE_CURRENCY,
   ELYSIUM_TESTNET_CHAIN_ID,
@@ -489,7 +490,8 @@ export function elysiumMainnetChain(cfg: ElysiumMainnet | null = elysiumMainnetC
  * Elysium mainnet pool assets: USDC (500 per deposit, 25,000 in total, in USDC's
  * own decimals), native HYPE (12 / 600) and KNTQ (1,400 / 70,000), the limits
  * the vault has held since 12 November 2026 (old vault and post-quantum vault
- * alike). readDepositLimit reads the live value.
+ * alike), and CLOAK (10,000,000 / 100,000,000, read on the post-quantum vault on
+ * 11 December 2026). readDepositLimit reads the live value.
  */
 export function elysiumMainnetAssets(cfg: ElysiumMainnet | null = elysiumMainnetConfig()): GloamAsset[] {
   if (!cfg) return [];
@@ -497,6 +499,7 @@ export function elysiumMainnetAssets(cfg: ElysiumMainnet | null = elysiumMainnet
     { symbol: "USDC", address: cfg.usdc, decimals: cfg.usdcDecimals, depositLimit: { perDeposit: units(500n, cfg.usdcDecimals), total: units(25_000n, cfg.usdcDecimals) } },
     { symbol: "HYPE", address: NATIVE_ASSET, decimals: 18, depositLimit: { perDeposit: units(12n, 18), total: units(600n, 18) } },
     { symbol: "KNTQ", address: ELYSIUM_MAINNET_KNTQ, decimals: 18, depositLimit: { perDeposit: units(1_400n, 18), total: units(70_000n, 18) } },
+    { symbol: "CLOAK", address: ELYSIUM_MAINNET_CLOAK, decimals: 18, depositLimit: { perDeposit: units(10_000_000n, 18), total: units(100_000_000n, 18) } },
   ];
 }
 
