@@ -294,6 +294,7 @@ export async function sweepReceivedNote(params: SweepParams): Promise<SweepResul
     secretHex: note.secret,
     amountInWei: amount,
     amountPayWei: amount,
+    toSelf: true,
     asset: note.asset,
     path,
     prove: params.prove,

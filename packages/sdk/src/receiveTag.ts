@@ -412,8 +412,11 @@ function padSealed(raw: Uint8Array): Uint8Array {
   return out;
 }
 
-async function aesSeal(aes: WebCryptoKey, plaintext: string): Promise<{ iv: Uint8Array; cipher: Uint8Array }> {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
+async function aesSeal(aes: WebCryptoKey, plaintext: string, ivIn?: Uint8Array): Promise<{ iv: Uint8Array; cipher: Uint8Array }> {
+  if (ivIn !== undefined && ivIn.length !== 12) throw new Error("A ticket's IV is 12 bytes.");
+  // Every seal has its own AES key (a fresh ephemeral P-256 key, and a fresh ML-KEM
+  // encapsulation), so the IV only has to look random: a caller may supply one.
+  const iv = ivIn ? Uint8Array.from(ivIn) : crypto.getRandomValues(new Uint8Array(12));
   const cipher = new Uint8Array(
     await crypto.subtle.encrypt({ name: "AES-GCM", iv: buf(iv) }, aes, buf(padSealed(new TextEncoder().encode(plaintext))))
   );
@@ -424,8 +427,13 @@ async function aesSeal(aes: WebCryptoKey, plaintext: string): Promise<{ iv: Uint
  * Seal a ticket (any string, usually a gloam1. note package) so only `tag`'s
  * owner can open it: with ML-KEM-768 and P-256 to a gloamr2 tag, with P-256 to
  * a gloamr1 tag.
+ *
+ * `opts.iv` (12 bytes) replaces the random IV. The AES key is new for every
+ * seal, so any IV is safe; wallet notes put the payer's change amount there,
+ * masked so only the payer's wallet can read it (changeMemoIv). It must still
+ * look random to everyone else.
  */
-export async function sealToReceiveTag(plaintext: string, tag: string): Promise<string> {
+export async function sealToReceiveTag(plaintext: string, tag: string, opts: { iv?: Uint8Array } = {}): Promise<string> {
   const keys = tagKeys(tag);
   if (!keys) {
     assertReceiveTag(tag, "The receive tag");
@@ -437,14 +445,38 @@ export async function sealToReceiveTag(plaintext: string, tag: string): Promise<
     const ecdh = await ecdhBits(ephem.privateKey, await importPoint(keys.point));
     const { cipherText, sharedSecret } = ml_kem768.encapsulate(keys.mlkem);
     const aes = await hybridAesKey(sharedSecret, ecdh, ephemPoint, keys.point, cipherText);
-    const { iv, cipher } = await aesSeal(aes, plaintext);
+    const { iv, cipher } = await aesSeal(aes, plaintext, opts.iv);
     return SEALED_TICKET_PREFIX + b64urlEncode(concat(Uint8Array.from(PQ_TICKET_MARK), ephemPoint, cipherText, iv, cipher));
   }
   const ephemSpki = new Uint8Array(await crypto.subtle.exportKey("spki", ephem.publicKey));
   const aes = await ecdhAesKey(ephem.privateKey, await importPublic(spkiOf(keys.point)));
-  const { iv, cipher } = await aesSeal(aes, plaintext);
+  const { iv, cipher } = await aesSeal(aes, plaintext, opts.iv);
   const len = Uint8Array.of((ephemSpki.length >> 8) & 0xff, ephemSpki.length & 0xff);
   return SEALED_TICKET_PREFIX + b64urlEncode(concat(len, ephemSpki, iv, cipher));
+}
+
+/**
+ * The 12-byte IV of a sealed ticket (gloam2t.…), read without opening it, or
+ * null when it is no ticket. Anyone can read it: it is in the clear on the memo
+ * board. See sealToReceiveTag's `opts.iv`.
+ */
+export function sealedTicketIv(sealed: string): Uint8Array | null {
+  const s = typeof sealed === "string" ? sealed.trim() : "";
+  if (!s.startsWith(SEALED_TICKET_PREFIX)) return null;
+  let raw: Uint8Array;
+  try {
+    raw = b64urlDecode(s.slice(SEALED_TICKET_PREFIX.length));
+  } catch {
+    return null;
+  }
+  if (raw.length < 2 + 12 + 16) return null;
+  if (raw[0] === PQ_TICKET_MARK[0] && raw[1] === PQ_TICKET_MARK[1]) {
+    const at = 2 + P256_POINT_LENGTH + MLKEM_CIPHERTEXT_LENGTH;
+    return raw.length >= at + 12 + 16 ? raw.slice(at, at + 12) : null;
+  }
+  const ephemLen = (raw[0]! << 8) | raw[1]!;
+  const at = 2 + ephemLen;
+  return raw.length >= at + 12 + 16 ? raw.slice(at, at + 12) : null;
 }
 
 async function aesOpen(aes: WebCryptoKey, iv: Uint8Array, cipher: Uint8Array): Promise<string> {

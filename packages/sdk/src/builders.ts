@@ -311,6 +311,8 @@ export interface PrivateSendIntentParams {
    * is random and the payment needs a full claim link.
    */
   paySeed?: `0x${string}`;
+  /** The payment stays with the sender (a sweep, a move): see buildTransferWitness's toSelf. */
+  toSelf?: boolean;
 }
 
 export interface PrivateSendIntent extends GloamIntent<"private_send"> {
@@ -334,6 +336,9 @@ export async function buildPrivateSendIntent(
     asset,
     path: params.path,
     ...(params.paySeed ? { paySeed: params.paySeed } : {}),
+    ...(params.toSelf ? { toSelf: true } : {}),
+    // the vault the caller named, for a note secret source (one left to the default may look it up itself)
+    ...(params.poolAddress ? { chainId, pool: params.poolAddress } : {}),
   });
   if (w.blocker) throw new Error(w.blocker);
   const { proofBytes } = await params.prove(w.circomInput);

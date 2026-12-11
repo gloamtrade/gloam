@@ -8,6 +8,7 @@ import type { Address, Hex } from "viem";
 import {
   noteCommitmentPoseidon,
   noteNullifierPoseidon,
+  noteSecretFor,
   randomSecretField,
 } from "./note.js";
 import type { PoseidonMerklePath } from "./merkle.js";
@@ -122,6 +123,15 @@ export async function buildTransferWitness(args: {
    * payment fits a short claim link. Left out, the secret is drawn at random as before.
    */
   paySeed?: Hex;
+  /**
+   * The first output stays with the sender (a cash-out split, a move to a fresh
+   * note, a sweep). With a note secret source set (setNoteSecretSource), its
+   * secret then comes from the source like the change's. Ignored with paySeed.
+   */
+  toSelf?: boolean;
+  /** The note's chain and vault, for a note secret source. Optional: a source may look them up from the note. */
+  chainId?: number;
+  pool?: Address;
 }): Promise<TransferWitness> {
   const asset = args.asset ?? NATIVE_ASSET;
   const amountChange = args.amountIn - args.amountPay;
@@ -135,8 +145,16 @@ export async function buildTransferWitness(args: {
   const nullifier = await noteNullifierPoseidon(secretIn, commitmentIn);
   const commitmentMatches = commitmentIn === args.path.leaf;
 
-  const secretPay = args.paySeed ? seedFromHex(args.paySeed) : await randomSecretField();
-  const secretChange = await randomSecretField();
+  // With no note secret source set, both come at random as before. With one, the
+  // change (and a first output that stays with the sender) is made from the
+  // spent note's nullifier, which the vault takes once.
+  const at = { kind: "output" as const, spent: nullifier, chainId: args.chainId, pool: args.pool };
+  const secretPay = args.paySeed
+    ? seedFromHex(args.paySeed)
+    : args.toSelf
+      ? await noteSecretFor({ ...at, k: 0 })
+      : await randomSecretField();
+  const secretChange = await noteSecretFor({ ...at, k: 1 });
   const newCommitment0 = await noteCommitmentPoseidon(secretPay, args.amountPay, asset);
   const newCommitment1 = await noteCommitmentPoseidon(secretChange, amountChange, asset);
   const nullifierPay = await noteNullifierPoseidon(secretPay, newCommitment0);

@@ -5,7 +5,7 @@
  */
 
 import type { Address, Hex } from "viem";
-import { NATIVE_ASSET } from "./constants.js";
+import { FIELD_PRIME, NATIVE_ASSET } from "./constants.js";
 import {
   fieldToHex,
   hexToField,
@@ -48,11 +48,70 @@ export async function noteNullifierPoseidon(
   return poseidon2(secret, commitment);
 }
 
+// ── where a new note's secret comes from ─────────────────────────────────────
+
+/**
+ * What a new note's secret is for, so a source can make it again later.
+ *
+ *   deposit  a note added from outside the vault (a deposit, a move into a new
+ *            vault): the source hands out its next index for that vault.
+ *   output   output `k` of the spend of the note whose nullifier is `spent`.
+ *            The vault takes a nullifier once, so (spent, k) never repeats.
+ *            k = 0 is a private send's first output when it stays with the
+ *            sender (a cash-out split, a move, a sweep), 1 its change, 2 and 3
+ *            a private swap's refund and output notes.
+ */
+export type NoteSecretRequest =
+  | { kind: "deposit"; chainId: number; pool: Address }
+  | { kind: "output"; spent: bigint; k: number; chainId?: number; pool?: Address };
+
+/**
+ * Makes note secrets. With none set (the default), every secret is drawn at
+ * random, as before. A wallet-notes source (walletNoteSource) derives them from
+ * the wallet instead, so the wallet alone can find the notes again. `secret`
+ * returns null to fall back to a random secret.
+ */
+export interface NoteSecretSource {
+  secret(req: NoteSecretRequest): Promise<bigint | null>;
+}
+
+let secretSource: NoteSecretSource | null = null;
+
+/** Set (or with null, clear) where new note secrets come from in this process. One source at a time. */
+export function setNoteSecretSource(source: NoteSecretSource | null): void {
+  secretSource = source;
+}
+
+/** The source set now, or null when secrets are drawn at random. */
+export function noteSecretSource(): NoteSecretSource | null {
+  return secretSource;
+}
+
+/**
+ * A new note's secret: from the source when one is set and answers, else drawn
+ * at random. A source that throws (say, a wallet that now signs to a different
+ * key) stops the note being made.
+ */
+export async function noteSecretFor(req: NoteSecretRequest): Promise<bigint> {
+  const made = secretSource ? await secretSource.secret(req) : null;
+  if (made === null || made === undefined) return randomSecretField();
+  if (typeof made !== "bigint" || made <= 0n || made >= FIELD_PRIME) {
+    throw new Error("The note secret source gave a value outside the field.");
+  }
+  return made;
+}
+
+/**
+ * A note for `amount` of `asset`. `secret` (a field element) is for a caller
+ * that made one itself (noteSecretFor); left out, it is drawn at random.
+ */
 export async function makeBoundNotePoseidon(
   amount: bigint,
-  asset: Address = NATIVE_ASSET
+  asset: Address = NATIVE_ASSET,
+  secret?: bigint
 ): Promise<BoundNote> {
-  const secretField = await randomSecretField();
+  if (secret !== undefined && (secret <= 0n || secret >= FIELD_PRIME)) throw new Error("A note secret is a non-zero field element.");
+  const secretField = secret ?? (await randomSecretField());
   const commitmentField = await noteCommitmentPoseidon(secretField, amount, asset);
   const nullifierField = await noteNullifierPoseidon(secretField, commitmentField);
   return {
