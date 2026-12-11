@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Logo } from "@/components/Logo";
+import { PartnerMark } from "@/components/partners/PartnerMark";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { SealedField } from "@/components/ui/SealedField";
 import { Spinner } from "@/components/ui/Spinner";
@@ -23,6 +24,7 @@ import {
 import { Home } from "./Home";
 import { KeysPanel } from "./KeysPanel";
 import { LinksPanel } from "./LinksPanel";
+import { findLogo, Profile, xLooksRight } from "./Profile";
 import { Reports, TierSwitch } from "./Reports";
 import { SettingsPanel } from "./SettingsPanel";
 import { Field, Notice, shortAddr } from "./ui";
@@ -32,7 +34,7 @@ const PartnerEmailSignIn = dynamic(() => import("./PartnerEmailSignIn"), { ssr: 
 
 /** `removed`: Gloam removed this wallet's last account; it can make a new one. */
 type Session = { wallet: string; partner: PartnerAccount | null; removed?: { name: string; removedAt: number } | null };
-type Page = "home" | "keys" | "reports" | "payouts" | "links";
+type Page = "home" | "keys" | "reports" | "payouts" | "links" | "profile";
 
 /** id, label, the page's one-line lead (Home has its own welcome) */
 const PAGES: [Page, string, string][] = [
@@ -41,6 +43,7 @@ const PAGES: [Page, string, string][] = [
   ["reports", "Reports", "What your keys and links brought in, by day."],
   ["payouts", "Payouts", "Your fee, and the Gloam address where it arrives on each network."],
   ["links", "Links", "Put a code in a pay or swap link, and what people do from it counts to you."],
+  ["profile", "Profile", "Your app's name, site and X profile, and the logo that comes from them."],
 ];
 
 /** Where a page saved by the earlier portal (one long page with tabs) opens now. */
@@ -59,6 +62,15 @@ const LINKS: { href: string; label: string; icon: "support" | "docs" | "terms" }
 ];
 
 function NavIcon({ name }: { name: Page | "support" | "docs" | "terms" }) {
+  if (name === "profile") {
+    return (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden className="shrink-0">
+        <rect x="3.5" y="4.5" width="17" height="15" rx="3" stroke="currentColor" strokeWidth="1.6" />
+        <circle cx="9.5" cy="11" r="2.3" stroke="currentColor" strokeWidth="1.6" />
+        <path d="M6.2 16.5c.6-1.6 1.8-2.5 3.3-2.5s2.7.9 3.3 2.5M14.5 10h3M14.5 13.5h3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+    );
+  }
   const p = { stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden className="shrink-0">
@@ -94,25 +106,6 @@ function NavIcon({ name }: { name: Page | "support" | "docs" | "terms" }) {
       {name === "docs" && <path d="M6 4.5h8.5L18 8v11.5H6zM14 4.5V8.5h4M9 12.5h6M9 15.5h4" {...p} />}
       {name === "terms" && <path d="M6.5 4.5h11v15h-11zM9.5 8.5h5M9.5 11.5h5M9.5 14.5h3" {...p} />}
     </svg>
-  );
-}
-
-/** The partner's initials, for the account's mark: "Acme Pay" is AP. */
-function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  const two = words.length > 1 ? `${words[0]![0]}${words[1]![0]}` : (words[0] ?? "").slice(0, 2);
-  return two.toUpperCase() || "G";
-}
-
-function Avatar({ name, size = 32 }: { name: string; size?: number }) {
-  return (
-    <span
-      aria-hidden
-      className="grid shrink-0 place-items-center rounded-[10px] bg-foreground text-[12px] font-medium tracking-[0.02em] text-background"
-      style={{ width: size, height: size }}
-    >
-      {initials(name)}
-    </span>
   );
 }
 
@@ -289,16 +282,25 @@ function Onboard({
 }) {
   const [name, setName] = useState("");
   const [website, setWebsite] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [x, setX] = useState("");
+  /** "logo": the account is made, and its logo is being looked for on its X and site. */
+  const [busy, setBusy] = useState<false | "create" | "logo">(false);
   const [err, setErr] = useState<string | null>(null);
+  const xBad = !xLooksRight(x);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    setBusy(true);
+    if (xBad) return setErr("That is not an X handle. Use letters, digits and _, up to 15, like @yourapp.");
+    setBusy("create");
     setErr(null);
     try {
-      const r = await portal<{ partner: PartnerAccount }>("/account", { method: "PUT", body: { name, website } });
-      onDone(r.partner);
+      const r = await portal<{ partner: PartnerAccount }>("/account", { method: "PUT", body: { name, website, x } });
+      let partner = r.partner;
+      if (partner.website || partner.x) {
+        setBusy("logo");
+        partner = (await findLogo())?.partner ?? partner;
+      }
+      onDone(partner);
     } catch (e) {
       setErr(e instanceof PortalError ? e.message : "Could not create the account. Try again.");
     } finally {
@@ -312,7 +314,7 @@ function Onboard({
         <form onSubmit={submit} className="rounded-[12px] bg-panel p-6 sm:p-7">
           <p className="t-eyebrow tnum">Signed in as {shortAddr(wallet)}</p>
           <h1 className="t-display-m mt-2 text-foreground">Name your app</h1>
-          <p className="mt-2 text-[14px] leading-relaxed text-mute">It names your account. Keys and fees come next.</p>
+          <p className="mt-2 text-[14px] leading-relaxed text-mute">Your logo comes from your X profile or site. Keys and fees come next.</p>
           {removed && (
             <div className="mt-4">
               <Notice tone="warn">
@@ -334,8 +336,29 @@ function Onboard({
                 autoFocus
               />
             </Field>
-            <Field label="Website (optional)" htmlFor="ob-site">
-              <input id="ob-site" className="gl-input" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="https://" />
+            <Field label="Website" htmlFor="ob-site">
+              <input
+                id="ob-site"
+                className="gl-input"
+                inputMode="url"
+                autoComplete="url"
+                value={website}
+                onChange={(e) => setWebsite(e.target.value)}
+                placeholder="https://yourapp.com"
+              />
+            </Field>
+            <Field label="X profile" htmlFor="ob-x" hint={xBad ? <span className="text-danger">Not an X handle.</span> : undefined}>
+              <input
+                id="ob-x"
+                className="gl-input"
+                spellCheck={false}
+                autoCapitalize="off"
+                autoComplete="off"
+                aria-invalid={xBad}
+                value={x}
+                onChange={(e) => setX(e.target.value)}
+                placeholder="@yourapp"
+              />
             </Field>
           </div>
           {err && (
@@ -343,9 +366,9 @@ function Onboard({
               <Notice tone="danger">{err}</Notice>
             </div>
           )}
-          <button type="submit" disabled={busy || name.trim().length < 2} aria-busy={busy} className="btn btn-ink btn-lg btn-block mt-6">
+          <button type="submit" disabled={busy !== false || name.trim().length < 2} aria-busy={busy !== false} className="btn btn-ink btn-lg btn-block mt-6">
             {busy && <Spinner />}
-            {busy ? "Creating…" : "Create partner account"}
+            {busy === "create" ? "Creating…" : busy === "logo" ? "Finding your logo…" : "Create partner account"}
           </button>
           {!busy && name.trim().length < 2 && (
             <p className="mt-2 text-center text-[12.5px] text-mute">Name your app to create the account.</p>
@@ -502,7 +525,6 @@ function Dashboard({
 
   const activeKeys = (keys ?? []).filter((k) => k.revokedAt === null).length;
   const current = PAGES.find(([id]) => id === page) ?? PAGES[0]!;
-  const feesSet = partner.updatedAt !== partner.createdAt || partner.fees.privatePaymentCents + partner.fees.cashoutBps + partner.fees.depositBps > 0;
 
   const navItem = (id: Page, label: string, slim: boolean) => {
     const on = page === id;
@@ -573,7 +595,7 @@ function Dashboard({
         aria-label="Partner portal"
       >
         <div className={`mb-5 flex items-center gap-2.5 ${collapsed ? "flex-col" : "pl-1"}`}>
-          <Avatar name={partner.name} />
+          <PartnerMark name={partner.name} src={partner.logo?.url} />
           {!collapsed && (
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[14.5px] font-medium text-foreground" title={partner.name}>
@@ -603,7 +625,7 @@ function Dashboard({
       <header className="gl-mobilebar sticky top-0 z-40 border-b border-line bg-background/90 backdrop-blur-xl">
         <div className="flex h-14 items-center justify-between gap-2 px-4">
           <span className="flex min-w-0 items-center gap-2.5">
-            <Avatar name={partner.name} size={28} />
+            <PartnerMark name={partner.name} src={partner.logo?.url} size={28} />
             <span className="truncate text-[14px] font-medium text-foreground">{partner.name}</span>
           </span>
           <button
@@ -625,7 +647,7 @@ function Dashboard({
           <button type="button" aria-label="Close the menu" className="absolute inset-0 bg-black/30 backdrop-blur-[2px]" onClick={() => setDrawer(false)} />
           <div className="absolute inset-y-0 left-0 flex w-[min(300px,86vw)] flex-col border-r border-line bg-background px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 shadow-pop">
             <div className="mb-5 flex items-center gap-2.5 pl-1">
-              <Avatar name={partner.name} />
+              <PartnerMark name={partner.name} src={partner.logo?.url} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[14.5px] font-medium text-foreground">{partner.name}</span>
                 <span className="block text-[12px] text-mute">Gloam partner</span>
@@ -672,7 +694,7 @@ function Dashboard({
           <div className="min-w-0">
             {page === "home" && (
               <Home
-                name={partner.name}
+                partner={partner}
                 wallet={session.wallet}
                 stats={stats}
                 statsLoading={statsLoading}
@@ -680,11 +702,13 @@ function Dashboard({
                 maxKeys={keyMeta.maxActive}
                 keysLoaded={keys !== null}
                 liveKeys={keyMeta.liveKeys}
-                feesSet={feesSet}
+                codes={codes}
                 origin={origin}
                 onReports={() => choose("reports")}
                 onKeys={() => choose("keys")}
                 onPayouts={() => choose("payouts")}
+                onProfile={() => choose("profile")}
+                onLinks={() => choose("links")}
               />
             )}
             {page === "reports" && <Reports tier={tier} onSignedOut={onSignOut} onGone={onGone} />}
@@ -699,6 +723,7 @@ function Dashboard({
               />
             )}
             {page === "keys" && <KeysPanel keys={keys} maxActive={keyMeta.maxActive} liveKeys={keyMeta.liveKeys} onChanged={() => void loadKeys()} />}
+            {page === "profile" && <Profile partner={partner} onSaved={onPartner} />}
             {page === "payouts" && (
               <SettingsPanel
                 partner={partner}

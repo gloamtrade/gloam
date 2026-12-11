@@ -15,9 +15,11 @@ import {DeployerBroadcast} from "./DeployerBroadcast.sol";
  *
  * The USER runs this. It is NOT executed by CI or by any agent.
  *
- *   forge script script/DeployGloamNamesPQ.s.sol:DeployGloamNamesPQ \
+ *   DEPLOYER=<deployer> forge script script/DeployGloamNamesPQ.s.sol:DeployGloamNamesPQ \
  *     --rpc-url https://rpc.mainnet.chain.robinhood.com --interactives 1 \
  *     --sender <deployer> --broadcast
+ *
+ * DEPLOYER must be set (DeployerBroadcast): without it the run stops at "set DEPLOYER_PK".
  */
 contract DeployGloamNamesPQ is DeployerBroadcast {
     /// @notice The GloamNames registry (contracts/deployments/mainnet.json GloamNames).

@@ -487,7 +487,7 @@ curl https://gloam.trade/api/v1/relay \
         out (for a deposit, right after it, from the note it made), build one
         private send of the fee from the user&apos;s note to your
         own Gloam address (<code>buildPrivateSendIntent</code> with your{" "}
-        <code>gloamr1.</code> address as the payee), show it to the user, and relay it
+        <code>gloamr2.</code> address as the payee), show it to the user, and relay it
         with <code>partnerFee</code> beside the proof. The relay checks it against
         your setting before it sends anything: a flat fee must be exactly yours, and
         you need an approved name and a Gloam address for fees on that network. The fee transfer is never
@@ -558,6 +558,18 @@ sent.attribution; // "on_landing": counted once it lands`}</code>
         charged by token, as reported. <code>commissionUsd</code> and each
         item&apos;s <code>feeUsd</code> are the fee your setting puts on that payment,
         not proof it was paid.
+      </p>
+      <p id="transactions-csv">
+        <strong>Transactions CSV.</strong> Reports in the portal has a file of what
+        the Gloam relay sent with your API keys, one row per transaction, for a
+        month or a range of days (UTC), mainnet unless you pick testnet: date,
+        network and chain id, vault (a network&apos;s post-quantum vault or the old
+        one), action (payment, cash out, swap), transaction hash, block, token and
+        its address, amount, the vault&apos;s fee from its <code>WithdrawFee</code>{" "}
+        log in that token, and status. Reverted sends are left out unless you ask
+        for them. A payment&apos;s token and amount stay private, as on chain. Match
+        it to your own records by transaction hash: each one is in it once. A row
+        whose receipt was not found yet says Pending; download it again later.
       </p>
       <pre>
         <code>{`{
@@ -973,6 +985,17 @@ await sendSwap({ intent, client, save: keepRecord, submit: gloam.swapSubmitter()
           <strong>Only for deposits, cash outs and private swaps:</strong> the
           token and amount (for a swap, what went in) and the vault&apos;s own
           cash-out fee on it, which the chain already shows.
+        </li>
+        <li>
+          <strong>What the relay sent with your keys:</strong> time, network,
+          vault, action, transaction hash and the key, plus a cash out&apos;s or a
+          swap&apos;s public token and amount, for your Transactions CSV. Its block,
+          status and the vault&apos;s fee are read from the chain.
+        </li>
+        <li>
+          <strong>Your profile:</strong> your app&apos;s name, website and X handle,
+          and its logo, taken from your X profile or your site, or uploaded by
+          you. Only you and Gloam see the logo.
         </li>
         <li>
           <strong>Never:</strong> notes, secrets, balances, private amounts, who

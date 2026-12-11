@@ -20,10 +20,11 @@ export const GLOAM_NAMES_ADDRESS: Address | null = "0x62c435CE6886fa91e3b0e91500
 /**
  * GloamNamesPQ on Robinhood Chain mainnet (contracts/src/GloamNamesPQ.sol): a
  * name's holder adds the ML-KEM-768 half of a post-quantum Gloam address, and
- * the name pays that gloamr2 address. null until it is deployed: names are read
- * from the registry alone and pay gloamr1, and the card never offers the step.
+ * the name pays that gloamr2 address. Deployed 11 Dec 2026 (block 135817767), no
+ * owner. Set to null to read names from the registry alone (they then pay gloamr1
+ * and the card never offers the step).
  */
-export const NAMES_PQ_ADDRESS: Address | null = null;
+export const NAMES_PQ_ADDRESS: Address | null = "0xEF8103d6563e0C292655c1a8a3624b3a6171cD4a";
 
 /** Robinhood Chain mainnet, where the registry and $GLOAM live. */
 export const GLOAM_NAMES_CHAIN_ID = 4663;

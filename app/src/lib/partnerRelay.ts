@@ -26,6 +26,9 @@
  * network that moved to its post-quantum vault, the old one still pays out and
  * sends the notes left there (lib/relay/server vaultNetwork, as /api/relay takes
  * it), and counts like any other.
+ * Every payment, cash out and swap the relay sends with a key is also noted, sent or
+ * not counted, for the partner's Transactions CSV (lib/partnerSent noteSent): never
+ * failing the send.
  * A count is made when the relay sends, before the transaction is mined. When its
  * receipt then shows a revert (the relay watches every send it makes), the count is
  * taken back exactly (lib/partners reverseActivity), so a partner's numbers hold only
@@ -37,6 +40,7 @@ import type { Address, Hex } from "viem";
 import { logSafe } from "./logSafe";
 import { claimTransaction, recordActivity, reverseActivity, type ActivityKind, type ActivityRecord, type Partner } from "./partners";
 import { FeeReportError, feeProblem, readPartnerFee } from "./partnerFees";
+import { noteSent, type SentAction } from "./partnerSent";
 import type { GloamNetwork } from "./networks";
 import { swapRouterFor } from "./vaultSwap";
 import {
@@ -79,6 +83,8 @@ export type PartnerRelayDeps = {
   claim: typeof claimTransaction;
   /** The vault's cash-out fee in basis points, or null when it can't be read. */
   vaultFeeBps: (net: GloamNetwork) => Promise<number | null>;
+  /** Notes a send for the partner's Transactions CSV (lib/partnerSent); left out, nothing is noted. */
+  note?: typeof noteSent;
 };
 
 /** By chain and vault: a network that moved has two vaults, each with its own fee. */
@@ -126,6 +132,7 @@ export const partnerRelayDeps: PartnerRelayDeps = {
   reverse: reverseActivity,
   claim: claimTransaction,
   vaultFeeBps: readVaultFeeBps,
+  note: noteSent,
 };
 
 export class UnknownRelayAction extends RelayError {
@@ -150,6 +157,8 @@ export async function relayForPartner(
   /** Sent and not counted, but claimed for this partner (a refund, an exit). */
   let claimed: Hex | null = null;
   let partnerFee: NonNullable<ReturnType<typeof readPartnerFee>> | null = null;
+  /** What the partner's Transactions CSV says was sent, and its public asset and amount. */
+  let sent: { action: SentAction; vault: string | null; edge: { asset: Address; amount: bigint } | null } | null = null;
   if (body.partnerFee !== undefined) {
     // the partner's own fee: a transfer of its own, checked before anything is sent
     if (body.action !== "transfer") throw new RelayError("A partner fee is a transfer of its own.", 400, "bad_partner_fee");
@@ -187,12 +196,14 @@ export async function relayForPartner(
       // a fee is the partner's own income, not a payment it brought in: claimed, never counted
       if (partnerFee) claimed = hash;
       else kind = "private_payment";
+      sent = { action: partnerFee ? "partner_fee" : "payment", vault: vaultNet.pool, edge: null };
       break;
     case "unshield":
       hash = await deps.relayUnshield(vaultNet, body, sender, hooks);
       kind = "cash_out";
       // Public inputs of the cash-out proof, already validated by the relay.
       edge = { asset: asAddress(body.asset, "asset"), amount: asAmount(body.amount) };
+      sent = { action: "cash_out", vault: vaultNet.pool, edge };
       break;
     case "memo":
       // an approved partner's messages share the paid budget (lib/relay/server relayMemo)
@@ -217,14 +228,33 @@ export async function relayForPartner(
         // The swap's input: public inputs of its unshield proof, which the relay's dry run checked.
         edge = swapEdge;
       } else claimed = hash;
+      sent = { action: spent ? "swap_refund" : "swap", vault: net.pool, edge: spent ? null : swapEdge };
       break;
     }
     case "swapExit":
       hash = await deps.relayVaultSwapExit(net, body, sender);
       claimed = hash;
+      sent = { action: "swap_exit", vault: null, edge: null };
       break;
     default:
       throw new UnknownRelayAction();
+  }
+
+  if (sent && deps.note) {
+    // The transaction is already sent: a storage error never fails the response.
+    await deps
+      .note(partner.id, {
+        ts: Date.now(),
+        chainId: net.chainId,
+        network: net.key,
+        vault: sent.vault ? sent.vault.toLowerCase() : null,
+        action: sent.action,
+        txHash: hash,
+        asset: sent.edge ? sent.edge.asset.toLowerCase() : null,
+        amount: sent.edge ? sent.edge.amount.toString() : null,
+        keyId,
+      })
+      .catch((e: unknown) => console.error("gloam_api_sent_note", logSafe(e)));
   }
 
   if (claimed) {

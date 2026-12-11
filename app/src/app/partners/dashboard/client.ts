@@ -139,14 +139,21 @@ export async function signInWith(provider: Eip1193): Promise<{ wallet: Address }
 
 export type FeeSetting = { privatePaymentCents: number; cashoutBps: number; depositBps: number };
 
+/** Where a partner's logo came from: its X profile, its website, or its own upload. */
+export type LogoView = { source: "x" | "site" | "upload"; version: string; url: string };
+
 export type PartnerAccount = {
   id: string;
   owner: Address;
   name: string;
   website: string | null;
+  /** The account's X handle, without the @. */
+  x?: string | null;
+  /** The account's logo, from Gloam's own route; null: its initials show. */
+  logo?: LogoView | null;
   payout: Partial<Record<string, Address>>;
   fees: FeeSetting;
-  /** The partner's Gloam addresses (gloamr1.…) where fees arrive, by chain or network key. */
+  /** The partner's Gloam addresses (gloamr2.… or gloamr1.…) where fees arrive, by chain or network key. */
   feeTo?: Partial<Record<string, string>>;
   /** The name Gloam approved to show in links, or null. */
   approvedName?: string | null;

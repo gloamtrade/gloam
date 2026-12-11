@@ -10,7 +10,7 @@
  *  3. Revokes every live link code, so links with them stop counting.
  *  4. Drops its receiving addresses, proven ones included, so the on-chain match
  *     no longer counts cash outs to them for it, and another account can prove them.
- *  5. Takes back the relay approval and the name in links.
+ *  5. Takes back the relay approval and the name in links, and drops its logo.
  *  6. Takes it off the admin list and out of the program's totals, and frees its
  *     wallet: signing in with it shows that the account was removed, and the
  *     wallet can make a new account, which starts with nothing (no keys, codes,
@@ -110,6 +110,9 @@ export async function removePartner(id: string, now = Date.now()): Promise<Remov
     ["DEL", k("addrs", id)],
     ["DEL", k("relay-approved", id)],
     ["DEL", k("name-ok", id)],
+    ["DEL", k("hidden", id)],
+    ["DEL", k("logo-meta", id)],
+    ["DEL", k("logo", id)],
     ["SREM", k("partners"), id],
     ["SET", k("removed-owner", owner), JSON.stringify({ id, name: removed.name, removedAt: removed.removedAt }), "EX", NOTICE_TTL_SEC],
   ];
