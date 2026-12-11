@@ -2,9 +2,10 @@
  * Gloam relay, browser side. See lib/relay/server.ts for what the relay will
  * and will not do. Everything here degrades to "send from your wallet".
  */
-import type { Address, Hex, PublicClient } from "viem";
+import type { Address, Hex, Log, PublicClient } from "viem";
 import { PQ_PROOF_MAX_BYTES } from "@gloamtrade/sdk";
 import { getRhPublicClient } from "@/lib/rhClient";
+import { receiptPollMs } from "@/lib/receiptPoll";
 import { readDemo } from "@/lib/demoFlag";
 import { demoRelay, demoRelayStatus, demoWaitForTx } from "@/lib/demo/chain";
 import type { EscrowKey, PoolKey } from "@/lib/vaultSwap";
@@ -292,10 +293,23 @@ export async function relayMemo(p: { chainId: number; paymentCommitment: Hex; me
   }
 }
 
+/**
+ * Wait for a relayed tx: how it ended, and its logs. `client` is the chain the
+ * transaction went to; the active network's when left out. Looked for at the
+ * chain's pace (lib/receiptPoll: every 250 ms where blocks come every 0.1 to 0.5 s).
+ */
+export async function waitForReceipt(
+  hash: Hex,
+  timeoutMs = 120_000,
+  client: PublicClient = getRhPublicClient()
+): Promise<{ status: "success" | "reverted"; logs?: readonly Log[] }> {
+  if (readDemo()) return { status: await demoWaitForTx(hash, timeoutMs) };
+  const receipt = await client.waitForTransactionReceipt({ hash, timeout: timeoutMs, pollingInterval: receiptPollMs(client.chain?.id) });
+  return { status: receipt.status === "success" ? "success" : "reverted", logs: receipt.logs };
+}
+
 /** Wait for a relayed tx on the active network. */
 /** `client` is the chain the transaction went to; the active network's when left out. */
 export async function waitForTx(hash: Hex, timeoutMs = 120_000, client: PublicClient = getRhPublicClient()): Promise<"success" | "reverted"> {
-  if (readDemo()) return demoWaitForTx(hash, timeoutMs);
-  const receipt = await client.waitForTransactionReceipt({ hash, timeout: timeoutMs, pollingInterval: 1_000 });
-  return receipt.status === "success" ? "success" : "reverted";
+  return (await waitForReceipt(hash, timeoutMs, client)).status;
 }

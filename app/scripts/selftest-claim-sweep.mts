@@ -227,6 +227,48 @@ await test("secure through the relay: the money moves to a fresh note only we kn
   assert.ok(stages.some((s) => /relay/.test(s)));
 });
 
+await test("leafIndexLater (the app): the secure returns once the move landed, its leaf index follows", async () => {
+  const pool = mockPool();
+  const claim = await claimed(pool, 4_000_000n);
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  let asked = 0;
+  const env = pool.env({
+    leafIndexLater: true,
+    leafIndexOf: async (c) => {
+      asked++;
+      await held;
+      return pool.index.get(lc(c));
+    },
+  });
+  const r = await secureClaim({ note: claim, relay: true, sendWithWallet: noWallet }, env);
+  assert.equal(r.status, "swept");
+  const [fresh] = freshOf(claim);
+  assert.equal(asked, 1, "the tree is asked once");
+  assert.equal(fresh.leafIndex, undefined, "not waited for");
+  assert.equal(fresh.sweepPending, false, "the fresh note counts already");
+  assert.equal(byId(claim.id).status, "recovered");
+  assert.equal(byId(claim.id).secured, true);
+  assert.deepEqual(counted(claim).map((n) => n.id), [fresh.id]);
+  assert.equal(total(counted(claim)), 4_000_000n, "counted once, never twice or lost");
+  release();
+  await new Promise((done) => setTimeout(done, 5));
+  assert.equal(byId(fresh.id).leafIndex, pool.index.get(lc(fresh.commitment)), "then filled in");
+  assert.equal(byId(fresh.id).status, "open");
+});
+
+await test("leafIndexLater: a tree read that fails leaves the note counted, without a leaf index", async () => {
+  const pool = mockPool();
+  const claim = await claimed(pool, 3_000_000n);
+  const env = pool.env({ leafIndexLater: true, leafIndexOf: () => Promise.reject(new Error("rpc down")) });
+  const r = await secureClaim({ note: claim, relay: true, sendWithWallet: noWallet }, env);
+  assert.equal(r.status, "swept");
+  await new Promise((done) => setTimeout(done, 5));
+  const [fresh] = freshOf(claim);
+  assert.equal(byId(fresh.id).leafIndex, undefined);
+  assert.equal(total(counted(claim)), 3_000_000n);
+});
+
 await test("payer spends it back first: the claim is dropped, nothing counted", async () => {
   const pool = mockPool();
   const claim = await claimed(pool, 7_000_000n);
