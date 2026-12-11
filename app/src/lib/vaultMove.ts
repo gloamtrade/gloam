@@ -33,6 +33,7 @@
 import { buildVaultMove, buildVaultMoveFinish, moveAmount, type MoveEscrowKey, type MoveEscrowReader, type Prover, type VaultMove } from "@gloamtrade/sdk";
 import type { Address, Hex } from "viem";
 import type { GloamNetwork } from "./networks";
+import { walletDepositSecret } from "./walletNotes";
 import type { LocalNote } from "./shield";
 import type { PoseidonMerklePath } from "./merklePoseidon";
 
@@ -282,6 +283,8 @@ export async function moveOne(env: MoveEnv, note: LocalNote, feeBps: number, onS
       escrowFor: env.escrowFor,
       proveUnshield: env.proveUnshield,
       proveShield: env.proveShield,
+      // wallet notes: the new note is a deposit into the new vault, made from the wallet (random otherwise)
+      newSecret: await walletDepositSecret(env.net),
     });
     if (nullifier === null && (await env.oldSpent(move.nullifier))) {
       await env.update(note.id, { status: "recovered" });

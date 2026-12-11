@@ -108,6 +108,35 @@ async function generateIdentity(): Promise<StoredIdentity> {
   };
 }
 
+/** A receive key made elsewhere (lib/walletNotes derives one from the wallet), in the form this page stores. */
+export function storedIdentityOf(k: { privateJwk: JsonWebKey; spki: Uint8Array; mlkemSeed?: string }): StoredIdentity {
+  return {
+    v: 1,
+    createdAt: Date.now(),
+    privateJwk: k.privateJwk,
+    publicSpkiB64: b64urlEncode(k.spki),
+    ...(k.mlkemSeed ? { mlkemSeed: k.mlkemSeed } : {}),
+  };
+}
+
+/**
+ * Where a new receive key comes from: "new" for an account with none yet,
+ * "rotate" for a new Gloam address. Null (or a maker that answers null) draws
+ * one at random, as before. lib/walletNotes sets one while wallet notes are on.
+ * It must not call back into this module's reads or writes (they run one at a time).
+ */
+export type ReceiveIdentityMaker = (why: "new" | "rotate") => Promise<StoredIdentity | null>;
+let identityMaker: ReceiveIdentityMaker | null = null;
+
+export function setReceiveIdentityMaker(fn: ReceiveIdentityMaker | null): void {
+  identityMaker = fn;
+}
+
+async function newIdentity(why: "new" | "rotate"): Promise<StoredIdentity> {
+  const made = identityMaker ? await identityMaker(why) : null;
+  return made && validStored(made) ? made : generateIdentity();
+}
+
 /* ------------------------------------------------------------ storage */
 
 /*
@@ -317,7 +346,7 @@ export function getOrCreateReceiveIdentity(): Promise<ReceiveIdentity> {
     const previous = keys.previous;
     let current = keys.current;
     if (!current) {
-      current = await generateIdentity();
+      current = await newIdentity("new");
       await saveCurrent(current);
     } else if (pqAddressesOn() && !current.mlkemSeed) {
       // Upgrade in place: the same P-256 key gains an ML-KEM half, so the old
@@ -340,7 +369,7 @@ export function rotateReceiveIdentity(): Promise<ReceiveIdentity> {
     if (old && !previous.some((p) => covers(p, old))) {
       await savePrevious(tidy(null, [old, ...previous]));
     }
-    const s = await generateIdentity();
+    const s = await newIdentity("rotate");
     await saveCurrent(s);
     resetReceiveCursors();
     return identityOf(s);
@@ -478,13 +507,14 @@ export function padSealed(raw: Uint8Array): Uint8Array {
 /**
  * Seal a payment ticket (a gloam1. package or JSON) to a Gloam address, padded:
  * with ML-KEM-768 and P-256 to a gloamr2 address, with P-256 to a gloamr1 one.
- * Returns gloam2t.…, which only the address's owner can open.
+ * Returns gloam2t.…, which only the address's owner can open. `opts.iv` is the
+ * 12-byte IV to seal with (lib/walletNotes walletChangeIv), random when left out.
  */
-export async function encryptTicketForTag(plainTicketJsonOrGloam1: string, recipientTag: string): Promise<string> {
+export async function encryptTicketForTag(plainTicketJsonOrGloam1: string, recipientTag: string, opts: { iv?: Uint8Array } = {}): Promise<string> {
   if (!isValidReceiveTag(recipientTag)) {
     throw new Error("Not a whole Gloam address (gloamr2… or gloamr1…).");
   }
-  return sealToReceiveTag(plainTicketJsonOrGloam1, recipientTag.trim());
+  return sealToReceiveTag(plainTicketJsonOrGloam1, recipientTag.trim(), opts.iv ? { iv: opts.iv } : {});
 }
 
 /**

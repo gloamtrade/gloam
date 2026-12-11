@@ -340,8 +340,8 @@ function recoveryRpId(): string {
   return h === "gloam.trade" || h.endsWith(".gloam.trade") ? "gloam.trade" : h;
 }
 
-async function prfSalt(): Promise<Uint8Array<ArrayBuffer>> {
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode("gloam/recovery/prf/v1")));
+async function prfSalt(text = "gloam/recovery/prf/v1"): Promise<Uint8Array<ArrayBuffer>> {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(text)));
 }
 
 function randomBytes(n: number): Uint8Array<ArrayBuffer> {
@@ -409,12 +409,17 @@ async function passkeyGet(rpId: string, salt: Uint8Array<ArrayBuffer>, credentia
  * need one more prompt to read its secret); "use" lets the person pick the
  * passkey they made before, on any device it synced to.
  */
-export async function passkeySecret(mode: "create" | "use"): Promise<Uint8Array> {
+export async function passkeySecret(
+  mode: "create" | "use",
+  /** Another PRF input and passkey name, for a secret that is not the backup's (lib/walletNotes). */
+  opts: { saltText?: string; name?: string } = {},
+): Promise<Uint8Array> {
   if (typeof window === "undefined" || !window.PublicKeyCredential || !navigator.credentials) {
     throw new RecoveryError(NO_PRF, "unsupported");
   }
   const rpId = recoveryRpId();
-  const salt = await prfSalt();
+  const salt = await prfSalt(opts.saltText);
+  const name = opts.name ?? "Gloam recovery";
   if (mode === "use") return passkeyGet(rpId, salt);
 
   let cred: PublicKeyCredential | null;
@@ -423,7 +428,7 @@ export async function passkeySecret(mode: "create" | "use"): Promise<Uint8Array>
     cred = (await navigator.credentials.create({
       publicKey: {
         rp: { id: rpId, name: "Gloam" },
-        user: { id: randomBytes(16), name: "Gloam recovery", displayName: "Gloam recovery" },
+        user: { id: randomBytes(16), name, displayName: name },
         challenge: randomBytes(32),
         pubKeyCredParams: [
           { type: "public-key", alg: -7 },

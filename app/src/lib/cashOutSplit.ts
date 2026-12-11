@@ -244,6 +244,10 @@ export async function splitNote(args: SplitArgs): Promise<{ part: LocalNote; cha
     amountPay: amount,
     asset: note.asset,
     path: args.path,
+    // both outputs stay with the sender: with wallet notes on, both are made from the wallet
+    toSelf: true,
+    chainId: note.chainId,
+    pool: note.pool,
   });
   if (w.blocker) throw new Error(w.blocker);
   const { proofBytes } = await proveTransferInBrowser(w.circomInput);
