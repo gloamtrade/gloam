@@ -1,0 +1,407 @@
+{
+ "note": "A real Relay quote of 2026-12-11 (POST /quote, no API key, read only: nothing was signed or sent): 2 USDC landing on Base from Arbitrum USDC, EXACT_OUTPUT, carrying [approve, shieldBound] into Base's post-quantum vault with a real 60 KB post-quantum shield proof. The two calls' data are cut out as {{APPROVE}} and {{SHIELD}} (lowercase hex, no 0x); a test puts back the ones it asked for. The payer and recipient were the stand-in 0x1111...1111.",
+ "response": {
+  "requestId": "0x17970262479dccbb134e9dd26e214d8634a4d228874fc87b1512574be262cdbe",
+  "steps": [
+   {
+    "id": "approve",
+    "action": "Confirm transaction in your wallet",
+    "description": "Sign an approval for USDC",
+    "kind": "transaction",
+    "items": [
+     {
+      "status": "incomplete",
+      "data": {
+       "from": "0x1111111111111111111111111111111111111111",
+       "to": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+       "data": "0x095ea7b30000000000000000000000004cd00e387622c35bddb9b4c962c136462338bc310000000000000000000000000000000000000000000000000000000000201c4f",
+       "value": "0",
+       "chainId": 42161,
+       "gas": "73554",
+       "maxFeePerGas": "22151800",
+       "maxPriorityFeePerGas": "0"
+      }
+     }
+    ],
+    "requestId": "0x17970262479dccbb134e9dd26e214d8634a4d228874fc87b1512574be262cdbe"
+   },
+   {
+    "id": "deposit",
+    "action": "Confirm transaction in your wallet",
+    "description": "Depositing funds to the relayer to execute the swap for USDC",
+    "kind": "transaction",
+    "items": [
+     {
+      "status": "incomplete",
+      "data": {
+       "from": "0x1111111111111111111111111111111111111111",
+       "to": "0x4cd00e387622c35bddb9b4c962c136462338bc31",
+       "data": "0xe80179520000000000000000000000001111111111111111111111111111111111111111000000000000000000000000af88d065e77c8cc2239327c5edb3a432268e58310000000000000000000000000000000000000000000000000000000000201c4fe579294842d3e57547a6eb9003205466dec49f88c71a96b848af0fa24fa5efb6",
+       "value": "0",
+       "chainId": 42161,
+       "gas": "76776",
+       "maxFeePerGas": "22151800",
+       "maxPriorityFeePerGas": "0"
+      },
+      "check": {
+       "endpoint": "/intents/status?requestId=0x17970262479dccbb134e9dd26e214d8634a4d228874fc87b1512574be262cdbe",
+       "method": "GET"
+      }
+     }
+    ],
+    "requestId": "0x17970262479dccbb134e9dd26e214d8634a4d228874fc87b1512574be262cdbe",
+    "depositAddress": ""
+   }
+  ],
+  "fees": {
+   "gas": {
+    "currency": {
+     "chainId": 42161,
+     "address": "0x0000000000000000000000000000000000000000",
+     "symbol": "ETH",
+     "name": "Ether",
+     "decimals": 18,
+     "metadata": {
+      "logoURI": "https://assets.relay.link/icons/1/light.png",
+      "verified": true
+     }
+    },
+    "amount": "1700726596800",
+    "amountFormatted": "0.0000017007265968",
+    "amountUsd": "0.002452",
+    "minimumAmount": "1700726596800"
+   },
+   "relayer": {
+    "currency": {
+     "chainId": 42161,
+     "address": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+     "symbol": "USDC",
+     "name": "USD Coin",
+     "decimals": 6,
+     "metadata": {
+      "logoURI": "https://ethereum-optimism.github.io/data/USDC/logo.png",
+      "verified": true
+     }
+    },
+    "amount": "104399",
+    "amountFormatted": "0.104399",
+    "amountUsd": "0.104380",
+    "minimumAmount": "104399"
+   },
+   "relayerGas": {
+    "currency": {
+     "chainId": 42161,
+     "address": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+     "symbol": "USDC",
+     "name": "USD Coin",
+     "decimals": 6,
+     "metadata": {
+      "logoURI": "https://ethereum-optimism.github.io/data/USDC/logo.png",
+      "verified": true
+     }
+    },
+    "amount": "84196",
+    "amountFormatted": "0.084196",
+    "amountUsd": "0.084181",
+    "minimumAmount": "84196"
+   },
+   "relayerService": {
+    "currency": {
+     "chainId": 42161,
+     "address": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+     "symbol": "USDC",
+     "name": "USD Coin",
+     "decimals": 6,
+     "metadata": {
+      "logoURI": "https://ethereum-optimism.github.io/data/USDC/logo.png",
+      "verified": true
+     }
+    },
+    "amount": "20203",
+    "amountFormatted": "0.020203",
+    "amountUsd": "0.020199",
+    "minimumAmount": "20203"
+   },
+   "app": {
+    "currency": {
+     "chainId": 42161,
+     "address": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+     "symbol": "USDC",
+     "name": "USD Coin",
+     "decimals": 6,
+     "metadata": {
+      "logoURI": "https://ethereum-optimism.github.io/data/USDC/logo.png",
+      "verified": true
+     }
+    },
+    "amount": "0",
+    "amountFormatted": "0.0",
+    "amountUsd": "0",
+    "minimumAmount": "0"
+   },
+   "subsidized": {
+    "currency": {
+     "chainId": 42161,
+     "address": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+     "symbol": "USDC",
+     "name": "USD Coin",
+     "decimals": 6,
+     "metadata": {
+      "logoURI": "https://ethereum-optimism.github.io/data/USDC/logo.png",
+      "verified": true
+     }
+    },
+    "amount": "0",
+    "amountFormatted": "0.0",
+    "amountUsd": "0",
+    "minimumAmount": "0"
+   }
+  },
+  "details": {
+   "operation": "swap",
+   "sender": "0x1111111111111111111111111111111111111111",
+   "recipient": "0x1111111111111111111111111111111111111111",
+   "currencyIn": {
+    "currency": {
+     "chainId": 42161,
+     "address": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+     "symbol": "USDC",
+     "name": "USD Coin",
+     "decimals": 6,
+     "metadata": {
+      "logoURI": "https://ethereum-optimism.github.io/data/USDC/logo.png",
+      "verified": true
+     }
+    },
+    "amount": "2104399",
+    "amountFormatted": "2.104399",
+    "amountUsd": "2.104020",
+    "minimumAmount": "2104399"
+   },
+   "currencyOut": {
+    "currency": {
+     "chainId": 8453,
+     "address": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+     "symbol": "USDC",
+     "name": "USD Coin",
+     "decimals": 6,
+     "metadata": {
+      "logoURI": "https://coin-images.coingecko.com/coins/images/6319/large/usdc.png?1696506694",
+      "verified": true
+     }
+    },
+    "amount": "2000000",
+    "amountFormatted": "2.0",
+    "amountUsd": "1.999744",
+    "minimumAmount": "2000000"
+   },
+   "refundCurrency": {
+    "currency": {
+     "chainId": 42161,
+     "address": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+     "symbol": "USDC",
+     "name": "USD Coin",
+     "decimals": 6,
+     "metadata": {
+      "logoURI": "https://ethereum-optimism.github.io/data/USDC/logo.png",
+      "verified": true
+     }
+    },
+    "amount": "2104399",
+    "amountFormatted": "2.104399",
+    "amountUsd": "2.104020",
+    "minimumAmount": "2104399"
+   },
+   "totalImpact": {
+    "usd": "-0.104276",
+    "percent": "-4.96"
+   },
+   "swapImpact": {
+    "usd": "0.000104",
+    "percent": "0.00"
+   },
+   "expandedPriceImpact": {
+    "swap": {
+     "usd": "-0.000096"
+    },
+    "execution": {
+     "usd": "-0.10418"
+    },
+    "relay": {
+     "usd": "0"
+    },
+    "app": {
+     "usd": "0"
+    },
+    "sponsored": {
+     "usd": "0"
+    }
+   },
+   "rate": "0.9503901113809692",
+   "slippageTolerance": {
+    "total": "335",
+    "origin": {
+     "usd": "0.000000",
+     "value": "0",
+     "percent": "0.00"
+    },
+    "destination": {
+     "usd": "0.000000",
+     "value": "0",
+     "percent": "0.00"
+    }
+   },
+   "timeEstimate": 1,
+   "userBalance": "0",
+   "isFixedRate": false,
+   "route": {
+    "origin": {
+     "inputCurrency": {
+      "currency": {
+       "chainId": 42161,
+       "address": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+       "symbol": "USDC",
+       "name": "USD Coin",
+       "decimals": 6,
+       "metadata": {
+        "logoURI": "https://ethereum-optimism.github.io/data/USDC/logo.png",
+        "verified": true
+       }
+      },
+      "amount": "2104399",
+      "amountFormatted": "2.104399",
+      "amountUsd": "2.104020",
+      "minimumAmount": "2104399"
+     },
+     "outputCurrency": {
+      "currency": {
+       "chainId": 42161,
+       "address": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+       "symbol": "USDC",
+       "name": "USD Coin",
+       "decimals": 6,
+       "metadata": {
+        "logoURI": "https://ethereum-optimism.github.io/data/USDC/logo.png",
+        "verified": true
+       }
+      },
+      "amount": "2104399",
+      "amountFormatted": "2.104399",
+      "amountUsd": "2.104020",
+      "minimumAmount": "2104399"
+     },
+     "router": "relay"
+    },
+    "destination": {
+     "inputCurrency": {
+      "currency": {
+       "chainId": 8453,
+       "address": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+       "symbol": "USDC",
+       "name": "USD Coin",
+       "decimals": 6,
+       "metadata": {
+        "logoURI": "https://coin-images.coingecko.com/coins/images/6319/large/usdc.png?1696506694",
+        "verified": true
+       }
+      },
+      "amount": "2000000",
+      "amountFormatted": "2.0",
+      "amountUsd": "1.999744",
+      "minimumAmount": "2000000"
+     },
+     "outputCurrency": {
+      "currency": {
+       "chainId": 8453,
+       "address": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+       "symbol": "USDC",
+       "name": "USD Coin",
+       "decimals": 6,
+       "metadata": {
+        "logoURI": "https://coin-images.coingecko.com/coins/images/6319/large/usdc.png?1696506694",
+        "verified": true
+       }
+      },
+      "amount": "2000000",
+      "amountFormatted": "2.0",
+      "amountUsd": "1.999744",
+      "minimumAmount": "2000000"
+     },
+     "router": "relay"
+    }
+   }
+  },
+  "protocol": {
+   "v2": {
+    "orderId": "0xe579294842d3e57547a6eb9003205466dec49f88c71a96b848af0fa24fa5efb6",
+    "hubType": "onchain",
+    "orderData": {
+     "version": "v1",
+     "solverChainId": "base",
+     "solver": "0xf70da97812cb96acdf810712aa562db8dfa3dbef",
+     "salt": "0xd4e3731fc4811d68d6d832f2ef674574b80a330d377c484221fa4de12cca8f4a",
+     "inputs": [
+      {
+       "payment": {
+        "chainId": "arbitrum",
+        "currency": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+        "amount": "2104399",
+        "weight": "1"
+       },
+       "refunds": [
+        {
+         "chainId": "arbitrum",
+         "recipient": "0x1111111111111111111111111111111111111111",
+         "currency": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+         "minimumAmount": "0",
+         "deadline": 1797631047,
+         "extraData": "0x0000000000000000000000000729e2a4716d9f7dd17858d5d504426d228697f7"
+        },
+        {
+         "chainId": "base",
+         "recipient": "0x1111111111111111111111111111111111111111",
+         "currency": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+         "minimumAmount": "0",
+         "deadline": 1797631047,
+         "extraData": "0x0000000000000000000000000729e2a4716d9f7dd17858d5d504426d228697f7"
+        }
+       ]
+      }
+     ],
+     "output": {
+      "chainId": "base",
+      "payments": [
+       {
+        "recipient": "0x0729e2a4716d9f7dd17858d5d504426d228697f7",
+        "currency": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        "minimumAmount": "2000000",
+        "expectedAmount": "2000000"
+       }
+      ],
+      "calls": [
+       "0x000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda029130000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000044{{APPROVE}}00000000000000000000000000000000000000000000000000000000",
+       "0x000000000000000000000000ecba273cbece6b3b26d8f5c95c52a9685fab45c6000000000000000000000000000000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000ef04{{SHIELD}}00000000000000000000000000000000000000000000000000000000"
+      ],
+      "deadline": 1797631047,
+      "extraData": "0x0000000000000000000000000729e2a4716d9f7dd17858d5d504426d228697f7"
+     },
+     "fees": []
+    },
+    "paymentDetails": {
+     "chainId": "arbitrum",
+     "depository": "0x4cd00e387622c35bddb9b4c962c136462338bc31",
+     "currency": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+     "amount": "2104399"
+    }
+   }
+  },
+  "deprecation": {
+   "message": "POST /quote is deprecated. Migrate to POST /quote/v3 with an API key or access token. Relay reduces the POST /quote rate limit in stages from January 9, 2027. Relay retires POST /quote on February 23, 2027.",
+   "deprecatedAt": "2026-11-25T00:00:00Z",
+   "migrationGuide": "https://docs.relay.link/references/api/api_guides/migrating-to-quote-v3",
+   "throttledFrom": "2027-01-09T00:00:00Z",
+   "sunsetAt": "2027-02-23T00:00:00Z",
+   "successor": "https://api.relay.link/quote/v3"
+  }
+ }
+}

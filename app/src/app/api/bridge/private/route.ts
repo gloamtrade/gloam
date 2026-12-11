@@ -19,13 +19,16 @@ import { getNetwork, isNetworkKey } from "@/lib/networks";
 import {
   BRIDGE_DESTINATIONS,
   BRIDGE_MIN_USD,
+  PRIVATE_BRIDGE_STALE_MESSAGE,
   RELAY_REFERRER,
   SWAP_SLIPPAGE_BPS,
   bridgeChain,
   bridgeFeeSetting,
   bridgeToken,
   privateBridgeable,
+  privateQuoteTimeoutMs,
   quotedAppFee,
+  shieldProofShape,
   relayAppFees,
   swapLeftover,
   swapSource,
@@ -44,7 +47,8 @@ import { DEPOSITS_PAUSED_MESSAGE, depositsPaused } from "@/lib/depositsPause";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+// A post-quantum deposit's order can take Relay half a minute to price (privateQuoteTimeoutMs).
+export const maxDuration = 120;
 
 const RELAY_API = "https://api.relay.link";
 /** Orders per IP per minute. Each one is a fresh Relay order and a simulation. */
@@ -94,7 +98,11 @@ function evmSteps(steps: any[], chainId: number, sender: string): PrivateBridgeT
  * `amount` is what lands privately, in the network's stablecoin. The browser
  * made the note and its shield proof for exactly that amount; the order is
  * EXACT_OUTPUT, so Relay delivers it to its router, which approves the vault
- * and calls shieldBound with the proof. Three kinds of payer:
+ * and calls shieldBound with the proof. The proof is the vault's kind: 256
+ * bytes of Groth16 on an old vault, about 60 KB on a post-quantum one, which
+ * Relay carries whole in the call (about 61 KB; it prices the 5.7M gas the
+ * deposit takes there). The proof binds the note to its amount and asset only,
+ * never to who calls, so Relay's router can make the deposit. Three kinds of payer:
  *   - a Solana wallet: one transaction, built and simulated here;
  *   - an EVM wallet on another chain: an approve (for a token) and a deposit,
  *     which the wallet signs on that chain;
@@ -151,9 +159,15 @@ export async function POST(req: Request) {
   }
   const amount = parseUnits(amountText, dest.token.decimals);
 
+  // The proof is for this network's vault: 256 bytes of Groth16 on an old vault,
+  // about 60 KB post-quantum on a new one (lib/pqVaults). A Groth16 proof for a
+  // vault that moved comes from a page made before the move.
+  const system = network.proofSystem;
   const commitment = typeof body.commitment === "string" ? body.commitment : "";
   const proof = typeof body.proof === "string" ? body.proof : "";
-  if (!/^0x[0-9a-fA-F]{64}$/.test(commitment) || /^0x0+$/.test(commitment) || !/^0x[0-9a-fA-F]{512}$/.test(proof)) {
+  const shape = shieldProofShape(proof, system);
+  if (shape === "old") return fail(400, PRIVATE_BRIDGE_STALE_MESSAGE);
+  if (!/^0x[0-9a-fA-F]{64}$/.test(commitment) || /^0x0+$/.test(commitment) || shape !== "ok") {
     return fail(400, "The private deposit wasn't prepared right. Try again.");
   }
 
@@ -234,7 +248,7 @@ export async function POST(req: Request) {
         appFees: relayAppFees(bridgeFeeSetting(process.env)),
         ...(apiKey ? { referrer: RELAY_REFERRER } : {}),
       }),
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(privateQuoteTimeoutMs(system)),
       cache: "no-store",
     });
     data = (await res.json().catch(() => null)) as Record<string, any> | null;
