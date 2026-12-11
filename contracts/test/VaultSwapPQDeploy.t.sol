@@ -97,6 +97,12 @@ contract VaultSwapPQDeployTest is Test {
             }
             address router = pq.deploy(id);
             assertEq(router, vm.parseJsonAddress(fx, string.concat(".chains.", vm.toString(id), ".address")));
+            // the code it leaves is the code app/scripts/check-pq-routers-live.mts expects on chain
+            assertEq(
+                keccak256(router.code),
+                vm.parseJsonBytes32(fx, string.concat(".chains.", vm.toString(id), ".runtimeCodeHash")),
+                "rerun launch/router-pq-fixture.mjs and update the fixture"
+            );
             pq.verify(id, router);
             // a second deploy of the same bytes refuses: the address holds the router already. A
             // CREATE2 collision burns all the gas it is given, so give it a block's worth, no more.

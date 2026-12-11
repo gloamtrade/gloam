@@ -30,6 +30,8 @@ import {
   PQ_NOT_READY_MESSAGE,
   PQ_PROOF_MAX_BYTES,
   PQ_VAULTS,
+  VAULT_SWAP_PQ_ADDRESS,
+  VAULT_SWAP_PQ_LIVE,
   buildPoseidonUnshieldWitness,
   buildTransferWitness,
   fieldToHex,
@@ -516,11 +518,22 @@ test("move: the wallet when no relay is set, nothing without either, and plain a
   assert.match((await bare("gloam_move_to_new_vault", { network: "robinhood", note: "n-nope" })).error, /There is no note/);
 });
 
-test("swaps pause on a moved network: they run through the old vault's router", { skip: !RH_MAIN }, async () => {
-  const call = await connect(makeDeps(mockChain(), agentEnv(tmp())).deps);
-  const q = await call("gloam_swap_quote", { network: "robinhood-mainnet", from: "USDG", to: "ETH", amount: 1 });
-  assert.equal(q.status, "not_live");
-  assert.match(q.message, /paused on Robinhood Chain mainnet while balances move to its new vault/);
+test("on a moved network, swaps go through its post-quantum router, and pause with that switch off", { skip: !RH_MAIN }, async () => {
+  // as the SDK ships: Robinhood Chain's post-quantum router is on, bound to the new vault
+  const r = swapRouterFor(RH_MAIN!.chainId);
+  assert.equal(r?.pq, true);
+  assert.equal(r!.address.toLowerCase(), VAULT_SWAP_PQ_ADDRESS[RH_MAIN!.chainId]!.toLowerCase());
+  // with its switch off, the old vault's routers take no new swaps there
+  const keep = VAULT_SWAP_PQ_LIVE[RH_MAIN!.chainId] ?? null;
+  VAULT_SWAP_PQ_LIVE[RH_MAIN!.chainId] = null;
+  try {
+    const call = await connect(makeDeps(mockChain(), agentEnv(tmp())).deps);
+    const q = await call("gloam_swap_quote", { network: "robinhood-mainnet", from: "USDG", to: "ETH", amount: 1 });
+    assert.equal(q.status, "not_live");
+    assert.match(q.message, /paused on Robinhood Chain mainnet while balances move to its new vault/);
+  } finally {
+    VAULT_SWAP_PQ_LIVE[RH_MAIN!.chainId] = keep;
+  }
 });
 
 test("a note in the old vault is read there on refresh", async () => {

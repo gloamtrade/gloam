@@ -6,7 +6,7 @@ import { SealedField } from "@/components/ui/SealedField";
 import { FlowField } from "@/components/ui/FlowField";
 import { liveMainnetNames } from "@/lib/mainnet";
 import { SHOW_TESTNETS } from "@/lib/showTestnets";
-import { swapsPausedForMove } from "@/lib/vaultSwap";
+import { liveSwapMainnets, swapsPausedForMove } from "@/lib/vaultSwap";
 import { SOLANA_NAME, SOLANA_RINGS_ENABLED } from "@/lib/solanaRings/config";
 import { STARKNET_ENABLED } from "@/lib/starknetPrivacy/config";
 import { CursorReveal } from "@/components/ui/CursorReveal";
@@ -114,7 +114,7 @@ const USES = [
     title: "Swaps and stocks",
     body: swapsPausedForMove()
       ? "Swap from your private balance through a public DEX. Paused while balances move to the post-quantum vaults. Who swapped stays private; the amounts show."
-      : "Swap from your private balance on Robinhood Chain, stocks included, and on Tempo. Who swapped stays private; the amounts show.",
+      : `Swap from your private balance on ${liveSwapMainnets()}, stocks included on Robinhood Chain. Who swapped stays private; the amounts show.`,
     href: "/docs/private-swaps",
   },
 ];

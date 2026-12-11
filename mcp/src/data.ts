@@ -44,7 +44,7 @@ export const PRIVACY_STATUS = {
     "private send and private payments (x402 and MPP)",
     "receiving and sweeping payments",
     "cash out (in the Gloam app and SDK)",
-    "private swaps where the network has a swap router (gloam_swap_quote says): paused on the mainnets whose vault moved, because the routers run through the original vaults; who swapped stays private, the tokens and amounts are public",
+    "private swaps where the network has a swap router (gloam_swap_quote says): on Robinhood Chain, Tempo, Base, Ethereum and Elysium mainnet, from a note in the post-quantum vault, through routers bound to it, once the Gloam relay takes them; who swapped stays private, the tokens and amounts are public",
   ],
   solana:
     "Solana mainnet (gloam_solana_* tools), through Helius Solana Privacy Rings: a private payment hides the asset and the amount. The two private accounts it moves between are visible, adding money shows the wallet it came from, a cash out shows its destination, asset and amount, and proofs are made by Helius's prover. Sender and recipient are not hidden on Solana.",

@@ -12,6 +12,8 @@
  *    front of each hash-based verifier), read through inner()
  *  - the owner check counts the new vault's own guard, never the original one's
  *  - the CSV carries the new rows
+ *  - the post-quantum swap routers come first once their address is in, the earlier ones
+ *    stay for refunds, and what they say follows NEXT_PUBLIC_PQ_SWAPS
  *
  * The reads are fixtures (what Robinhood Chain mainnet's post-quantum vault
  * answered on 10 Dec 2026, cast call, read only), so nothing reaches any host.
@@ -33,6 +35,7 @@ const { PQ_VAULTS, PROOF_STAGE_ADDRESS } = await import("@gloamtrade/sdk");
 const nets = await import("../src/lib/networks");
 const { mainnetPool, MAINNET_POOLS } = await import("../src/lib/mainnet");
 const dir = await import("../src/lib/contractDirectory");
+const PQ_SWAP = await import("../src/lib/vaultSwap");
 
 let checks = 0;
 function check(name: string, fn: () => void) {
@@ -240,6 +243,53 @@ check("the CSV carries the post-quantum vault, the original vault, the move rout
   assert.ok(csv.includes(`Robinhood Chain,4663,mainnet,proof_stage,Proof stage,GloamProofStage,${PROOF_STAGE_ADDRESS},`));
   const withRead = dir.directoryCsv(entries, { "robinhood-mainnet": RH_PQ_READ });
   assert.match(withRead, /Robinhood Chain,4663,mainnet,pq_send_verifier,Post-quantum private send verifier,PQTransferVerifier,0xD2E6cCa7D316619BE32CebA34231D68806f74181,/);
+});
+
+check("the post-quantum swap routers: listed first once their address is in, and what they say follows NEXT_PUBLIC_PQ_SWAPS", () => {
+  const { VAULT_SWAP_PQ_ADDRESS } = PQ_SWAP;
+  const routers = (key: string, list = entries) => list.find((e) => e.key === key)!.rows.filter((r) => r.role === "swap_router");
+  const stage = (key: string, list = entries) => list.find((e) => e.key === key)!.rows.find((r) => r.role === "proof_stage")!;
+  // as it ships: the addresses on all five mainnets, new swaps still off
+  const FIVE = [
+    ["robinhood-mainnet", 4663, "GloamVaultSwapV4c", 2],
+    ["tempo-mainnet", 4217, "GloamVaultSwapTempo2", 1],
+    ["base-mainnet", 8453, "GloamVaultSwapV4c", 0],
+    ["ethereum-mainnet", 1, "GloamVaultSwapV4c", 0],
+    ["elysium-mainnet", 99901, "GloamVaultSwapV4c", 0],
+  ] as const;
+  for (const [key, id, contract, before] of FIVE) {
+    const [first, ...earlier] = routers(key);
+    assert.ok(first && same(first.address, VAULT_SWAP_PQ_ADDRESS[id]!), `${key}: the post-quantum router first`);
+    assert.equal(first!.name, "Swap router");
+    assert.equal(first!.contract, contract);
+    assert.match(first!.what, /post-quantum vault.*Not open for new swaps yet/);
+    assert.equal(earlier.length, before, `${key}: the earlier routers stay for refunds`);
+    for (const r of earlier) {
+      assert.equal(r.name, "Earlier swap router");
+      assert.match(r.what, /^Bound to the original vault\. Kept for refunds/);
+    }
+    assert.doesNotMatch(stage(key).what, /swap/);
+  }
+  // BNB Chain, when its flag lists it: no router
+  if (entries.some((e) => e.key === "bnb-mainnet")) assert.equal(routers("bnb-mainnet").length, 0, "BNB Chain: no router");
+  // with new swaps on
+  process.env.NEXT_PUBLIC_PQ_SWAPS = "1";
+  try {
+    const on = dir.contractDirectory(true);
+    const rh = routers("robinhood-mainnet", on)[0]!;
+    assert.match(rh.what, /sent in parts through the proof stage/);
+    assert.match(rh.what, /its owner, the Gloam Owner Safe, can only add a pool, with 3 days of public notice, or take one off/);
+    const tempo = routers("tempo-mainnet", on)[0]!;
+    assert.match(tempo.what, /Tempo's stablecoin exchange.*No owner, no admin, no upgrade/);
+    for (const key of ["base-mainnet", "ethereum-mainnet"]) {
+      assert.match(routers(key, on)[0]!.what, /its owner, the Gloam Owner Safe, can only add a pool/, key);
+    }
+    assert.match(routers("elysium-mainnet", on)[0]!.what, /No upgrade; its owner can only add a pool/);
+    for (const [key] of FIVE) assert.match(stage(key, on).what, /cash out, private send or swap/, key);
+    if (on.some((e) => e.key === "bnb-mainnet")) assert.doesNotMatch(stage("bnb-mainnet", on).what, /swap/, "BNB Chain has no swap router");
+  } finally {
+    delete process.env.NEXT_PUBLIC_PQ_SWAPS;
+  }
 });
 
 console.log(`selftest-contract-directory-pq: ${checks} checks passed`);

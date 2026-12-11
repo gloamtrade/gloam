@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { DocsLayout } from "@/components/DocsLayout";
 import { liveMainnetNames, mainnetPool } from "@/lib/mainnet";
-import { swapMainnets, swapsPausedForMove } from "@/lib/vaultSwap";
+import { pqSwapsLiveAnywhere, swapMainnets, swapsPausedForMove } from "@/lib/vaultSwap";
 import { ELYSIUM, ELYSIUM_TESTNET } from "@/lib/elysium";
 import { BNB } from "@/lib/bnb";
 import { ARC } from "@/lib/arc";
@@ -539,7 +539,7 @@ for (const p of payments) {
         <Link href="/docs/private-swaps">Private swaps</Link>{" "}
         {swapsPausedForMove()
           ? "are paused while balances move to the post-quantum vaults. From 0.5.0 the SDK builds them"
-          : `run on ${swapMainnets()} mainnet, and from 0.5.0 the SDK builds them too`} (<code>quoteSwap</code>, <code>buildSwapIntent</code>,
+          : `run on ${swapMainnets()} mainnet, and from ${pqSwapsLiveAnywhere() ? "0.15.0, on the post-quantum vaults," : "0.5.0"} the SDK builds them too`} (<code>quoteSwap</code>, <code>buildSwapIntent</code>,
         and <code>buildSwapRefund</code> / <code>buildSwapExit</code> to get the money back): a swap
         hides who swapped, not the tokens or the amounts. See{" "}
         <Link href="/docs/production">the production gate</Link>.

@@ -3,7 +3,7 @@ import { ELYSIUM_ENABLED } from "@/lib/elysium";
 import { BNB_ENABLED } from "@/lib/bnb";
 import { ARC_ENABLED } from "@/lib/arc";
 import { PQ_EVERY_MAINNET, PQ_MAINNET, PQ_MAINNET_NAMES } from "@/lib/proofSystemCopy";
-import { SWAPS_PAUSED_SENTENCE, swapsPausedForMove } from "@/lib/vaultSwap";
+import { SWAPS_PAUSED_SENTENCE, pqSwapsLiveAnywhere, swapsPausedForMove } from "@/lib/vaultSwap";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Footer } from "@/components/Footer";
@@ -177,7 +177,7 @@ const REVIEWED = [
 ];
 
 const NOT_REVIEWED = [
-  "Swap routers: GloamVaultSwap, GloamVaultSwap2, GloamVaultSwapV4, V4b and V4c, GloamVaultSwapTempo and GloamVaultSwapTempo2, with SwapEscrow and SwapEscrow2. These have had internal review only, most recently on 7 November 2026. An outside review of them is being sourced",
+  "Swap routers: GloamVaultSwap, GloamVaultSwap2, GloamVaultSwapV4, V4b and V4c, GloamVaultSwapTempo and GloamVaultSwapTempo2, with SwapEscrow and SwapEscrow2. These have had internal review only: the post-quantum routers (V4c and GloamVaultSwapTempo2 bound to the post-quantum vaults) twice on 10 December 2026, the others most recently on 7 November 2026. An outside review of them is being sourced",
   "VaultOwnerGuard",
   "GloamPayMemo",
   "Generated verifiers",
@@ -451,7 +451,9 @@ export default function SecurityPage() {
               <p className="text-[18px] leading-snug tracking-[-0.01em]">Swap routers</p>
               <p className="mt-3 text-[14px] leading-relaxed text-mute">
                 {swapsPausedForMove() ? `${SWAPS_PAUSED_SENTENCE} ` : ""}The routers were not part of Kann&apos;s review.
-                Two issues reported in the live routers stay open until the next routers ship.
+                {pqSwapsLiveAnywhere()
+                  ? " New swaps go through the post-quantum routers, which have had internal review only. Two issues reported in the earlier routers are narrowed there: a swap has an exit when its refund can't land, and a refund forced by sending a swap's first step alone costs the vault's fee and 0.1%, not 1%. Both stay open in the earlier routers, which take no new swaps."
+                  : " Two issues reported in the live routers stay open until the next routers ship."}
               </p>
             </div>
           </div>

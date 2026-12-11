@@ -6,7 +6,7 @@ import { BASE_MAINNET_TOKENS, BASE_SEPOLIA_TOKENS, BNB_MAINNET_TOKENS, ELYSIUM_M
 import { DEFAULT_MAX_GAS_GWEI } from "@/lib/relay/gasCeiling";
 import { getNetwork, type NetworkKey } from "@/lib/networks";
 import { BASE_SEPOLIA_PQ, MAINNET_PROOFS_SENTENCE, OLD_VAULTS_SENTENCE, PQ_MAINNET } from "@/lib/proofSystemCopy";
-import { VAULT_SWAP_ROUTERS, swapMainnets, swapV3Live, swapsPausedForMove, vaultSwapRouter } from "@/lib/vaultSwap";
+import { VAULT_SWAP_ROUTERS, swapMainnets, swapNewestLive, swapRoutersOn, swapsPausedForMove } from "@/lib/vaultSwap";
 import { GLOAM_OWNER, GLOAM_OWNER_SAFE, GLOAM_RELAYERS, GLOAM_TREASURY, MAINNET_POSEIDON_T3 } from "@/lib/contractDirectory";
 import { ELYSIUM, ELYSIUM_FLAG, ELYSIUM_LIVE_SINCE, ELYSIUM_RPC_DISPLAY, ELYSIUM_TESTNET, ELYSIUM_TESTNET_FLAG } from "@/lib/elysium";
 import { BNB, BNB_LIVE_SINCE } from "@/lib/bnb";
@@ -68,7 +68,7 @@ function testnetPhrase(): string {
 const ELYSIUM_SAME_VAULT = ELYSIUM !== null && ELYSIUM.pool.toLowerCase() === "0x39e28cde55cab798874746ac52cb4b5cc99a0194";
 
 /** The v3 chains still waiting for their swap router, for the overview sentence. */
-const SWAPLESS = [...(swapV3Live(8453) ? [] : ["Base"]), ...(swapV3Live(1) ? [] : ["Ethereum"]), ...(ELYSIUM && !swapV3Live(99901) ? ["Elysium"] : [])];
+const SWAPLESS = [...(swapNewestLive(8453) ? [] : ["Base"]), ...(swapNewestLive(1) ? [] : ["Ethereum"]), ...(ELYSIUM && !swapNewestLive(99901) ? ["Elysium"] : [])];
 
 /**
  * The newer mainnets that share one vault address of their own (not the first
@@ -150,9 +150,9 @@ function PqVaultRows() {
 }
 
 /** A mainnet swap router, or "Not deployed" where there is none. */
-function SwapRouterAddress({ chainId }: { chainId: MainnetChainId }) {
-  // the router new swaps use (on a network that moved, its post-quantum one), else the last one it had
-  const r = vaultSwapRouter(chainId) ?? VAULT_SWAP_ROUTERS[chainId];
+function SwapRouterAddress({ chainId }: { chainId: MainnetChainId | 99901 }) {
+  // the newest router (on a network that moved, its post-quantum one once its address is in), else the last one it had
+  const r = swapRoutersOn(chainId)[0]?.address ?? VAULT_SWAP_ROUTERS[chainId];
   return r ? <code>{r}</code> : <>Not deployed</>;
 }
 
@@ -227,9 +227,10 @@ export default function DocsNetworksPage() {
         <Link href="/docs/private-swaps">Private swaps</Link>{" "}
         {swapsPausedForMove() ? (
           <>
-            run through a separate router, which uses only the vault&apos;s normal calls. The
-            routers run through the old vaults, so private swaps are paused while balances move to
-            the post-quantum vaults.
+            run through a separate router, which uses only the vault&apos;s normal calls. Private
+            swaps are paused while balances move to the post-quantum vaults: the earlier routers
+            are bound to the old vaults, and the new ones, bound to the post-quantum vaults, are
+            deployed and not open for new swaps yet.
           </>
         ) : (
           <>
@@ -407,16 +408,20 @@ export default function DocsNetworksPage() {
               <td>
                 <SwapRouterAddress chainId={1} />
               </td>
-              {ELYSIUM && <td>{(vaultSwapRouter(99901) ?? VAULT_SWAP_ROUTERS[99901]) ? <code>{vaultSwapRouter(99901) ?? VAULT_SWAP_ROUTERS[99901]}</code> : "Not deployed"}</td>}
+              {ELYSIUM && (
+                <td>
+                  <SwapRouterAddress chainId={99901} />
+                </td>
+              )}
               {BNB && <td>Not deployed</td>}
             </tr>
             <tr>
               <td>Swaps on</td>
               <td>Uniswap v4 (USDG, $GLOAM, PONS, CASHCAT, WETH, stock tokens and more)</td>
               <td>Tempo&apos;s stablecoin exchange (the four stablecoins)</td>
-              <td>{swapV3Live(8453) ? "Uniswap v4 (USDC, USDT, EURC, ETH)" : "Not yet"}</td>
-              <td>{swapV3Live(1) ? "Uniswap v4 (USDC, USDT, USDG, EURC, ETH)" : "Not yet"}</td>
-              {ELYSIUM && <td>{swapV3Live(99901) ? "Uniswap v4 (HYPE, USDC, KNTQ)" : "Not yet"}</td>}
+              <td>{swapNewestLive(8453) ? "Uniswap v4 (USDC, USDT, EURC, ETH)" : "Not yet"}</td>
+              <td>{swapNewestLive(1) ? "Uniswap v4 (USDC, USDT, USDG, EURC, ETH)" : "Not yet"}</td>
+              {ELYSIUM && <td>{swapNewestLive(99901) ? "Uniswap v4 (HYPE, USDC, KNTQ)" : "Not yet"}</td>}
               {BNB && <td>Not yet</td>}
             </tr>
             <tr>
@@ -553,8 +558,8 @@ export default function DocsNetworksPage() {
         <li>
           <strong>Fees.</strong> Direct deposits and private payments are free. A
           cash out costs {CASH_OUT_FEE_PERCENT}, kept by the pool. A private swap pays the same {CASH_OUT_FEE_PERCENT}{" "}
-          on the amount swapped, plus a price buffer (0.5% on Robinhood Chain{swapV3Live(99901) ? " and Elysium" : ""},
-          0.1% on Tempo{swapV3Live(8453) || swapV3Live(1) ? ", and on Base and Ethereum 0.1% between two dollar stablecoins and 0.5% otherwise" : ""})
+          on the amount swapped, plus a price buffer (0.5% on Robinhood Chain{swapNewestLive(99901) ? " and Elysium" : ""},
+          0.1% on Tempo{swapNewestLive(8453) || swapNewestLive(1) ? ", and on Base and Ethereum 0.1% between two dollar stablecoins and 0.5% otherwise" : ""})
           whose unused part goes to the swap treasury. Money{" "}
           <Link href="/docs/bridge#costs">bridged in from another chain</Link> pays
           the bridge&apos;s fees.
@@ -644,8 +649,10 @@ export default function DocsNetworksPage() {
           today. Live limits are on <Link href="/compliance#assets">Compliance</Link>.
           Stock tokens, WETH and the other swap tokens come in only through a
           private swap{swapsPausedForMove() ? ", and swaps are paused while balances move to the post-quantum vaults" : ""}.
-          ETH and WETH are separate balances in the vault: a private swap uses
-          WETH, and native ETH notes can&apos;t go through the swap router.
+          ETH and WETH are separate balances in the vault
+          {swapNewestLive(4663)
+            ? ", and a private swap can start from either and land as either."
+            : ": a private swap uses WETH, and native ETH notes can't go through the swap router."}
         </li>
         <li>
           <strong>Mainnet swap router</strong> (GloamVaultSwapV4, Uniswap v4),{" "}
@@ -883,8 +890,8 @@ export default function DocsNetworksPage() {
           would be frozen in the vault; other assets keep working.
         </li>
         <li>
-          <strong>{swapV3Live(8453) ? "As on the other chains." : "Not on Base yet."}</strong>{" "}
-          {swapV3Live(8453) ? "" : "Private swaps, next, through a router on Uniswap v4. "}Bringing money
+          <strong>{swapNewestLive(8453) ? "As on the other chains." : "Not on Base yet."}</strong>{" "}
+          {swapNewestLive(8453) ? "" : "Private swaps, next, through a router on Uniswap v4. "}Bringing money
           over from another chain (the Relay bridge), payments, payroll, payment
           requests, claim links and proofs work as on the other chains.{" "}
           {BASE_MAINNET_MEMO
@@ -961,9 +968,9 @@ export default function DocsNetworksPage() {
           asset would be frozen in the vault; other assets keep working.
         </li>
         <li>
-          <strong>{swapV3Live(1) && ETHEREUM_MAINNET_MEMO ? "As on the other chains." : "Not on Ethereum yet."}</strong>{" "}
+          <strong>{swapNewestLive(1) && ETHEREUM_MAINNET_MEMO ? "As on the other chains." : "Not on Ethereum yet."}</strong>{" "}
           {[
-            ...(swapV3Live(1) ? [] : ["Private swaps."]),
+            ...(swapNewestLive(1) ? [] : ["Private swaps."]),
             ...(ETHEREUM_MAINNET_MEMO ? [] : ["The payment-message board: until it is deployed, a payment there goes by claim link or sealed code."]),
           ].join(" ")}{" "}
           Bringing money over into Ethereum works, and Ethereum stays a chain you can bring money over from.
@@ -1083,7 +1090,7 @@ export default function DocsNetworksPage() {
                 <li>
                   <strong>Bring money over</strong> into Elysium USDC from other chains through
                   Relay, or swap HYPE into USDC on Elysium.{" "}
-                  {swapV3Live(99901) ? "Private swaps between HYPE, USDC and KNTQ run on Uniswap v4 there." : "Private swaps are not on Elysium yet."}
+                  {swapNewestLive(99901) ? "Private swaps between HYPE, USDC and KNTQ run on Uniswap v4 there." : "Private swaps are not on Elysium yet."}
                 </li>
               </ul>
             </>

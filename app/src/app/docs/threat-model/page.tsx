@@ -1,17 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DocsLayout } from "@/components/DocsLayout";
-import { VAULT_SWAP_V2_ROUTER, swapV3Live } from "@/lib/vaultSwap";
+import { VAULT_SWAP_V2_ROUTER, pqSwapsLiveAnywhere, swapNewestLive } from "@/lib/vaultSwap";
 import { ELYSIUM_ENABLED } from "@/lib/elysium";
 import { CASH_OUT_FEE_PERCENT } from "@/lib/cashOutFee";
 import { PQ_MAINNET } from "@/lib/proofSystemCopy";
 
 /** Private swaps v2 on Robinhood Chain (lib/vaultSwap VAULT_SWAP_V2_ROUTER): the page follows the switch. */
 const V2 = Boolean(VAULT_SWAP_V2_ROUTER[4663]);
-/** Private swaps v3 (lib/vaultSwap VAULT_SWAP_V3_LIVE): the page follows each chain's switch. */
-const V3_NEW_CHAINS = [...(swapV3Live(8453) ? ["Base"] : []), ...(swapV3Live(1) ? ["Ethereum"] : []), ...(ELYSIUM_ENABLED && swapV3Live(99901) ? ["Elysium"] : [])];
+/**
+ * The newest routers (lib/vaultSwap swapNewestLive: v3, or v3 bound to the post-quantum vault
+ * once NEXT_PUBLIC_PQ_SWAPS is on): the page follows each chain's switch.
+ */
+const V3_NEW_CHAINS = [...(swapNewestLive(8453) ? ["Base"] : []), ...(swapNewestLive(1) ? ["Ethereum"] : []), ...(ELYSIUM_ENABLED && swapNewestLive(99901) ? ["Elysium"] : [])];
 const and = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
-const V3 = swapV3Live(4663) || swapV3Live(4217) || V3_NEW_CHAINS.length > 0;
+const V3 = swapNewestLive(4663) || swapNewestLive(4217) || V3_NEW_CHAINS.length > 0;
+/** New swaps go through a router bound to a post-quantum vault somewhere: they are sent in parts. */
+const PQ_SWAPS = pqSwapsLiveAnywhere();
 
 export const metadata: Metadata = {
   title: "Threat model",
@@ -180,6 +185,8 @@ export default function DocsThreatModelPage() {
         a one-time escrow, the router trades it on a public DEX for an exact amount, and
         the output goes back into the vault as a new note. The relay sends it, so no
         wallet shows. The tokens, the amounts and the timing are public.
+        {PQ_SWAPS &&
+          " On a post-quantum vault the swap's proof is too large for one transaction, so the relay first writes part of the call through GloamProofStage, which holds no funds and moves nothing. A wrong, missing or reordered part only makes a call the vault refuses, and a part on its own does nothing."}
       </p>
       {V2 ? (
         <p>
@@ -187,7 +194,7 @@ export default function DocsThreatModelPage() {
           No router can be upgraded, and no owner function moves money. On {and(["Robinhood Chain", ...V3_NEW_CHAINS])} the router trades only
           on Uniswap v4 pools on its allowlist. Its owner can add one only by queueing it, usable 3 days later and public on
           chain from the start, and can take one off at once; the owner can do nothing else. A swap names its route in its
-          escrow address, so no pool added later can enter it. {swapV3Live(4663) ? "A note can be ETH or WETH, and the router converts at a route's ends exactly what a pool holding the other form trades." : "ETH sits in the vault as WETH, and the router unwraps or wraps exactly what a pool holding ETH trades."}{" "}
+          escrow address, so no pool added later can enter it. {swapNewestLive(4663) ? "A note can be ETH or WETH, and the router converts at a route's ends exactly what a pool holding the other form trades." : "ETH sits in the vault as WETH, and the router unwraps or wraps exactly what a pool holding ETH trades."}{" "}
           On Tempo it trades only on Tempo&apos;s stablecoin exchange. These
           venues, and a pool&apos;s hook, are outside code. The router checks that it received the full output and paid no
           more than arrived from the vault, so the worst a venue or hook can do is make a swap fail or keep its buffer,
@@ -220,7 +227,7 @@ export default function DocsThreatModelPage() {
           These checks are in the app, not the router: the router only holds a swap to the amount the person agreed to.
         </p>
       )}
-      {swapV3Live(1) && (
+      {swapNewestLive(1) && (
         <p>
           <strong>Ethereum before a swap lands.</strong> A swap can be seen before it lands, by searchers at the least,
           so a trader can take its buffer, and anyone can send its first step on its own for a few cents. Neither can change

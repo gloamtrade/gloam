@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { swapsPausedForMove } from "@/lib/vaultSwap";
+import { pqSwapsLiveAnywhere, swapsPausedForMove } from "@/lib/vaultSwap";
 import { DocsLayout } from "@/components/DocsLayout";
 import { mainnetPool } from "@/lib/mainnet";
 import { ELYSIUM } from "@/lib/elysium";
@@ -352,6 +352,8 @@ curl https://gloam.trade/api/v1/relay \\
         ) : (
           <>
             Swaps are live on mainnet, on the networks <code>GET /api/v1/swaps</code> lists.
+            {pqSwapsLiveAnywhere() &&
+              " On a post-quantum vault the swap's proof is about 150 KB, so the relay first writes part of the call on chain, in transactions that move no money, and then sends the swap in one transaction."}
           </>
         )}
       </p>
