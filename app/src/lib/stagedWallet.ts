@@ -16,6 +16,7 @@ import { encodeFunctionData, type Address, type Hex, type PublicClient } from "v
 import { PROOF_STAGE_ABI, PROOF_STAGE_NOT_READY_MESSAGE, proofStageReady, remainingWrites, stagePlan, writtenParts } from "@gloamtrade/sdk";
 import { shieldPoolAbi } from "@/lib/shield";
 import { padGasFor } from "@/lib/relay/txGasCap";
+import { receiptPollMs } from "@/lib/receiptPoll";
 
 export type VaultSpend =
   | { functionName: "unshield"; args: readonly [Hex, Hex, Hex, Address, Address, bigint] }
@@ -56,14 +57,23 @@ export async function stageWalletSpend(
   const { chainId, pool, spend, account, client, onStatus } = opts;
   const plan = stagePlan(chainId, pool, vaultSpendData(spend));
   if (!plan) return null;
-  if (!(await proofStageReady(client, plan.stage))) throw new Error(PROOF_STAGE_NOT_READY_MESSAGE);
-  const writes = remainingWrites(plan, await writtenParts(client, plan));
+  // both reads at once; GloamProofStage missing is still what is said first
+  const [ready, written] = await Promise.all([
+    proofStageReady(client, plan.stage),
+    writtenParts(client, plan).then(
+      (parts) => ({ parts }),
+      (error: unknown) => ({ error })
+    ),
+  ]);
+  if (!ready) throw new Error(PROOF_STAGE_NOT_READY_MESSAGE);
+  if ("error" in written) throw written.error;
+  const writes = remainingWrites(plan, written.parts);
   const steps = writes.length + 1;
   for (let k = 0; k < writes.length; k++) {
     onStatus?.(`Confirm step ${k + 1} of ${steps} in your wallet…`);
     const hash = await sendTransaction(config, { to: plan.stage, data: writes[k]!.data, chainId: chainId as never });
     onStatus?.(`Step ${k + 1} of ${steps} is landing…`);
-    const r = await client.waitForTransactionReceipt({ hash });
+    const r = await client.waitForTransactionReceipt({ hash, pollingInterval: receiptPollMs(chainId) });
     if (r.status !== "success") throw new Error("That step did not go through. Try again: what landed is kept.");
   }
   // estimated here, once the parts are on chain: a wallet's own estimate may read a node a block behind

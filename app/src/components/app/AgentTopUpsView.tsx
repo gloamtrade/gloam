@@ -73,6 +73,7 @@ import { checkSweep, type SweepReader } from "@/lib/sweepCheck";
 import { shieldTokensFor } from "@/lib/tokens";
 import { CashOutWarnings } from "./CashOutPrivacy";
 import { useNetwork } from "./NetworkProvider";
+import { provingLine } from "@/lib/progressCopy";
 import { CashOutLinkNote } from "./PrivateCashOut";
 import { RelayGasNotice } from "./RelayGasNotice";
 import { TokenLogo } from "./TokenLogo";
@@ -435,7 +436,7 @@ export function AgentTopUpsView() {
     if (!(await checkAgent(tag.to, n.asset))) return;
     setBusy(true);
     setProgress({ done: 0, of: 1 });
-    setStatus("Proving privately, this takes 10 to 30 seconds…");
+    setStatus(provingLine("Proving privately", network.proofSystem));
     try {
       const job = await schedulePiece(n, {}, liveFeeBps ?? undefined);
       setNotice(`Top-up scheduled for ${topUpDayLabel(job.sendAfter)}.`);

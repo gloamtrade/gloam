@@ -89,6 +89,38 @@ await test("a file that does not match its pin, or is missing, is refused and no
   assert.equal(fetched, before + 1, "a failed fetch is tried again, not kept");
 });
 
+await test("the browser's own copy is used first; one that fails its pin is fetched again past the cache, then refused", async () => {
+  const f = pqFilesFor("shield", BASE);
+  const good = new Uint8Array(readFileSync(new URL("./circuits/pq/shield.pqc", PUBLIC)));
+  const stale = good.slice();
+  stale[7] ^= 1;
+  const asked: (RequestCache | undefined)[] = [];
+  /** A browser cache holding a copy from before a deploy: the server has the pinned bytes. */
+  const staleCache = (async (_u: string, init?: RequestInit) => {
+    asked.push(init?.cache);
+    return new Response(init?.cache === "reload" ? good : stale, { status: 200 });
+  }) as unknown as typeof fetch;
+  const got = await fetchPinned(`${f.blob.url}?stale`, f.blob.sha256, staleCache);
+  assert.deepEqual(asked, ["default", "reload"], "the cached copy first, then once past the cache");
+  assert.deepEqual(got, good, "the pinned bytes, never the stale ones");
+  asked.length = 0;
+  const fresh = (async (_u: string, init?: RequestInit) => {
+    asked.push(init?.cache);
+    return new Response(good, { status: 200 });
+  }) as unknown as typeof fetch;
+  await fetchPinned(`${f.blob.url}?fresh`, f.blob.sha256, fresh);
+  assert.deepEqual(asked, ["default"], "a copy that matches its pin costs one request, which the browser can answer itself");
+  asked.length = 0;
+  const changedTwice = (async (_u: string, init?: RequestInit) => {
+    asked.push(init?.cache);
+    return new Response(stale, { status: 200 });
+  }) as unknown as typeof fetch;
+  await assert.rejects(fetchPinned(`${f.blob.url}?changed-twice`, f.blob.sha256, changedTwice), /hash mismatch/);
+  assert.deepEqual(asked, ["default", "reload"], "refused after one fetch past the cache");
+  await assert.rejects(fetchPinned(`${f.blob.url}?changed-twice`, f.blob.sha256, changedTwice), /hash mismatch/);
+  assert.equal(asked.length, 4, "and a refusal is not kept: the next proof asks again");
+});
+
 // ---------------------------------------------------------------- a real note
 const USD = "0x20C0000000000000000000000000000000000000";
 const secret = 0xfeedface1234n;
@@ -168,6 +200,39 @@ await test("no code outside tests hands the prover a seed: the one call into it 
   assert.match(worker, /backend\.prove\(\{ circuit, blob, wasm, input \}\)/, "the worker passes the circuit, its files and the input, nothing else");
   const client = readFileSync(join(root, "app/src/lib/pq/client.ts"), "utf8");
   assert.match(client, /postMessage\(\{ id, circuit, input, base: /, "and the page sends the worker no seed");
+});
+
+await test("a warm-up only fetches, checks and loads: it proves nothing and takes no input", () => {
+  const root = new URL("../..", import.meta.url).pathname;
+  const worker = readFileSync(join(root, "app/src/lib/pq/worker.ts"), "utf8");
+  const warm = worker.slice(worker.indexOf("async function warm("), worker.indexOf("scope.onmessage"));
+  assert.ok(warm.length > 100, "the warm-up was read");
+  assert.doesNotMatch(warm, /\.prove\(|input/, "no proof and no input in a warm-up");
+  assert.match(warm, /fetchPinned\(/, "its files are checked against their pins like a proof's");
+  assert.match(warm, /backend\.loadCircuit\(circuit, blob\)/);
+  const client = readFileSync(join(root, "app/src/lib/pq/client.ts"), "utf8");
+  assert.match(client, /postMessage\(\{ id, warm: todo, base: /, "the page sends circuit names alone");
+});
+
+await test("a warmed backend proves as a cold one does: the circuit loaded ahead is the one the proof uses", async () => {
+  const files = await filesFor("transfer");
+  const backend = await loadPqBackend(files.prover);
+  await backend.loadCircuit("transfer", files.blob);
+  await backend.loadCircuit("transfer", files.blob);
+  const prove = pqProver({ backend, circuit: "transfer", load: async () => ({ blob: files.blob, wasm: files.wasm }) });
+  const p = await prove(inputs.transfer);
+  assert.equal(await backend.verify("transfer", p.proofBytes, p.publicSignals), true);
+});
+
+await test("two proofs of different circuits at once in one worker: each is its own and verifies", async () => {
+  const [s, u] = await Promise.all([filesFor("shield"), filesFor("unshield")]);
+  const backend = await loadPqBackend(s.prover);
+  const proveShield = pqProver({ backend, circuit: "shield", load: async () => ({ blob: s.blob, wasm: s.wasm }) });
+  const proveUnshield = pqProver({ backend, circuit: "unshield", load: async () => ({ blob: u.blob, wasm: u.wasm }) });
+  const [a, b] = await Promise.all([proveShield(inputs.shield), proveUnshield(inputs.unshield)]);
+  assert.equal(await backend.verify("shield", a.proofBytes, a.publicSignals), true);
+  assert.equal(await backend.verify("unshield", b.proofBytes, b.publicSignals), true);
+  assert.equal(await backend.verify("unshield", a.proofBytes, a.publicSignals), false, "not the other's");
 });
 
 for (const t of timings) console.log(`    node: ${t}`);

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+**Elysium lists CLOAK.** The Elysium post-quantum vault takes CLOAK (`0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877`, 18 decimals) with 10,000,000 per deposit and 100,000,000 in total, read on chain on 11 December 2026, but the SDK's Elysium list stopped at KNTQ, so a CLOAK deposit built without a `client` was refused and an agent's limits could not name it by symbol. `elysiumMainnetAssets` now lists it after KNTQ, exported as `ELYSIUM_MAINNET_CLOAK`. It has no short-link id yet, so its claim links are written out in full, like HYPE's. Private swaps on Elysium stay HYPE, USDC and KNTQ.
+
 ## 0.15.0 (11 December 2026)
 
 **Private swaps on the post-quantum vaults.** The post-quantum swap routers are deployed and switched on in `VAULT_SWAP_PQ_LIVE`: `GloamVaultSwapV4c` on Robinhood Chain (`0x48d21225443146A7614978B24fbf29325c6d99A7`), Base (`0x5a247cA472021d3C1DB876795072C71F459053f0`) and Ethereum (`0x14508a97617Fd9b0ac8909F5d09cB98A12911935`), each owned by the Gloam Owner Safe, on Elysium (`0x1983Ae1eF9310C0E75E75f6cDcaEd68AC286189c`, owned by the owner wallet), and `GloamVaultSwapTempo2` on Tempo (`0x743396D7961c58a142cCC8454F2e00423338c1c3`, no owner), each bound to its chain's post-quantum vault. `quoteSwap`, `buildSwapIntent` and `sendSwap` swap there (again on Robinhood Chain and Tempo, for the first time on Base, Ethereum and Elysium), from a note in the post-quantum vault: the swap is sent in parts through `GloamProofStage` (the unshield proof is about 150 KB), and `intent.wallet.staged` carries the plan for a swap sent from your own wallet. Refunds and exits through them are one transaction each. The routers have had internal review only.
