@@ -21,6 +21,7 @@ export const EXCLUDED: Excluded[] = [
   { address: "0xb1E994586E62994648a0b866BF33F2EDd942512e", reason: "Team: the Gloam relay" },
   // Gloam's contracts
   { address: "0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194", reason: "The Gloam vault. GLOAM held privately counts once private voting arrives" },
+  { address: "0xc62C2485F9CD4485F506BE5F8a897645E7Cf387e", reason: "The Gloam post-quantum vault. GLOAM held privately counts once private voting arrives" },
   { address: "0x34AB06208586A737Bf1607fa996Bc9162271c52d", reason: "Gloam private swaps router (first version)" },
   // the vote page lists all of these, so the next router joins once it is live (GLOAM is on Robinhood Chain alone)
   ...(swapV3Live(4663) ? [{ address: VAULT_SWAP_V3_ADDRESS[4663]!, reason: "Gloam private swaps router (third version)" }] : []),

@@ -212,6 +212,7 @@ await test("the standing exclusions name the team wallets, the vault, the swap r
   assert.ok(has(directory.GLOAM_DEPLOYER), "deployer");
   for (const r of directory.GLOAM_RELAYERS) assert.ok(has(r), "relayer");
   assert.ok(has("0x39e28cde55cab798874746ac52cb4b5cc99a0194"), "vault");
+  assert.ok(has("0xc62c2485f9cd4485f506be5f8a897645e7cf387e"), "post-quantum vault");
   // Robinhood Chain's routers: GLOAM lives there, and the next one is listed once it is live
   for (const r of [VAULT_SWAP_ROUTERS[4663], ...Object.values(VAULT_SWAP_V2_ROUTER)]) if (r) assert.ok(has(r), `router ${r}`);
   assert.equal(has(VAULT_SWAP_V3_ADDRESS[4663]!), swapV3Live(4663), "the next router, only once it is live");
