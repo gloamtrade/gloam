@@ -146,7 +146,11 @@ export function liveMainnetCount(): number {
 
 /** The same count as a word for copy: "four mainnets", "one mainnet". */
 export function liveMainnetCountWords(): string {
-  const n = liveMainnetCount();
+  return mainnetsInWords(liveMainnetCount());
+}
+
+/** Any count of mainnets as words for copy: "eight mainnets", "one mainnet". */
+export function mainnetsInWords(n: number): string {
   return `${COUNT_WORDS[n] ?? String(n)} ${n === 1 ? "mainnet" : "mainnets"}`;
 }
 
