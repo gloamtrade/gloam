@@ -11,19 +11,25 @@
  * from the new one. A child process runs this file again with GLOAM_PQ_VAULTS=0:
  * the old vault only, as before the move.
  *
+ * With VEYA on, it checks a cash out as it checks a private payment, before any note
+ * moves, against a local stand-in for VEYA's endpoint (nothing reaches VEYA).
+ *
  *   pnpm --filter @gloamtrade/mcp test
  */
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { formatUnits, keccak256, toHex, type Address, type Hex } from "viem";
+import { formatUnits, getAddress, keccak256, toHex, type Address, type Hex } from "viem";
 import {
+  GLOAM_CASHOUT_ASSET,
   GLOAM_CASHOUT_VAULT,
   GloamRelayError,
   IncrementalMerkleTreePoseidon,
@@ -376,6 +382,130 @@ test("a quote that names a vault is paid only from a note in that vault", { skip
     assert.match(r.error, /No single private USDG note in the vault the quote names/);
     assert.equal(t.relayed.length, 0, "nothing moved");
   }
+});
+
+// ── VEYA on a cash out ────────────────────────────────────────────────────────
+
+/** A local stand-in for VEYA's check and anchor (one origin, by path). Nothing reaches VEYA. */
+type VeyaReply = { status?: number; body?: unknown; raw?: string };
+let veyaReply: VeyaReply = { body: { decision: "allow" } };
+/** What VEYA got, and how many sends had gone to the relay when it was asked. */
+const veyaSeen: { path: string; auth: string | undefined; body: string; relayedBefore: number }[] = [];
+let relayedNow: () => number = () => 0;
+const veyaServer = http.createServer((req, res) => {
+  let body = "";
+  req.on("data", (c) => (body += c));
+  req.on("end", () => {
+    veyaSeen.push({ path: req.url ?? "", auth: req.headers.authorization, body, relayedBefore: relayedNow() });
+    res.writeHead(veyaReply.status ?? 200, { "content-type": "application/json" });
+    res.end(veyaReply.raw ?? JSON.stringify(veyaReply.body ?? {}));
+  });
+});
+const VEYA = await new Promise<string>((r) => veyaServer.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${(veyaServer.address() as AddressInfo).port}`)));
+after(() => {
+  veyaServer.closeAllConnections();
+  veyaServer.close();
+});
+const VEYA_KEY = "veya_test_key_not_real";
+const veyaOn: Env = { GLOAM_VEYA_KEY: VEYA_KEY, GLOAM_VEYA_URL: `${VEYA}/v1/check`, GLOAM_VEYA_AGENT_ID: "agent-7f3a" };
+const veyaAnswers = (reply: VeyaReply, t: ReturnType<typeof setup>) => {
+  veyaReply = reply;
+  veyaSeen.length = 0;
+  relayedNow = () => t.relayed.length;
+};
+
+test("VEYA checks a gloam-cashout payment before any note moves, from either vault: the agreed fields, with the public payee", { skip: OFF }, async () => {
+  // Off: no key, no call.
+  {
+    const t = setup();
+    veyaAnswers({ body: { decision: "refuse" } }, t);
+    await t.keep(10_000_000n);
+    const call = await connect({ ...t.deps, env: t.env, fetch: gateway([cashoutEntry()], {}, t.client).fetchImpl });
+    const { json: r, raw } = await call("gloam_fetch_paid", { url: URL_, maxAmount: 1.1 });
+    assert.equal(r.status, "ok", raw);
+    assert.equal(r.veya, undefined);
+    assert.equal(veyaSeen.length, 0, "VEYA off asks nothing");
+  }
+  for (const pool of [POOL, NEW_POOL]) {
+    const t = setup();
+    veyaAnswers({ body: { decision: "allow", attestation: "veya-check-0123456789abcdef" } }, t);
+    await t.keep(10_000_000n, pool);
+    const gw = gateway([cashoutEntry()], {}, t.client);
+    const call = await connect({ ...t.deps, env: { ...t.env, ...veyaOn }, fetch: gw.fetchImpl });
+    const { json: r, raw } = await call("gloam_fetch_paid", { url: URL_, maxAmount: 1.1 });
+    assert.equal(r.status, "ok", raw);
+    assert.deepEqual(r.veya, { decision: "allow", checkId: "veya-check-0123456789abcdef" });
+    assert.equal(veyaSeen.length, 1, pool);
+    assert.equal(veyaSeen[0]!.path, "/v1/check");
+    assert.equal(veyaSeen[0]!.auth, `Bearer ${VEYA_KEY}`);
+    assert.equal(veyaSeen[0]!.relayedBefore, 0, "asked before the split and the cash out");
+    // The cash out's own payee is public: VEYA gets it as the chain will show it, and the amount that leaves the vault.
+    assert.deepEqual(JSON.parse(veyaSeen[0]!.body), {
+      agent_id: "agent-7f3a",
+      chain_id: 4663,
+      asset: GLOAM_CASHOUT_ASSET,
+      amount: G.toString(),
+      payee: getAddress(SPLITTER),
+      resource_host: null,
+    });
+    assert.ok(!veyaSeen[0]!.body.includes("gateway.test") && !veyaSeen[0]!.body.includes(QUOTE_ID), "nothing about the resource or the quote");
+    assert.deepEqual(t.relayed.map((x) => [x.fn, x.pool]), [["transfer", pool], ["unshield", pool]], "split and cashed out in the note's vault");
+    assert.ok(gw.verdicts[0]?.ok, "the gateway's check passes");
+    // The same quote again: presented again, and VEYA is not asked about a payment already made.
+    const again = await call("gloam_fetch_paid", { url: URL_, maxAmount: 1.1 });
+    assert.equal(again.json.reused, true, again.raw);
+    assert.equal(veyaSeen.length, 1);
+    assert.equal(t.relayed.length, 2);
+  }
+});
+
+test("a VEYA refusal, no clear answer or a bad setting stops a gloam-cashout before any note moves", { skip: OFF }, async () => {
+  const cases: [string, VeyaReply, Env, string][] = [
+    ["refuse", { body: { decision: "refuse", reason: "budget_exceeded" } }, veyaOn, "refuse"],
+    ["HTTP 500", { status: 500, body: { decision: "allow" } }, veyaOn, "unchecked"],
+    ["unreadable", { raw: "<html>" }, veyaOn, "unchecked"],
+    ["no URL", { body: { decision: "allow" } }, { GLOAM_VEYA_KEY: VEYA_KEY, GLOAM_VEYA_AGENT_ID: "agent-7f3a" }, "unchecked"],
+  ];
+  for (const [name, reply, on, decision] of cases) {
+    const t = setup();
+    veyaAnswers(reply, t);
+    const note = await t.keep(10_000_000n, NEW_POOL);
+    const gw = gateway([cashoutEntry()], {}, t.client);
+    const call = await connect({ ...t.deps, env: { ...t.env, ...on }, fetch: gw.fetchImpl });
+    const { json: r, raw } = await call("gloam_fetch_paid", { url: URL_, maxAmount: 1.1 });
+    assert.equal(r.status, "refused", `${name}: ${raw}`);
+    assert.equal(r.code, "veya_refused", name);
+    assert.equal(r.veya.decision, decision, name);
+    assert.match(r.message, /Not paying\.$/, name);
+    assert.equal(t.relayed.length, 0, `${name}: nothing sent`);
+    assert.equal(t.proofs.length, 0, `${name}: nothing proved`);
+    assert.equal(gw.presented.length, 0, `${name}: nothing presented`);
+    const left = openNoteStore(t.env).list();
+    assert.deepEqual(left.map((n) => [n.handle, n.status, n.cashOutKey ?? null]), [[note.handle, "unspent", null]], `${name}: the note is untouched`);
+    const log = (await call("gloam_get_spending_report", {})).json.recentPayments.filter((x: { tool: string }) => x.tool === "pay");
+    assert.deepEqual(log.map((x: { status: string }) => x.status), ["failed"], `${name}: the spend is settled as failed`);
+    // With VEYA allowing, the same quote pays: the refusal held nothing back.
+    veyaAnswers({ body: { decision: "allow" } }, t);
+    const paid = await (await connect({ ...t.deps, env: { ...t.env, ...veyaOn }, fetch: gw.fetchImpl }))("gloam_fetch_paid", { url: URL_, maxAmount: 1.1 });
+    assert.equal(paid.json.status, "ok", `${name}: ${paid.raw}`);
+  }
+});
+
+test("with VEYA receipts on, a gloam-cashout is refused before VEYA is asked: a cash out has no receipt", { skip: OFF }, async () => {
+  const t = setup();
+  veyaAnswers({ body: { decision: "allow", attestation: "veya-check-0123456789abcdef" } }, t);
+  const note = await t.keep(10_000_000n, NEW_POOL);
+  const gw = gateway([cashoutEntry()], {}, t.client);
+  const call = await connect({ ...t.deps, env: { ...t.env, ...veyaOn, GLOAM_VEYA_ANCHOR_URL: `${VEYA}/v1/anchor` }, fetch: gw.fetchImpl });
+  const { json: r, raw } = await call("gloam_fetch_paid", { url: URL_, maxAmount: 1.1 });
+  assert.equal(r.status, "refused", raw);
+  assert.equal(r.code, "veya_refused");
+  assert.deepEqual(r.veya, { decision: "unchecked", reason: null });
+  assert.match(r.message, /receipts are on .* can't have one/);
+  assert.equal(veyaSeen.length, 0, "VEYA is not asked, so its budget does not count it");
+  assert.equal(t.relayed.length, 0);
+  assert.equal(t.proofs.length, 0);
+  assert.equal(openNoteStore(t.env).get(note.handle)?.status, "unspent");
 });
 
 test("GLOAM_PQ_VAULTS=0: the old vault only, as before the move (child process)", { skip: OFF }, () => {

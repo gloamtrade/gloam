@@ -19,6 +19,12 @@
  * vault splits and cashes out there with Groth16, a note in the new vault with the
  * post-quantum proof. Both are Gloam's cash-out vaults (gloamCashoutVaults); a quote
  * that names a vault is paid only from a note in that one.
+ *
+ * With GLOAM_VEYA_KEY set, VEYA checks the cash out as it checks a private payment,
+ * after the spending limits and before any note moves: the agent id, the chain, the
+ * asset, the amount (G) and the payee (payTo, a public address here). Only an allow
+ * pays. A cash out makes no private payment for a receipt to prove, so with VEYA
+ * receipts on (GLOAM_VEYA_ANCHOR_URL) it is refused before VEYA is asked.
  */
 import { createHash } from "node:crypto";
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem";
@@ -27,6 +33,7 @@ import {
   GLOAM_CASHOUT_CHAIN_ID,
   GLOAM_CASHOUT_DECIMALS,
   GLOAM_CASHOUT_SCHEME,
+  GLOAM_X402_SCHEME,
   GloamRelayError,
   RELAY_MAYBE_SENT,
   buildGloamCashoutIntent,
@@ -42,6 +49,7 @@ import {
   type GloamCashoutRequirement,
 } from "@gloamtrade/sdk";
 import { authorizeSpend, settleSpend } from "./spendGuard.js";
+import { checkVeyaBudget, veyaConfig } from "./veyaGuard.js";
 import { isHeld, noteView, type NoteStore, type StoredNote } from "./noteStore.js";
 import { networkByChainId, networkForPool, type McpNetwork } from "./networks.js";
 import { sendToSelf, swapRelayUrl, type SwapToolContext } from "./swaps.js";
@@ -162,6 +170,24 @@ export async function payGloamCashoutQuote(
     const gate = authorizeSpend({ tool: "pay", network: net!.key, chainId: net!.chainId, asset: GLOAM_CASHOUT_ASSET, amountWei: gross, recipient: payTo }, env);
     if (!gate.ok) return fail(gate.refusal);
 
+    // VEYA, when the operator turned it on: the same check as a private payment, before any note moves.
+    const veyaOn = veyaConfig(env);
+    if (veyaOn && !("error" in veyaOn) && veyaOn.anchorUrl) {
+      // Receipts on means every payment VEYA allows gets one, and a cash out can't: it makes no private payment to prove.
+      settleSpend(gate, "failed", { reason: "VEYA: a cash out has no receipt, and receipts are on" });
+      return fail({
+        status: "refused",
+        code: "veya_refused",
+        message: `VEYA receipts are on (GLOAM_VEYA_ANCHOR_URL), and a ${GLOAM_CASHOUT_SCHEME} payment can't have one: it is a public cash out, not a private payment a receipt can prove. VEYA was not asked and nothing was paid. Pay with ${GLOAM_X402_SCHEME} instead, if the resource offers it.`,
+        veya: { decision: "unchecked", reason: null },
+      });
+    }
+    const veya = await checkVeyaBudget({ chainId: net!.chainId, asset: GLOAM_CASHOUT_ASSET, amountWei: gross, payee: payTo }, env);
+    if (veya && !veya.pay) {
+      settleSpend(gate, "failed", { reason: `VEYA: ${veya.decision}${veya.reason ? ` (${veya.reason})` : ""}` });
+      return fail({ status: "refused", code: "veya_refused", message: veya.message, veya: { decision: veya.decision, reason: veya.reason } });
+    }
+
     const spentOnChain = async (n: StoredNote) => {
       const v = inVault(n);
       const spent = await ctx.client(v).readContract({ address: v.pool, abi: POOL_READS, functionName: "isSpent", args: [n.nullifier] }).catch(() => false);
@@ -280,6 +306,7 @@ export async function payGloamCashoutQuote(
         result: {
           status: "paid",
           scheme: GLOAM_CASHOUT_SCHEME,
+          ...(veya ? { veya: { decision: veya.decision, ...(veya.checkId ? { checkId: veya.checkId } : {}) } } : {}),
           ...(logWarning ? { logWarning } : {}),
           network: net!.key,
           realMoney: true,
