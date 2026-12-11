@@ -1,0 +1,7 @@
+Invoice Number,Recipient Name,Recipient Email,Status,Invoice Currency,Payment Currency,Amount,Wallet Address,Due Date
+SAL-0301,Nia Mensah,nia@example.com,Awaiting payment,USD,USDC-base,3200.00,0x1111111111111111111111111111111111111111,2026-12-01
+SAL-0302,Elias Varga,elias@example.com,Awaiting payment,USDC,USDC-base,2750.50,0x2222222222222222222222222222222222222222,2026-12-01
+SAL-0303,Kemi Adeyemi,kemi@example.com,Paid,USD,USDC-base,2900.00,0x3333333333333333333333333333333333333333,2026-12-01
+SAL-0304,Oskar Lind,oskar@example.com,Rejected,USD,USDT-mainnet,1800.00,0x4444444444444444444444444444444444444444,2026-12-01
+SAL-0305,Clara Rossi,clara@example.com,Awaiting payment,EURC,EURC-base,2400.00,0x5555555555555555555555555555555555555555,2026-12-01
+SAL-0306,Arjun Mehta,arjun@example.com,Awaiting payment,INR,USDC-base,180000.00,0x6666666666666666666666666666666666666666,2026-12-01

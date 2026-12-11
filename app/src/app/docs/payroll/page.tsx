@@ -31,6 +31,7 @@ export default function DocsPayrollPage() {
       quickLinks={[
         { href: "/app/payroll", label: "Open payroll" },
         { href: "#csv", label: "List format" },
+        { href: "#import", label: "Import a pay run" },
         { href: "#relay", label: "The Gloam relay" },
         { href: "#headless", label: "Run from a script" },
       ]}
@@ -150,6 +151,37 @@ Robin,gloamr2.3mPz...c4Ta,4200`}</code>
           it would show the amount on the explorer.
         </li>
         <li>Amounts are in the currency you pick, up to 6 decimals for stablecoins.</li>
+      </ul>
+
+      <h2 id="import">Import a pay run</h2>
+      <p>
+        Already run payroll in Deel, Gusto, Rippling, Remote or Request Finance?
+        In <AppLink href="/app/payroll">Payroll</AppLink>, press Import from…,
+        pick the provider, then the CSV it exports.
+      </p>
+      <ul>
+        <li>
+          <strong>Net pay is the amount</strong>, never gross. The name comes
+          from the name columns.
+        </li>
+        <li>
+          <strong>Addresses</strong> come from your saved contacts and past runs,
+          by exact name. Anyone without one gets a claim link. You can add or
+          change an address, or leave someone out, before the list is used.
+        </li>
+        <li>
+          <strong>Currency is never converted.</strong> Rows in US dollars are
+          paid in the dollar stablecoin you pick, rows in euros in EURC. Rows in
+          any other currency are left out, and the import says so.
+        </li>
+        <li>
+          <strong>Totals rows</strong>, rows with no net pay and, from Request
+          Finance, invoices already paid are left out, each with the reason.
+        </li>
+        <li>
+          <strong>The file stays in your browser.</strong> It is read there and
+          never uploaded.
+        </li>
       </ul>
 
       <h2>Who sees what</h2>

@@ -1,0 +1,10 @@
+﻿Payroll Journal
+"Fernhill Robotics, Inc."
+Check dates 11/01/2026 to 11/30/2026
+
+Last name,First name,Check date,Pay period start,Pay period end,Gross earnings,Total employee taxes,Total employee deductions,Net pay
+Alvarez,Sofia,11/30/2026,11/16/2026,11/30/2026,"$4,166.67",$812.33,$150.00,"$3,204.34"
+"Reyes, Jr.",Marco,11/30/2026,11/16/2026,11/30/2026,"$3,750.00",$701.12,$147.00,"$2,901.88"
+Chen,Wei,11/30/2026,11/16/2026,11/30/2026,"$5,000.00","$1,050.25",$200.00,"$3,749.75"
+Brooks,Danielle,11/30/2026,11/16/2026,11/30/2026,"$2,083.33",$359.40,$0.00,"$1,723.93"
+Totals,,,,,"$15,000.00","$2,923.10",$497.00,"$11,579.90"
