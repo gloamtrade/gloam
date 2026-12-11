@@ -33,10 +33,12 @@ pragma solidity ^0.8.24;
 // (v4 chains: the PoolManager uses transient storage, so Cancun; this builds different
 // bytecode from the pinned one, so the router here lands at pqPredicted() of this compile):
 //   PQ_FORK=1 PQ_CLI=<pq-cli> forge test --match-path test/fork/PQSwapStageFork.t.sol --ffi --isolate \
-//     --evm-version cancun --gas-limit 8000000000 --match-test 'robinhood|base|ethereum|elysium' -vv
+//     --evm-version cancun --gas-limit 8000000000 --match-test 'robinhood|base|ethereum|elysium|bnb' -vv
 //   PQ_FORK=1 PQ_CLI=<pq-cli> forge test --match-path test/fork/PQSwapStageFork.t.sol --ffi --isolate \
 //     --match-test tempo --network tempo --gas-limit 8000000000 -vv
-// <NAME>_FORK_URL overrides each RPC (RH, BASE, ETH, ELY, TEMPO).
+// <NAME>_FORK_URL overrides each RPC (RH, BASE, ETH, ELY, BNB, TEMPO). BNB Chain's public RPCs
+// keep state for a few thousand blocks (about 15 minutes there), so its case reads the fork
+// block while it is still served.
 
 import {Test, console2} from "forge-std/Test.sol";
 import {stdJson} from "forge-std/StdJson.sol";
@@ -147,6 +149,12 @@ contract PQSwapStageForkTest is Test {
 
     function test_fork_elysium() public {
         _chainV4("elysium-mainnet", "ELY_FORK_URL", "https://rpc.elysium.kinetiq.xyz", 95_000, 32_000_000, 2e6);
+        _all();
+    }
+
+    /// BNB Chain: native BNB into USDT, which has 18 decimals there, so 2 USDT is 2e18.
+    function test_fork_bnb() public {
+        _chainV4("bnb-mainnet", "BNB_FORK_URL", "https://bsc-rpc.publicnode.com", 131_072, 16_777_216, 2e18);
         _all();
     }
 

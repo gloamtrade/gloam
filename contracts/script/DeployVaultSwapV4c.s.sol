@@ -40,11 +40,15 @@ interface IWETHMeta2 {
  * Elysium: its own vault (a new deployer, so its own address), Uniswap's v4 PoolManager
  * there and WHYPE as the wrapped native coin, from Uniswap's deployments/99901.md and
  * the PositionManager's WETH9(). Hookless pools only, picked in elysiumPools() below.
+ *
+ * BNB Chain: no router on its old vault (it moved to its post-quantum vault first), so only
+ * DeployVaultSwapPQ uses this chain's entry. Uniswap's v4 PoolManager there and WBNB, the
+ * PositionManager's WETH9(). Hookless pools only, picked in bnbPools() below.
  */
 contract DeployVaultSwapV4c is Script {
     /// The vault on Robinhood Chain, Tempo, Base and Ethereum.
     address constant VAULT = 0x39E28Cde55CAB798874746ac52cb4B5Cc99a0194;
-    /// Elysium's vault: a new deployer, so its own address.
+    /// Elysium's vault: a new deployer, so its own address. BNB Chain's old vault is at the same address.
     address constant ELYSIUM_VAULT = 0x89d3042390204f57b8b4F8949D3c2203E4002164;
     address constant TREASURY = 0xB3900ac9350903218e4c7597bAb0f008F01B30B8;
     address constant OWNER = 0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8;
@@ -66,6 +70,12 @@ contract DeployVaultSwapV4c is Script {
     /// WHYPE: the PositionManager's WETH9() there, fully backed. A proxy, but nothing can reach it
     /// through this router while the vault takes no WHYPE: every pool below holds native HYPE.
     address constant ELYSIUM_WHYPE = 0xbA876237B0F021A6c6D852d6c26E107997cC5E81;
+    /// Uniswap's v4 on BNB Chain: its V4Quoter's (0x9F75dD27…37B0) and PositionManager's
+    /// (0x7A4a5c91…f95b) poolManager() both name this, checked 2026-12-11.
+    address constant BNB_POOL_MANAGER = 0x28e2Ea090877bF75740558f6BFB36A5ffeE9e9dF;
+    /// WBNB: the PositionManager's WETH9() there, a WETH9 with 18 decimals, its BNB balance at or
+    /// above its totalSupply (checked 2026-12-11). Every pool below holds native BNB, not WBNB.
+    address constant BNB_WBNB = 0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c;
 
     address constant BANNED_HOOK = 0x958541C0Ce2E1A158309f7d1b141963eDa31C880;
     /// PoolManager storage slot of its `pools` mapping (v4-core StateLibrary.POOLS_SLOT).
@@ -83,6 +93,9 @@ contract DeployVaultSwapV4c is Script {
     // Elysium
     address constant Y_USDC = 0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65;
     address constant Y_KNTQ = 0xe45a355d9e9cAd2aD85F2d03E3eE3102A036acF0;
+    // BNB Chain: both 18 decimals there
+    address constant N_USDT = 0x55d398326f99059fF775485246999027B3197955;
+    address constant N_USDC = 0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d;
     // Robinhood Chain, past v2's deploy list
     address constant R_USDG = 0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168;
     address constant R_AI = 0x2E8c31162b855A2ffa90F6F8634643Ad6F111e18;
@@ -145,23 +158,46 @@ contract DeployVaultSwapV4c is Script {
         p[2] = PoolKey(address(0), Y_KNTQ, 3000, 60, address(0)); // HYPE / KNTQ 0.3%
     }
 
+    /**
+     * BNB Chain: every hookless pool of BNB, USDT and USDC found on 2026-12-11, quoted through
+     * Uniswap's V4Quoter there against Chainlink's BNB / USD (BNB at $444.62). Kept: BNB / USDT
+     * 0.05%, the hub ($100 either way returns $99.49 and $99.37, $500 returns $97.48 and $97.42),
+     * BNB / USDT 0.3% ($500 returns $96.84 and $97.18), and USDT / USDC at 0.0006% (within 0.06%
+     * from $50 to $50,000 both ways), 0.0002% and 0.0001% (within 0.1% to $10,000). USDC reaches
+     * BNB through USDT. Thin past a few hundred dollars: the app's impact stop (CHECKED_CHAINS)
+     * holds a swap that would move the price more than 2%.
+     * Left out: BNB / USDC (0.05%: $100 of BNB returns $89.51; 0.3%: $500 of BNB returns $67.18),
+     * BNB / USDT 0.01% and USDT / USDC at 0.0017% to 0.01% (all close to empty), every pool with
+     * a hook, and BDX (its one v4 pool holds about $290).
+     */
+    function bnbPools() public pure returns (PoolKey[] memory p) {
+        p = new PoolKey[](5);
+        p[0] = PoolKey(address(0), N_USDT, 500, 10, address(0)); // BNB / USDT 0.05%, the hub
+        p[1] = PoolKey(address(0), N_USDT, 3000, 60, address(0)); // BNB / USDT 0.3%
+        p[2] = PoolKey(N_USDT, N_USDC, 6, 1, address(0)); // USDT / USDC 0.0006%, the deepest
+        p[3] = PoolKey(N_USDT, N_USDC, 2, 1, address(0)); // USDT / USDC 0.0002%
+        p[4] = PoolKey(N_USDT, N_USDC, 1, 1, address(0)); // USDT / USDC 0.0001%
+    }
+
     /// One v4 chain's router: what the constructor is fixed to.
     function config(uint256 chainId) public returns (address poolManager, address weth, PoolKey[] memory pools) {
         if (chainId == 4663) return (RH_POOL_MANAGER, RH_WETH, robinhoodPools());
         if (chainId == 8453) return (BASE_POOL_MANAGER, BASE_WETH, basePools());
         if (chainId == 1) return (ETHEREUM_POOL_MANAGER, ETHEREUM_WETH, ethereumPools());
         if (chainId == 99901) return (ELYSIUM_POOL_MANAGER, ELYSIUM_WHYPE, elysiumPools());
+        if (chainId == 56) return (BNB_POOL_MANAGER, BNB_WBNB, bnbPools());
         revert("not a v4 chain");
     }
 
     /// The vault a chain's router is fixed to.
     function vaultOf(uint256 chainId) public pure returns (address) {
-        return chainId == 99901 ? ELYSIUM_VAULT : VAULT;
+        return chainId == 99901 || chainId == 56 ? ELYSIUM_VAULT : VAULT;
     }
 
     /// The wrapped native coin's symbol on a v4 chain.
     function wethSymbol(uint256 chainId) public pure returns (string memory) {
-        return chainId == 99901 ? "WHYPE" : "WETH";
+        if (chainId == 99901) return "WHYPE";
+        return chainId == 56 ? "WBNB" : "WETH";
     }
 
     /// The bytes the deploy page hands the factory, after the salt.

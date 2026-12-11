@@ -5,7 +5,8 @@
  * (131,072 bytes) and Robinhood Chain (95,000) do. The proofs are the real fixtures
  * (contracts/test/fixtures/pq).
  *
- *  - the switches: what ships is the address on all five mainnets with the flag off;
+ *  - the switches: what ships is the address on all five mainnets with the flag off, and none
+ *    on BNB Chain, whose router is not deployed yet;
  *    an address in VAULT_SWAP_PQ_LIVE that is the pinned one makes the relay know the router
  *    (refunds, exits), and NEXT_PUBLIC_PQ_SWAPS on as well sends new swaps through it; an
  *    unpinned address, or a network that never moved, leaves it off
@@ -20,6 +21,8 @@
  *  - Base, with the flag off again: a waiting swap's exit through that router still goes
  *  - Robinhood Chain: a refund through the old router v2 reads the old vault, with Groth16
  *    proofs, as before the move; a new swap through it is refused (swap_router_old)
+ *  - BNB Chain, switched on here as the deploy PR would: its own pools, WBNB, USDT and USDC at
+ *    18 decimals, the checked-chain stops, and a swap call that fits in parts
  *
  * fetch is stubbed: nothing reaches any host. The relay key is a throwaway made here.
  *
@@ -27,7 +30,7 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { decodeFunctionData, keccak256, pad, parseTransaction, size, toEventSelector, toFunctionSelector, toHex, type Address, type Hex } from "viem";
+import { decodeFunctionData, encodeFunctionData, keccak256, pad, parseTransaction, size, toEventSelector, toFunctionSelector, toHex, type Address, type Hex } from "viem";
 import { generatePrivateKey } from "viem/accounts";
 
 delete process.env.UPSTASH_REDIS_REST_URL;
@@ -38,7 +41,7 @@ delete process.env.NEXT_PUBLIC_PQ_SWAPS;
 process.env.GLOAM_RELAYER_PRIVATE_KEY = generatePrivateKey();
 process.env.NEXT_PUBLIC_PQ_VAULTS = "1";
 
-const { PROOF_STAGE_ABI, PROOF_STAGE_ADDRESS, joinPlan, proofPartAddress, swapProofSpan } = await import("@gloamtrade/sdk");
+const { PROOF_STAGE_ABI, PROOF_STAGE_ADDRESS, joinPlan, proofPartAddress, swapProofSpan, swapStagePlan } = await import("@gloamtrade/sdk");
 const relay = await import("../src/lib/relay/server");
 const { RelayError, relayVaultSwap, sendGasMost, stagedSpend } = relay;
 const { getNetwork } = await import("../src/lib/networks");
@@ -47,7 +50,14 @@ const {
   VAULT_SWAP_PQ_ADDRESS,
   VAULT_SWAP_PQ_LIVE,
   VAULT_SWAP_V2_ROUTER,
+  BNB_SWAP_POOLS,
+  DOLLARS,
+  encodeRoute,
   liveSwapMainnets,
+  pegGapBps,
+  swapBufferBps,
+  swapChecked,
+  swapDeadlineSeconds,
   pqSwapsOn,
   refundAmountFor,
   routesBetween,
@@ -249,7 +259,13 @@ await test("what ships: the addresses on all five mainnets, the flag off, so new
     assert.ok(r?.pq && r.version === 3, `known by its address on ${id}, for refunds and exits`);
   }
   assert.equal(pqSwapsOn(), false);
-  for (const id of [4663, 4217, 8453, 1, 99901]) assert.equal(vaultSwapRouter(id), null, `no new swap on ${id}`);
+  for (const id of [4663, 4217, 8453, 1, 99901, 56]) assert.equal(vaultSwapRouter(id), null, `no new swap on ${id}`);
+  // BNB Chain: the address is pinned, the router is not deployed, so nothing knows it yet
+  assert.ok(VAULT_SWAP_PQ_ADDRESS[56], "BNB Chain's router address is pinned");
+  assert.equal(VAULT_SWAP_PQ_LIVE[56], null, "and not switched on");
+  assert.equal(swapPqLive(56), false);
+  assert.equal(swapRouterFor(56, VAULT_SWAP_PQ_ADDRESS[56]), null, "not known by its address either");
+  assert.equal(swapRoutersOn(56).length, 0, "nothing on /verify");
   assert.equal(swapsPausedForMove(), true);
   // the old vault's routers stay known by address, for their refunds
   assert.equal(swapRouterFor(4663, RH_V2)?.version, 2);
@@ -266,7 +282,81 @@ await test("what ships, with NEXT_PUBLIC_PQ_SWAPS on: new swaps on all five go t
   for (const id of [4663, 8453, 1, 99901]) assert.equal(swapRouterFor(id)?.venue, "v4", `Uniswap v4 on ${id}`);
   assert.equal(liveSwapMainnets(), "Robinhood Chain, Tempo, Base, Ethereum and Elysium");
   assert.equal(swapsPausedForMove(), false);
+  assert.equal(swapPqLive(56), false, "BNB Chain waits for its deploy, flag or not");
+  assert.equal(vaultSwapRouter(56), null);
   delete process.env.NEXT_PUBLIC_PQ_SWAPS;
+});
+
+const NATIVE = "0x0000000000000000000000000000000000000000" as Address;
+const BNB_USDT = "0x55d398326f99059fF775485246999027B3197955" as Address;
+const BNB_USDC = "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d" as Address;
+
+await test("BNB Chain switched on: GloamVaultSwapV4c over its own five pools, WBNB, USDT, USDC and BNB", () => {
+  process.env.NEXT_PUBLIC_PQ_SWAPS = "1";
+  VAULT_SWAP_PQ_LIVE[56] = VAULT_SWAP_PQ_ADDRESS[56]!;
+  try {
+    assert.equal(swapPqLive(56), true);
+    assert.ok(same(vaultSwapRouter(56)!, VAULT_SWAP_PQ_ADDRESS[56]!), "new swaps go through it");
+    const r = swapRouterFor(56)!;
+    assert.ok(r.pq && r.venue === "v4" && r.version === 3, "the post-quantum v4 router");
+    assert.ok(same(r.weth!, "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c"), "WBNB");
+    assert.ok(same(r.quoter!, "0x9F75dD27D6664c475B90e105573E550ff69437B0"), "Uniswap's V4Quoter there");
+    assert.equal(r.pools, BNB_SWAP_POOLS);
+    assert.equal(r.pools.length, 5);
+    assert.ok(r.pools.every((k) => k.hooks === NATIVE), "hookless");
+    assert.deepEqual(vaultSwapAssets(56).map((a) => a.toLowerCase()), [BNB_USDT, BNB_USDC, NATIVE].map((a) => a.toLowerCase()));
+    assert.ok(swapRouterFor(56, VAULT_SWAP_PQ_ADDRESS[56])?.pq, "known by its address, for refunds and exits");
+    assert.ok(swapRoutersOn(56)[0]!.pq, "listed for /verify");
+    // BNB to USDT in one hop at either fee; USDC through USDT, never through a BNB / USDC pool
+    assert.deepEqual(routesBetween(NATIVE, BNB_USDT, r).map((x) => x.length), [1, 1]);
+    const toUsdc = routesBetween(NATIVE, BNB_USDC, r);
+    assert.equal(toUsdc.length, 6, "two BNB / USDT pools times three USDT / USDC pools");
+    assert.ok(toUsdc.every((x) => x.length === 2 && same(x[0]!.currency1, BNB_USDT)));
+    assert.equal(routesBetween(BNB_USDT, BNB_USDC, r).length, 3);
+    // BNB Chain is hidden in this build (NEXT_PUBLIC_BNB_ENABLED off), so the copy doesn't name it
+    assert.ok(!liveSwapMainnets().includes("BNB Chain"));
+  } finally {
+    VAULT_SWAP_PQ_LIVE[56] = null;
+    delete process.env.NEXT_PUBLIC_PQ_SWAPS;
+  }
+  assert.equal(swapRouterFor(56), null, "off again");
+});
+
+await test("BNB Chain: a checked chain, and its dollars are 18 decimals on both sides", () => {
+  assert.equal(swapChecked(56), true, "impact, peg and value stops");
+  assert.equal(swapDeadlineSeconds(56), 600, "ten minutes to land");
+  assert.ok(DOLLARS.some((d) => same(d, BNB_USDT)) && DOLLARS.some((d) => same(d, BNB_USDC)));
+  assert.equal(swapBufferBps(56, BNB_USDT, BNB_USDC), 10, "two dollars: the thin buffer");
+  assert.equal(swapBufferBps(56, NATIVE, BNB_USDT), 50);
+  // raw amounts, 18 decimals each: 1,000 USDT for 999 USDC is 10 bps off the peg
+  assert.equal(pegGapBps(1_000n * 10n ** 18n, 999n * 10n ** 18n), 10);
+  assert.equal(pegGapBps(1_000n * 10n ** 18n, 1_001n * 10n ** 18n), 0);
+});
+
+await test("BNB Chain: a swap call (real proofs) goes in parts within 131,072 bytes, two parts to a write", () => {
+  const route = BNB_SWAP_POOLS.slice(0, 1);
+  const call = encodeFunctionData({
+    abi: vaultSwapV3Abi,
+    functionName: "swap",
+    args: [
+      { proof: unshieldProof, root, nullifier: h32(0x901), asset: NATIVE, amount: 5n * 10n ** 15n },
+      { proof: shieldProof, commitment: h32(0x902), asset: BNB_USDT, amount: 2n * 10n ** 18n },
+      { proof: UNUSED, commitment: h32(0x903), asset: NATIVE, amount: refundAmountFor(5n * 10n ** 15n, 50) },
+      encodeRoute(route),
+      "0x00000000000000000000000000000000000000ee" as Address,
+      1_800_000_000n,
+    ],
+  });
+  const plan = swapStagePlan(56, VAULT_SWAP_PQ_ADDRESS[56]!, call)!;
+  assert.ok(plan, "too large for one transaction");
+  assert.ok(size(plan.forward) + 512 <= 131_072, "forward() fits");
+  for (const w of plan.writes) {
+    assert.ok(size(w.data) + 512 <= 131_072, "each write fits");
+    assert.ok(w.parts.length <= 2, "two parts at most: about 10.8M gas, under the 16,777,216 cap");
+  }
+  assert.equal(joinPlan(plan), call);
+  const span = swapProofSpan(call);
+  assert.ok(plan.parts.reduce((t, p) => t + size(p), 0) <= span.len, "only proof bytes are written first");
 });
 
 // The checks below start from no address, as before the switch, and turn each one on themselves.

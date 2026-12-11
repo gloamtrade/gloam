@@ -20,7 +20,7 @@ contract VaultSwapPQDeployTest is Test {
 
     DeployVaultSwapPQ pq;
     DeployVaultSwapV4c v3;
-    uint256[5] chains = [uint256(4663), 8453, 1, 4217, 99901];
+    uint256[6] chains = [uint256(4663), 8453, 1, 4217, 99901, 56];
 
     function setUp() public {
         pq = new DeployVaultSwapPQ();
@@ -37,7 +37,11 @@ contract VaultSwapPQDeployTest is Test {
             assertEq(pq.pqPredicted(chains[c]), want, "rerun launch/router-pq-fixture.mjs and update the fixture");
             assertEq(pq.pqVaultOf(chains[c]), vm.parseJsonAddress(fx, string.concat(at, ".vault")), "the plan's vault");
             // bound to another vault, so somewhere else than the router the old vaults would have had
-            assertTrue(want != vm.parseJsonAddress(next, string.concat(at, ".address")), "not the old vault's router");
+            // (BNB Chain never had one: router-next.json has no entry for it)
+            assertTrue(want != v3.predicted(chains[c]), "not the old vault's router");
+            if (vm.keyExistsJson(next, at)) {
+                assertTrue(want != vm.parseJsonAddress(next, string.concat(at, ".address")), "not the old vault's router");
+            }
         }
         assertEq(
             vm.parseJsonBytes32(fx, ".escrowCodeHash"),
@@ -111,7 +115,7 @@ contract VaultSwapPQDeployTest is Test {
         }
     }
 
-    /// The Gloam Owner Safe owns each v4 router where it is deployed; on Elysium, where it is not,
+    /// The Gloam Owner Safe owns each v4 router where it is deployed (BNB Chain's too); on Elysium, where it is not,
     /// the owner wallet does. Tempo's router has no owner.
     function test_pq_owner_is_the_safe_where_it_is_deployed() public view {
         address safe = 0x8E74b2b85b40f36771f92392b42BBaeacDC75507;
@@ -119,6 +123,7 @@ contract VaultSwapPQDeployTest is Test {
         assertEq(pq.pqOwnerOf(4663), safe, "Robinhood Chain");
         assertEq(pq.pqOwnerOf(8453), safe, "Base");
         assertEq(pq.pqOwnerOf(1), safe, "Ethereum");
+        assertEq(pq.pqOwnerOf(56), safe, "BNB Chain");
         assertEq(pq.pqOwnerOf(99901), 0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8, "Elysium: the owner wallet");
         assertEq(pq.pqOwnerOf(4217), address(0), "Tempo: no owner");
     }
@@ -228,11 +233,34 @@ contract VaultSwapPQDeployTest is Test {
 
     function test_pq_no_router_off_the_swap_chains() public {
         vm.expectRevert(bytes("no post-quantum swap router on this chain"));
-        pq.pqVaultOf(56);
+        pq.pqVaultOf(5042);
         vm.expectRevert(bytes("no post-quantum swap router on this chain"));
         pq.pqVaultOf(84532);
         vm.expectRevert(bytes("no post-quantum swap router on this chain"));
-        pq.pqOwnerOf(56);
+        pq.pqOwnerOf(5042);
+        vm.expectRevert(bytes("no post-quantum swap router on this chain"));
+        pq.pqOwnerOf(97);
+    }
+
+    /// BNB Chain: the post-quantum vault the plan names, Uniswap v4 with WBNB, the five hookless
+    /// pools of bnbPools(), USDT and USDC at 18 decimals there (amounts in the router are raw, so
+    /// nothing in it depends on that).
+    function test_pq_bnb_chain_router() public {
+        assertEq(pq.planKey(56), "bnb-mainnet");
+        assertEq(pq.pqVaultOf(56), 0x0fC0F7748907300C7f518aE6d5DA4d501b5888A2, "the plan's post-quantum vault");
+        assertEq(v3.wethSymbol(56), "WBNB");
+        (address pm, address weth, PoolKey[] memory p) = v3.config(56);
+        assertEq(pm, 0x28e2Ea090877bF75740558f6BFB36A5ffeE9e9dF, "Uniswap's v4 PoolManager on BNB Chain");
+        assertEq(weth, 0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c, "WBNB");
+        assertEq(p.length, 5);
+        for (uint256 i = 0; i < p.length; i++) {
+            assertEq(p[i].hooks, address(0), "hookless");
+            assertLt(uint160(p[i].currency0), uint160(p[i].currency1), "sorted");
+        }
+        // the fork tests start from two pools of the native coin against the same token
+        assertEq(p[0].currency0, address(0));
+        assertEq(p[1].currency0, address(0));
+        assertEq(p[0].currency1, p[1].currency1);
     }
 
     function _slice(bytes memory b, uint256 from, uint256 len) internal pure returns (bytes memory out) {

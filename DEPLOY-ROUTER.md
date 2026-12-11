@@ -393,12 +393,13 @@ All five went out on 11 December 2026 before it, after two internal reviews on 1
 | Base | `0x5a247cA472021d3C1DB876795072C71F459053f0` |
 | Ethereum | `0x14508a97617Fd9b0ac8909F5d09cB98A12911935` |
 | Elysium | `0x1983Ae1eF9310C0E75E75f6cDcaEd68AC286189c` |
+| BNB Chain | `0x1Fb7C01bbB88CCd0A6574fA8517B219eE6c081BC`: pinned, not deployed yet (below, "BNB Chain") |
 
 ### Who owns them
 
 | Chain | Owner |
 | --- | --- |
-| Robinhood Chain, Base, Ethereum | The Gloam Owner Safe, `0x8E74b2b85b40f36771f92392b42BBaeacDC75507` (Safe 1.5.0, 2 of 3) |
+| Robinhood Chain, Base, Ethereum, BNB Chain | The Gloam Owner Safe, `0x8E74b2b85b40f36771f92392b42BBaeacDC75507` (Safe 1.5.0, 2 of 3) |
 | Elysium | The owner wallet, `0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8`: the Safe is not deployed there (read 10 December 2026), and the owner wallet runs Elysium's vault guard too |
 | Tempo | Nobody: `GloamVaultSwapTempo2` has no owner and no pools |
 
@@ -460,12 +461,13 @@ post-quantum vault and live `GloamProofStage`, with real proofs, one hop:
 | Ethereum | `0x14508a97617Fd9b0ac8909F5d09cB98A12911935` | 4 | 2 | 130,532 / 131,072 B | 14.4M / 16.8M | 61 KB, 5.7M | 8.1M to 9.1M | 125k | 4.1M |
 | Elysium | `0x1983Ae1eF9310C0E75E75f6cDcaEd68AC286189c` | 5 | 2 | 94,468 / 95,000 B | 13.8M / 32M | 61 KB, 5.7M | 7.6M to 8.5M | 125k | 3.8M |
 | Tempo | `0x743396D7961c58a142cCC8454F2e00423338c1c3` | 4 | 4 | 130,532 / 131,072 B | 16.0M / 30M | 61 KB, 6.9M to 7.1M | 8.3M to 9.2M | 610k | 10.3M |
+| BNB Chain (fork only) | `0x1Fb7C01bbB88CCd0A6574fA8517B219eE6c081BC` | 4 | 2 | 130,532 / 131,072 B | 14.2M / 16.8M | 61 KB, 5.7M | 8.1M to 9.1M | 125k | 3.8M |
 
 A write of two parts is about 10.8M gas, of three about 16.2M; on Tempo each write is one
 part, about 25.5M. A swap on Base or Ethereum is about 36M gas in all, against about 1.6M
 through the routers above.
 
-- **Base and Ethereum: `forward()` uses 85% to 86% of the 16.8M cap.** That leaves about 2.4M
+- **Base, Ethereum and BNB Chain: `forward()` uses 85% to 86% of the 16.8M cap.** That leaves about 2.4M
   for the route. One hookless hop was tested; a longer route may not fit, and the relay's
   dry run refuses it before anything is sent.
 - **Robinhood Chain and Elysium: 532 bytes of room** under the 95,000-byte limit. The plan is
@@ -504,7 +506,7 @@ The fork tests, if you want them again (they read mainnets and run `pq-cli`; bui
 
 ```sh
 PQ_FORK=1 PQ_CLI=<pq-cli> forge test --match-path test/fork/PQSwapStageFork.t.sol --ffi --isolate \
-  --evm-version cancun --gas-limit 8000000000 --match-test 'robinhood|base|ethereum|elysium' -vv
+  --evm-version cancun --gas-limit 8000000000 --match-test 'robinhood|base|ethereum|elysium|bnb' -vv
 PQ_FORK=1 PQ_CLI=<pq-cli> forge test --match-path test/fork/PQSwapStageFork.t.sol --ffi --isolate \
   --match-test tempo --network tempo --gas-limit 8000000000 -vv
 ```
@@ -520,6 +522,7 @@ forge script script/DeployVaultSwapPQ.s.sol:DeployVaultSwapPQ --rpc-url https://
 forge script script/DeployVaultSwapPQ.s.sol:DeployVaultSwapPQ --rpc-url https://ethereum-rpc.publicnode.com
 forge script script/DeployVaultSwapPQ.s.sol:DeployVaultSwapPQ --rpc-url https://rpc.elysium.kinetiq.xyz
 forge script script/DeployVaultSwapPQ.s.sol:DeployVaultSwapPQ --rpc-url https://rpc.tempo.xyz --network tempo
+forge script script/DeployVaultSwapPQ.s.sol:DeployVaultSwapPQ --rpc-url https://bsc-rpc.publicnode.com
 ```
 
 **Don't add `--sig "dryRun()"`.** That function is inherited from `DeployVaultSwapV4c` and
@@ -582,8 +585,8 @@ It reads only (`eth_getCode`, `eth_call`, public RPCs; `GLOAM_RPC_URL_<chainId>`
 another) and exits 1 unless each router has code, that code hashes to the fixture's
 `runtimeCodeHash`, `vault()` is the chain's post-quantum vault (the SDK's `PQ_VAULTS`, the
 fixture and `pq-plan.json` agree), `treasury()` is the treasury, and the owner is as above:
-the Safe with no handover pending and at least 2 signatures on Robinhood Chain, Base and
-Ethereum, the owner wallet on Elysium, none on Tempo (where `dex()` is the stablecoin
+the Safe with no handover pending and at least 2 signatures on Robinhood Chain, Base,
+Ethereum and BNB Chain, the owner wallet on Elysium, none on Tempo (where `dex()` is the stablecoin
 exchange). CI runs only its offline self-test (`scripts/selftest-check-pq-routers.mts`).
 
 Publish the SDK and MCP versions the PR bumps once `NEXT_PUBLIC_PQ_SWAPS` is on: until then
@@ -597,6 +600,109 @@ Then make one small swap each way and read it on the explorer: the writes to
 address in: the relay must know it for that swap's refund and exit. To stop new swaps, turn
 `NEXT_PUBLIC_PQ_SWAPS` off; refunds and exits keep working. To stop swaps through the router
 from any client, the owner removes its pools (a Safe transaction per pool, above).
+
+### BNB Chain
+
+BNB Chain never had a swap router on its old vault, so its post-quantum router is the first
+there. It is `GloamVaultSwapV4c`, source unchanged, built by the same script with BNB Chain's
+entry (`config(56)`, `bnbPools()` in `DeployVaultSwapV4c.s.sol`), bound to the post-quantum
+vault `0x0fC0F7748907300C7f518aE6d5DA4d501b5888A2`, owned by the Gloam Owner Safe, and pinned
+at `0x1Fb7C01bbB88CCd0A6574fA8517B219eE6c081BC` (`test/fixtures/router-pq.json`). The app
+and the SDK carry it with `VAULT_SWAP_PQ_LIVE[56]` null: nothing shows until it is deployed
+and switched on. The same outside review covers it.
+
+**Venue: Uniswap v4.** The router already speaks it, so nothing new is written for the venue.
+PoolManager `0x28e2Ea090877bF75740558f6BFB36A5ffeE9e9dF`, V4Quoter
+`0x9F75dD27D6664c475B90e105573E550ff69437B0` (both checked on chain: the quoter's and the
+PositionManager's `poolManager()` name it), WBNB `0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c`
+(the PositionManager's `WETH9()`, symbol WBNB, 18 decimals, its BNB balance above its supply).
+USDT and USDC have 18 decimals on BNB Chain. The router works in raw amounts and the two
+dollars share decimals, so the peg check (`pegGapBps`, raw amounts) holds as on the other
+chains; `selftest-pq-swap.mts` and `selftest-swap-stable.mts` pin it.
+
+**Pools, quoted through the V4Quoter on 11 December 2026, BNB at $444.60 (Chainlink).** Every
+hookless pool of BNB, USDT and USDC was found (by pool id, then matched to its key) and quoted
+both ways. Kept, in this order:
+
+| Pool | $100 of BNB gives / of USDT gives | $500 | $1,000 |
+| --- | --- | --- | --- |
+| BNB / USDT 0.05%, the hub | $99.49 / $99.37 | $97.48 / $97.42 | $95.05 / $95.15 |
+| BNB / USDT 0.3% | $98.94 / $99.29 | $96.84 / $97.18 | $94.35 / $94.65 |
+
+| Pool | USDT to USDC and back |
+| --- | --- |
+| USDT / USDC 0.0006% | within 0.06% from $50 to $50,000, both ways |
+| USDT / USDC 0.0002% | within 0.08% to $10,000 |
+| USDT / USDC 0.0001% | within 0.09% to $10,000 |
+
+USDC reaches BNB through USDT. Left out: BNB / USDC (0.05%: $100 of BNB gives $89.51; 0.3%:
+$500 gives $67.18), BNB / USDT 0.01% ($100 of BNB gives $72), USDT / USDC at 0.0017% to
+0.01% (they fail or slip past $1,000 to $10,000), every pool with a hook, and BDX (one v4 pool, about $290). BDX can be held and sent on BNB
+Chain, not swapped.
+
+**Thin past a few hundred dollars.** BNB Chain is a checked chain (`CHECKED_CHAINS`): a swap
+between BNB and a dollar that would move the price more than 2% is refused before anything
+is sent, and the app suggests a smaller amount (a halving that moves it 1% or less). On the
+day above that bites between $100 and $500. Dollar to dollar is fine to $50,000. PancakeSwap
+v3 is far deeper for BNB (its USDT / WBNB 0.01% pool sold $10,000 of BNB for $9,985 the same
+day), but a router for it is a new adapter to write and review, so it is not here.
+
+**Fork rehearsal, 11 December 2026.** `test_fork_bnb` in `PQSwapStageFork.t.sol` deployed the
+router through the factory on a fork of the live chain (a `cancun` build, so at another
+address than the pinned one) and ran, with real proofs against the
+live post-quantum vault and `GloamProofStage`: a staged swap of a BNB note into exactly 2 USDT
+(copies with another note, exit key, deadline or route, and a lookalike router, all refused;
+a replay refused), a forced unshield then a refund, an exit, and a swap sent after its
+deadline. Numbers are in the cost table above. The deploy itself was rehearsed on an anvil
+fork with the command below (`--unlocked` in place of `--interactives 1`): it landed at the
+pinned address, the read-back passed, the runtime code hash matched, and
+`check-pq-routers-live.mts 56` passed every line.
+
+**What it costs.** About 32M gas a swap (two writes, then `forward()`); at 0.05 gwei, BNB
+Chain's price on the day, about 0.0016 BNB, roughly $0.71. There is no swap floor on BNB
+Chain, as on Base. The relay's hourly spend there (0.05 BNB by default,
+`GLOAM_RELAY_HOURLY_SPEND_56`) covers about 30 swaps an hour at that price. The deploy is
+about 3.8M gas, about 0.0002 BNB.
+
+**Deploy, from `contracts/`, on the reviewed commit.** Any funded account can send it; this
+uses the owner wallet, which signs in forge's prompt (`--interactives 1`), so no key sits in
+the environment. It held 0.0026 BNB on 11 December 2026, enough.
+
+```sh
+forge clean && forge build
+forge test --match-path test/VaultSwapPQDeploy.t.sol
+
+# 1. dry run: every check, the deploy simulated, nothing sent
+forge script script/DeployVaultSwapPQ.s.sol:DeployVaultSwapPQ --rpc-url https://bsc-rpc.publicnode.com
+
+# 2. send (forge asks for the owner wallet's key once)
+DEPLOYER=0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8 forge script script/DeployVaultSwapPQ.s.sol:DeployVaultSwapPQ \
+  --rpc-url https://bsc-rpc.publicnode.com --interactives 1 \
+  --sender 0x76b7E410a227c888aBD2Bdc24Ee32E094B0FD4D8 --broadcast --slow
+```
+
+**Read back, before the switch PR merges:**
+
+```sh
+# 3. the script again, no DEPLOYER: reads the router back and sends nothing
+forge script script/DeployVaultSwapPQ.s.sol:DeployVaultSwapPQ --rpc-url https://bsc-rpc.publicnode.com
+
+# 4. runtime code against the pinned build: both must print
+#    0x314b0f6c53d62e9fe61182117c7e7141813ec9e34afc728989182ff79c5eae00
+cast keccak $(cast code 0x1Fb7C01bbB88CCd0A6574fA8517B219eE6c081BC --rpc-url https://bsc-rpc.publicnode.com)
+node -e 'console.log(require("./test/fixtures/router-pq.json").chains["56"].runtimeCodeHash)'
+
+# 5. from app/: code hash, vault, treasury, owner (the Safe, 2 of 3), no handover, PoolManager, WBNB
+../mcp/node_modules/.bin/tsx --tsconfig tsconfig.json scripts/check-pq-routers-live.mts 56
+```
+
+**Switch it on** as in "Switch a chain on": `VAULT_SWAP_PQ_LIVE[56]` to the address in
+`app/src/lib/vaultSwap.ts` and `packages/sdk/src/swap.ts`; in the same PR the `what ships`
+lines (`app/scripts/selftest-pq-swap.mts`, `packages/sdk/test/swap.selftest.mjs`,
+`app/scripts/selftest-sdk-swap-parity.mts`, `app/scripts/selftest-check-pq-routers.mts`
+`liveChains`) and AGENTS.md's BNB Chain line. The pages, `/verify` and Glim follow the switch
+(they name BNB Chain only in a build that shows it, `NEXT_PUBLIC_BNB_ENABLED`). Then one small
+swap each way: BNB to USDT, and USDT to USDC.
 
 ## What to review first
 
@@ -614,7 +720,7 @@ from any client, the owner removes its pools (a Safe transaction per pool, above
    refund or an exit.
    `GloamVaultSwapTempo2._beforeExit` and `_afterExit`: the receive policy read before an
    exit on Tempo, and the check that the money arrived.
-6. The Base, Ethereum and Elysium pool lists against live state on the day, and the depth tables above.
+6. The Base, Ethereum, Elysium and BNB Chain pool lists against live state on the day, and the depth tables above.
 7. The deploy page: that what it signs is what was reviewed.
 8. The quote stops in `planVaultSwap`: thin pools, the dollar peg, and what a stablecoin swap
    does past them. They are in the app, not the router.
