@@ -5,9 +5,11 @@
  *
  * Run: npx tsx scripts/selftest-balance.mts
  */
+import './stub-images.mts';
 import { createPublicClient, fallback, http } from 'viem';
 
 import { MONEY_NETWORKS } from '../src/money/config';
+import { tokenLogo } from '../src/money/tokenLogo';
 import { pricesFor, readHoldings, spendable } from '../src/money/balance';
 import { usdPrices } from '../src/money/prices';
 import type { BackupNote } from '../src/money/recovery';
@@ -88,6 +90,24 @@ for (const net of MONEY_NETWORKS) {
   ok(hourLater.ethereum === 3000 && hourLater['mark:0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877'] === 0.0000715, 'an hour of failed reads keeps the last good prices');
   const dayLater = await usdPrices(['ethereum', 'mark:0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877'], 10 ** 13 + 7 * 60 * 60_000, down);
   ok(!('ethereum' in dayLater) && !('mark:0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877' in dayLater), 'after six hours without a fresh read, the old prices are dropped');
+}
+{
+  // A marked token is priced by its own address: a typo in the id would price it from another token, or not at all.
+  for (const net of MONEY_NETWORKS) {
+    for (const t of net.priced.filter((p) => p.coingecko.startsWith('mark:'))) {
+      ok(t.coingecko === `mark:${t.address.toLowerCase()}`, `${net.name} ${t.symbol}: priced by its own address`);
+    }
+  }
+  // CLOAK on Elysium, as the web lists it (app/src/lib/tokens.ts: dexOnly, opensWithLimit): gloam.trade's marks
+  // price it (DEX Screener's deepest pool), since CoinGecko has no listing; it has its own logo, not a monogram.
+  const ely = MONEY_NETWORKS.find((n) => n.chainId === 99901);
+  const cloak = ely?.priced.find((t) => t.symbol === 'CLOAK');
+  ok(
+    cloak?.address === '0x5Ded55d1B995088658fd9Cd7C4df7d7005a8d877' && cloak.decimals === 18 && cloak.opensWithLimit === true,
+    'Elysium lists CLOAK: its address, 18 decimals, offered once its live limit is open'
+  );
+  ok(cloak?.coingecko === 'mark:0x5ded55d1b995088658fd9cd7c4df7d7005a8d877', 'CLOAK is priced by gloam.trade marks, the web source');
+  ok(tokenLogo('CLOAK') !== undefined, 'CLOAK has its own logo');
 }
 {
   // the fixed list: what is asked (and so what comes back) does not depend on what is held
