@@ -32,6 +32,7 @@ export default function DocsPayrollPage() {
         { href: "/app/payroll", label: "Open payroll" },
         { href: "#csv", label: "List format" },
         { href: "#import", label: "Import a pay run" },
+        { href: "#books", label: "For your books" },
         { href: "#relay", label: "The Gloam relay" },
         { href: "#headless", label: "Run from a script" },
       ]}
@@ -181,6 +182,37 @@ Robin,gloamr2.3mPz...c4Ta,4200`}</code>
         <li>
           <strong>The file stays in your browser.</strong> It is read there and
           never uploaded.
+        </li>
+      </ul>
+
+      <h2 id="books">For your books</h2>
+      <p>
+        Once a run is paid, press For your books on it. You get a journal entry
+        for QuickBooks Online or Xero: debit your payroll expense account,
+        credit the account that holds the stablecoin. Download it, then import
+        it there (QuickBooks: import journal entries; Xero: import a manual
+        journal).
+      </p>
+      <ul>
+        <li>
+          <strong>One total by default.</strong> One line per person is a
+          choice, and puts each name and net pay in your books.
+        </li>
+        <li>
+          <strong>Your record.</strong> The entry is your own record of what you
+          paid. QuickBooks or Xero, and anyone with access to your books, sees
+          what is in it. Gloam addresses, claim links and transactions never go
+          in.
+        </li>
+        <li>
+          <strong>Never converted.</strong> A run paid in a dollar stablecoin
+          goes in as USD, one paid in EURC as EUR. Add an account for the
+          stablecoin once: in QuickBooks as an other current asset, in Xero as a
+          current asset (Xero takes no manual journal to a bank account).
+        </li>
+        <li>
+          <strong>Made in your browser.</strong> The file is built from the run
+          your browser already holds.
         </li>
       </ul>
 
