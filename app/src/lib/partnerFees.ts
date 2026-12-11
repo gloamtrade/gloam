@@ -15,6 +15,12 @@
  * the largest cash out or deposit the vault takes, the transaction landed as a
  * plain private payment in the vault, and it was not counted before.
  *
+ * A fee on a name bought from another chain (lib/namesDesk) is the same flat
+ * per-payment fee, turned into the token the name was paid in at the quote's
+ * prices. Gloam's own desk sends it, so it comes with `quoted`: the amount and
+ * dollars the quote fixed, which stand in for the setting's exact amount (the
+ * setting is in dollar stablecoins only).
+ *
  * Kept, under gloam:partners:v1:
  *   feetx:<chainId>:<hash>   the partner a fee transfer counted for (once)
  *   feesum:<id>              hash: f|<chainId>|<asset>|<kind>|amt (micro-units), |n (count), |usd (USD micros)
@@ -89,13 +95,26 @@ const SHARE_CEILING_TOKENS = 100_000n;
  * a Gloam address for fees there, a token Gloam knows, and for a flat fee exactly
  * the setting's.
  */
-export function feeProblem(partner: Pick<Partner, "fees" | "feeTo" | "approvedName">, net: GloamNetwork, fee: { kind: FeeKind; asset: Address; amount: bigint }): string | null {
+/** A fee whose amount Gloam's own quote fixed (lib/namesDesk): the amount it must be, and its dollars. */
+export type QuotedFee = { amount: bigint; usd: number };
+
+export function feeProblem(
+  partner: Pick<Partner, "fees" | "feeTo" | "approvedName">,
+  net: GloamNetwork,
+  fee: { kind: FeeKind; asset: Address; amount: bigint },
+  quoted?: QuotedFee
+): string | null {
   if (!partner.approvedName) return "This partner's name is not approved yet, so it can't take a fee.";
   if (!feeAddressFor(partner.feeTo, net)) return "This partner has no Gloam address for fees on this network.";
   // the fee note reaches the partner only through its sealed heads-up on the memo board
   if (!net.payMemo) return "This network has no payment memo board, so a fee there could not reach the partner.";
   const info = assetInfo(net, fee.asset);
   if (!info) return "Gloam does not know that token on this network.";
+  if (fee.kind === "private_payment" && quoted) {
+    if (partner.fees.privatePaymentCents <= 0) return "This partner has no fee on private payments.";
+    if (quoted.amount <= 0n || fee.amount !== quoted.amount) return "That is not the fee the quote fixed.";
+    return null;
+  }
   if (fee.kind === "private_payment") {
     const due = feeDue("private_payment", partner.fees, info, 0n);
     if (due <= 0n) return "This partner has no fee on private payments in this token.";
@@ -119,16 +138,23 @@ export async function recordFeeCharged(args: {
   fee: { kind: FeeKind; asset: Address; amount: bigint };
   source: "link" | "api";
   ts?: number;
+  quoted?: QuotedFee;
 }): Promise<FeeRecord | null> {
   const { partner, net, fee } = args;
-  const problem = feeProblem(partner, net, fee);
+  const problem = feeProblem(partner, net, fee, args.quoted);
   if (problem) throw new FeeReportError(problem, "fee_not_set");
   const txHash = args.txHash.toLowerCase() as Hex;
   const [claim] = await kv([["SET", k("feetx", net.chainId, txHash), partner.id, "NX", "EX", FEE_TX_TTL_SEC]]);
   if (claim !== "OK") return null;
   const info = assetInfo(net, fee.asset)!;
-  const price = net.testnet ? null : await priceMicrosFor(info).catch(() => null);
-  const usdMicros = price == null ? null : (fee.amount * price) / 10n ** BigInt(info.decimals);
+  const price = net.testnet || args.quoted ? null : await priceMicrosFor(info).catch(() => null);
+  const usdMicros = args.quoted
+    ? net.testnet
+      ? null
+      : BigInt(Math.round(args.quoted.usd * 1e6))
+    : price == null
+      ? null
+      : (fee.amount * price) / 10n ** BigInt(info.decimals);
   const record: FeeRecord = {
     id: randomId("fee"),
     network: net.key,
@@ -285,7 +311,14 @@ export const feeSettleDeps: FeeSettleDeps = {
  * private payment in the vault, and counts it as charged. Never throws.
  */
 export async function settleFeeAfterSend(
-  args: { partner: Pick<Partner, "id" | "fees" | "feeTo" | "approvedName">; net: GloamNetwork; hash: Hex; fee: { kind: FeeKind; asset: Address; amount: bigint }; source: "link" | "api" },
+  args: {
+    partner: Pick<Partner, "id" | "fees" | "feeTo" | "approvedName">;
+    net: GloamNetwork;
+    hash: Hex;
+    fee: { kind: FeeKind; asset: Address; amount: bigint };
+    source: "link" | "api";
+    quoted?: QuotedFee;
+  },
   deps: FeeSettleDeps = feeSettleDeps
 ): Promise<FeeRecord | null> {
   try {
