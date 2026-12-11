@@ -43,7 +43,8 @@ const env = process.env as Record<string, string | undefined>;
 env.NEXT_PUBLIC_PQ_VAULTS = "1";
 delete env.UPSTASH_REDIS_REST_URL;
 delete env.UPSTASH_REDIS_REST_TOKEN;
-delete env.RELAY_API_KEY;
+// A stand-in: Relay's /quote/v3 takes no call without Gloam's key, and every fetch here is stubbed.
+env.RELAY_API_KEY = "selftest-relay-key";
 delete env.CHAINALYSIS_API_KEY;
 delete env.BRIDGE_FEE_BPS;
 delete env.BRIDGE_FEE_RECIPIENT;
@@ -92,7 +93,7 @@ async function shieldProof(n: { commitment: string; secret: string }, amount: bi
 }
 
 // ---------------------------------------------------------------- fetch stub: nothing leaves the process
-type Seen = { url: string; body: any; signal: AbortSignal | null };
+type Seen = { url: string; body: any; signal: AbortSignal | null; key: string | null };
 const seen: Seen[] = [];
 let relayAnswer: (body: any) => { status: number; json: any } = () => ({ status: 500, json: { message: "no stub" } });
 let statusAnswer: (url: string) => { status: number; json: any } = () => ({ status: 500, json: {} });
@@ -101,8 +102,8 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 globalThis.fetch = (async (input: any, init?: any) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   const body = init?.body ? JSON.parse(String(init.body)) : null;
-  seen.push({ url, body, signal: init?.signal ?? null });
-  if (url === "https://api.relay.link/quote") {
+  seen.push({ url, body, signal: init?.signal ?? null, key: new Headers(init?.headers).get("x-api-key") });
+  if (url === "https://api.relay.link/quote/v3") {
     const a = relayAnswer(body);
     return json(a.status, a.json);
   }
@@ -115,7 +116,7 @@ globalThis.fetch = (async (input: any, init?: any) => {
   }
   throw new Error(`blocked outbound fetch: ${url}`);
 }) as typeof fetch;
-const relayAsked = () => seen.filter((s) => s.url === "https://api.relay.link/quote");
+const relayAsked = () => seen.filter((s) => s.url === "https://api.relay.link/quote/v3");
 const rpcAsked = () => seen.filter((s) => Array.isArray(s.body) || s.body?.jsonrpc);
 
 // ---------------------------------------------------------------- the network
@@ -166,7 +167,9 @@ await test("a post-quantum quote may take Relay up to 50 s, inside the route's o
   assert.equal(privateQuoteTimeoutMs("groth16"), 20_000);
   assert.equal(privateQuoteTimeoutMs("pq"), 50_000);
   const route = readFileSync(`${APP}/src/app/api/bridge/private/route.ts`, "utf8");
-  assert.match(route, /signal: AbortSignal\.timeout\(privateQuoteTimeoutMs\(system\)\)/);
+  assert.match(route, /\{ timeoutMs: privateQuoteTimeoutMs\(system\) \}/);
+  const relayQuote = readFileSync(`${APP}/src/lib/relayQuote.ts`, "utf8");
+  assert.match(relayQuote, /signal: AbortSignal\.timeout\(opts\.timeoutMs \?\? 20_000\)/);
   // (old route)
   const { maxDuration } = await import(`${APP}/src/app/api/bridge/private/route.ts`);
   assert.ok(maxDuration * 1000 >= privateQuoteTimeoutMs("pq") + 30_000, `room for the vault reads and the quote (${maxDuration} s)`);
@@ -231,14 +234,14 @@ globalThis.fetch = (async (input: any, init?: any) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   const body = init?.body ? JSON.parse(String(init.body)) : null;
   if (/^https?:\/\//.test(url) && !url.startsWith("https://api.relay.link") && body && (Array.isArray(body) || body.jsonrpc)) {
-    seen.push({ url, body, signal: init?.signal ?? null });
+    seen.push({ url, body, signal: init?.signal ?? null, key: null });
     const out = Array.isArray(body) ? await Promise.all(body.map((r) => rpcAnswer(r))) : await rpcAnswer(body);
     return json(200, out);
   }
   return realFetch(input, init);
 }) as typeof fetch;
 
-/** Relay's real answer for this order (2026-12-11), with the calls it was asked for put back in. */
+/** Relay's real answer for this order (2026-12-11, rewritten into the /quote/v3 shape), with the calls it was asked for put back in. */
 const fixture = JSON.parse(readFileSync(`${APP}/scripts/fixtures/relay-pq-private-quote-base.json`, "utf8"));
 const relayEcho = (b: any) => {
   const approve = String(b.txs?.[0]?.data ?? "").slice(2).toLowerCase();
@@ -354,6 +357,8 @@ await test("a real post-quantum proof is accepted: the new vault is read, and Re
   assert.equal(proof, realProof, "the proof goes whole");
   assert.ok((shieldTx.data.length - 2) / 2 > 50_000, "about 60 KB of call");
   assert.ok(asked[0]!.signal, "the quote has a deadline");
+  assert.equal(asked[0]!.key, "selftest-relay-key", "Gloam's key goes in the x-api-key header");
+  assert.equal(q.referrer, "gloam.trade");
   quoted = out.data;
   assert.ok(/^0x[0-9a-f]{64}$/i.test(quoted.requestId));
   assert.equal(quoted.evmTxs.length, 2, "the wallet signs an approve and the deposit on Arbitrum");
@@ -369,6 +374,9 @@ await test("an order that drops, cuts or swaps the deposit call is refused", asy
     ["cuts the proof short", (d: any) => (d.protocol.v2.orderData.output.calls[1] = d.protocol.v2.orderData.output.calls[1].slice(0, 60_000))],
     ["pays another amount", (d: any) => (d.protocol.v2.orderData.output.payments[0].minimumAmount = "1999999")],
     ["delivers elsewhere", (d: any) => (d.details.currencyOut.currency.chainId = 1)],
+    ["has no requestId", (d: any) => delete d.requestId],
+    ["has a step naming another request", (d: any) => (d.steps[1].requestId = `0x${"ab".repeat(32)}`)],
+    ["comes in the /quote (v2) shape", (d: any) => (d.steps = d.steps.map(({ status, data, ...s }: any) => ({ ...s, items: [{ status, data }] })))],
   ] as const) {
     fresh();
     relayAnswer = (b) => {
@@ -392,10 +400,24 @@ await test("the router Relay pays, which makes the deposit, is counted as a rout
 
 await test("Relay that cannot price it says so plainly", async () => {
   fresh();
-  relayAnswer = () => ({ status: 400, json: { message: "Amount is too low" } });
+  relayAnswer = () => ({ status: 400, json: { message: "Amount is too low", errorCode: "AMOUNT_TOO_LOW" } });
   const res = await proute.POST(post(order()));
   assert.equal(res.status, 502);
   assert.equal((await res.json()).error.message, "That amount is too small to bridge. Try a little more.");
+});
+
+await test("with no Relay key the route is switched off: nothing read, nothing ordered", async () => {
+  fresh();
+  delete env.RELAY_API_KEY;
+  try {
+    const res = await proute.POST(post(order()));
+    assert.equal(res.status, 503);
+    assert.equal((await res.json()).error.message, "Bringing money over isn't switched on right now.");
+    assert.equal(relayAsked().length, 0, "Relay not asked");
+    assert.equal(vaultCalls.length, 0, "the vault not read");
+  } finally {
+    env.RELAY_API_KEY = "selftest-relay-key";
+  }
 });
 
 // ---------------------------------------------------------------- the status

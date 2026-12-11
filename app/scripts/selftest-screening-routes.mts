@@ -7,6 +7,8 @@
  *  - /api/bridge/private refuses a sanctioned Solana payer before any vault read or Relay order
  *  - /api/bridge/quote puts a deposit-address quote in the 12-a-minute bucket even when its
  *    chain id is another network's swap source
+ *  - Relay is asked at /quote/v3 with the key (x-api-key), and its stub answers in v3's shape;
+ *    with no RELAY_API_KEY each route refuses (503) before it asks Relay anything
  *
  * Run from app/:  ../mcp/node_modules/.bin/tsx scripts/selftest-screening-routes.mts
  */
@@ -26,14 +28,16 @@ M._resolveFilename = function (req: string, ...rest: unknown[]) {
 const env = process.env as Record<string, string | undefined>;
 delete env.UPSTASH_REDIS_REST_URL;
 delete env.UPSTASH_REDIS_REST_TOKEN;
-delete env.RELAY_API_KEY;
+// A stand-in: /quote/v3 takes no call without a key, and the stub checks one is sent.
+const RELAY_KEY = "selftest-relay-key";
+env.RELAY_API_KEY = RELAY_KEY;
 delete env.CHAINALYSIS_API_KEY;
 env.SCREENING_CHAINALYSIS_ORACLE = "0"; // no live Ethereum read: selftest-screening-oracle covers the oracle
 delete env.VERCEL;
 env.GLOAM_RATE_LIMIT_KEY = "11".repeat(32);
 
 // ---- fetch stub: nothing leaves the process
-type Seen = { url: string; body: any };
+type Seen = { url: string; body: any; key: string | null };
 const seen: Seen[] = [];
 let relayAnswer: (body: any) => any = () => ({ message: "no stub" });
 let rpcAnswer: (body: any) => any = () => {
@@ -42,8 +46,10 @@ let rpcAnswer: (body: any) => any = () => {
 globalThis.fetch = (async (input: any, init?: any) => {
   const url = typeof input === "string" ? input : input.url;
   const body = init?.body ? JSON.parse(String(init.body)) : null;
-  seen.push({ url, body });
-  if (url === "https://api.relay.link/quote") {
+  const key = new Headers(init?.headers).get("x-api-key");
+  seen.push({ url, body, key });
+  if (url === "https://api.relay.link/quote/v3") {
+    assert.equal(key, RELAY_KEY, "every /quote/v3 call carries the key");
     return new Response(JSON.stringify(relayAnswer(body)), { status: 200, headers: { "content-type": "application/json" } });
   }
   if (/^https?:\/\//.test(url) && body && body.jsonrpc) {
@@ -87,7 +93,7 @@ const post = (url: string, body: unknown, ip = "203.0.113.7") =>
   const sol = await xroute.POST(post("http://x/api/cashout/cross-chain", { ...base, destination: "solana-usdc", recipient: ofacSol }, "198.51.100.2"));
   const solJson = await sol.json();
   console.log(`cross-chain, sanctioned Solana recipient        -> ${sol.status} ok=${solJson.ok} depositAddress=${solJson.data?.depositAddress} recipient=${solJson.data?.recipient}`);
-  const asked = seen.find((s) => s.url.endsWith("/quote"))?.body;
+  const asked = seen.find((s) => s.url.endsWith("/quote/v3"))?.body;
   console.log(`   Relay was asked to deliver to: ${asked?.recipient} (destination ${asked?.destinationCurrency === SOL_USDC ? "Solana USDC" : asked?.destinationCurrency})`);
   assert.equal(sol.status, 403, "FIXED 1: sanctioned Solana recipient refused");
   assert.equal(asked, undefined, "and Relay was never asked");
@@ -142,7 +148,7 @@ const post = (url: string, body: unknown, ip = "203.0.113.7") =>
 
   seen.length = 0;
   const res = await proute.POST(post("http://x/api/bridge/private", { ...common, recipient: "0x1111111111111111111111111111111111111111", sender: ofacSol }, "198.51.100.4"));
-  const q = seen.find((s) => s.url === "https://api.relay.link/quote")?.body;
+  const q = seen.find((s) => s.url === "https://api.relay.link/quote/v3")?.body;
   const rpcCalls = seen.filter((s) => s.body?.jsonrpc || Array.isArray(s.body)).length;
   console.log(`private, SANCTIONED Solana payer, clean recipient     -> ${res.status} after ${rpcCalls} vault RPC reads; Relay order asked with user=${q?.user} refundTo=${q?.refundTo} txs=${q?.txs?.length} (approve+shieldBound)`);
   assert.equal(res.status, 403, "FIXED 2: sanctioned Solana payer refused");
@@ -156,8 +162,17 @@ const post = (url: string, body: unknown, ip = "203.0.113.7") =>
 {
   const qroute = await import(`${APP}/src/app/api/bridge/quote/route.ts`);
   let n = 0;
+  // v3's shape: the request id at the top, the deposit address as { address, type, ... } on the step.
   relayAnswer = (b) => ({
-    steps: [{ id: "deposit", requestId: "0x" + (++n).toString(16).padStart(64, "0"), depositAddress: "0x" + n.toString(16).padStart(40, "9") }],
+    requestId: "0x" + (++n).toString(16).padStart(64, "0"),
+    steps: [
+      {
+        id: "deposit",
+        kind: "transaction",
+        status: "incomplete",
+        depositAddress: { address: "0x" + n.toString(16).padStart(40, "9"), type: "open", depositor: null, depositTxHash: null, recoveryAddress: null },
+      },
+    ],
     details: { currencyIn: { amountUsd: "10" }, currencyOut: { amount: "9900000", amountFormatted: "9.9", minimumAmount: "9800000" } },
     fees: {},
     _asked: b,
@@ -183,5 +198,31 @@ const post = (url: string, body: unknown, ip = "203.0.113.7") =>
   console.log(`quote, Base USDC -> Robinhood (bucket bridge-swap-quote):      ${baseC.ok}/80 allowed, ${baseC.deposit} deposit addresses`);
   assert.equal(arb.ok, 12);
   assert.equal(baseC.ok, 12, "a deposit-address quote stays in the 12-a-minute bucket, whatever its chain id");
+}
+
+// =====================================================================
+// 4. No RELAY_API_KEY: every quote route refuses before it asks Relay
+// =====================================================================
+{
+  delete env.RELAY_API_KEY;
+  process.env.NEXT_PUBLIC_DEPOSITS_OPEN = "1";
+  const qroute = await import(`${APP}/src/app/api/bridge/quote/route.ts`);
+  const xroute = await import(`${APP}/src/app/api/cashout/cross-chain/route.ts`);
+  const proute = await import(`${APP}/src/app/api/bridge/private/route.ts`);
+  seen.length = 0;
+  const quote = await qroute.POST(post("http://x/api/bridge/quote", { network: "robinhood-mainnet", chainId: 42161, symbol: "USDC", amount: "10", recipient: "0x1111111111111111111111111111111111111111" }, "192.0.2.40"));
+  const cash = await xroute.POST(
+    post("http://x/api/cashout/cross-chain", { network: "robinhood-mainnet", asset: "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168", amount: "9950000", destination: "base-usdc", recipient: "0x1111111111111111111111111111111111111111", refundTo: "0x2222222222222222222222222222222222222222" }, "192.0.2.41"),
+  );
+  const priv = await proute.POST(
+    post("http://x/api/bridge/private", { network: "robinhood-mainnet", chainId: 792703809, symbol: "USDC", amount: "50", commitment: "0x" + "ab".repeat(32), proof: "0x" + "cd".repeat(256), recipient: "0x1111111111111111111111111111111111111111", sender: "11111111111111111111111111111112" }, "192.0.2.42"),
+  );
+  console.log(`no key: bridge/quote -> ${quote.status}, cashout/cross-chain -> ${cash.status}, bridge/private -> ${priv.status} (Relay or a vault asked: ${seen.length})`);
+  assert.equal(quote.status, 503);
+  assert.equal(cash.status, 503);
+  assert.equal(priv.status, 503);
+  assert.equal(seen.length, 0, "no Relay call and no vault read without the key");
+  delete process.env.NEXT_PUBLIC_DEPOSITS_OPEN;
+  env.RELAY_API_KEY = RELAY_KEY;
 }
 console.log("screening routes: ok (no request left the process)");

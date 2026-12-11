@@ -6,136 +6,88 @@
    "action": "Confirm transaction in your wallet",
    "description": "Depositing funds to the relayer to execute the swap for USDT",
    "kind": "transaction",
-   "items": [
-    {
-     "status": "incomplete",
-     "data": {
-      "from": "0x000000000000000000000000000000000000dEaD",
-      "to": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
-      "data": "0xa9059cbb0000000000000000000000007b4c045eb01a731579250dbc080552ae26dde87d000000000000000000000000000000000000000000000000000000000097d330",
-      "value": "0",
-      "chainId": 4663,
-      "gas": "86070",
-      "maxFeePerGas": "28070000",
-      "maxPriorityFeePerGas": "0"
-     },
-     "check": {
-      "endpoint": "/intents/status?requestId=0x1795093500a5dc0312e1b7094149569b061fe183c0e3755e265ae86d4c426b7b",
-      "method": "GET"
-     }
-    }
-   ],
-   "requestId": "0x1795093500a5dc0312e1b7094149569b061fe183c0e3755e265ae86d4c426b7b",
-   "depositAddress": "0x7b4c045Eb01A731579250DbC080552aE26DDE87d"
+   "status": "incomplete",
+   "data": {
+    "from": "0x000000000000000000000000000000000000dEaD",
+    "to": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+    "data": "0xa9059cbb0000000000000000000000007b4c045eb01a731579250dbc080552ae26dde87d000000000000000000000000000000000000000000000000000000000097d330",
+    "value": "0",
+    "chainId": 4663,
+    "gas": "86070",
+    "maxFeePerGas": "28070000",
+    "maxPriorityFeePerGas": "0"
+   },
+   "check": {
+    "endpoint": "/intents/status/v3?requestId=0x1795093500a5dc0312e1b7094149569b061fe183c0e3755e265ae86d4c426b7b",
+    "method": "GET"
+   },
+   "depositAddress": {
+    "address": "0x7b4c045Eb01A731579250DbC080552aE26DDE87d",
+    "type": "strict",
+    "depositor": null,
+    "depositTxHash": null,
+    "recoveryAddress": null
+   }
   }
  ],
  "fees": {
-  "gas": {
-   "currency": {
-    "chainId": 4663,
-    "address": "0x0000000000000000000000000000000000000000",
-    "symbol": "ETH",
-    "name": "Ether",
-    "decimals": 18,
-    "metadata": {
-     "logoURI": "https://assets.relay.link/icons/1/light.png",
-     "verified": true
-    }
-   },
-   "amount": "2415984900000",
-   "amountFormatted": "0.0000024159849",
-   "amountUsd": "0.004358",
-   "minimumAmount": "2415984900000"
+  "execution": {
+   "usd": "-0.034248",
+   "amount": "34251",
+   "amountFormatted": "0.034251"
   },
-  "relayer": {
-   "currency": {
-    "chainId": 4663,
-    "address": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
-    "symbol": "USDG",
-    "name": "Global Dollar",
-    "decimals": 6,
-    "metadata": {
-     "logoURI": "https://assets.coingecko.com/coins/images/51281/standard/GDN_USDG_Token_200x200.png",
-     "verified": true
-    }
-   },
-   "amount": "57129",
-   "amountFormatted": "0.057129",
-   "amountUsd": "0.057124",
-   "minimumAmount": "57129"
+  "swap": {
+   "usd": "-0.023936",
+   "amount": "23938",
+   "amountFormatted": "0.023938"
   },
-  "relayerGas": {
-   "currency": {
-    "chainId": 4663,
-    "address": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
-    "symbol": "USDG",
-    "name": "Global Dollar",
-    "decimals": 6,
-    "metadata": {
-     "logoURI": "https://assets.coingecko.com/coins/images/51281/standard/GDN_USDG_Token_200x200.png",
-     "verified": true
-    }
-   },
-   "amount": "14250",
-   "amountFormatted": "0.01425",
-   "amountUsd": "0.014249",
-   "minimumAmount": "14250"
-  },
-  "relayerService": {
-   "currency": {
-    "chainId": 4663,
-    "address": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
-    "symbol": "USDG",
-    "name": "Global Dollar",
-    "decimals": 6,
-    "metadata": {
-     "logoURI": "https://assets.coingecko.com/coins/images/51281/standard/GDN_USDG_Token_200x200.png",
-     "verified": true
-    }
-   },
-   "amount": "42879",
-   "amountFormatted": "0.042879",
-   "amountUsd": "0.042875",
-   "minimumAmount": "42879"
+  "platform": {
+   "usd": "-0.000994",
+   "amount": "994",
+   "amountFormatted": "0.000994"
   },
   "app": {
-   "currency": {
-    "chainId": 4663,
-    "address": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
-    "symbol": "USDG",
-    "name": "Global Dollar",
-    "decimals": 6,
-    "metadata": {
-     "logoURI": "https://assets.coingecko.com/coins/images/51281/standard/GDN_USDG_Token_200x200.png",
-     "verified": true
-    }
-   },
+   "usd": "0",
    "amount": "0",
-   "amountFormatted": "0.0",
-   "amountUsd": "0",
-   "minimumAmount": "0"
+   "amountFormatted": "0"
   },
-  "subsidized": {
-   "currency": {
-    "chainId": 4663,
-    "address": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
-    "symbol": "USDG",
-    "name": "Global Dollar",
-    "decimals": 6,
-    "metadata": {
-     "logoURI": "https://assets.coingecko.com/coins/images/51281/standard/GDN_USDG_Token_200x200.png",
-     "verified": true
-    }
-   },
+  "sponsored": {
+   "usd": "0",
    "amount": "0",
-   "amountFormatted": "0.0",
-   "amountUsd": "0",
-   "minimumAmount": "0"
+   "amountFormatted": "0"
+  },
+  "currency": {
+   "chainId": 4663,
+   "address": "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+   "symbol": "USDG",
+   "name": "Global Dollar",
+   "decimals": 6,
+   "metadata": {
+    "logoURI": "https://assets.coingecko.com/coins/images/51281/standard/GDN_USDG_Token_200x200.png",
+    "verified": true
+   }
   }
+ },
+ "originGas": {
+  "currency": {
+   "chainId": 4663,
+   "address": "0x0000000000000000000000000000000000000000",
+   "symbol": "ETH",
+   "name": "Ether",
+   "decimals": 18,
+   "metadata": {
+    "logoURI": "https://assets.relay.link/icons/1/light.png",
+    "verified": true
+   }
+  },
+  "amount": "2415984900000",
+  "amountFormatted": "0.0000024159849",
+  "amountUsd": "0.004358",
+  "minimumAmount": "2415984900000"
  },
  "details": {
   "operation": "swap",
-  "sender": "0x000000000000000000000000000000000000dEaD",
+  "sender": "0x000000000000000000000000000000000000dead",
   "recipient": "0x1111111111111111111111111111111111111111",
   "currencyIn": {
    "currency": {
@@ -195,23 +147,6 @@
   "swapImpact": {
    "usd": "-0.002054",
    "percent": "-0.02"
-  },
-  "expandedPriceImpact": {
-   "swap": {
-    "usd": "-0.023936"
-   },
-   "execution": {
-    "usd": "-0.034248"
-   },
-   "relay": {
-    "usd": "-0.000994"
-   },
-   "app": {
-    "usd": "0"
-   },
-   "sponsored": {
-    "usd": "0"
-   }
   },
   "rate": "0.9950291462571471",
   "slippageTolerance": {

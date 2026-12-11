@@ -58,7 +58,7 @@ for (const [, url] of wagmi.matchAll(/http\("([^"]+)"/g)) {
 }
 
 // WalletConnect relay and the services read from the browser
-for (const url of ["wss://relay.walletconnect.org", "https://pulse.walletconnect.org", "https://api.relay.link/quote"]) {
+for (const url of ["wss://relay.walletconnect.org", "https://pulse.walletconnect.org", "https://api.relay.link/quote/v3"]) {
   assert.ok(allowed(url), url);
   n++;
 }

@@ -29,13 +29,21 @@ import {
 } from "@/lib/solanaRings/bridgeIn";
 import { SOLANA_RINGS_ENABLED, SOLANA_RINGS_NETWORK } from "@/lib/solanaRings/config";
 import { noteRelayQuote } from "@/lib/relayLedger";
+import {
+  RELAY_DEPOSIT_ADDRESS,
+  fetchRelayQuote,
+  relayDepositAddress,
+  relayError,
+  relayFees,
+  relayRequestId,
+  type RelayQuoteAnswer,
+} from "@/lib/relayQuote";
 import { screenAddresses, screenOtherChainAddresses } from "@/lib/screeningServer";
 import { SCREEN_BLOCKED_MESSAGE } from "@/lib/screening";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const RELAY_API = "https://api.relay.link";
 /** Quotes per IP per minute. Each one makes a fresh Relay order (and a deposit address). */
 const RATE_LIMIT = 12;
 /** Live prices per IP per minute, while an amount is typed (one per pause, one every 20 seconds after). */
@@ -134,17 +142,16 @@ export async function POST(req: Request) {
   ]);
   if (!solOk || !evmOk) return fail(403, SCREEN_BLOCKED_MESSAGE);
 
-  const apiKey = process.env.RELAY_API_KEY;
-  if (chain.needsKey && !apiKey) return fail(400, `${chain.name} transfers aren't switched on yet.`);
+  // Relay's /quote/v3 takes no call without Gloam's key (lib/relayQuote).
+  const apiKey = process.env.RELAY_API_KEY?.trim();
+  if (!apiKey) return fail(503, "Bringing money over isn't switched on right now.");
   const feeSetting = bridgeFeeSetting(process.env);
   const destCurrency = relayCurrency(asset);
 
-  let res: Response;
+  let answer: RelayQuoteAnswer;
   try {
-    res = await fetch(`${RELAY_API}/quote`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...(apiKey ? { "x-api-key": apiKey } : {}) },
-      body: JSON.stringify({
+    answer = await fetchRelayQuote(
+      {
         user: fromWallet ? sender : chain.kind === "evm" ? "0x000000000000000000000000000000000000dEaD" : refundTo,
         recipient,
         originChainId: chain.id,
@@ -156,33 +163,31 @@ export async function POST(req: Request) {
         useDepositAddress: !fromWallet,
         refundTo,
         appFees: relayAppFees(feeSetting),
-        ...(apiKey ? { referrer: RELAY_REFERRER } : {}),
-      }),
-      signal: AbortSignal.timeout(20_000),
-      cache: "no-store",
-    });
+        referrer: RELAY_REFERRER,
+      },
+      apiKey,
+    );
   } catch {
     return fail(502, "Couldn't reach the bridge. Try again.");
   }
 
-  const data = (await res.json().catch(() => null)) as Record<string, any> | null;
+  const data = answer.data;
   const steps: any[] = Array.isArray(data?.steps) ? data.steps : [];
-  const step = steps.find((s) => typeof s?.requestId === "string") ?? steps[0];
+  const step = steps[0];
+  // v3: top-level, 0x and 64 hex, and no step names another (lib/relayQuote relayRequestId).
+  const requestId = relayRequestId(data);
   const out = data?.details?.currencyOut;
-  if (!res.ok || !step?.requestId || !out) {
-    const message = typeof data?.message === "string" ? data.message.slice(0, 300) : "";
-    const code = typeof data?.errorCode === "string" ? data.errorCode.slice(0, 64) : "";
+  if (!answer.ok || !step || !requestId || !out) {
+    const { code, message } = relayError(data);
     // Why Relay said no, for the logs: its code and words, the route, never an address or the amount.
-    console.warn("[bridge/solana] Relay refused the quote", { status: res.status, code, message, from: chain.id, token: token.symbol, lands: asset.id, wallet: fromWallet, preview });
+    console.warn("[bridge/solana] Relay refused the quote", { status: answer.status, code, message, from: chain.id, token: token.symbol, lands: asset.id, wallet: fromWallet, preview });
     const why = relayRefusal({ code, message }, { symbol: token.symbol, chain: chain.name, lands: asset.symbol });
     return fail(why ? 400 : 502, why ?? ROUTE_BUSY);
   }
   // It must land on Solana, in the asset asked for, at the private account.
   const outOk =
     Number(out?.currency?.chainId) === RELAY_SOLANA_CHAIN_ID &&
-    String(out?.currency?.address ?? "") === destCurrency &&
-    /^0x[0-9a-fA-F]{64}$/.test(String(step.requestId)) &&
-    steps.every((s) => s?.requestId === undefined || s.requestId === step.requestId);
+    String(out?.currency?.address ?? "") === destCurrency;
   if (!outOk) return fail(502, ROUTE_BUSY);
 
   let evmTxs: SolanaBridgeQuote["evmTxs"] = null;
@@ -194,8 +199,9 @@ export async function POST(req: Request) {
     evmTxs = walletBridgeTxs(data, chain, token, amount, sender);
     if (!evmTxs) return fail(502, ROUTE_BUSY);
   } else {
-    depositAddress = typeof step.depositAddress === "string" ? step.depositAddress : "";
-    if (!/^[A-Za-z0-9]{25,64}$/.test(depositAddress)) return fail(502, ROUTE_BUSY);
+    // v3: { address, type, ... } on the deposit step.
+    depositAddress = relayDepositAddress(step);
+    if (!RELAY_DEPOSIT_ADDRESS.test(depositAddress)) return fail(502, ROUTE_BUSY);
   }
 
   const usdIn = Number(data?.details?.currencyIn?.amountUsd ?? NaN);
@@ -205,8 +211,10 @@ export async function POST(req: Request) {
   if (Number.isFinite(usdIn) && usdIn > BRIDGE_MAX_USD) {
     return fail(400, `That's about $${usdIn.toFixed(2)}. Bring over at most $${BRIDGE_MAX_USD.toLocaleString("en-US")} worth at a time.`);
   }
-  const feeUsd = ["relayer", "app"].reduce((sum, k) => sum + Number(data?.fees?.[k]?.amountUsd ?? 0), 0);
-  const gasUsd = Number(data?.fees?.gas?.amountUsd ?? NaN);
+  // Relay's side (execution, swap, platform), Gloam's own cut, and the paying chain's gas (originGas).
+  const fees = relayFees(data);
+  const feeUsd = fees.relayUsd + (Number.isFinite(fees.appUsd) ? fees.appUsd : 0);
+  const gasUsd = fees.gasUsd ?? NaN;
   // What lands in dollars: the cost warning needs it when that is SOL or ZEC, not a stablecoin (costedQuote).
   const usdOut = Number(out?.amountUsd ?? NaN);
   let outAmount: bigint;
@@ -220,7 +228,7 @@ export async function POST(req: Request) {
   if (outAmount <= BigInt(0)) return fail(502, ROUTE_BUSY);
 
   const quote: SolanaBridgeQuote = {
-    requestId: String(step.requestId),
+    requestId,
     depositAddress,
     evmTxs,
     send: {
@@ -242,12 +250,12 @@ export async function POST(req: Request) {
     },
     refundTo: standIn ? "" : refundTo,
     feeUsd: Math.round(feeUsd * 100) / 100,
-    appFee: quotedAppFee(feeSetting, data?.fees?.app?.amountUsd, usdIn),
+    appFee: quotedAppFee(feeSetting, fees.appUsd, usdIn),
     gasUsd: fromWallet && Number.isFinite(gasUsd) ? Math.round(gasUsd * 100) / 100 : null,
     timeSec: Number(data?.details?.timeEstimate ?? 0),
     bitcoin: chain.kind === "bvm",
   };
   // For /admin's count (lib/relayLedger), with no wallet or account. A price isn't an order.
-  if (apiKey && !preview) await noteRelayQuote(quote.requestId, depositAddress || null);
+  if (!preview) await noteRelayQuote(quote.requestId, depositAddress || null);
   return NextResponse.json({ ok: true, data: quote }, { headers: { "Cache-Control": "no-store" } });
 }

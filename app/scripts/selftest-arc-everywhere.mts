@@ -35,8 +35,10 @@
  * and the read-back after it.
  *
  * Placeholder values reach no host: fetch fails the run if anything tries,
- * except with XCHAIN_LIVE=1, which asks Relay for live strict quotes into and
- * out of Arc through the app's own request and reader (no funds move).
+ * except with XCHAIN_LIVE=1, which asks Relay's /quote/v3 for live strict
+ * quotes into and out of Arc through the app's own request and reader (no
+ * funds move). v3 takes no call without a key: that run reads RELAY_API_KEY
+ * from the environment, sends it as x-api-key and never prints it.
  *
  * Run from app/:  ../mcp/node_modules/.bin/tsx scripts/selftest-arc-everywhere.mts
  *                 XCHAIN_LIVE=1 ../mcp/node_modules/.bin/tsx scripts/selftest-arc-everywhere.mts
@@ -356,6 +358,9 @@ if (MODE !== "on") {
 
 if (LIVE && MODE === "on") {
   globalThis.fetch = realFetch;
+  const { fetchRelayQuote } = await import("../src/lib/relayQuote");
+  const KEY = process.env.RELAY_API_KEY?.trim() ?? "";
+  if (!KEY) throw new Error("XCHAIN_LIVE=1 needs RELAY_API_KEY: /quote/v3 takes no call without it");
   // plain addresses: Relay refuses a refund to a low, precompile-like address on Arc
   const RECIPIENT = "0x1111111111111111111111111111111111111111";
   const REFUND = "0x2222222222222222222222222222222222222222";
@@ -366,12 +371,7 @@ if (LIVE && MODE === "on") {
     const recipient = destination.kind === "svm" ? "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1" : RECIPIENT;
     const amount = 20n * 10n ** BigInt(xc.crossChainSource(sourceChainId, asset)!.decimals);
     const a = { sourceChainId, asset, amount, destination, recipient, refundTo: REFUND };
-    const res = await fetch("https://api.relay.link/quote", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(xc.crossChainRelayBody(a)),
-    });
-    const r = xc.readCrossChainQuote(await res.json(), a);
+    const r = xc.readCrossChainQuote((await fetchRelayQuote(xc.crossChainRelayBody(a), KEY)).data, a);
     ok(r.ok, `live ${sourceChainId} to ${destId}: ${r.ok ? "" : r.reason}`);
     if (r.ok) console.log(`  live: 20 from ${sourceChainId} to ${destId}: ${r.quote.receive.amount} ${r.quote.destination.symbol}, at least ${r.quote.receive.minimum}`);
   };
@@ -381,10 +381,9 @@ if (LIVE && MODE === "on") {
   await quote(8453, USDC_BASE, "arc-usdc");
   await quote(4663, USDG_RH, "arc-usdc");
   // Bring money over: Base USDC to a one-time deposit address that lands USDC on Arc (the bridge's own order shape).
-  const res = await fetch("https://api.relay.link/quote", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
+  const { relayDepositAddress } = await import("../src/lib/relayQuote");
+  const answer = await fetchRelayQuote(
+    {
       user: "0x000000000000000000000000000000000000dEaD",
       recipient: RECIPIENT,
       originChainId: 8453,
@@ -395,11 +394,12 @@ if (LIVE && MODE === "on") {
       tradeType: "EXACT_INPUT",
       useDepositAddress: true,
       refundTo: RECIPIENT,
-    }),
-  });
-  const data = (await res.json()) as { steps?: { depositAddress?: string }[]; details?: { currencyOut?: { amountFormatted?: string; currency?: { decimals?: number } } } };
-  ok(res.ok && data.steps?.[0]?.depositAddress && data.details?.currencyOut?.currency?.decimals === 6, "live: bring money over from Base lands USDC on Arc through a deposit address");
-  console.log(`  live: bring 20 USDC from Base to Arc: ${data.details?.currencyOut?.amountFormatted} USDC`);
+    },
+    KEY,
+  );
+  const data = answer.data;
+  ok(answer.ok && relayDepositAddress(data?.steps?.[0]) !== "" && data?.details?.currencyOut?.currency?.decimals === 6, "live: bring money over from Base lands USDC on Arc through a deposit address");
+  console.log(`  live: bring 20 USDC from Base to Arc: ${data?.details?.currencyOut?.amountFormatted} USDC`);
 }
 
 if (MODE === "unset") {

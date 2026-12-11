@@ -29,6 +29,7 @@ import { ELYSIUM } from "./elysium";
 import { BNB } from "./bnb";
 import { ARC } from "./arc";
 import { chainLogoSrc } from "./chainLogo";
+import { relayStepTx } from "./relayQuote";
 
 export type BridgeChainKind = "evm" | "svm" | "tvm" | "bvm";
 
@@ -365,10 +366,11 @@ const HEX = /^0x[0-9a-fA-F]*$/;
 
 /**
  * The transactions a connected EVM wallet signs to bridge `amount` of `token`
- * to itself, read from Relay's /quote answer (`data`), or null when they are
+ * to itself, read from Relay's /quote/v3 answer (`data`), or null when they are
  * anything but the plain shape. Nothing else is handed to a wallet:
- *  - every step a "transaction" with one item, on `chain.id`, to an address,
- *    with hex data (and from `from`, when Relay names a sender);
+ *  - every step a "transaction" (v3 has one per step, on the step itself), on
+ *    `chain.id`, to an address, with hex data (and from `from`, when Relay
+ *    names a sender);
  *  - [approve, deposit] for a token, or [deposit] alone;
  *  - the approve is `token`'s own approve(spender, n), spender the deposit's
  *    contract, n at least `amount`, no value;
@@ -385,9 +387,8 @@ export function walletBridgeTxs(
   const steps = (data as { steps?: unknown } | null)?.steps;
   if (!Array.isArray(steps) || steps.length < 1 || steps.length > 2) return null;
   const txs: { to: string; data: string; value: string; chainId: number }[] = [];
-  for (const s of steps as { kind?: unknown; items?: unknown }[]) {
-    if (s?.kind !== "transaction" || !Array.isArray(s.items) || s.items.length !== 1) return null;
-    const x = (s.items[0] as { data?: Record<string, unknown> } | null)?.data;
+  for (const s of steps) {
+    const x = relayStepTx(s);
     if (!x || Number(x.chainId) !== chain.id) return null;
     if (typeof x.to !== "string" || !isAddress(x.to) || typeof x.data !== "string" || !HEX.test(x.data)) return null;
     if (x.from !== undefined && (typeof from !== "string" || String(x.from).toLowerCase() !== from.toLowerCase())) return null;

@@ -41,6 +41,7 @@ import {
 import { displayAmount } from "@/lib/amountShort";
 import { originChain } from "@/lib/originChains";
 import { noteRelayQuote } from "@/lib/relayLedger";
+import { fetchRelayQuote, relayAmountRefusal, relayError, relayFees, relayRequestId, relayStepTx } from "@/lib/relayQuote";
 import { serverTransport } from "@/lib/serverRpc";
 import { buildSolanaTx, type RelaySolanaInstruction } from "@/lib/solanaTx";
 import { screenAddresses, screenOtherChainAddresses } from "@/lib/screeningServer";
@@ -52,7 +53,6 @@ export const dynamic = "force-dynamic";
 // A post-quantum deposit's order can take Relay half a minute to price (privateQuoteTimeoutMs).
 export const maxDuration = 120;
 
-const RELAY_API = "https://api.relay.link";
 /** Orders per IP per minute. Each one is a fresh Relay order and a simulation. */
 const RATE_LIMIT = 12;
 
@@ -81,11 +81,14 @@ const units = (v: bigint, decimals: number) => displayAmount(v, decimals);
 
 const isHex = (v: unknown): v is string => typeof v === "string" && /^0x[0-9a-fA-F]*$/.test(v);
 
-/** The EVM transactions of a Relay order, or null when any step isn't one plain transaction on `chainId`. */
+/**
+ * The EVM transactions of a Relay order, or null when any step isn't one plain
+ * transaction on `chainId` (v3: one per step, the step's own `data`).
+ */
 function evmSteps(steps: any[], chainId: number, sender: string): PrivateBridgeTx[] | null {
   const txs: PrivateBridgeTx[] = [];
   for (const s of steps) {
-    const x = s?.kind === "transaction" && s?.items?.length === 1 ? s.items[0]?.data : null;
+    const x = relayStepTx(s) as Record<string, any> | null;
     if (!x || Number(x.chainId) !== chainId || !isAddress(String(x.to)) || !isHex(x.data)) return null;
     if (x.from !== undefined && String(x.from).toLowerCase() !== sender.toLowerCase()) return null;
     txs.push({ to: String(x.to), data: String(x.data), value: BigInt(x.value ?? 0).toString(), chainId });
@@ -185,6 +188,10 @@ export async function POST(req: Request) {
   if (!screen.allowed) return fail(403, screen.message ?? SCREEN_BLOCKED_MESSAGE);
   if (!payerOk) return fail(403, SCREEN_BLOCKED_MESSAGE);
 
+  // Relay's /quote/v3 takes no call without Gloam's key (lib/relayQuote): refused before the vault is read.
+  const apiKey = process.env.RELAY_API_KEY?.trim();
+  if (!apiKey) return fail(503, "Bringing money over isn't switched on right now.");
+
   // The vault's own checks, read before anyone pays: room under the deposit
   // limits, a commitment it hasn't seen, and a proof its verifier accepts.
   const client = createPublicClient({ chain: network.chain, ccipRead: false, transport: serverTransport(network, { retryCount: 2 }) });
@@ -229,13 +236,10 @@ export async function POST(req: Request) {
     args: [asset, amount, commitment as Hex, proof as Hex],
   });
 
-  const apiKey = process.env.RELAY_API_KEY;
   let data: Record<string, any> | null = null;
   try {
-    const res = await fetch(`${RELAY_API}/quote`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...(apiKey ? { "x-api-key": apiKey } : {}) },
-      body: JSON.stringify({
+    const answer = await fetchRelayQuote(
+      {
         user: sender,
         recipient,
         refundTo: sender,
@@ -252,15 +256,15 @@ export async function POST(req: Request) {
           { to: pool, value: "0", data: shieldData },
         ],
         appFees: relayAppFees(bridgeFeeSetting(process.env)),
-        ...(apiKey ? { referrer: RELAY_REFERRER } : {}),
-      }),
-      signal: AbortSignal.timeout(privateQuoteTimeoutMs(system)),
-      cache: "no-store",
-    });
-    data = (await res.json().catch(() => null)) as Record<string, any> | null;
-    if (!res.ok) {
-      const msg = typeof data?.message === "string" ? data.message : "";
-      return fail(502, /amount|too (low|small)|insufficient/i.test(msg) ? "That amount is too small to bridge. Try a little more." : ROUTE_BUSY);
+        referrer: RELAY_REFERRER,
+      },
+      apiKey,
+      { timeoutMs: privateQuoteTimeoutMs(system) },
+    );
+    data = answer.data;
+    if (!answer.ok) {
+      console.warn("[bridge/private] Relay refused the order", { status: answer.status, code: relayError(data).code, from: chain.id });
+      return fail(502, relayAmountRefusal(data) ? "That amount is too small to bridge. Try a little more." : ROUTE_BUSY);
     }
   } catch {
     return fail(502, "Couldn't reach the bridge. Try again.");
@@ -270,17 +274,17 @@ export async function POST(req: Request) {
   // vault's stablecoin on this chain and run these two calls. Anything else is
   // refused rather than signed.
   const steps: any[] = Array.isArray(data?.steps) ? data.steps : [];
-  const requestId = steps.find((s) => typeof s?.requestId === "string")?.requestId;
+  // v3: top-level, and no step may name another (lib/relayQuote relayRequestId).
+  const requestId = relayRequestId(data);
   const out = data?.details?.currencyOut;
   const inAmount = BigInt(data?.details?.currencyIn?.amount ?? -1);
   const outAmount = BigInt(out?.amount ?? -1);
   const outOk =
-    typeof requestId === "string" &&
     inAmount > BigInt(0) &&
     Number(out?.currency?.chainId) === dest.chainId &&
     String(out?.currency?.address ?? "").toLowerCase() === asset.toLowerCase() &&
     (sameChain ? outAmount >= amount : outAmount === amount);
-  if (!outOk) return fail(502, ROUTE_BUSY);
+  if (!requestId || !outOk) return fail(502, ROUTE_BUSY);
   const approveHex = approveData.slice(2).toLowerCase();
   const shieldHex = shieldData.slice(2).toLowerCase();
   if (!sameChain) {
@@ -309,12 +313,11 @@ export async function POST(req: Request) {
   let evmTxs: PrivateBridgeTx[] | null = null;
 
   if (chain.kind === "svm") {
-    const step = steps[0];
-    const item = step?.items?.[0]?.data;
+    // One "transaction" step, its Solana instructions on the step's own `data` (v3).
+    const item = relayStepTx(steps[0]) as Record<string, any> | null;
     const shapeOk =
       steps.length === 1 &&
-      step?.kind === "transaction" &&
-      step?.items?.length === 1 &&
+      item !== null &&
       Array.isArray(item?.instructions) &&
       item.instructions.length > 0 &&
       Array.isArray(item?.addressLookupTableAddresses);
@@ -383,8 +386,10 @@ export async function POST(req: Request) {
     evmTxs = txs;
   }
 
-  const feeUsd = ["relayer", "app"].reduce((sum, k) => sum + Number(data?.fees?.[k]?.amountUsd ?? 0), 0);
-  const gasUsd = Number(data?.fees?.gas?.amountUsd ?? NaN);
+  // Relay's side (execution, swap, platform), Gloam's own cut, and the paying chain's gas (originGas).
+  const fees = relayFees(data);
+  const feeUsd = fees.relayUsd + (Number.isFinite(fees.appUsd) ? fees.appUsd : 0);
+  const gasUsd = fees.gasUsd ?? NaN;
   const paidUsd = Number.isFinite(usdIn) ? Math.round(usdIn * 100) / 100 : null;
   const quote: PrivateBridgeQuote = {
     requestId,
@@ -402,10 +407,10 @@ export async function POST(req: Request) {
     receive: { amount: amountText, symbol: dest.token.symbol, chain: dest.chain, logo: dest.token.logo },
     extra: sameChain ? swapLeftover({ out: outAmount, amount, decimals: dest.token.decimals, paidUsd, feeUsd }) : null,
     feeUsd: Math.round(feeUsd * 100) / 100,
-    appFee: quotedAppFee(bridgeFeeSetting(process.env), data?.fees?.app?.amountUsd, usdIn),
+    appFee: quotedAppFee(bridgeFeeSetting(process.env), fees.appUsd, usdIn),
     gasUsd: Number.isFinite(gasUsd) ? Math.round(gasUsd * 100) / 100 : null,
     timeSec: Number(data?.details?.timeEstimate ?? 0),
   };
-  if (apiKey) await noteRelayQuote(requestId);
+  await noteRelayQuote(requestId);
   return NextResponse.json({ ok: true, data: quote }, { headers: { "Cache-Control": "no-store" } });
 }
