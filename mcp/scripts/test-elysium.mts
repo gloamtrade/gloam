@@ -176,4 +176,24 @@ if (TESTNET) {
       assert.equal(a.maxPerPayment, 1_000_000n * 10n ** 18n);
     }
   });
+
+  test("one agent-wide cap covers Elysium's USDC alone: HYPE, KNTQ and CLOAK count as themselves, not as dollars", () => {
+    const wide = (assets: Record<string, { network: string }>) =>
+      policy.resolveAgent("bot", { recipients: "any", maxPerPayment: "50", maxPerDay: "100", assets }, "test");
+    // USDC alone, or with another network's stablecoin: one number means that many dollars of each.
+    assert.equal(wide({ USDC: { network: "elysium-mainnet" } }).assets[0]!.maxPerPayment, 50_000_000n);
+    assert.equal(wide({ USDC: { network: "elysium-mainnet" }, USDG: { network: "robinhood-mainnet" } }).assets.length, 2);
+    // With HYPE, KNTQ or CLOAK it would mean 50 HYPE: refused, as ETH beside USDC is.
+    for (const other of ["HYPE", "KNTQ", "CLOAK"]) {
+      assert.throws(() => wide({ USDC: { network: "elysium-mainnet" }, [other]: { network: "elysium-mainnet" } }), new RegExp(`can't cap USDC, ${other} together`), other);
+    }
+    assert.throws(() => wide({ USDG: { network: "robinhood-mainnet" }, HYPE: { network: "elysium-mainnet" } }), /can't cap/);
+    // Their own caps, in their own units, are fine.
+    const own = policy.resolveAgent(
+      "bot",
+      { recipients: "any", assets: { USDC: { network: "elysium-mainnet", maxPerPayment: "50", maxPerDay: "100" }, HYPE: { network: "elysium-mainnet", maxPerPayment: "1", maxPerDay: "2" } } },
+      "test"
+    );
+    assert.deepEqual(own.assets.map((a) => [a.symbol, a.maxPerPayment]), [["USDC", 50_000_000n], ["HYPE", 10n ** 18n]]);
+  });
 }
