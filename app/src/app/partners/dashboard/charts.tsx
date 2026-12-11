@@ -45,6 +45,7 @@ export function DayBars({
   whole = false,
   label,
   detail,
+  unit = "day",
 }: {
   data: DayValue[];
   format: (v: number) => string;
@@ -55,6 +56,8 @@ export function DayBars({
   /** What the chart shows, for screen readers. */
   label: string;
   detail?: (i: number) => ReactNode;
+  /** Each bar a UTC day, or a week (its `day` is the week's Monday). */
+  unit?: "day" | "week";
 }) {
   const [at, setAt] = useState<number | null>(null);
   const plot = useRef<HTMLDivElement>(null);
@@ -87,9 +90,10 @@ export function DayBars({
     } else if (e.key === "Escape") setAt(null);
   }
 
-  const summary = `${label}: ${format(total)} over ${n} ${n === 1 ? "day" : "days"}${
-    peakDay ? `, most on ${fmtDay(peakDay.day)} with ${format(peakDay.value)}` : ""
-  }. Use the arrow keys to read each day.`;
+  const week = unit === "week";
+  const summary = `${label}: ${format(total)} over ${n} ${week ? (n === 1 ? "week" : "weeks") : n === 1 ? "day" : "days"}${
+    peakDay ? `, most ${week ? "in the week of" : "on"} ${fmtDay(peakDay.day)} with ${format(peakDay.value)}` : ""
+  }. Use the arrow keys to read each ${week ? "week" : "day"}.`;
 
   return (
     <div className="flex gap-3">
@@ -140,7 +144,7 @@ export function DayBars({
               className="pointer-events-none absolute top-0 z-10 w-max max-w-[220px] rounded-xl border border-line bg-panel px-3 py-2 text-[12px] leading-relaxed text-soft shadow-pop"
               style={side}
             >
-              <span className="block text-mute">{fmtDay(d.day, { weekday: true })}</span>
+              <span className="block text-mute">{week ? `Week of ${fmtDay(d.day)}` : fmtDay(d.day, { weekday: true })}</span>
               <span className="tnum block text-[14px] text-foreground">{format(d.value)}</span>
               {detail?.(at!)}
             </div>

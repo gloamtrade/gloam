@@ -7,7 +7,8 @@ import { PartnerBreakdown, SOURCE_LABEL } from "@/components/partners/PartnerBre
 import { partnerNet } from "@/lib/partnerNetworks";
 import { portal, PortalError, type Activity, type Stats } from "./client";
 import { ChartSkeleton, DayBars, fmtDay } from "./charts";
-import { ago, ArrowIcon, Card, fmtInt, fmtUnits, fmtUsd, fullDate, LockIcon, Notice } from "./ui";
+import { RelayCsv } from "./RelayCsv";
+import { ago, ArrowIcon, Card, fmtInt, fmtTokenText, fmtUnits, fmtUsd, fullDate, LockIcon, Notice } from "./ui";
 
 export type Tier = "mainnet" | "testnet";
 
@@ -29,6 +30,41 @@ const axisUsd = (n: number) =>
   n === 0 ? "$0" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: n < 10 ? 2 : 1 }).format(n);
 
 type Range = { from: string; to: string };
+type Group = "day" | "week";
+
+/** One bar: a UTC day, or a week from its Monday (UTC). */
+type Bucket = { day: string; volume: number; pp: number; co: number; dep: number; sw: number; feeCount: number; feeUsd: number };
+
+/** The Monday (UTC) of the week a day is in. */
+function weekOf(day: string): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  return isoDay(d.getTime() - ((d.getUTCDay() + 6) % 7) * DAY_MS);
+}
+
+/** The range's days as bars, by day or added up by week. Days with nothing still get their bar. */
+function buckets(days: Stats["daily"], fees: { day: string; count: number; usd: number }[], group: Group): Bucket[] {
+  const out = new Map<string, Bucket>();
+  const at = (day: string) => {
+    const key = group === "week" ? weekOf(day) : day;
+    let b = out.get(key);
+    if (!b) out.set(key, (b = { day: key, volume: 0, pp: 0, co: 0, dep: 0, sw: 0, feeCount: 0, feeUsd: 0 }));
+    return b;
+  };
+  for (const d of days) {
+    const b = at(d.day);
+    b.volume += d.volumeUsd + d.swapVolumeUsd;
+    b.pp += d.privatePayments;
+    b.co += d.cashOuts;
+    b.dep += d.deposits;
+    b.sw += d.swaps;
+  }
+  for (const f of fees) {
+    const b = at(f.day);
+    b.feeCount += f.count;
+    b.feeUsd += f.usd;
+  }
+  return [...out.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
 type Preset = "7" | "30" | "90" | "year";
 
 const PRESETS: [Preset, string][] = [
@@ -85,7 +121,7 @@ function KindBadge({ kind }: { kind: Activity["kind"] }) {
   );
 }
 
-function ActivityList({ items }: { items: Activity[] }) {
+export function ActivityList({ items }: { items: Activity[] }) {
   return (
     <ul className="divide-y divide-line">
       {items.map((a) => {
@@ -171,6 +207,7 @@ export function Reports({ tier, onSignedOut, onGone }: { tier: Tier; onSignedOut
   const [range, setRange] = useState<Range>(() => presetRange("30"));
   const [draft, setDraft] = useState<Range>(range);
   const [rangeErr, setRangeErr] = useState<string | null>(null);
+  const [group, setGroup] = useState<Group>("day");
   // the days a range can cover, read again with each load so a tab left open past midnight (UTC) moves on
   const [bounds, setBounds] = useState(keptBounds);
 
@@ -238,10 +275,12 @@ export function Reports({ tier, onSignedOut, onGone }: { tier: Tier; onSignedOut
       // the earliest days of the range may be missing fees when the fee log no longer reaches them
       feesPartial: shown.feesDaily ? !shown.feesDaily.complete : false,
       recent: shown.recent.filter((a) => a.ts >= from && a.ts < to),
+      bars: buckets(days, fees, group),
     };
-  }, [shown, range]);
+  }, [shown, range, group]);
 
   const busy = loading && !view;
+  const per = group === "week" ? "week (UTC, from Monday)" : "UTC day";
   const txCount = view ? view.pp + view.co + view.dep + view.sw : 0;
 
   return (
@@ -304,6 +343,21 @@ export function Reports({ tier, onSignedOut, onGone }: { tier: Tier; onSignedOut
               {label}
             </button>
           ))}
+          <span className="flex-1" aria-hidden />
+          <div role="radiogroup" aria-label="Bars" className="inline-flex rounded-full bg-surface-2 p-1 text-[13px]">
+            {(["day", "week"] as const).map((g) => (
+              <button
+                key={g}
+                type="button"
+                role="radio"
+                aria-checked={group === g}
+                onClick={() => setGroup(g)}
+                className={`h-8 rounded-full px-3.5 transition-colors ${group === g ? "bg-panel font-medium text-foreground shadow-card" : "text-mute hover:text-foreground"}`}
+              >
+                {g === "day" ? "By day" : "By week"}
+              </button>
+            ))}
+          </div>
         </div>
       </section>
 
@@ -341,23 +395,24 @@ export function Reports({ tier, onSignedOut, onGone }: { tier: Tier; onSignedOut
         Private payments are counted per day, once the day (UTC) has ended, so none can be tied to a moment.
       </p>
 
-      <Card title="Volume by day" action={<span className="text-[12.5px] text-mute">USD, per UTC day</span>}>
+      <Card title={`Volume by ${group}`} action={<span className="text-[12.5px] text-mute">USD, per {per}</span>}>
         {busy ? (
           <ChartSkeleton />
         ) : testnet ? (
           <p className="py-10 text-center text-[13.5px] text-mute">Test tokens have no price, so testnet volume is counted, not valued. Transactions by day shows the counts.</p>
         ) : (
           <DayBars
-            label="Volume by day"
-            data={view!.days.map((d) => ({ day: d.day, value: d.volumeUsd + d.swapVolumeUsd }))}
+            label={`Volume by ${group}`}
+            unit={group}
+            data={view!.bars.map((d) => ({ day: d.day, value: d.volume }))}
             format={fmtUsd}
             axis={axisUsd}
             detail={(i) => {
-              const d = view!.days[i]!;
+              const d = view!.bars[i]!;
               return (
                 <>
-                  <span className="block">{plural(d.cashOuts + d.deposits, "cash out or deposit", "cash outs and deposits")}</span>
-                  {d.swaps > 0 && <span className="block">{plural(d.swaps, "private swap", "private swaps")}</span>}
+                  <span className="block">{plural(d.co + d.dep, "cash out or deposit", "cash outs and deposits")}</span>
+                  {d.sw > 0 && <span className="block">{plural(d.sw, "private swap", "private swaps")}</span>}
                 </>
               );
             }}
@@ -365,24 +420,25 @@ export function Reports({ tier, onSignedOut, onGone }: { tier: Tier; onSignedOut
         )}
       </Card>
 
-      <Card title="Transactions by day" action={<span className="text-[12.5px] text-mute">Count, per UTC day</span>}>
+      <Card title={`Transactions by ${group}`} action={<span className="text-[12.5px] text-mute">Count, per {per}</span>}>
         {busy ? (
           <ChartSkeleton />
         ) : (
           <DayBars
-            label="Transactions by day"
+            label={`Transactions by ${group}`}
+            unit={group}
             whole
-            data={view!.days.map((d) => ({ day: d.day, value: d.privatePayments + d.cashOuts + d.deposits + d.swaps }))}
+            data={view!.bars.map((d) => ({ day: d.day, value: d.pp + d.co + d.dep + d.sw }))}
             format={(v) => fmtInt(v)}
             detail={(i) => {
-              const d = view!.days[i]!;
+              const d = view!.bars[i]!;
               return (
                 <>
-                  <span className="block">{plural(d.privatePayments, "private payment", "private payments")}</span>
+                  <span className="block">{plural(d.pp, "private payment", "private payments")}</span>
                   <span className="block">
-                    {plural(d.cashOuts, "cash out", "cash outs")}, {plural(d.deposits, "deposit", "deposits")}
+                    {plural(d.co, "cash out", "cash outs")}, {plural(d.dep, "deposit", "deposits")}
                   </span>
-                  {d.swaps > 0 && <span className="block">{plural(d.swaps, "private swap", "private swaps")}</span>}
+                  {d.sw > 0 && <span className="block">{plural(d.sw, "private swap", "private swaps")}</span>}
                 </>
               );
             }}
@@ -390,17 +446,18 @@ export function Reports({ tier, onSignedOut, onGone }: { tier: Tier; onSignedOut
         )}
       </Card>
 
-      <Card title="Fees earned by day" action={<span className="text-[12.5px] text-mute">{testnet ? "Count" : "USD"}, per UTC day</span>}>
+      <Card title={`Fees earned by ${group}`} action={<span className="text-[12.5px] text-mute">{testnet ? "Count" : "USD"}, per {per}</span>}>
         {busy ? (
           <ChartSkeleton />
         ) : (
           <DayBars
-            label="Fees earned by day"
+            label={`Fees earned by ${group}`}
+            unit={group}
             whole={testnet}
-            data={view!.fees.map((d) => ({ day: d.day, value: testnet ? d.count : d.usd }))}
+            data={view!.bars.map((d) => ({ day: d.day, value: testnet ? d.feeCount : d.feeUsd }))}
             format={testnet ? (v) => fmtInt(v) : fmtUsd}
             axis={testnet ? undefined : axisUsd}
-            detail={(i) => <span className="block">{plural(view!.fees[i]!.count, "fee", "fees")}</span>}
+            detail={(i) => <span className="block">{plural(view!.bars[i]!.feeCount, "fee", "fees")}</span>}
           />
         )}
       </Card>
@@ -424,6 +481,8 @@ export function Reports({ tier, onSignedOut, onGone }: { tier: Tier; onSignedOut
           <ActivityList items={view!.recent} />
         )}
       </Card>
+
+      <RelayCsv tier={tier} range={range} />
 
       {shown && view && (
         <section aria-labelledby="all-time" className="space-y-4 pt-4">
@@ -468,7 +527,7 @@ export function Reports({ tier, onSignedOut, onGone }: { tier: Tier; onSignedOut
                         <td className="px-4 text-soft sm:px-6">{KIND_LABEL[a.kind]}</td>
                         <td className="px-4 text-soft sm:px-6">{fmtInt(a.count)}</td>
                         <td className="px-4 text-foreground sm:px-6">
-                          {Number(a.amount).toLocaleString("en-US", { maximumFractionDigits: 6 })}
+                          {fmtTokenText(a.amount)}
                           {a.usd != null && <span className="block text-[12px] text-mute">{fmtUsd(a.usd)}</span>}
                         </td>
                       </tr>

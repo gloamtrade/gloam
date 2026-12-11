@@ -1354,7 +1354,7 @@ export function csvCell(v: string | number | null | undefined): string {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-const csvLines = (rows: (string | number | null | undefined)[][]) => rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+export const csvLines = (rows: (string | number | null | undefined)[][]) => rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
 
 const usd2 = (n: number) => (Math.round(n * 1e6) / 1e6).toString();
 
@@ -1387,7 +1387,7 @@ export function dailyCsv(partners: { id: string; name: string; daily: DayTotals[
 }
 
 /** Whole tokens from smallest units, exact. */
-function units(raw: string | null | undefined, decimals: number | null | undefined): string {
+export function units(raw: string | null | undefined, decimals: number | null | undefined): string {
   if (raw == null || decimals == null) return "";
   try {
     const v = BigInt(raw);

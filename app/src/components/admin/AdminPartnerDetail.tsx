@@ -180,6 +180,7 @@ export function AdminPartnerDetail({ id, tier, onChanged }: { id: string; tier: 
         csv={{
           daily: `/api/partners/admin/export?id=${encodeURIComponent(d.partner.id)}&type=daily&tier=${tier}`,
           transactions: `/api/partners/admin/export?id=${encodeURIComponent(d.partner.id)}&type=transactions&tier=${tier}`,
+          relay: `/api/partners/admin/export?id=${encodeURIComponent(d.partner.id)}&type=relay&tier=${tier}`,
         }}
       />
       <FeesCharged d={d} />
