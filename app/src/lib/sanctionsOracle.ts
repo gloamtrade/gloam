@@ -3,13 +3,18 @@
  * lib/screeningServer (and through it /api/screen, the relay and the bridge
  * and cash-out routes).
  *
- * A contract on Ethereum mainnet that Chainalysis keeps up to date with the
- * addresses on sanctions lists: isSanctioned(address) is true for a listed one.
- * Reading it is free and needs no key: one eth_call through the server's
- * Ethereum RPC (lib/serverRpc: GLOAM_RPC_URL_1 first when it is set, the public
- * RPCs behind it). An EVM address is the same on every EVM chain, so one read
- * on Ethereum screens a wallet for every EVM network Gloam runs on. Solana and
- * Starknet addresses are not EVM addresses and are never sent here.
+ * A contract on Ethereum mainnet that Chainalysis published with addresses on
+ * sanctions lists: isSanctioned(address) is true for a listed one. Note:
+ * Chainalysis stopped updating the public on-chain oracle in March 2026, so
+ * designations and removals after that date are not reflected unless an
+ * alternative oracle (`SCREENING_SANCTIONS_ORACLE_ADDRESS`) or HTTPS sanctions
+ * API (`SCREENING_SANCTIONS_API_URL`) is configured.
+ * Reading the on-chain contract is free and needs no key: one eth_call through
+ * the server's Ethereum RPC (lib/serverRpc: GLOAM_RPC_URL_1 first when it is
+ * set, the public RPCs behind it). An EVM address is the same on every EVM
+ * chain, so one read on Ethereum screens a wallet for every EVM network Gloam
+ * runs on. Solana and Starknet addresses are not EVM addresses and are never
+ * sent here.
  *
  * On by default. SCREENING_CHAINALYSIS_ORACLE set to 0, false, off or no turns
  * it off (server env only).
@@ -31,18 +36,25 @@ import { getNetwork } from "./networks";
 import { normalizeAddress } from "./screening";
 import { serverTransport } from "./serverRpc";
 
-/** The oracle's address on Ethereum mainnet (chain 1). */
+/** The oracle's address on Ethereum mainnet (chain 1; static after March 2026). */
 export const CHAINALYSIS_ORACLE_ADDRESS: Address = "0x40C57923924B5c5c5455c48D93317139ADDaC8fb";
 export const CHAINALYSIS_ORACLE_CHAIN_ID = 1;
 
 /** The kill switch. Any other value, or none, leaves the oracle on. */
 export const ORACLE_SWITCH_ENV = "SCREENING_CHAINALYSIS_ORACLE";
+/** Optional HTTPS sanctions API base URL (e.g. https://eaglevirtual.com). */
+export const SANCTIONS_API_URL_ENV = "SCREENING_SANCTIONS_API_URL";
+/** Optional bearer token for the configured HTTPS sanctions API (server env only). */
+export const SANCTIONS_API_KEY_ENV = "SCREENING_SANCTIONS_API_KEY";
+/** Optional override for the on-chain isSanctioned(address) contract address. */
+export const SANCTIONS_ORACLE_ADDRESS_ENV = "SCREENING_SANCTIONS_ORACLE_ADDRESS";
 
 /** The longest a screen waits for the oracle before the snapshot's answer stands. */
 export const ORACLE_DEADLINE_MS = 3_000;
 const RPC_TIMEOUT_MS = 2_500;
 const CACHE_MS = 60 * 60_000;
 const CACHE_MAX = 5_000;
+const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 
 const ORACLE_ABI = [
   {
@@ -63,6 +75,7 @@ export type OracleAnswer = "listed" | "clear" | "unavailable";
 const cache = new Map<string, { at: number; listed: boolean }>();
 let override: SanctionsOracleReader | null = null;
 let live: SanctionsOracleReader | null = null;
+let liveConfigKey: string | null = null;
 
 /** True unless SCREENING_CHAINALYSIS_ORACLE turns the oracle off. */
 export function chainalysisOracleEnabled(env: Record<string, string | undefined> = process.env): boolean {
@@ -70,15 +83,80 @@ export function chainalysisOracleEnabled(env: Record<string, string | undefined>
   return !(flag && ["0", "false", "off", "no"].includes(flag));
 }
 
+/**
+ * Build a SanctionsOracleReader backed by an HTTPS sanctions API
+ * (`GET <base>/v1/check/<address>?only=sanctions`). Throws on non-HTTPS URLs,
+ * embedded credentials, network/HTTP errors, timeouts, incomplete coverage, or
+ * unrecognized statuses so readSanctionsOracle marks the read "unavailable"
+ * without caching it or logging the address.
+ */
+export function createSanctionsApiReader(apiUrl: string, apiKey?: string): SanctionsOracleReader {
+  let base: URL;
+  try {
+    base = new URL(apiUrl.trim());
+  } catch {
+    throw new Error("Invalid sanctions API URL");
+  }
+  if (base.protocol !== "https:" || base.username || base.password) {
+    throw new Error("Sanctions API URL must use https without embedded credentials");
+  }
+  const basePath = base.pathname.replace(/\/+$/, "");
+  const token = apiKey?.trim();
+
+  return async (address: Address): Promise<boolean> => {
+    const endpoint = new URL(base.origin);
+    endpoint.pathname = `${basePath}/v1/check/${encodeURIComponent(address)}`;
+    endpoint.searchParams.set("only", "sanctions");
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), RPC_TIMEOUT_MS);
+    try {
+      const headers: Record<string, string> = { Accept: "application/json" };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch(endpoint.toString(), { headers, signal: controller.signal });
+      if (!res.ok) throw new Error(`Sanctions API HTTP ${res.status}`);
+      const data = (await res.json()) as {
+        sanctions?: { complete?: unknown; status?: unknown };
+      };
+      if (data?.sanctions?.complete !== true) {
+        throw new Error("Sanctions API returned incomplete coverage");
+      }
+      const status = data.sanctions.status;
+      if (status === "SANCTIONED") return true;
+      if (status === "NONE" || status === "UNSANCTIONED") return false;
+      throw new Error("Sanctions API returned unrecognized status");
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
+
 /** Swap the RPC reader (self-tests, scripts). Pass null to restore the real one. Clears the cache. */
 export function setSanctionsOracleReader(reader: SanctionsOracleReader | null): void {
   override = reader;
+  live = null;
+  liveConfigKey = null;
   cache.clear();
+}
+
+function configuredOracleAddress(): Address {
+  const custom = process.env[SANCTIONS_ORACLE_ADDRESS_ENV]?.trim();
+  if (custom && EVM_ADDRESS_RE.test(custom)) return custom as Address;
+  return CHAINALYSIS_ORACLE_ADDRESS;
 }
 
 function reader(): SanctionsOracleReader {
   if (override) return override;
-  if (live) return live;
+  const apiUrl = process.env[SANCTIONS_API_URL_ENV]?.trim() || "";
+  const apiKey = process.env[SANCTIONS_API_KEY_ENV]?.trim() || "";
+  const oracleAddr = configuredOracleAddress();
+  const key = apiUrl ? `api:${apiUrl}\0${apiKey}` : `rpc:${oracleAddr}`;
+  if (live && liveConfigKey === key) return live;
+  if (apiUrl) {
+    live = createSanctionsApiReader(apiUrl, apiKey || undefined);
+    liveConfigKey = key;
+    return live;
+  }
   const net = getNetwork("ethereum-mainnet");
   const client = createPublicClient({
     chain: net.chain,
@@ -86,7 +164,8 @@ function reader(): SanctionsOracleReader {
     transport: serverTransport(net, { timeout: RPC_TIMEOUT_MS, retryCount: 0 }),
   });
   live = (address) =>
-    client.readContract({ address: CHAINALYSIS_ORACLE_ADDRESS, abi: ORACLE_ABI, functionName: "isSanctioned", args: [address] });
+    client.readContract({ address: oracleAddr, abi: ORACLE_ABI, functionName: "isSanctioned", args: [address] });
+  liveConfigKey = key;
   return live;
 }
 
